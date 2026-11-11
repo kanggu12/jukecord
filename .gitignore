@@ -11,3 +11,6 @@ data/
 coverage/
 
 # Local plans and scratch work, never committed
+
+# The built panel (npm run build)
+panel/dist/
