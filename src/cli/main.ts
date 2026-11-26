@@ -309,11 +309,14 @@ export function connection(
     const value = flags.get(name);
     return typeof value === 'string' && value ? value : null;
   };
-  const url = flag('url') ?? env.JUKECORD_URL ?? `http://127.0.0.1:${env.JUKECORD_PORT ?? '8795'}`;
-  let token = flag('token') ?? env.JUKECORD_TOKEN ?? null;
+  // A variable that is empty counts as unset, as the guides say and as a copied .env.example has every default
+  // (NAME=); `??` alone kept the empty text and sent every command to port 80. Spaces around a value do not count.
+  const set = (name: string) => env[name]?.trim() || null;
+  const url = flag('url') ?? set('JUKECORD_URL') ?? `http://127.0.0.1:${set('JUKECORD_PORT') ?? '8795'}`;
+  let token = flag('token') ?? set('JUKECORD_TOKEN');
   if (!token) {
     // The host token, readable by the user jukecord runs as (inside the container, the same user as the CLI).
-    const file = path.join(path.resolve(env.JUKECORD_DATA_DIR ?? 'data'), 'host-token');
+    const file = path.join(path.resolve(set('JUKECORD_DATA_DIR') ?? 'data'), 'host-token');
     try {
       token = fs.readFileSync(file, 'utf8').trim() || null;
     } catch {

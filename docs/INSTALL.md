@@ -451,6 +451,8 @@ services:
       POSTGRES_DB: jukecord
       POSTGRES_PASSWORD: choose-a-password
     volumes:
+      # Where PostgreSQL 18 and newer keep their data. With 14 to 17, mount it at /var/lib/postgresql/data instead:
+      # here, their data would go to a volume of its own that `down` leaves behind, and the next `up` starts empty.
       - database-data:/var/lib/postgresql
     healthcheck:
       test: [CMD-SHELL, pg_isready -U jukecord -d jukecord]

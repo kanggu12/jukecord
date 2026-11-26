@@ -96,6 +96,8 @@ services:
       POSTGRES_DB: jukecord
       POSTGRES_PASSWORD: ${JUKECORD_DB_PASSWORD:?set JUKECORD_DB_PASSWORD in deploy/split/.env}
     volumes:
+      # Where PostgreSQL 18 and newer keep their data. An image of 14 to 17 needs /var/lib/postgresql/data here, or its
+      # data goes to a volume of its own that `down` leaves behind, and the next `up` starts on an empty database.
       - database-data:/var/lib/postgresql
     healthcheck:
       test: [CMD-SHELL, pg_isready -U jukecord -d jukecord]

@@ -13,6 +13,11 @@ All notable changes to jukecord are documented here. The format is based on
 
 ### Fixed
 
+- The command line reaches jukecord when `.env` was copied from `.env.example`, as the guides say to: an empty
+  `JUKECORD_PORT=` (or URL, token or data folder) counts as unset. It sent every command to port 80, so `open` and
+  `link` could not log the host in.
+- The guide's PostgreSQL beside jukecord, and the split's, say where PostgreSQL 14 to 17 keep their data. Given the
+  place 18 uses, an older image kept its data in a volume of its own, and the next `down` and `up` started empty.
 - A track that ended while PostgreSQL or MySQL did not answer stopped jukecord, every server's music with it ("jukecord
   stopped on an error it did not expect"). What jukecord does by itself now waits for the database: a player holds at
   the end of its track, paused there, and says why; the next track starts once the database answers, and the play is
