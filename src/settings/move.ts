@@ -144,6 +144,26 @@ export interface DatabaseMoveOptions {
   readonly now?: () => number;
 }
 
+/**
+ * Whether a database's address answers, trusting `trust` for its TLS (the authorities a change would have the next
+ * start trust), or why not in one sentence (never the password). Only read: nothing is made there. For a change of
+ * the authorities, checked before it is saved (src/settings/service.ts).
+ */
+export async function databaseAnswers(address: DatabaseAddress, trust?: readonly string[]): Promise<string | null> {
+  try {
+    // Tried once and only read, as a test of an address is (see DatabaseMove.test).
+    const sql = await openExecutor(address, { pool: 1, waitMs: 0, readOnly: true, ...(trust ? { trust } : {}) });
+    try {
+      const health = await healthOf(sql);
+      return health.ok ? null : (health.error ?? 'it does not answer');
+    } finally {
+      await sql.close();
+    }
+  } catch (error) {
+    return error instanceof ConnectionError || error instanceof StoreError ? error.message : String(error);
+  }
+}
+
 export class DatabaseMove {
   private readonly options: DatabaseMoveOptions;
   private readonly now: () => number;

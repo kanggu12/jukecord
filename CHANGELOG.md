@@ -22,6 +22,10 @@ All notable changes to jukecord are documented here. The format is based on
 - `jukecord settings set database-url …` and the API's `PATCH /api/v1/settings` saved a new database address alone,
   and the restart came up on an empty database. A change or a reset of `JUKECORD_DATABASE_URL` is refused (409) and
   points to the database move, which copies the rows there first.
+- A shared cache that does not answer (`JUKECORD_CACHE_URL`) was saved, and the next start waited a minute for it and
+  stopped, again at every restart, with no page left to mend it. A change of what the next start connects to is now
+  tried first, as the page's tests try it: an unreachable cache, or certificate authorities that would leave the
+  database or a cache over TLS unverified, are refused (400) with the test's words.
 
 ## [0.4.0] - 2026-11-26
 

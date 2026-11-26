@@ -77,13 +77,28 @@ export function readAuthorities(
   return { authorities: { file: full, certificates: read.certificates }, problem: null };
 }
 
+// Node's own default list as it was before the host's authorities were added to it (see trustedInstead); null while
+// none were.
+let nodeOwn: string[] | null = null;
+
 /**
  * Trusts the authorities besides Node's default list, for every TLS connection made after this, in this thread (the
  * main one: jukecord makes none in its workers). Returns how many were added.
  */
 export function trustAuthorities(authorities: Authorities): number {
+  // Node's own list, kept before it is changed: what a change of the host's authorities is tried with.
+  nodeOwn ??= tls.getCACertificates('default');
   tls.setDefaultCACertificates([...tls.getCACertificates('default'), ...authorities.certificates]);
   return authorities.certificates.length;
+}
+
+/**
+ * What a TLS connection trusts with these authorities of the host's in place of the ones in use: Node's own list
+ * (without the host's added at the start) and these. A change of JUKECORD_CA_FILE is tried with it before it is
+ * saved, as the next start would trust (src/settings/service.ts).
+ */
+export function trustedInstead(certificates: readonly string[]): string[] {
+  return [...(nodeOwn ?? tls.getCACertificates('default')), ...certificates];
 }
 
 // The codes Node gives a certificate it cannot trace to an authority it trusts: the failures JUKECORD_CA_FILE answers

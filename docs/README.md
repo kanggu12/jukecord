@@ -340,6 +340,11 @@ index beside the sections marks the one being read; on a narrow window, keys und
 - **Services**, in a split only: the core and each edge, with its version, how long it has run and whether it is
   ready. What each service reads from its own environment (the addresses, the port, the secrets) is locked there.
 
+A change of what the next start connects to is tried before it is saved, as the page's tests try it: a shared cache
+that does not answer, or certificate authorities that would leave the database or a cache over TLS unverified, are
+refused with the test's words, and nothing is saved (such a change kept jukecord from starting, with no page left to
+mend it).
+
 A saved value is kept in `settings.json` in the data folder (0600) when jukecord needs it before the database opens
 (where it listens, the database's address, the shared cache, the certificate authorities) or when it is a secret:
 secrets never go into the database, so a backup or a copy of the database never carries them. Every other saved

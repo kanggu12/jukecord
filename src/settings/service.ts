@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ActionError } from '../app/actions.ts';
-import { readAuthorities } from '../authorities.ts';
+import { readAuthorities, trustedInstead } from '../authorities.ts';
 import type { Config, ConfigFiles, Supervisor } from '../config.ts';
 import type { Logger } from '../log.ts';
 import { ConnectionError, DATABASE_DOWN, DATABASE_RETRY_MS } from '../store/network.ts';
@@ -50,7 +50,14 @@ import {
   sourceOf,
   strays,
 } from './layers.ts';
-import { type DatabaseMove, type DatabaseTest, type MoveFailure, type MoveState, withPassword } from './move.ts';
+import {
+  type DatabaseMove,
+  type DatabaseTest,
+  databaseAnswers,
+  type MoveFailure,
+  type MoveState,
+  withPassword,
+} from './move.ts';
 import { problemsOf, readLayers, type SettingProblem, withoutNames } from './read.ts';
 import { restartRefusal } from './restart.ts';
 import { type ServerTest, type ServerUse, testServer } from './servers.ts';
@@ -575,6 +582,15 @@ export class HostSettings {
     const after = this.read(candidate);
     const brought = problemsOf(after.problems.filter((problem) => !before.has(problem)));
     if (brought.length > 0) throw new SettingsRefused(brought);
+    // What the next start connects to with the change, tried now as the page's tests try it: refused, nothing saved,
+    // when it cannot be reached (see unreachable).
+    if (after.config) {
+      const unreachable = await this.unreachable(
+        changes.map((change) => change.name),
+        after.config,
+      );
+      if (unreachable.length > 0) throw new SettingsRefused(unreachable);
+    }
     const shown = (config: Config | null, name: string): string | null =>
       config && !findDefinition(name)?.secret ? shownValue(config, name) : null;
     const was = this.read(layers).config;
@@ -607,6 +623,36 @@ export class HostSettings {
       to: shown(after.config, change.name),
       applies: findDefinition(change.name)?.applies ?? 'restart',
     }));
+  }
+
+  // What the next start would connect to with a change and could not, each in the words of the page's own test: a
+  // shared cache it cannot reach (src/settings/servers.ts), and with new authorities, the database and the cache over
+  // TLS (an authority left out that signed one of them). Saved, such a change stopped the next start (a minute of
+  // waiting for the cache, then again at every restart), and under Compose no page was left to mend it.
+  private async unreachable(names: readonly string[], next: Config): Promise<SettingProblem[]> {
+    const problems: SettingProblem[] = [];
+    const authorities = names.includes(CA_FILE);
+    // The authorities the next start trusts, when the change gives it others: Node's own and the new ones (the ones
+    // in use now go with the old file). Unchanged, what this process trusts now is what the next start trusts.
+    const trust = authorities ? trustedInstead(next.ca?.certificates ?? []) : undefined;
+    // The shared cache: a server the change names, or one over TLS that new authorities must still let in.
+    const cache = next.cacheUrl;
+    if (cache !== 'memory' && (names.includes(CACHE_URL) || (authorities && /^(rediss|valkeys):/i.test(cache)))) {
+      const test = await testServer(cache, 'cache', trust);
+      if (!test.ok)
+        problems.push({
+          names: [names.includes(CACHE_URL) ? CACHE_URL : CA_FILE],
+          message: `${CACHE_URL}: ${test.problem}`,
+        });
+    }
+    // The database over TLS, with new authorities (its address is the move's to change, which tests it).
+    const database = next.database.address;
+    if (authorities && database.kind !== 'sqlite' && database.tls !== 'disable') {
+      const problem = await databaseAnswers(database, trust);
+      if (problem !== null)
+        problems.push({ names: [CA_FILE], message: `${CA_FILE}: with these authorities, ${problem}` });
+    }
+    return problems;
   }
 
   // Puts the database's rows of a change back to what they were (settings.json could not take its part).
@@ -936,6 +982,8 @@ function checkFile(file: string): string | null {
 
 // The host's certificate authorities' setting, which the page keeps a file for.
 const CA_FILE = 'JUKECORD_CA_FILE';
+// The shared cache's address, tried before it is saved (see unreachable).
+const CACHE_URL = 'JUKECORD_CACHE_URL';
 
 // The database's address, which only a database move changes (see write), and what a change of it is told.
 const DATABASE_URL = 'JUKECORD_DATABASE_URL';
