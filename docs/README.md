@@ -332,7 +332,7 @@ index beside the sections marks the one being read; on a narrow window, keys und
   first only when asked, and one holding another program's tables is refused. **Copy**: every row, while jukecord
   plays on, with the copy's progress, which can be stopped and started again. **Switch**: jukecord stops, copies
   what changed since, saves the new address and starts again on it, the music pausing meanwhile; the old database
-  stays as it was.
+  stays as it was. Where nothing would start jukecord again, the switch is refused, as a restart is.
 - **Certificate authorities**: the file every TLS connection trusts besides the built-in ones, where it comes from, and
   each certificate in it (who it is, who signed it, until when). A PEM pasted or picked there is checked, kept as a file
   of the data folder (0600) and applied at the next restart; **Remove** puts it away. The page's tests trust what is

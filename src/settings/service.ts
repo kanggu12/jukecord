@@ -860,20 +860,28 @@ export class HostSettings {
 
   /**
    * Switches to the database a finished copy went into: jukecord stops as for a restart, copies once more after every
-   * part that writes has stopped, writes the new address to settings.json, and starts again on it (where nothing
-   * would start it again, it stays stopped and uses the new database when started). A failure of that last copy
-   * writes nothing: jukecord starts again on the database it used, and the page says why.
+   * part that writes has stopped, writes the new address to settings.json, and is started again on it by what runs it.
+   * Refused (409) where nothing would start it again (a terminal running it by hand), as a restart is: it went on
+   * before, and jukecord stopped on the new address with nobody to start it. A failure of that last copy writes
+   * nothing: jukecord starts again on the database it used, and the page says why. Asked again while it switches, the
+   * switch under way is the answer.
    */
   switchMove(): { readonly where: string; readonly restarts: boolean; readonly supervisor: Supervisor } {
     this.changeable('JUKECORD_DATABASE_URL');
     const move = this.mover();
     const restart = this.options.restart;
     if (!restart) throw new ActionError('unavailable', 'jukecord cannot restart itself here');
+    // Nothing would start jukecord again on the new database: said as a restart says it, with what to do.
+    const refusal = restartRefusal(this.options.supervisor);
+    if (refusal) throw new ActionError('conflict', refusal);
     if (this.stopping === 'restart')
       throw new ActionError('conflict', 'jukecord is restarting; switch to the database once it is back');
+    // Asked twice: the switch under way is the answer (it said there was no finished copy, which there was).
+    const under = move.current;
+    if (this.stopping === 'switch' && under?.phase === 'switching')
+      return { where: under.where, restarts: true, supervisor: this.options.supervisor };
     const { where } = move.switching();
     this.stopping = 'switch';
-    const restarts = restartRefusal(this.options.supervisor) === null;
     // The last copy may take as long as the first did, and then some: the stop waits for it.
     const copyMs = move.current?.ms ?? 0;
     const last = async () => {
@@ -881,21 +889,22 @@ export class HostSettings {
         const url = await move.finalCopy();
         await this.options.file.write([{ name: 'JUKECORD_DATABASE_URL', value: url }]);
         move.clearFailure();
-        this.options.log.info('moved to another database; jukecord starts on it now', { to: where });
+        // What runs jukecord starts it again a moment after this (the switch is refused where nothing would).
+        this.options.log.info('moved to another database; jukecord starts again on it', { to: where });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         move.recordFailure(reason);
-        this.options.log.error('the move to another database did not finish; the database in use stays', {
+        this.options.log.error('the move to another database did not finish; jukecord starts again on the one it used', {
           to: where,
           reason,
         });
       }
     };
     const withinMs = 10_000 + 3 * copyMs + 30_000;
-    // Started again (the restart's own code), or stopped for good where nothing starts it again (0: a clean stop).
-    setTimeout(() => restart(restarts ? { last, withinMs } : { code: 0, last, withinMs }), 200);
-    this.options.log.info('switching to another database', { to: where, restarts });
-    return { where, restarts, supervisor: this.options.supervisor };
+    // Started again, by the restart's own code, for what runs jukecord.
+    setTimeout(() => restart({ last, withinMs }), 200);
+    this.options.log.info('switching to another database', { to: where });
+    return { where, restarts: true, supervisor: this.options.supervisor };
   }
 
   // The move, where one can be made.

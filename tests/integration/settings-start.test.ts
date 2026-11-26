@@ -210,7 +210,7 @@ describe('jukecord with saved settings', () => {
       restarts: true,
     });
     assert.equal(await first.exited, RESTART_EXIT_CODE);
-    assert.match(first.output(), /moved to another database; jukecord starts on it now/);
+    assert.match(first.output(), /moved to another database; jukecord starts again on it/);
     // The address is saved where the start reads it before the database opens.
     const saved = JSON.parse(fs.readFileSync(path.join(dataDir, SETTINGS_FILE), 'utf8'));
     assert.equal(saved.settings.JUKECORD_DATABASE_URL.value, 'sqlite:moved.db');

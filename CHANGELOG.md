@@ -64,6 +64,10 @@ All notable changes to jukecord are documented here. The format is based on
   private authority signed. It trusts what jukecord itself reads, settings.json's included.
 - The front door said "there is no command" for `./jukecord stop-after` while jukecord was stopped: it read the
   commands' names only up to a dash.
+- The database move's switch went on where nothing would start jukecord again (run by hand), and jukecord stopped,
+  where the API's guide said 409; its log said "jukecord starts on it now" all the same, and a second switch while it
+  switched answered that there was no finished copy. It is refused (409) as a restart is, its log says what happens,
+  and a second switch is answered with the switch under way.
 
 ## [0.4.0] - 2026-11-26
 

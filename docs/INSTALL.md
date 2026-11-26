@@ -480,9 +480,10 @@ same way with its own image and variables, as `deploy/split/compose.mysql.yaml` 
 While jukecord runs, the host can move it from the panel: **Settings**, **Database**, **Move to another database**,
 or `jukecord settings move-database <address>` ([the guide](README.md#the-settings-page)). It copies every row while
 the music plays; the switch then stops jukecord, copies what changed since, saves the new address in `settings.json`
-and starts again on it, by what runs jukecord ([settings and restarts](#settings-and-restarts)). The old database
-stays as it was. A database address set in the environment stays in charge, so the move is refused then: change it
-there, with the copy below.
+and starts again on it, by what runs jukecord ([settings and restarts](#settings-and-restarts)). Where nothing would
+start it again (jukecord run by hand in a terminal), the switch is refused as a restart is: stop jukecord and copy with
+`jukecord db copy` below instead. The old database stays as it was. A database address set in the environment stays in
+charge, so the move is refused then: change it there, with the copy below.
 
 `jukecord db copy <from> [<to>]` copies every row of one database into another, of the same kind or not. It reads the
 source as one moment's view and never writes to it (a SQLite file is opened read-only), so jukecord may keep running

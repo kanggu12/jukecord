@@ -432,6 +432,39 @@ describe('a restart and a move’s switch', () => {
     assert.equal(supervisorOf(null, { KUBERNETES_SERVICE_HOST: '10.43.0.1' }), 'kubernetes');
   });
 
+  it('refuses a switch where nothing would start jukecord again, as the guide says, and keeps the move', async () => {
+    const restarts: (RestartOptions | undefined)[] = [];
+    const { settings } = await setup({
+      supervisor: 'none',
+      restart: (options) => restarts.push(options),
+      move: await copiedMove(),
+    });
+    const refused = await refusal(Promise.resolve().then(() => settings.switchMove()));
+    assert.equal(refused.code, 'conflict');
+    assert.match(refused.message, /^nothing would start jukecord again here/);
+    // Nothing stops, and the copy is still there to switch to once something would start jukecord again.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.deepEqual(restarts, []);
+    assert.equal(settings.moveState().state?.phase, 'copied');
+  });
+
+  it('answers a second switch with the switch under way, not that there is no copy', async () => {
+    const restarts: (RestartOptions | undefined)[] = [];
+    const { settings } = await setup({
+      supervisor: 'docker',
+      restart: (options) => restarts.push(options),
+      move: await copiedMove(),
+    });
+    const first = settings.switchMove();
+    assert.deepEqual(settings.switchMove(), first);
+    assert.equal(first.restarts, true);
+    // One stop, the switch's, with its last copy.
+    await eventually(() => restarts.length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(restarts.length, 1);
+    assert.equal(typeof restarts[0]?.last, 'function');
+  });
+
   it('refuses a switch while a restart is on its way, and a restart while a switch is', async () => {
     // A restart first: the switch after it would be dropped by the stop under way, so it is refused, the move kept.
     const restarts: (RestartOptions | undefined)[] = [];
