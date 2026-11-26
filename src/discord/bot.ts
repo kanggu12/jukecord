@@ -44,8 +44,15 @@ import type { Logger } from '../log.ts';
 import type { PublicFetch } from '../media/fetch.ts';
 import type { Ffmpeg } from '../media/ffmpeg.ts';
 import type { GATEWAY_STATES } from '../metrics/service.ts';
+import { ConnectionError, DATABASE_DOWN } from '../store/network.ts';
 import type { Outage } from '../store/outage.ts';
-import type { DiscordRepository, SettingsRepository, UserRepository, VoiceChannelRepository } from '../store/store.ts';
+import {
+  type DiscordRepository,
+  type SettingsRepository,
+  StoreError,
+  type UserRepository,
+  type VoiceChannelRepository,
+} from '../store/store.ts';
 import { parseTimestamp } from '../util/time.ts';
 import {
   addedCard,
@@ -482,9 +489,8 @@ export class Bot implements Directory, AlertSink {
 
   private async onCommand(interaction: ChatInputCommandInteraction): Promise<void> {
     const lang = langOf(interaction.locale);
-    const context = await this.context(interaction);
-    if (!context) return;
-    await this.remember(interaction);
+    // Commands are a server's: elsewhere there is nothing to answer.
+    if (!interaction.inGuild()) return;
     const actions = this.options.actions;
     const options = interaction.options;
     try {
@@ -503,6 +509,12 @@ export class Bot implements Directory, AlertSink {
         (interaction.commandName === 'alerts' && sub === 'show') ||
         (interaction.commandName === 'likes' && sub !== 'add');
       await interaction.deferReply(lookup ? { flags: MessageFlags.Ephemeral } : {});
+      // Who asks, and whether they may change the music, read from the database after the answer is deferred (a
+      // database slow to answer would have Discord give up on the command first) and inside the try: a database that
+      // does not answer is said to the person, where it left them with "the application did not respond".
+      const context = await this.context(interaction);
+      if (!context) return;
+      await this.remember(interaction);
       switch (interaction.commandName) {
         case 'add': {
           const at = options.getString('where') === 'next' ? 'next' : 'end';
@@ -971,16 +983,20 @@ export class Bot implements Directory, AlertSink {
 
   // The pause, resume and skip buttons on a "now playing" card.
   private async onButton(interaction: ButtonInteraction): Promise<void> {
-    const context = await this.context(interaction);
-    if (!context || !interaction.customId.startsWith('jukecord:')) return;
-    await this.remember(interaction);
+    if (!interaction.inGuild() || !interaction.customId.startsWith('jukecord:')) return;
     const actions = this.options.actions;
     // "jukecord:pause:ko": the action, and the language the card was made in (older cards have none: the presser's);
     // Skip also carries the track the card showed ("jukecord:skip:ko:42"; older cards none).
     const [, action, made, shown] = interaction.customId.split(':');
     const track = shown && /^\d+$/.test(shown) ? Number(shown) : undefined;
     const cardLang: Lang = made === 'ko' || made === 'en' ? made : langOf(interaction.locale);
+    // Who presses, kept for the card drawn again after a refusal (below), and read inside the try: a database that
+    // does not answer is said to them (see onCommand), where it left them with "the application did not respond".
+    let context: ActionContext | null = null;
     try {
+      context = await this.context(interaction);
+      if (!context) return;
+      await this.remember(interaction);
       // Skip may be a vote the track does not go by: its answer says how the vote stands then.
       const answer =
         action === 'pause'
@@ -1005,7 +1021,7 @@ export class Bot implements Directory, AlertSink {
       // A card out of date (paused since, another track, nothing playing now): its key did nothing because the player
       // is that way already. The card is drawn again from what plays now; a refusal left it wrong, and told the person
       // "nothing is playing" about a paused track.
-      if (error instanceof ActionError && error.code === 'conflict') {
+      if (context && error instanceof ActionError && error.code === 'conflict') {
         await this.updateCard(interaction, actions.nowPlaying(context), cardLang).catch((failure: unknown) =>
           this.options.log.debug('could not draw a card again', { error: failure }),
         );
@@ -1052,8 +1068,21 @@ export class Bot implements Directory, AlertSink {
   // newer question stops the older search, which would only hold a lookup slot the newer one needs.
   private readonly suggesting = new Map<string, AbortController>();
 
-  // Suggestions as people type: what a search finds for /play's and /add's input, playlist names for the playlists.
+  // Suggestions as people type (see suggest). Ones that cannot be made (the database not answering among the reasons)
+  // are none, as for words that find nothing: Discord shows no failure of a suggestion, and an error left unhandled
+  // was only "a promise was rejected" in the log. A bug is said there in full.
   private async onAutocomplete(interaction: AutocompleteInteraction): Promise<void> {
+    try {
+      await this.suggest(interaction);
+    } catch (error) {
+      if (!(error instanceof ConnectionError) && !(error instanceof ActionError))
+        this.options.log.warn('could not make suggestions', { error });
+      await interaction.respond([]).catch(() => {});
+    }
+  }
+
+  // Suggestions as people type: what a search finds for /play's and /add's input, playlist names for the playlists.
+  private async suggest(interaction: AutocompleteInteraction): Promise<void> {
     if (!interaction.inGuild()) return;
     const focused = interaction.options.getFocused(true);
     if (focused.name === 'input') {
@@ -1092,15 +1121,23 @@ export class Bot implements Directory, AlertSink {
   // A failed command: the reason goes to the person who asked only (an ephemeral follow-up keeps the channel clean).
   private async fail(interaction: ChatInputCommandInteraction | ButtonInteraction, error: unknown): Promise<void> {
     const lang = langOf(interaction.locale);
-    // A refusal from the actions, in the person's language; anything else is jukecord's own fault, logged in full
-    // and shown as one plain line.
+    // The API's rule (src/web/server.ts): a refusal from the actions, and a request the data does not allow (a
+    // StoreError), say what is wrong; the database not answering says so, and to try again in a moment (both were
+    // "Something went wrong"); anything else is jukecord's own fault, logged in full and shown as one plain line.
+    const said =
+      error instanceof ActionError || error instanceof StoreError
+        ? error.message
+        : error instanceof ConnectionError
+          ? DATABASE_DOWN
+          : null;
     const message =
-      error instanceof ActionError
-        ? sayError(error.message, lang)
+      said !== null
+        ? sayError(said, lang)
         : lang === 'ko'
           ? '문제가 생김: 자세한 내용은 jukecord 로그에 있음'
           : 'Something went wrong: the reason is in the log';
-    if (!(error instanceof ActionError))
+    // The database's trouble is said by the pool and /readyz already, as the API leaves it out of its log.
+    if (said === null)
       this.options.log.warn('a command failed', {
         command: interaction.isButton() ? interaction.customId : interaction.commandName,
         error,

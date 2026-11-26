@@ -34,6 +34,10 @@ All notable changes to jukecord are documented here. The format is based on
   SQLite file), every service of a split at once, and a copy into a database one holds is refused with exit 1, naming
   it. A jukecord that starts during a copy waits for it to end. The front door's restore stops jukecord first, as
   before.
+- The bot answered a database that did not answer with "Something went wrong", and when even who asked could not be
+  read, Discord said the application did not respond. It now says what the API says: the database does not answer,
+  try again in a moment; a request the data does not allow says what is wrong. Suggestions that cannot be made are
+  none, without an error in the log.
 
 ## [0.4.0] - 2026-11-26
 
