@@ -88,8 +88,13 @@ let nodeOwn: string[] | null = null;
 export function trustAuthorities(authorities: Authorities): number {
   // Node's own list, kept before it is changed: what a change of the host's authorities is tried with.
   nodeOwn ??= tls.getCACertificates('default');
-  tls.setDefaultCACertificates([...tls.getCACertificates('default'), ...authorities.certificates]);
-  return authorities.certificates.length;
+  const current = tls.getCACertificates('default');
+  // Each certificate once, however often it is asked for (the command trusts the environment's file first, and
+  // `jukecord db` then what the settings name, which may be the same file).
+  const known = new Set(current.map((pem) => pem.trim()));
+  const added = authorities.certificates.filter((pem) => !known.has(pem.trim()));
+  if (added.length > 0) tls.setDefaultCACertificates([...current, ...added]);
+  return added.length;
 }
 
 /**

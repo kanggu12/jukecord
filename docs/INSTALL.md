@@ -717,7 +717,8 @@ password.
 A database, a Redis or Valkey, an identity provider or a directory whose certificate a private authority signed (a
 company's, a cluster's, your own) is reached once jukecord trusts that authority. `JUKECORD_CA_FILE` names a PEM file
 with the certificates of one or more authorities, and every TLS connection jukecord makes then trusts them besides the
-ones Node.js ships with. The file is read when jukecord starts, so a change applies at the next start.
+ones Node.js ships with. The file is read when jukecord starts, so a change applies at the next start. `jukecord db`
+trusts the same file, wherever it was set (the environment, or the page's `settings.json`).
 
 - **The panel**, in one process: **Settings**, **Certificate authorities**, takes a PEM pasted or from a file and
   shows each certificate in it: whom it names, who signed it, until when. A private key is refused. jukecord keeps it

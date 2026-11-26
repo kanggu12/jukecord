@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { trustAuthorities } from '../authorities.ts';
 import { ConfigError } from '../config.ts';
 import { readSettingsFile, SettingsFileError } from '../settings/file.ts';
 import { ONE_PROCESS } from '../settings/layers.ts';
@@ -90,6 +91,11 @@ export async function runDatabaseCommand(
     const first = firstSettings(env, process.cwd(), saved, ONE_PROCESS);
     if (!first.config) throw new ConfigError(first.problems);
     const config = first.config;
+    // The host's certificate authorities as jukecord itself reads them: the environment's, or those saved from the
+    // settings page into settings.json, which the command's entry does not read. Trusted before anything connects, so
+    // a database on a certificate of the host's own authority is reached as jukecord reaches it (status, copy and the
+    // front door's restore failed there on TLS).
+    if (config.ca) trustAuthorities(config.ca);
     const address = (text: string): DatabaseAddress => {
       if (text === 'configured') return config.database.address;
       try {

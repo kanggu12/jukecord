@@ -59,6 +59,9 @@ All notable changes to jukecord are documented here. The format is based on
   script holding the old id removed or moved another track. Ids are never given twice now, as on PostgreSQL and MySQL
   (migration 11 makes SQLite's queue table again, its rows and ids kept; an id given before the update and gone since
   may still come once more).
+- `jukecord db` trusted only a `JUKECORD_CA_FILE` of the environment, not certificate authorities saved from the
+  settings page, so `db status`, `db copy` and the front door's restore failed on a database whose certificate a
+  private authority signed. It trusts what jukecord itself reads, settings.json's included.
 
 ## [0.4.0] - 2026-11-26
 

@@ -11,13 +11,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
+import tls from 'node:tls';
 import { run } from '../../src/cli/main.ts';
 import { createLogger } from '../../src/log.ts';
+import { SETTINGS_FILE } from '../../src/settings/file.ts';
 import { holdDatabase } from '../../src/store/hold.ts';
 import { MIGRATIONS } from '../../src/store/schema.ts';
 import { Store } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
 import { everyRow, fill } from '../support/fill.ts';
+import { haveOpenssl, testAuthority } from '../support/tls.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-db-cli-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -228,6 +231,34 @@ describe('jukecord db', () => {
       }
     } finally {
       process.umask(was);
+    }
+  });
+
+  it('trusts the certificate authorities saved from the settings page, as jukecord does', {
+    skip: !haveOpenssl() && 'openssl is not installed',
+  }, async () => {
+    // Saved from the page: settings.json names the file, and the environment says nothing of it.
+    const authority = testAuthority('jukecord-test-saved');
+    try {
+      const data = path.join(dir, 'saved-ca');
+      fs.mkdirSync(data, { recursive: true });
+      fs.writeFileSync(
+        path.join(data, SETTINGS_FILE),
+        JSON.stringify({
+          version: 1,
+          settings: { JUKECORD_CA_FILE: { value: authority.caFile, revision: 1, updatedAt: 1 } },
+        }),
+        { mode: 0o600 },
+      );
+      const file = await filled('saved-ca.db');
+      const trusted = () => tls.getCACertificates('default').some((pem) => pem.trim() === authority.ca.trim());
+      assert.equal(trusted(), false);
+      const said = await db(['status', `sqlite:${file}`], { JUKECORD_DATA_DIR: data });
+      assert.equal(said.code, 0, said.err);
+      // Trusted for what the command connects to, a database on a certificate that authority signed among them.
+      assert.equal(trusted(), true);
+    } finally {
+      authority.remove();
     }
   });
 
