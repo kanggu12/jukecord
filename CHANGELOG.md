@@ -62,6 +62,8 @@ All notable changes to jukecord are documented here. The format is based on
 - `jukecord db` trusted only a `JUKECORD_CA_FILE` of the environment, not certificate authorities saved from the
   settings page, so `db status`, `db copy` and the front door's restore failed on a database whose certificate a
   private authority signed. It trusts what jukecord itself reads, settings.json's included.
+- The front door said "there is no command" for `./jukecord stop-after` while jukecord was stopped: it read the
+  commands' names only up to a dash.
 
 ## [0.4.0] - 2026-11-26
 

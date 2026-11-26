@@ -592,10 +592,10 @@ mv jukecord.db.restoring jukecord.db'
   *)
     # Running, the jukecord command inside judges every word itself (the image can be newer than this checkout, and
     # know commands the checkout does not). Not running, a word that is not one of its commands in the checkout beside
-    # this file is a typing mistake, said as one rather than as "not running". Options (--json ...) and a checkout
-    # without the source go to the command as they are.
+    # this file is a typing mistake, said as one rather than as "not running" (a name's first word, dashes and all:
+    # stop-after). Options (--json ...) and a checkout without the source go to the command as they are.
     if ! running && [ -f "$here/src/cli/commands.ts" ] && [ "${1#-}" = "$1" ] &&
-      ! sed -n "s/.*name: '\([a-z]*\).*/\1/p" "$here/src/cli/commands.ts" | grep -qx -- "$1"; then
+      ! sed -n "s/.*name: '\([a-z-]*\).*/\1/p" "$here/src/cli/commands.ts" | grep -qx -- "$1"; then
       say "there is no command \"$1\" (./jukecord help)"
       exit 2
     fi
