@@ -117,6 +117,10 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   // What a member's level (their groups at the host's identity provider or directory) does not let them do.
   ['your groups let you look and listen, not change the music', '그룹 권한으로는 보고 듣기만 할 수 있음'],
   [
+    "your groups let you look and listen, not change the music or the server's settings",
+    '그룹 권한으로는 보고 듣기만 할 수 있고 음악이나 서버 설정은 바꿀 수 없음',
+  ],
+  [
     "your groups let you change the music, not the server's settings or tokens",
     '그룹 권한으로는 음악만 바꿀 수 있고 서버 설정이나 토큰은 바꿀 수 없음',
   ],

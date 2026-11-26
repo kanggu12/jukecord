@@ -363,8 +363,12 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
   'settings-test-database': async ({ caller, body, deps }) => ({
     ...(await hostSettings(deps, caller).testDatabase(body.url, body.ca, body.password)),
   }),
-  'auth-test-discord': async ({ caller, body, deps }) => {
-    const found = await hostSettings(deps, caller).testDiscordLogin(body.settings ?? {});
+  // Whoever may test the identity provider's and the directory's logins may test Discord's (the operation's access:
+  // the host, or a member at the admin level), as the guides treat the three; the settings themselves stay the host's
+  // alone to see and change. The saved secret goes to Discord's own address only (src/settings/discord.ts).
+  'auth-test-discord': async ({ body, deps }) => {
+    if (!deps.settings) throw new ActionError('unavailable', 'the login settings cannot be tested here');
+    const found = await deps.settings.testDiscordLogin(body.settings ?? {});
     return { ok: found.ok, checks: found.checks.map((check) => ({ ...check })) };
   },
   'settings-test-cache': async ({ caller, body, deps }) => ({

@@ -276,11 +276,14 @@ function forbiddenFor(access: Permission, caller: Caller): string {
       ? "a friend cannot change the server's settings or tokens"
       : 'a friend who may only look and listen cannot change the music';
   }
-  // A member's level is their groups' word: said so, with who can change it.
+  // A member's level is their groups' word: said so, with what that level lets them do (a member who may only look
+  // and listen was told their groups let them change the music, which they cannot).
   if (caller.principal.kind === 'member') {
-    return access === 'admin'
-      ? "your groups let you change the music, not the server's settings or tokens"
-      : 'your groups let you look and listen, not change the music';
+    if (caller.scope === 'read')
+      return access === 'admin'
+        ? "your groups let you look and listen, not change the music or the server's settings"
+        : 'your groups let you look and listen, not change the music';
+    return "your groups let you change the music, not the server's settings or tokens";
   }
   return `this needs ${access === 'admin' ? 'an' : 'a'} ${access} token`;
 }

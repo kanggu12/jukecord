@@ -162,7 +162,21 @@ describe('member sessions', () => {
 
   before(async () => {
     // Every way in set up: a member's login, and a linked one, come in only through ways that are.
-    server = await testServer({ found: { one: [exampleTrack('m1')] }, logins: true });
+    server = await testServer({
+      found: { one: [exampleTrack('m1')] },
+      logins: true,
+      // The settings, and a Discord that is a fake (nothing reaches Discord): for the Discord login's test.
+      hostSettings: {
+        discord: {
+          api: 'http://discord.test/api/v10',
+          fetch: (async () =>
+            new Response(JSON.stringify({ error: 'invalid_grant' }), {
+              status: 400,
+              headers: { 'content-type': 'application/json' },
+            })) as typeof fetch,
+        },
+      },
+    });
     // A member is known by what their provider said at their last login.
     await server.store.users.upsert({ id: CAROL, name: 'Carol', avatar: null });
   });
@@ -261,12 +275,44 @@ describe('member sessions', () => {
       role.json().error.message,
       "your groups let you change the music, not the server's settings or tokens",
     );
+    // A member who may only look and listen, refused a server's setting: told what their level lets them do (they were
+    // told their groups let them change the music).
+    const readerRole = await inject({
+      method: 'PUT',
+      url: api(`/guilds/${GUILD}/settings/dj-role`),
+      headers: { cookie: reader.cookie, [CSRF_HEADER]: reader.csrf },
+      payload: { roleId: null },
+    });
+    assert.equal(readerRole.statusCode, 403);
+    assert.equal(
+      readerRole.json().error.message,
+      "your groups let you look and listen, not change the music or the server's settings",
+    );
     // What only the host may do: an admin member may, a control member may not.
     const logs = (who: { cookie: string }) =>
       inject({ method: 'GET', url: api('/logs'), headers: { cookie: who.cookie } });
     assert.equal((await logs(controller)).statusCode, 403);
     const admin = await memberLogin('admin');
     assert.equal((await logs(admin)).statusCode, 200);
+  });
+
+  it('lets an admin member test the Discord login, as it may test the provider’s and the directory’s', async () => {
+    const test = (who: { cookie: string; csrf: string }) =>
+      inject({
+        method: 'POST',
+        url: api('/auth/test-discord'),
+        headers: { cookie: who.cookie, [CSRF_HEADER]: who.csrf },
+        payload: {},
+      });
+    const admin = await memberLogin('admin');
+    const tested = await test(admin);
+    assert.equal(tested.statusCode, 200, tested.body);
+    assert.ok(Array.isArray(tested.json().checks));
+    // The settings themselves stay the host's.
+    const settings = await inject({ method: 'GET', url: api('/settings'), headers: { cookie: admin.cookie } });
+    assert.equal(settings.statusCode, 403);
+    // A member below the admin level may not test it.
+    assert.equal((await test(await memberLogin('control'))).statusCode, 403);
   });
 
   it("makes login links for the host only: an admin member's would outlive the member", async () => {

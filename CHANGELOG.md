@@ -70,6 +70,9 @@ All notable changes to jukecord are documented here. The format is based on
   and a second switch is answered with the switch under way.
 - `jukecord db status` and `db copy` exited 3, "not answering", for a database that refused them (a wrong password, a
   certificate file not there), so a script retried for ever. A refusal exits 1, a database that does not answer 3.
+- A member who may only look and listen, refused a server's setting, was told their groups let them change the music.
+  They are told what their level lets them do. A member at the admin level may test the Discord login, as they may
+  test the identity provider's and the directory's (403 before).
 
 ## [0.4.0] - 2026-11-26
 
