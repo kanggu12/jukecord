@@ -44,7 +44,7 @@ import type {
   RepeatMode,
   Store,
 } from '../store/store.ts';
-import { LIKES_MAX, StoreError } from '../store/store.ts';
+import { LIKES_MAX, NotInQueue, StoreError } from '../store/store.ts';
 import { VERSION } from '../version.ts';
 import type { Autoplay } from './autoplay.ts';
 import {
@@ -137,6 +137,9 @@ const LIST_RETRY_MS = 10_000;
 
 /** Why an action could not be done; the ways in turn the code into an HTTP status, an ephemeral reply or an exit code. */
 export type ActionErrorCode = 'invalid' | 'not-found' | 'forbidden' | 'conflict' | 'unavailable';
+
+// What a request about a queue item that is no longer there is told (a remove, a move, a jump alike).
+const NOT_IN_QUEUE = 'that track is no longer in the queue';
 
 export class ActionError extends Error {
   override name = 'ActionError';
@@ -788,8 +791,7 @@ export class Actions {
   async remove(context: ActionContext, itemId: number): Promise<void> {
     this.control(context);
     await this.change(context.guildId, async () => {
-      if (!(await this.options.queue.remove(context.guildId, itemId)))
-        throw new ActionError('not-found', 'that track is no longer in the queue');
+      if (!(await this.options.queue.remove(context.guildId, itemId))) throw new ActionError('not-found', NOT_IN_QUEUE);
     });
   }
 
@@ -1463,8 +1465,11 @@ export class Actions {
     });
   }
 
-  // Store errors are mistakes in the request (an unknown item, a name taken); they become "invalid" or "conflict".
+  // Store errors are mistakes in the request (an unknown item, a name taken); they become "invalid" or "conflict". An
+  // item no longer in the queue is not found (404), in the words a remove of one uses: a move and a jump answered 400
+  // for it where a remove answered 404, and the API's guide says 404.
   private fromStore(error: unknown): unknown {
+    if (error instanceof NotInQueue) return new ActionError('not-found', NOT_IN_QUEUE);
     if (!(error instanceof StoreError)) return error;
     return new ActionError(/exists/.test(error.message) ? 'conflict' : 'invalid', error.message);
   }

@@ -47,6 +47,9 @@ All notable changes to jukecord are documented here. The format is based on
   (the API's `service` and `edge`); doctor marks each check as the core's or the edge's, adds the edge's own data folder
   and database connection, and shows the edge's settings beside the core's. A change through an edge of a setting its
   own environment sets is refused (409), where it was saved and changed nothing there.
+- A queue item that is not in the queue (played or removed meanwhile) answered 400 "item N is not in the queue" to a
+  move and to a jump, and 404 to a remove. All three answer 404, "that track is no longer in the queue", as the API's
+  guide says.
 
 ## [0.4.0] - 2026-11-26
 

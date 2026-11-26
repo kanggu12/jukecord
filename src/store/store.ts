@@ -856,7 +856,7 @@ export class QueueRepository {
     await this.store.transaction(async () => {
       const { ids, at } = await this.order(guildId);
       const from = ids.indexOf(itemId);
-      if (from === -1) throw new StoreError(`item ${itemId} is not in the queue`);
+      if (from === -1) throw new NotInQueue(itemId);
       if (index < 0 || index >= ids.length)
         throw new StoreError(`position ${index} is outside the queue (0-${ids.length - 1})`);
       // Take it out and put it back at the target place.
@@ -2588,6 +2588,16 @@ export interface SettingWrite {
 }
 
 /** Settings changed by someone else since the page that asks read them: nothing was written. */
+/**
+ * A queue item that is not in the queue (played, removed or moved away meanwhile, or never there): a request about it
+ * is told it is not found (404), the same whether it was a remove, a move or a jump.
+ */
+export class NotInQueue extends StoreError {
+  constructor(itemId: number) {
+    super(`item ${itemId} is not in the queue`);
+  }
+}
+
 export class RevisionConflict extends Error {
   override name = 'RevisionConflict';
   /** The settings whose revision moved on. */
