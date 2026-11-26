@@ -41,8 +41,12 @@ const NAME_MAX = 256;
 const PASSWORD_MAX = 1024;
 // The longest display name kept, as for a member who logs in through OIDC.
 const DISPLAY_MAX = 64;
-// The most groups read for one person: enough for any real directory, a bound on a group search gone wrong.
-const GROUPS_MAX = 1000;
+// The most groups read for one person: far more than a real directory gives anyone, a bound on a group search gone
+// wrong (a filter that finds every group). Read a page at a time (GROUPS_PAGE), as a directory hands a long answer out:
+// Active Directory gives at most a thousand entries to a search that does not page, and a person in more groups was
+// refused as in none (the search failed past its limit, and no group at all was taken).
+export const GROUPS_MAX = 10_000;
+const GROUPS_PAGE = 500;
 
 /** Who the directory says logged in, and their groups (by DN). */
 export interface LdapIdentity {
@@ -61,9 +65,10 @@ export class LdapError extends Error {
    * invalid: an empty name or password (nothing was sent); wrong: no such person, or not their password; expired:
    * their password must be changed first (Active Directory says so); disabled: the account is turned off, expired or
    * locked; ambiguous: the filter found more than one person; unavailable: the directory did not answer, or refused
-   * jukecord's own account; blocked: the account found failed too often lately (no password was sent).
+   * jukecord's own account; blocked: the account found failed too often lately (no password was sent); groups: the
+   * group search found more groups for the person than jukecord reads (GROUPS_MAX), said with what to change.
    */
-  readonly code: 'invalid' | 'wrong' | 'expired' | 'disabled' | 'ambiguous' | 'unavailable' | 'blocked';
+  readonly code: 'invalid' | 'wrong' | 'expired' | 'disabled' | 'ambiguous' | 'unavailable' | 'blocked' | 'groups';
 
   constructor(code: LdapError['code'], message: string) {
     super(message);
@@ -83,6 +88,8 @@ export interface DirectoryClient {
       attributes: string[];
       sizeLimit: number;
       explicitBufferAttributes?: string[];
+      /** Asked a page at a time (the paged results control), every page read before the answer. */
+      paged?: { pageSize: number };
     },
   ): Promise<{ searchEntries: Record<string, unknown>[] }>;
   unbind(): Promise<void>;
@@ -379,11 +386,17 @@ export class LdapLogin {
         // Only the DNs: a group's members are not read.
         attributes: ['1.1'],
         sizeLimit: GROUPS_MAX,
+        // A page at a time, every page read: a directory's own limit for one answer is no limit on a person's groups.
+        paged: { pageSize: GROUPS_PAGE },
       });
       return searchEntries.flatMap((group) => (typeof group.dn === 'string' ? [group.dn] : []));
     } catch (error) {
-      // More groups than that: the first ones are what a directory gives, and a level is decided on them.
-      if (error instanceof SizeLimitExceededError) return [];
+      // More than jukecord reads: refused with why, not as an account in none of the groups jukecord lets in.
+      if (error instanceof SizeLimitExceededError)
+        throw new LdapError(
+          'groups',
+          `the group search finds more than ${GROUPS_MAX} groups for this account; narrow it with JUKECORD_LDAP_GROUP_FILTER or JUKECORD_LDAP_GROUP_BASE_DN`,
+        );
       throw new LdapError('unavailable', `the directory did not answer the group search: ${said(error)}`);
     }
   }

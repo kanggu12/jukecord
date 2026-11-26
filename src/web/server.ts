@@ -1141,6 +1141,12 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
           auth.counted('ldap', 'denied');
           return refused(409, 'ambiguous', 'the directory has more than one account by that name');
         }
+        // More groups than jukecord reads for one account: refused as no group would be, with why (the log says it
+        // too), where the account was refused as in none at all.
+        if (code === 'groups') {
+          auth.counted('ldap', 'denied');
+          return refused(403, 'no-group', reasonOf(failure));
+        }
         // A refused name or password stays counted against the address and the name; the try after the twentieth is
         // refused before the directory is asked. One answer for a wrong password, an expired one and an account
         // turned off: Active Directory says "expired" or "turned off" only for the right password, so telling them

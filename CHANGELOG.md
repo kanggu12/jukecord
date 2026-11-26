@@ -73,6 +73,9 @@ All notable changes to jukecord are documented here. The format is based on
 - A member who may only look and listen, refused a server's setting, was told their groups let them change the music.
   They are told what their level lets them do. A member at the admin level may test the Discord login, as they may
   test the identity provider's and the directory's (403 before).
+- A directory account in more than a thousand groups (Active Directory's limit for an answer that is not paged) was
+  refused as in none: the group search failed past its limit and no group was taken. Groups are read a page at a time,
+  up to 10,000; past that the login is refused with why and what to narrow.
 
 ## [0.4.0] - 2026-11-26
 
