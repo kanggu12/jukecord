@@ -10,7 +10,8 @@
  * the data folder's jukecord.db), which is also what status looks at and what copy writes into when none is given.
  *
  * Exit codes, as the other commands': 0 done, 1 refused (a target that holds data or that a running jukecord uses, a
- * schema of another jukecord, the same database twice), 2 a typing mistake, 3 the database did not answer.
+ * schema of another jukecord, the same database twice, a password or a certificate the database refused), 2 a typing
+ * mistake, 3 the database did not answer.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -129,9 +130,11 @@ export async function runDatabaseCommand(
       failed('usage', error.message);
       return 2;
     }
+    // A database that did not answer (3: a script may try again later), or one that refused (1: a wrong password, no
+    // such database, a TLS refusal, which trying again does not mend; it was 3 too, and a script retried forever).
     if (error instanceof ConnectionError) {
-      failed('unreachable', error.message);
-      return 3;
+      failed(error.transient ? 'unreachable' : 'refused', error.message);
+      return error.transient ? 3 : 1;
     }
     if (error instanceof StoreError) {
       failed('refused', error.message);
@@ -260,7 +263,7 @@ async function takeTarget(to: DatabaseAddress) {
     } catch (error) {
       if (!(error instanceof ConnectionError)) throw about(`the target, ${describeAddress(to)}`, error);
       if (!error.transient || Date.now() - started + 1000 > WAIT_MS)
-        throw new ConnectionError(`${describeAddress(to)}: ${error.message}`, false, { cause: error });
+        throw new ConnectionError(`${describeAddress(to)}: ${error.message}`, error.transient, { cause: error });
       await pause(1000);
     }
   }

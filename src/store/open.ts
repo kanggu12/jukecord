@@ -60,11 +60,14 @@ export async function openExecutor(address: DatabaseAddress, options: OpenOption
     } catch (error) {
       if (!(error instanceof ConnectionError)) throw error;
       const pauseMs = delay(attempt);
-      // Waiting may not help, or has gone on long enough: the reason, with the database it is about.
+      // Waiting may not help, or has gone on long enough: the reason, with the database it is about, and still of its
+      // kind (a server that did not answer stays one, so `jukecord db` tells it from a refusal: 3, not 1).
       if (!error.transient || Date.now() - started + pauseMs > waitMs) {
         const waited =
           Date.now() - started >= 1000 ? ` (tried for ${Math.round((Date.now() - started) / 1000)} s)` : '';
-        throw new ConnectionError(`${describeAddress(address)}: ${error.message}${waited}`, false, { cause: error });
+        throw new ConnectionError(`${describeAddress(address)}: ${error.message}${waited}`, error.transient, {
+          cause: error,
+        });
       }
       options.log?.warn('the database does not answer yet; trying again', {
         database: describeAddress(address),

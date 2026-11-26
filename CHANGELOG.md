@@ -68,6 +68,8 @@ All notable changes to jukecord are documented here. The format is based on
   where the API's guide said 409; its log said "jukecord starts on it now" all the same, and a second switch while it
   switched answered that there was no finished copy. It is refused (409) as a restart is, its log says what happens,
   and a second switch is answered with the switch under way.
+- `jukecord db status` and `db copy` exited 3, "not answering", for a database that refused them (a wrong password, a
+  certificate file not there), so a script retried for ever. A refusal exits 1, a database that does not answer 3.
 
 ## [0.4.0] - 2026-11-26
 

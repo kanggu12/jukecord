@@ -281,13 +281,17 @@ describe('jukecord db', () => {
     assert.match(said[4]?.err ?? '', /"postgres:\/\/music:…@db" names no database/);
     assert.match(said[6]?.err ?? '', /"postgres:\/\/music:…@db\/j"/);
     for (const answer of said.slice(6)) assert.doesNotMatch(answer.err, /hunt|er2|hu\?nt/);
-    // A certificate file that is not there: a database not reachable, said at once (waiting would not mend it).
+    // A certificate file that is not there: said at once (waiting would not mend it), as a refusal (1), not as a
+    // database that does not answer (3), which a script would try again for ever.
     const unreachable = await db([
       'status',
       'mysql://music:hunter2@127.0.0.1:1/j?ssl-mode=VERIFY_CA&ssl-ca=/nowhere.pem',
     ]);
-    assert.deepEqual([unreachable.code, /sslrootcert\) file \/nowhere\.pem/.test(unreachable.err)], [3, true]);
-    for (const answer of [...said, unreachable]) assert.doesNotMatch(`${answer.out}${answer.err}`, /hunter2/);
+    assert.deepEqual([unreachable.code, /sslrootcert\) file \/nowhere\.pem/.test(unreachable.err)], [1, true]);
+    // A server that does not answer, waited for a while: 3.
+    const silent = await db(['status', 'postgres://music:hunter2@127.0.0.1:1/j?connect_timeout=1']);
+    assert.equal(silent.code, 3, silent.err);
+    for (const answer of [...said, unreachable, silent]) assert.doesNotMatch(`${answer.out}${answer.err}`, /hunter2/);
     // Under --json a failure is JSON too, with its code.
     assert.deepEqual(JSON.parse((await db(['frob', '--json'])).err), {
       error: { code: 'usage', message: 'there is no db command "frob" (db status, db copy)' },
@@ -340,6 +344,22 @@ eachDatabase('jukecord db on a database', (database) => {
     // Stopped: the restore goes in.
     const restored = await db(['copy', `sqlite:${backup}`, url, '--replace']);
     assert.equal(restored.code, 0, restored.err);
+  });
+
+  it('says a password the database refuses as a refusal (1), not as a database that does not answer (3)', {
+    skip: database.kind === 'sqlite' && 'a file has no password',
+  }, async () => {
+    const wrong = new URL(await database.url());
+    wrong.password = 'not-the-password';
+    for (const words of [
+      ['status', wrong.href],
+      ['copy', `sqlite:${await filled(`refused-${database.name.replace(/[^a-z0-9]+/gi, '-')}.db`)}`, wrong.href],
+    ]) {
+      const said = await db(words);
+      assert.equal(said.code, 1, said.err);
+      assert.match(said.err, /password was refused/);
+      assert.doesNotMatch(said.err, /not-the-password/);
+    }
   });
 
   it('never copies into the source under another host name', {

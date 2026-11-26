@@ -534,8 +534,9 @@ Round trip: 0.85 ms
 Rows: 12571 (1000 tracks, 10000 plays, 1000 queued, 3 playlists)
 ```
 
-Both end with the command's [exit codes](README.md#the-jukecord-command): 1 for a refusal (a target that holds data, a
-schema of another jukecord, the same database twice), 2 for a typing mistake, 3 when the database does not answer.
+Both end with the command's [exit codes](README.md#the-jukecord-command): 1 for a refusal (a target that holds data or
+that a running jukecord uses, a schema of another jukecord, the same database twice, a password or a certificate the
+database refuses), 2 for a typing mistake, 3 when the database does not answer (worth trying again later).
 `--json` prints what they report as JSON.
 
 ## Logging in through your own accounts
