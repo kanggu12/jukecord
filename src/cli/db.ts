@@ -9,8 +9,8 @@
  * mysql://...), or as the word `configured`: the database jukecord uses here (JUKECORD_DATABASE_URL, its _FILE, or
  * the data folder's jukecord.db), which is also what status looks at and what copy writes into when none is given.
  *
- * Exit codes, as the other commands': 0 done, 1 refused (a target that holds data, a schema of another jukecord, the
- * same database twice), 2 a typing mistake, 3 the database did not answer.
+ * Exit codes, as the other commands': 0 done, 1 refused (a target that holds data or that a running jukecord uses, a
+ * schema of another jukecord, the same database twice), 2 a typing mistake, 3 the database did not answer.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,7 +28,8 @@ import {
   withoutPassword,
 } from '../store/address.ts';
 import { copyStore } from '../store/copy.ts';
-import { ConnectionError } from '../store/network.ts';
+import { takeDatabase } from '../store/hold.ts';
+import { ConnectionError, pause } from '../store/network.ts';
 import { openExecutor } from '../store/open.ts';
 import { TABLES } from '../store/schema.ts';
 import { type SqlExecutor, StoreError } from '../store/sql.ts';
@@ -44,7 +45,7 @@ export const DB_HELP = [
   '',
   'An address: sqlite: (the data folder’s jukecord.db), sqlite:/path/file.db, postgres://user:password@host/db,',
   'mysql://user:password@host/db, or configured (the database jukecord uses here). These run on the database itself,',
-  'so they work while jukecord is stopped; copy into a database jukecord is using only while it is stopped.',
+  'so they work while jukecord is stopped; a copy into a database a running jukecord uses is refused: stop it first.',
 ].join('\n');
 
 // How long a db command waits for a server that does not answer yet: a person waits at the terminal.
@@ -232,6 +233,36 @@ async function copy(from: DatabaseAddress, to: DatabaseAddress, replace: boolean
     if (fileIdentity(from.file) === fileIdentity(to.file)) throw same;
   }
   if (from.kind === 'sqlite' && !fs.existsSync(from.file)) throw new StoreError(`there is no database at ${from.file}`);
+  // A database a running jukecord uses is not copied into: it would be emptied (or filled) under that jukecord. Taken
+  // alone before anything is opened or made in it, and kept until the copy is over, so none starts on it meanwhile
+  // (store/hold.ts). A SQLite file not made yet has no jukecord on it.
+  const hold = to.kind === 'sqlite' && !fs.existsSync(to.file) ? null : await takeTarget(to);
+  try {
+    return await copyHeld(from, to, replace, dataDir, json);
+  } finally {
+    await hold?.release();
+  }
+}
+
+// Takes the target alone (see copy), waiting for a server that does not answer yet as the copy's connections do. A
+// failure names the database, as the copy's own do.
+async function takeTarget(to: DatabaseAddress) {
+  const started = Date.now();
+  for (;;) {
+    try {
+      return await takeDatabase(to);
+    } catch (error) {
+      if (!(error instanceof ConnectionError)) throw about(`the target, ${describeAddress(to)}`, error);
+      if (!error.transient || Date.now() - started + 1000 > WAIT_MS)
+        throw new ConnectionError(`${describeAddress(to)}: ${error.message}`, false, { cause: error });
+      await pause(1000);
+    }
+  }
+}
+
+// The copy itself, once the target is had (see copy).
+async function copyHeld(from: DatabaseAddress, to: DatabaseAddress, replace: boolean, dataDir: string, json: boolean) {
+  const same = new StoreError('the source and the target are the same database');
   const options = { waitMs: WAIT_MS, pool: 2 };
   // The source as it is: at this jukecord's schema, or (a SQLite file of an older jukecord, an old backup) a copy of
   // it brought up to date beside the data, so the file itself is not changed.

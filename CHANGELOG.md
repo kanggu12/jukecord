@@ -29,6 +29,11 @@ All notable changes to jukecord are documented here. The format is based on
 - While the database did not answer, `add` and `search` answered 404 "it could not be downloaded", and an import "nothing
   in it could be found", where the queue, the likes and the playlists answer 503 with `Retry-After`. They answer 503
   too.
+- `jukecord db copy … --replace` emptied the database of a jukecord running on it. A running jukecord now holds its
+  database (an advisory lock on PostgreSQL, named locks on MySQL and MariaDB, a lock of `jukecord.db.lock` beside a
+  SQLite file), every service of a split at once, and a copy into a database one holds is refused with exit 1, naming
+  it. A jukecord that starts during a copy waits for it to end. The front door's restore stops jukecord first, as
+  before.
 
 ## [0.4.0] - 2026-11-26
 

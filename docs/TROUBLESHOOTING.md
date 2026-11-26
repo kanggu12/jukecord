@@ -142,6 +142,9 @@ more when it answers again. Pressing play while it waits is told that the databa
   of its own (`?schema=jukecord` in the address).
 - **the target already holds jukecord's data** (from `jukecord db copy`): `--replace` empties it first, in the same
   transaction as the copy.
+- **a running jukecord uses ...: stop it before copying into it** (from `jukecord db copy`): a jukecord, or a service
+  of a split, runs on the target. Stop every one of them (`./jukecord down`, or `docker compose stop` of the split's
+  core and edges, or the chart scaled to 0), copy, and start them again. The front door's restore does so itself.
 
 ## An edge answers 503, or the panel keeps reconnecting
 

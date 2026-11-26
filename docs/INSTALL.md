@@ -488,8 +488,11 @@ there, with the copy below.
 source as one moment's view and never writes to it (a SQLite file is opened read-only), so jukecord may keep running
 on it, and writes the target in one transaction: a copy that fails changes nothing, and a target file it made is
 removed. A target that holds data is refused, unless `--replace` empties it first in the same
-transaction. Without `<to>`, or with the word `configured`, the target is the database jukecord is set to use. Copy
-into a database jukecord uses only while it is stopped.
+transaction. Without `<to>`, or with the word `configured`, the target is the database jukecord is set to use. A
+database a running jukecord uses is refused as a target ("a running jukecord uses ...: stop it before copying into
+it"): every jukecord service holds its database while it runs (on SQLite, through the empty `jukecord.db.lock` beside
+the file), so stop them all first, as the restores below do. A jukecord that starts while a copy goes into its
+database waits for the copy to end.
 
 With Docker Compose, from the SQLite file in the volume to the PostgreSQL above:
 

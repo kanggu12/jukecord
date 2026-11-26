@@ -75,6 +75,7 @@ import { RESTART_EXIT_CODE, supervisorOf } from './settings/restart.ts';
 import { HostSettings } from './settings/service.ts';
 import { allSettings, dataFolderOf, firstSettings, settledProblems } from './settings/start.ts';
 import { describeAddress } from './store/address.ts';
+import { holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
 import { openStore } from './store/open.ts';
 import { DatabaseOutage } from './store/outage.ts';
@@ -263,6 +264,9 @@ async function main(): Promise<number> {
   if (boot.database.address.kind !== 'sqlite') {
     log.info('the database is open', { server: `${store.sql.server.product} ${store.sql.server.version}` });
   }
+  // Held while this jukecord runs, so `jukecord db copy` refuses to copy into it (store/hold.ts); a copy into it under
+  // way is waited for first, before anything is read for the players.
+  const hold = await holdDatabase(boot.database.address, log.child('database'));
   // Every setting now, with the values saved in the database too. A saved value the rules refuse now is left out and
   // said (the page shows it); a problem of the environment's own keeps jukecord from starting, as before.
   const rows = await store.hostSettings.all();
@@ -858,6 +862,7 @@ async function main(): Promise<number> {
             // Closed once no transaction holds it, with the shared cache. A core gives its lease back last, once it
             // has left Discord and its database: a core waiting for the lease never meets this one there. Then out.
             void Promise.allSettled([store.close(), sharedCache.close()])
+              .then(() => hold.release())
               .then(() => beat?.release())
               .catch(() => {})
               .then(() => transport?.close())
@@ -939,6 +944,8 @@ async function runEdge(start: {
     await transport.close();
     return 1;
   }
+  // Held while this edge runs, as a core holds it (see main): `jukecord db copy` refuses to copy into it.
+  const hold = await holdDatabase(boot.database.address, log.child('database'));
   // Every setting, with the values saved in the database (a split's settings.json ones come from the environment).
   const all = allSettings(
     env,
@@ -1086,7 +1093,7 @@ async function runEdge(start: {
       .then(() => takingIn.stop())
       .then(() => running?.stop())
       .finally(() => {
-        void Promise.allSettled([transport.close(), store.close(), sharedCache.close()]).finally(() =>
+        void Promise.allSettled([transport.close(), store.close(), sharedCache.close(), hold.release()]).finally(() =>
           process.exit(code),
         );
       });

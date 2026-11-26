@@ -12,6 +12,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import { run } from '../../src/cli/main.ts';
+import { createLogger } from '../../src/log.ts';
+import { holdDatabase } from '../../src/store/hold.ts';
 import { MIGRATIONS } from '../../src/store/schema.ts';
 import { Store } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
@@ -284,6 +286,29 @@ eachDatabase('jukecord db on a database', (database) => {
       await a.close();
       await b.close();
     }
+  });
+
+  it('refuses to copy into a database a running jukecord uses, naming it, and copies once it stopped', async () => {
+    const tag = database.name.replace(/[^a-z0-9]+/gi, '-');
+    const url = await database.url();
+    const backup = await filled(`held-${tag}.db`);
+    // A jukecord running on it holds it, as main.ts holds its database while it runs.
+    assert.equal((await db(['copy', `sqlite:${backup}`, url])).code, 0);
+    const running = await holdDatabase(await database.address(), createLogger({ level: 'error', sinks: [] }));
+    try {
+      const refused = await db(['copy', `sqlite:${backup}`, url, '--replace']);
+      assert.equal(refused.code, 1);
+      assert.match(
+        refused.err,
+        /^jukecord db: a running jukecord uses (SQLite|PostgreSQL|MySQL|MariaDB) \(.+\): stop it before copying into it$/,
+      );
+      assert.doesNotMatch(refused.err, /:jukecord@/);
+    } finally {
+      await running.release();
+    }
+    // Stopped: the restore goes in.
+    const restored = await db(['copy', `sqlite:${backup}`, url, '--replace']);
+    assert.equal(restored.code, 0, restored.err);
   });
 
   it('never copies into the source under another host name', {
