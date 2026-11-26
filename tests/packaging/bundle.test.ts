@@ -253,6 +253,14 @@ describe('the launcher for Linux and macOS', () => {
         return false;
       }
     };
+    // QUIT's default leaves a core, and when the kernel hands cores to a program (a pipe in core_pattern) it does so
+    // whatever `ulimit -c` says: WSL's handler sends Windows each one, half a gigabyte for Node, which made this test
+    // wait on the disk under load and left the files there. A core limit of exactly one byte is the kernel's word for
+    // "no core" even then; prlimit sets it and then runs the command in its own place (the process id stays).
+    const noCore =
+      process.platform === 'linux' && spawnSync('prlimit', ['--version']).status === 0
+        ? ['prlimit', '--core=1:1', '--']
+        : [];
     try {
       for (const [signal, background] of [
         ['SIGTERM', false],
@@ -264,7 +272,9 @@ describe('the launcher for Linux and macOS', () => {
         // In the background of a non-interactive shell, SIGINT is ignored from the start for what it runs (POSIX).
         const shell = background ? `"$0" start & echo "launcher $!"; wait $!` : 'exec "$0" start';
         const { spawn } = await import('node:child_process');
-        const child = spawn('/bin/sh', ['-c', shell, launcher], {
+        // The shell under that limit, which the launcher and jukecord inherit.
+        const command = [...noCore, '/bin/sh', '-c', shell, launcher];
+        const child = spawn(command[0] ?? '/bin/sh', command.slice(1), {
           env: { PATH: process.env.PATH ?? '', HOME: home },
           stdio: ['ignore', 'pipe', 'inherit'],
         });
@@ -281,10 +291,12 @@ describe('the launcher for Linux and macOS', () => {
         await Promise.race([ended, new Promise((r) => setTimeout(r, 5000))]);
         for (let tries = 0; tries < 100 && alive(node); tries += 1) await new Promise((r) => setTimeout(r, 20));
         const left = alive(node);
+        // Read before any kill: a killed launcher stays in the process table until this test reaps it.
+        const launcherLeft = alive(launched);
         if (left) process.kill(node, 'SIGKILL');
-        if (alive(launched)) process.kill(launched, 'SIGKILL');
+        if (launcherLeft) process.kill(launched, 'SIGKILL');
         assert.equal(left, false, `${signal}${background ? ' in the background' : ''}: jukecord was left running`);
-        assert.equal(alive(launched), false, `${signal}: the launcher was left running`);
+        assert.equal(launcherLeft, false, `${signal}: the launcher was left running`);
       }
     } finally {
       fs.writeFileSync(server, kept);
