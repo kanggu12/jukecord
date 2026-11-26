@@ -26,6 +26,9 @@ All notable changes to jukecord are documented here. The format is based on
   stopped, again at every restart, with no page left to mend it. A change of what the next start connects to is now
   tried first, as the page's tests try it: an unreachable cache, or certificate authorities that would leave the
   database or a cache over TLS unverified, are refused (400) with the test's words.
+- While the database did not answer, `add` and `search` answered 404 "it could not be downloaded", and an import "nothing
+  in it could be found", where the queue, the likes and the playlists answer 503 with `Retry-After`. They answer 503
+  too.
 
 ## [0.4.0] - 2026-11-26
 

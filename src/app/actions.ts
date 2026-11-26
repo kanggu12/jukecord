@@ -34,6 +34,7 @@ import { type LyricsAnswer, type LyricsSource, LyricsUnavailable } from '../medi
 import type { Resolver } from '../media/resolver.ts';
 import type { Search } from '../media/search.ts';
 import { canonicalSource, parseInput, youtubeVideoId } from '../media/source.ts';
+import { ConnectionError } from '../store/network.ts';
 import type {
   AutoplayMode,
   CommunitySettings,
@@ -479,6 +480,9 @@ export class Actions {
       // Counted against the person's share and the server's share of the lookups (see Resolver).
       return await this.options.resolver.resolve(input, signal, context.userId, context.guildId);
     } catch (error) {
+      // The database did not answer while what was found was kept: its trouble, said as such (503 with Retry-After,
+      // as for the queue), not as an address that could not be downloaded.
+      if (error instanceof ConnectionError) throw error;
       const message = error instanceof Error ? error.message : String(error);
       // The address was asked of DNS (see Resolver): a lookup was spent on it.
       if (error instanceof AddressError) throw new ActionError('invalid', REASONS.privateNetwork, { spent: true });
@@ -1233,6 +1237,8 @@ export class Actions {
     } catch (error) {
       // The asker went away (the next key was typed): its own abort, as it is.
       if (signal?.aborted) throw error;
+      // The database not answering is said as such (503), not as a search that found nothing.
+      if (error instanceof ConnectionError) throw error;
       if (error instanceof BusyError)
         throw new ActionError('unavailable', error.message, { retryAfterMs: BUSY_RETRY_MS });
       throw new ActionError('not-found', plainReason(error instanceof Error ? error.message : String(error)));
@@ -1426,6 +1432,10 @@ export class Actions {
           throw new ActionError('unavailable', error.message, { retryAfterMs: LIST_RETRY_MS });
         throw error;
       }
+      // A lookup whose tracks the database did not answer for is the database's trouble (503), not a line that could
+      // not be found: the import is refused as a whole, nothing saved, as a change of the queue is.
+      const down = results.find((result) => result instanceof ConnectionError);
+      if (down) throw down;
       results.forEach((result, at) => {
         const index = asked[at];
         if (index !== undefined && !(result instanceof Error)) found[index] = result;
