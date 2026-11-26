@@ -364,8 +364,9 @@ alone stays the server's own settings: [above](#the-servers-settings)). A name i
 ```
 
 The tests (`test-database`, `test-cache`, `test-bus`, and `auth test-oidc` and `test-ldap`) take `--ca <file>`, more
-authorities to trust for that test alone. `move-database` takes `--replace` to empty a target that holds data. The
-[API](API.md#the-hosts-settings) offers the same.
+authorities to trust for that test alone. `move-database` takes `--replace` to empty a target that holds data; it is the
+one way to another database (`settings set database-url` is refused: a new address alone would leave the data behind).
+The [API](API.md#the-hosts-settings) offers the same.
 
 ### Every setting
 

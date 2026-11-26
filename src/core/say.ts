@@ -293,6 +293,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   // The host's settings (src/settings): a change refused, the database away, a restart.
   ['the database does not answer', '데이터베이스가 응답하지 않음'],
   ['the database does not answer; try again in a moment', '데이터베이스가 응답하지 않음: 잠시 뒤 다시 시도하세요'],
+  // The database's address, which only a database move changes (src/settings/service.ts MOVE_INSTEAD).
+  [
+    'JUKECORD_DATABASE_URL changes by moving the database, which copies its rows there first: jukecord settings move-database <address>, or POST /api/v1/settings/database-move',
+    'JUKECORD_DATABASE_URL은 데이터베이스 옮기기로 바꿈(먼저 행을 그쪽으로 복사함): jukecord settings move-database <주소>, 또는 POST /api/v1/settings/database-move',
+  ],
   ['the database does not answer; nothing was saved', '데이터베이스가 응답하지 않음: 아무것도 저장하지 않음'],
   [
     'the database does not answer; the change may still be saved when it does',

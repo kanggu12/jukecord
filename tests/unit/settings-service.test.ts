@@ -261,13 +261,36 @@ describe('the settings service', () => {
   });
 
   it('shows the database’s address without its user or password', async () => {
-    const { settings } = await setup();
-    await settings.change({ JUKECORD_DATABASE_URL: 'postgres://jukecord:pass-made-up@db.example:5432/music' });
+    const { settings, file } = await setup();
+    // Saved as a database move's switch saves it (a change of the address alone is refused: see below).
+    await file.write([
+      { name: 'JUKECORD_DATABASE_URL', value: 'postgres://jukecord:pass-made-up@db.example:5432/music' },
+    ]);
     const view = await settings.view();
     const database = view.settings.find((setting) => setting.name === 'JUKECORD_DATABASE_URL');
     assert.equal(database?.value, null);
     assert.equal(database?.shown, 'PostgreSQL (db.example:5432, database music, without TLS)');
     assert.ok(!JSON.stringify(view).includes('pass-made-up'));
+  });
+
+  it('refuses a change or a reset of the database’s address, pointing to the database move', async () => {
+    const { settings, dataDir } = await setup();
+    // A new address alone would start jukecord on a database without its rows: the command and the API are told how.
+    for (const asked of [
+      settings.change({ JUKECORD_DATABASE_URL: `sqlite:${path.join(dataDir, 'other.db')}` }),
+      settings.change({ JUKECORD_DATABASE_URL: 'sqlite:other.db', JUKECORD_QUEUE_MAX: '50' }),
+      settings.reset(['JUKECORD_DATABASE_URL']),
+    ]) {
+      const refused = await refusal(asked);
+      assert.equal(refused.code, 'conflict');
+      assert.match(refused.message, /^JUKECORD_DATABASE_URL changes by moving the database/);
+      assert.match(refused.message, /jukecord settings move-database <address>/);
+      assert.match(refused.message, /POST \/api\/v1\/settings\/database-move/);
+    }
+    // Nothing was saved, the queue's limit beside it neither (all or nothing).
+    assert.equal(fs.existsSync(path.join(dataDir, SETTINGS_FILE)), false);
+    const view = await settings.view();
+    assert.equal(view.settings.find((setting) => setting.name === 'JUKECORD_QUEUE_MAX')?.source, 'default');
   });
 
   it('hands what applies at once on, and says what waits for a restart until it is changed back', async () => {

@@ -320,7 +320,9 @@ whose error also lists each problem with the settings it is about:
 
 The answer says what changed (`name`, `from`, `to`, never a secret's value, and whether it `applies` now or after a
 restart) and the whole view after it. A change that moves where a saved secret goes (a directory's address, an
-identity provider's issuer) must bring that secret again.
+identity provider's issuer) must bring that secret again. `JUKECORD_DATABASE_URL` is not changed or put back this way
+(`409`): a new address alone would start jukecord on a database without its rows. The database move below copies them
+there first (`jukecord settings move-database <address>`).
 
 The values carry no words. `value` is the setting as written, as its variable takes it (`5m`, `300` for seconds,
 `2GiB`); `running`, and a change's `from` and `to`, are the values in use as jukecord holds them: a duration in

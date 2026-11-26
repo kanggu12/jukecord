@@ -213,6 +213,30 @@ describe('the host’s settings in the API', () => {
     }
   });
 
+  it('refuses a change and a reset of the database’s address, and says where the move is', async () => {
+    const server = await testServer({ hostSettings: {} });
+    try {
+      // The address another database's file would have: saved, the restart came up on an empty database.
+      const changed = await asked(server, {
+        method: 'PATCH',
+        url: api('/settings'),
+        payload: { values: { JUKECORD_DATABASE_URL: 'sqlite:/srv/other.db' } },
+      });
+      const reset = await asked(server, { method: 'DELETE', url: api('/settings/JUKECORD_DATABASE_URL') });
+      for (const refused of [changed, reset]) {
+        assert.equal(refused.status, 409);
+        const message = (refused.json.error as { message: string }).message;
+        assert.match(message, /jukecord settings move-database <address>/);
+        assert.match(message, /POST \/api\/v1\/settings\/database-move/);
+      }
+      // Nothing saved.
+      const view = await asked(server, { method: 'GET', url: api('/settings/JUKECORD_DATABASE_URL') });
+      assert.equal(view.json.source, 'default');
+    } finally {
+      await server.close();
+    }
+  });
+
   it('never sends a secret back: only whether it is set', async () => {
     const server = await testServer({ hostSettings: {} });
     try {

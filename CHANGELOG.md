@@ -19,6 +19,9 @@ All notable changes to jukecord are documented here. The format is based on
 - MySQL and MariaDB waited for a statement's answer for as long as a server that stopped answering stayed away (paused,
   or cut off on the way); like PostgreSQL's, an answer is now waited for 70 s, and the statement fails as the database
   not answering.
+- `jukecord settings set database-url …` and the API's `PATCH /api/v1/settings` saved a new database address alone,
+  and the restart came up on an empty database. A change or a reset of `JUKECORD_DATABASE_URL` is refused (409) and
+  points to the database move, which copies the rows there first.
 
 ## [0.4.0] - 2026-11-26
 

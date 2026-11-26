@@ -527,6 +527,10 @@ export class HostSettings {
     if (entries.length === 0) throw new ActionError('invalid', 'say which settings to change');
     // Each name a setting this page can change.
     for (const [name] of entries) this.changeable(name);
+    // The database's address is changed by moving the database (its rows copied there first, then the switch): a new
+    // address saved alone started jukecord on a database without them at the next restart. The page offers only the
+    // move; the command and the API are told where it is.
+    if (entries.some(([name]) => name === DATABASE_URL)) throw new ActionError('conflict', MOVE_INSTEAD);
     let layers: SavedLayers;
     try {
       layers = await this.layers();
@@ -932,6 +936,11 @@ function checkFile(file: string): string | null {
 
 // The host's certificate authorities' setting, which the page keeps a file for.
 const CA_FILE = 'JUKECORD_CA_FILE';
+
+// The database's address, which only a database move changes (see write), and what a change of it is told.
+const DATABASE_URL = 'JUKECORD_DATABASE_URL';
+export const MOVE_INSTEAD =
+  'JUKECORD_DATABASE_URL changes by moving the database, which copies its rows there first: jukecord settings move-database <address>, or POST /api/v1/settings/database-move';
 
 // How long a page waits for the settings' database (see HostSettings.answered): far more than a server that answers
 // takes (a save is milliseconds), and short enough that a page says the database is silent rather than hang.
