@@ -161,5 +161,6 @@ ideas go to [Issues](https://github.com/kanggu12/jukecord/issues).
 
 ## License
 
-[MIT](LICENSE). The image carries FFmpeg, yt-dlp and other parts under their own licences
-([third-party notices](docs/THIRD_PARTY_NOTICES.md)).
+MIT ([LICENSE](LICENSE)). The libraries jukecord runs on, its panel's font and icons, and Node.js, FFmpeg and yt-dlp,
+which its image and the release's programs carry, are listed with their licences in
+[THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
