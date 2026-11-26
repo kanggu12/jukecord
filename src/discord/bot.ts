@@ -44,6 +44,7 @@ import type { Logger } from '../log.ts';
 import type { PublicFetch } from '../media/fetch.ts';
 import type { Ffmpeg } from '../media/ffmpeg.ts';
 import type { GATEWAY_STATES } from '../metrics/service.ts';
+import type { Outage } from '../store/outage.ts';
 import type { DiscordRepository, SettingsRepository, UserRepository, VoiceChannelRepository } from '../store/store.ts';
 import { parseTimestamp } from '../util/time.ts';
 import {
@@ -101,6 +102,11 @@ export interface BotOptions {
   readonly clock?: Clock;
   /** How a file attached to /playlist import is fetched (public addresses only); without it, that is refused. */
   readonly fetch?: PublicFetch;
+  /**
+   * The database not answering, as the bot's own work meets it (a card drawn again, a voice stream's new sound): waited
+   * out, and done once it answers (store/outage.ts).
+   */
+  readonly outage?: Outage;
 }
 
 // discord.js's gateway states, by the names the metrics give them.
@@ -139,6 +145,7 @@ export class Bot implements Directory, AlertSink {
       log: options.log,
       idleMs: options.voiceIdleMs,
       bus: options.bus,
+      ...(options.outage ? { outage: options.outage } : {}),
       // A server's stay setting, read at each change of who is in voice (a lookup by the primary key).
       stays: async (guildId) => (await options.settings.community(guildId)).stay,
       // A server's voice sound, read at each start of a voice stream.
@@ -158,6 +165,7 @@ export class Bot implements Directory, AlertSink {
       log: options.log,
       // A server's player as it is now, without making one for a server that has none.
       current: (guildId) => options.players.existing(guildId)?.snapshot() ?? null,
+      ...(options.outage ? { outage: options.outage } : {}),
     });
     // Every change of a player draws its server's card again (soon, and only when it shows something else).
     options.bus.on('player', (snapshot) => this.keeper.changed(snapshot));

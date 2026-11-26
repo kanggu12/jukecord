@@ -19,6 +19,7 @@ import type { Track } from '../core/types.ts';
 import type { Logger } from '../log.ts';
 import { type FetchMetrics, failureKind, fetchMetrics } from '../metrics/media.ts';
 import { type Metrics, NO_METRICS } from '../metrics/registry.ts';
+import { ConnectionError } from '../store/network.ts';
 import type { TrackRepository } from '../store/store.ts';
 import { BusyError } from './busy.ts';
 import { MediaCache } from './cache.ts';
@@ -198,6 +199,22 @@ export class Media implements MediaPreparer {
   }
 
   // Downloads and encodes one track into the cache, when its turn comes (at once for a track somebody waits for).
+  // Keeps a track's measured loudness in the database, for its next fetch. The file is ready (and in the cache, with
+  // its loudness beside it) either way: a database that does not answer costs this one value, which the track's next
+  // fetch measures again, not the track. Before, the fetch failed then, the player skipped the track as one that could
+  // not be got ready, and the site's watch counted a failure of the site's.
+  private async keepLoudness(track: Track, loudness: number): Promise<void> {
+    try {
+      await this.options.tracks.setLoudness(track.id, loudness);
+    } catch (error) {
+      if (!(error instanceof ConnectionError)) throw error;
+      this.options.log.warn("could not keep a track's loudness: the database does not answer", {
+        title: track.title,
+        reason: error.message,
+      });
+    }
+  }
+
   private start(track: Track, key: string, priority: Priority): Job {
     const abort = new AbortController();
     const cache = this.options.cache;
@@ -291,13 +308,14 @@ export class Media implements MediaPreparer {
         cache.commit(key, tmp, { source: track.source, durationMs, loudness });
         // Fetched from the site just now: it answers.
         this.options.watch?.worked(track.url);
-        if (loudness !== null) await this.options.tracks.setLoudness(track.id, loudness);
+        if (loudness !== null) await this.keepLoudness(track, loudness);
         this.options.log.info('cached a track', {
           title: track.title,
           seconds: Math.round(durationMs / 1000),
           took: `${((steadyNow() - started) / 1000).toFixed(1)} s`,
         });
-        // Counted once everything of it is done: a failure of the last step (the loudness kept) is a failed fetch.
+        // Counted once everything of it is done: a failure of the last step (the loudness kept, but for a database
+        // that does not answer) is a failed fetch.
         this.counted.outcomes.inc(FETCHED);
         this.counted.duration.observe((steadyNow() - started) / 1000);
         return { file: cache.opusPath(key), durationMs };

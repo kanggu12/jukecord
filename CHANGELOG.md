@@ -6,6 +6,20 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- A track that ended while PostgreSQL or MySQL did not answer stopped jukecord, every server's music with it ("jukecord
+  stopped on an error it did not expect"). What jukecord does by itself now waits for the database: a player holds at
+  the end of its track, paused there, and says why; the next track starts once the database answers, and the play is
+  written once. The same for a card drawn again, a vote counted again, a rest, a change of sound and a queue sent to the
+  panels. The log says the outage once, and when it is over.
+- A change of the player whose state could not be saved (the database away) failed after it was made: a pause paused
+  and answered 503. It goes on, and the state is saved once the database answers.
+- A track whose loudness could not be written (the database away) was skipped as one that could not be got ready.
+- MySQL and MariaDB waited for a statement's answer for as long as a server that stopped answering stayed away (paused,
+  or cut off on the way); like PostgreSQL's, an answer is now waited for 70 s, and the statement fails as the database
+  not answering.
+
 ## [0.4.0] - 2026-11-26
 
 jukecord on a database server, split into services, watched from outside, logged in to with your own accounts and set

@@ -77,6 +77,7 @@ import { allSettings, dataFolderOf, firstSettings, settledProblems } from './set
 import { describeAddress } from './store/address.ts';
 import { ConnectionError } from './store/network.ts';
 import { openStore } from './store/open.ts';
+import { DatabaseOutage } from './store/outage.ts';
 import { StoreError } from './store/sql.ts';
 import type { SavedSetting, Store } from './store/store.ts';
 import { VERSION } from './version.ts';
@@ -295,6 +296,13 @@ async function main(): Promise<number> {
   });
   // Every server's lane: its changes take turns there, whichever part of jukecord makes them (see core/lanes.ts).
   const lanes = new GuildLanes();
+  // The database not answering, as the work timers start meets it (a track's end, a card drawn again, a vote counted
+  // again): said once, waited out, and done once it answers (store/outage.ts). One statement every few seconds asks.
+  const outage = new DatabaseOutage({
+    log: log.child('database'),
+    probe: async () => (await store.health()).ok,
+    clock: systemClock,
+  });
   // Trouble said in the log and in each server's alerts channel (app/alerts.ts); the bot posts them once it exists.
   let alertSink: AlertSink | null = null;
   const alerts = new Alerts({
@@ -368,6 +376,8 @@ async function main(): Promise<number> {
     fetchTimeoutMs: config.media.fetchTimeoutMs,
     // A track taken out of a looping queue is told to its server's alerts channel too.
     onLeftLoop: (guildId, track, reason) => void alerts.raise(leftLoopAlert(guildId, track.title, track.id, reason)),
+    // A track's end, or a failure, while the database does not answer: the player holds, and goes on once it answers.
+    outage,
   });
   // The servers' players by state and their queues' lengths.
   playerMetrics(registry, { players, queue });
@@ -454,6 +464,7 @@ async function main(): Promise<number> {
     // Asked when a vote is cast or counted again, long after the actions below exist.
     applies: (guildId) => actions.voteSkipApplies(guildId),
     listening: (guildId) => new Set([...audience.voice(guildId), ...audience.browsers(guildId)]),
+    outage,
   });
   const actions = new Actions({
     store,
@@ -499,6 +510,7 @@ async function main(): Promise<number> {
         voiceChannels: store.voiceChannels,
         // Files attached to /playlist import, from Discord's public addresses (the address rule as yt-dlp's).
         fetch: fetchOut,
+        outage,
       })
     : null;
   const directory = (): Directory | null => bot;
@@ -735,6 +747,8 @@ async function main(): Promise<number> {
       health,
       // Connections turned away at a cap are jukecord's trouble, told to the alerts channels.
       turnedAway: (away) => void alerts.raise(turnedAwayAlert(away)),
+      // A message of the live updates that could not be read from the database is sent once it answers.
+      outage,
       deps: {
         actions,
         access,
@@ -783,6 +797,7 @@ async function main(): Promise<number> {
     clock: systemClock,
     afterMs: config.restAfterMs,
     log: log.child('rest'),
+    outage,
   });
   rest.start();
 
@@ -817,6 +832,8 @@ async function main(): Promise<number> {
     prefetcher.stop();
     // Covers being fetched stop with jukecord (each would end by its own time limit otherwise).
     covers.stop();
+    // Nothing waits for the database to answer any more: what could not be saved is said, and stays unsaved.
+    outage.stop();
     // Leaving voice below is jukecord stopping, not nobody listening.
     rest.stop();
     alerts.stop();

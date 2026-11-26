@@ -14,9 +14,10 @@
  */
 import type { Bus } from '../core/bus.ts';
 import type { Clock, TimerHandle } from '../core/clock.ts';
-import { type GuildLanes, throwFromTimer } from '../core/lanes.ts';
+import { type GuildLanes, timerFailure } from '../core/lanes.ts';
 import type { Players } from '../core/players.ts';
 import type { Logger } from '../log.ts';
+import type { Outage } from '../store/outage.ts';
 import { ActionError } from './actions.ts';
 
 /** How the votes to skip a server's track stand, as the panels and the commands show them. */
@@ -54,6 +55,8 @@ export interface SkipVotesOptions {
   readonly listening: (guildId: string) => ReadonlySet<string>;
   /** How long after a change of who listens an open vote is counted again (default 250 ms). */
   readonly recountMs?: number;
+  /** The database not answering while a vote is counted again: waited out (store/outage.ts). */
+  readonly outage?: Outage;
 }
 
 // A server's open vote: the play of the track it is about (Player.playNumber), and who voted.
@@ -183,8 +186,11 @@ export class SkipVotes {
       this.options.clock.setTimeout(() => {
         this.recounts.delete(guildId);
         // The count may skip the track: it takes the server's turn, a turn of its own, as any timer's work does. A
-        // failure is the timer's, as it was when the count ran in it.
-        void this.options.lanes.later(guildId, () => this.recount(guildId)).catch(throwFromTimer);
+        // database that does not answer (whether votes apply is read there) is waited out, and the vote counted again
+        // once it answers; any other failure is the timer's, as it was when the count ran in it.
+        void this.options.lanes
+          .later(guildId, () => this.recount(guildId))
+          .catch(timerFailure(this.options.outage, `votes ${guildId}`, () => this.recountSoon(guildId)));
       }, this.recountMs),
     );
   }

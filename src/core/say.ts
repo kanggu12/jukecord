@@ -167,6 +167,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ],
   // What the player did by itself (PlayerSnapshot.notice), after the track's title.
   ['taken out of the looping queue', '대기열 반복에서 뺌'],
+  // The player holding at the end of a track, or on one that failed, while the database does not answer.
+  [
+    'the database does not answer; the next track starts once it does',
+    '데이터베이스가 응답하지 않음: 응답하면 다음 곡을 재생함',
+  ],
   // Pause and play on, when the player is that way already.
   ['it is already paused', '이미 일시정지됨'],
   ['the track is getting ready', '곡을 준비하는 중'],

@@ -125,6 +125,13 @@ jukecord keeps running and opens new connections when the server answers again; 
 connection that the server ended while idle is only a warning in the log: `a connection to the database was lost
 while idle; a new one is opened when needed`.
 
+A server that stops answering without closing anything (paused, or cut off on the way) is given up on after a while:
+a statement's answer is waited for 40 s on PostgreSQL and 70 s on MySQL or MariaDB. What jukecord does by itself
+meanwhile waits for it: a track that ends holds at its end, paused there, and says "the database does not answer; the
+next track starts once it does"; the next track starts once the database answers, and the play goes into the history
+once. The log says it once, `the database does not answer; what needs it waits, and goes on once it answers`, and once
+more when it answers again. Pressing play while it waits is told that the database does not answer.
+
 ## "the database is at schema N"
 
 - **newer than this jukecord knows**: a newer jukecord moved the database on. Run the newer one, or restore the backup

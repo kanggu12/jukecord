@@ -161,9 +161,10 @@ export function connectionFailure(error: unknown, address: ServerAddress): Conne
   ) {
     return new ConnectionError(`${where(address)} cut the connection (${message})`, true, { cause: error });
   }
-  // A statement whose answer did not come in time (pg's query_timeout, see src/store/postgres.ts): the connection is
-  // given up, since an answer that comes later would be taken for the next statement's.
-  if (/Query read timeout/i.test(message)) {
+  // A statement whose answer did not come in time (pg's query_timeout, see src/store/postgres.ts; mysql2's timeout, see
+  // src/store/mysql.ts): the connection is given up, since an answer that comes later would be taken for the next
+  // statement's.
+  if (/Query read timeout|Query inactivity timeout/i.test(message) || code === 'PROTOCOL_SEQUENCE_TIMEOUT') {
     return new ConnectionError(
       `${where(address)} did not answer a statement in time (the connection is given up)`,
       true,

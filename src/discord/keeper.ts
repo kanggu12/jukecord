@@ -6,12 +6,14 @@
  * newest one people look at) is now edited as the player changes: at most once every few seconds (Discord limits how
  * often a message may be edited, and a burst of changes is one edit with the newest state), and only when what the
  * card shows changed. A card that cannot be edited any more (deleted, its channel gone) is let go; one Discord did not
- * take an edit for just then (busy, the network) is drawn again at the next change.
+ * take an edit for just then (busy, the network) is drawn again at the next change. A card that could not be drawn
+ * because the database did not answer (its Skip reads the vote's settings) is drawn again once it answers.
  */
 import type { Clock, TimerHandle } from '../core/clock.ts';
-import { throwFromTimer } from '../core/lanes.ts';
+import { timerFailure } from '../core/lanes.ts';
 import type { PlayerSnapshot } from '../core/player.ts';
 import type { Logger } from '../log.ts';
+import type { Outage } from '../store/outage.ts';
 import type { Lang } from './cards.ts';
 
 /** A card as the bot sends it (embeds and keys). */
@@ -34,6 +36,8 @@ export interface CardKeeperOptions {
   readonly everyMs?: number;
   /** The player of a server as it is now (null when it has none), to catch a card just kept up with it. */
   readonly current?: (guildId: string) => PlayerSnapshot | null;
+  /** The database not answering while a card is drawn: waited out (see store/outage.ts). */
+  readonly outage?: Outage;
 }
 
 // Discord's answers that mean a card can never be edited again: the message, its channel or the interaction's webhook
@@ -94,9 +98,19 @@ export class CardKeeper {
     if (kept.timer !== null) return;
     const wait = Math.max(0, kept.editedAt + this.everyMs - this.options.clock.steady());
     kept.timer = this.options.clock.setTimeout(() => {
-      // Drawn a moment later (the card reads the votes); a failure is the timer's, as it was when this ran in it.
-      this.draw(snapshot.guildId, kept).catch(throwFromTimer);
+      // Drawn a moment later (the card reads the votes). A database that does not answer is waited out: the card shows
+      // what it showed, and is drawn again with the newest state once it answers. Any other failure is the timer's, as
+      // it was when this ran in it.
+      const guildId = snapshot.guildId;
+      this.draw(guildId, kept).catch(
+        timerFailure(this.options.outage, `card ${guildId}`, () => this.drawAgain(guildId, kept)),
+      );
     }, wait);
+  }
+
+  // Draws a card again with its newest state (the database answered again), unless a newer card replaced it meanwhile.
+  private drawAgain(guildId: string, kept: Kept): void {
+    if (this.cards.get(guildId) === kept && kept.latest) this.changed(kept.latest);
   }
 
   /** Stops keeping every card (shutting down): no timer is left behind. */

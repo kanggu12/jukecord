@@ -48,6 +48,12 @@ describe('sayError', () => {
     assert.equal(sayNotice('Neon Rain: taken out of the looping queue', 'ko'), 'Neon Rain: 대기열 반복에서 뺌');
   });
 
+  it('says why the player holds while the database does not answer, in both languages', () => {
+    const notice = 'the database does not answer; the next track starts once it does';
+    assert.equal(sayNotice(notice, 'en'), 'The database does not answer; the next track starts once it does');
+    assert.equal(sayNotice(notice, 'ko'), '데이터베이스가 응답하지 않음: 응답하면 다음 곡을 재생함');
+  });
+
   it('says a place in the track for a seek before its start, not a place in the queue', () => {
     assert.equal(sayError('the position must be 0 or more', 'ko'), kept('재생 위치는 0초⍽이상이어야 함'));
   });

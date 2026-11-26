@@ -36,6 +36,7 @@ import { MetricsGate, negotiate } from '../metrics/http.ts';
 import { MetricsRegistry } from '../metrics/registry.ts';
 import { httpMetrics, methodLabel, routeLabel, statusClass } from '../metrics/web.ts';
 import { ConnectionError, DATABASE_DOWN, DATABASE_RETRY_MS } from '../store/network.ts';
+import type { Outage } from '../store/outage.ts';
 import { StoreError } from '../store/store.ts';
 import { API, API_PREFIX, OPERATIONS, type OperationName, type OperationSpec, type Permission } from './api.ts';
 import {
@@ -115,6 +116,8 @@ interface WebServerCommon {
   readonly metrics?: MetricsRegistry;
   /** The token that lets a scraper read /metrics from anywhere (JUKECORD_METRICS_TOKEN); none: the address rule. */
   readonly metricsToken?: string | null;
+  /** The database not answering while the live updates make a message (one process): waited out (store/outage.ts). */
+  readonly outage?: Outage;
   /**
    * Hears, at most once a minute per cap, that connections were turned away at one: every connection's, one
    * address's, or the live connections' (for app/alerts.ts).
@@ -412,6 +415,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     ...(options.edge ? { elsewhere: options.edge.elsewhere, endings: options.edge.endings, remote: true } : {}),
     stillValid: (caller) => auth.stillValid(caller),
     limits: { ...DEFAULT_LIVE_LIMITS, ...options.live },
+    ...(options.outage ? { outage: options.outage } : {}),
     // Only the cap of every live connection is jukecord's trouble; one login's or one address's is that person's.
     ...(options.turnedAway
       ? {
