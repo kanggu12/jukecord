@@ -22,14 +22,24 @@ export interface Check {
   readonly name: string;
   readonly status: 'ok' | 'warn' | 'fail';
   readonly detail: string;
+  /** In a split jukecord, whose part it is: the core's, or the edge's that answered; absent in one process. */
+  readonly service?: 'core' | 'edge';
 }
 
 export interface DoctorReport {
   /** False when any check failed. */
   readonly ok: boolean;
   readonly checks: Check[];
-  /** The settings in effect, secrets shown only as set or not set. */
+  /**
+   * The settings in effect, secrets shown only as set or not set: in a split, the core's, with the answering edge's
+   * logins in place of the core's (logins happen at the edges).
+   */
   readonly settings: Record<string, string>;
+  /**
+   * In a split, the edge that answered and its own settings in effect (where it listens, its data folder, its role and
+   * the core's address, its logins ...), which its environment says; the core's are in `settings`.
+   */
+  readonly edge?: { readonly name: string; readonly settings: Record<string, string> };
 }
 
 export interface DoctorOptions {
@@ -106,6 +116,98 @@ export function discordLinkCheck(auth: AuthSettings, discordLogin: boolean): Che
   };
 }
 
+/**
+ * The check of a data folder: a real write (not a permission bit: a read-only mount or a full disk shows here), and the
+ * room left on its disk. Shared by an edge of a split, whose own folder is often a small one of its own.
+ */
+export function dataDirectoryCheck(dataDir: string): Omit<Check, 'name'> {
+  const probe = path.join(dataDir, `.doctor-${randomUUID()}`);
+  fs.writeFileSync(probe, 'jukecord');
+  fs.rmSync(probe);
+  const disk = fs.statfsSync(dataDir);
+  const free = disk.bavail * disk.bsize;
+  return {
+    status: free < LOW_DISK ? 'warn' : 'ok',
+    detail: `${dataDir}, ${formatSize(free)} free`,
+  };
+}
+
+/**
+ * The check of the database as this process reaches it: a statement there and back, the schema it is at, and (SQLite)
+ * whether its file passes SQLite's quick check. Shared by an edge of a split, which reaches it on its own.
+ */
+export async function databaseCheck(store: Store): Promise<Omit<Check, 'name'>> {
+  // A statement there and back, and the schema the database is at: the same for every kind of database.
+  const health = await store.health();
+  if (!health.ok) return { status: 'fail', detail: `${health.server} does not answer: ${health.error}` };
+  // Another jukecord (a newer one beside this one, on a shared database) moved the schema on while this one ran.
+  if (health.schema !== LATEST_SCHEMA) {
+    return {
+      status: 'fail',
+      detail: `the database is at schema ${health.schema}, this jukecord at ${LATEST_SCHEMA} (run the jukecord that wrote it)`,
+    };
+  }
+  if (store.backend !== 'sqlite') {
+    // A server checks its own files; what it says of its size, and how far it is.
+    const bytes = await store.size();
+    const slow = (health.roundTripMs ?? 0) > SLOW_DATABASE_MS;
+    return {
+      status: slow ? 'warn' : 'ok',
+      detail: `${health.server}, schema ${health.schema}${bytes === null ? '' : `, ${formatSize(bytes)}`}, ${health.roundTripMs} ms there and back${slow ? ' (far: every change waits that long a few times)' : ''}`,
+    };
+  }
+  const answer = await store.quickCheck();
+  // The file on this machine, if the database is one (not an in-memory one, the tests').
+  const file = store.file;
+  const onDisk = file !== null && file !== ':memory:';
+  const bytes = onDisk ? fs.statSync(file).size : 0;
+  // What its write-ahead log holds that the file does not yet: on disk too, and folded in now and then.
+  let log = 0;
+  try {
+    if (onDisk) log = fs.statSync(`${file}-wal`).size;
+  } catch {
+    // No log file at the moment.
+  }
+  const healthy = answer === 'ok';
+  return {
+    status: healthy ? 'ok' : 'fail',
+    detail: healthy
+      ? `schema ${health.schema}, ${formatSize(bytes)}${log > 0 ? `, and ${formatSize(log)} in its write-ahead log` : ''}`
+      : `SQLite found damage: ${answer ?? 'no answer'} (restore a backup)`,
+  };
+}
+
+// What an edge of a split shows of its own settings (see edgeSettings): what it reads from its own environment and
+// uses itself. The music's (the cache, yt-dlp, the queue's limit ...) are the core's, in the core's settings.
+const EDGE_SETTINGS = [
+  'data directory',
+  'database',
+  'database connections',
+  'listen',
+  'public address',
+  'trust proxy headers',
+  'discord application',
+  'discord oauth secret',
+  'log level',
+  'log format',
+  'log rotation',
+  'live connections limit',
+  'metrics token',
+  'certificate authorities',
+  'role',
+  'bus',
+  'shared cache',
+  'key prefix',
+  'core address',
+  'internal secret',
+];
+
+/** An edge's own settings in effect, as doctor shows them beside the core's (secrets only as set or not set). */
+export function edgeSettings(config: Config): Record<string, string> {
+  const all = describeConfig(config);
+  return Object.fromEntries(EDGE_SETTINGS.filter((key) => key in all).map((key) => [key, all[key] ?? '']));
+}
+
 /** Runs every check; never throws (a check that cannot run is a failed check). */
 export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
   const checks: Check[] = [];
@@ -119,60 +221,9 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
   };
   const { config } = options;
 
-  await check('data directory', () => {
-    // A real write, not a permission bit: a read-only mount or a full disk shows here.
-    const probe = path.join(config.dataDir, `.doctor-${randomUUID()}`);
-    fs.writeFileSync(probe, 'jukecord');
-    fs.rmSync(probe);
-    const disk = fs.statfsSync(config.dataDir);
-    const free = disk.bavail * disk.bsize;
-    return {
-      status: free < LOW_DISK ? 'warn' : 'ok',
-      detail: `${config.dataDir}, ${formatSize(free)} free`,
-    };
-  });
+  await check('data directory', () => dataDirectoryCheck(config.dataDir));
 
-  await check('database', async () => {
-    const { store } = options;
-    // A statement there and back, and the schema the database is at: the same for every kind of database.
-    const health = await store.health();
-    if (!health.ok) return { status: 'fail', detail: `${health.server} does not answer: ${health.error}` };
-    // Another jukecord (a newer one beside this one, on a shared database) moved the schema on while this one ran.
-    if (health.schema !== LATEST_SCHEMA) {
-      return {
-        status: 'fail',
-        detail: `the database is at schema ${health.schema}, this jukecord at ${LATEST_SCHEMA} (run the jukecord that wrote it)`,
-      };
-    }
-    if (store.backend !== 'sqlite') {
-      // A server checks its own files; what it says of its size, and how far it is.
-      const bytes = await store.size();
-      const slow = (health.roundTripMs ?? 0) > SLOW_DATABASE_MS;
-      return {
-        status: slow ? 'warn' : 'ok',
-        detail: `${health.server}, schema ${health.schema}${bytes === null ? '' : `, ${formatSize(bytes)}`}, ${health.roundTripMs} ms there and back${slow ? ' (far: every change waits that long a few times)' : ''}`,
-      };
-    }
-    const answer = await store.quickCheck();
-    // The file on this machine, if the database is one (not an in-memory one, the tests').
-    const file = store.file;
-    const onDisk = file !== null && file !== ':memory:';
-    const bytes = onDisk ? fs.statSync(file).size : 0;
-    // What its write-ahead log holds that the file does not yet: on disk too, and folded in now and then.
-    let log = 0;
-    try {
-      if (onDisk) log = fs.statSync(`${file}-wal`).size;
-    } catch {
-      // No log file at the moment.
-    }
-    const healthy = answer === 'ok';
-    return {
-      status: healthy ? 'ok' : 'fail',
-      detail: healthy
-        ? `schema ${health.schema}, ${formatSize(bytes)}${log > 0 ? `, and ${formatSize(log)} in its write-ahead log` : ''}`
-        : `SQLite found damage: ${answer ?? 'no answer'} (restore a backup)`,
-    };
-  });
+  await check('database', () => databaseCheck(options.store));
 
   await check('ffmpeg', async () => {
     const about = await options.ffmpeg.about();

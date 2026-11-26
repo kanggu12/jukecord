@@ -120,6 +120,12 @@ export interface SettingState {
   readonly running: string | null;
   /** A saved value of it that was refused when jukecord started, why (the default or the environment's is in use). */
   readonly refused: string | null;
+  /**
+   * Whose value this is in a split jukecord: the answering edge's own ('edge': a setting the edges read from their own
+   * environment, which the edge fills in, see edgeView), or the core's ('core': its environment, or the value every
+   * service shares from the database, or the default); null in one process, which has one value of each.
+   */
+  readonly service: 'core' | 'edge' | null;
 }
 
 /** A service of a split jukecord, as the page's Services section lists it. */
@@ -165,6 +171,8 @@ export interface HostSettingsView {
   readonly services: readonly ServiceInfo[];
   /** The host's certificate authorities: where they come from and what the file holds. */
   readonly authorities: AuthoritiesView;
+  /** The edge that answered, by its run's name on the bus, whose own values the settings marked `edge` are; null in one process. */
+  readonly edge: string | null;
 }
 
 /** The host's certificate authorities as the page, the API and the command show them. */
@@ -343,11 +351,54 @@ export class HostSettings {
     }
     const services = (await this.options.services?.()) ?? [];
     const shown = this.viewOf(layers);
-    return { ...shown, services, authorities: this.authoritiesOf(shown) };
+    return { ...shown, services, authorities: this.authoritiesOf(shown), edge: null };
+  }
+
+  /**
+   * The core's view as an edge of a split shows it: each setting an edge reads from its own environment (in a split,
+   * what settings.json would hold, and any the edge's environment sets) with this edge's own value, locked, in place
+   * of the core's, which was what the page showed of the port, the data folder, the role and the core's address.
+   * Marked `service: 'edge'`; the others `core`. This service is the edge's own settings (its environment, its start).
+   */
+  edgeView(view: HostSettingsView, edge: string): HostSettingsView {
+    return { ...view, settings: view.settings.map((setting) => this.edgeSetting(setting)), edge };
+  }
+
+  /** Whether this edge's own environment sets a setting (a change of it through this edge would change nothing here). */
+  setsHere(name: string): string | null {
+    const setting = findDefinition(name);
+    return setting ? environmentVariable(setting, this.options.env) : null;
+  }
+
+  // One setting as this edge holds it, when it is one of the edge's own (see edgeView).
+  private edgeSetting(setting: SettingState): SettingState {
+    const own = findDefinition(setting.name);
+    if (!own?.roles.includes('edge')) return { ...setting, service: 'core' };
+    const { env, rules } = this.options;
+    const variable = environmentVariable(own, env);
+    // A value every service shares (saved in the database), which this edge's environment does not override.
+    if (variable === null && !rules.environmentOnly(own)) return { ...setting, service: 'core' };
+    const secret = own.secret === true;
+    // The environment's text (not a file's, which is a secret's), or the default when it sets none.
+    const text = variable === null ? own.default : variable === own.name ? (env[own.name]?.trim() ?? null) : null;
+    return {
+      ...setting,
+      value: secret ? null : text,
+      set: secret ? shownValue(this.current, own.name) !== null : text !== null && text !== '',
+      shown: SHOWN.has(own.name) ? shownValue(this.current, own.name) : null,
+      source: variable === null ? 'default' : 'environment',
+      variable,
+      editable: false,
+      locked: variable === null ? 'split' : 'environment',
+      pending: false,
+      running: null,
+      refused: null,
+      service: 'edge',
+    };
   }
 
   // The authorities as the view's setting has them, with what the file holds now.
-  private authoritiesOf(shown: Omit<HostSettingsView, 'services' | 'authorities'>): AuthoritiesView {
+  private authoritiesOf(shown: Omit<HostSettingsView, 'services' | 'authorities' | 'edge'>): AuthoritiesView {
     const setting = shown.settings.find((entry) => entry.name === CA_FILE);
     const dataDir = this.options.started.dataDir;
     const named = setting?.value ?? null;
@@ -369,7 +420,7 @@ export class HostSettings {
   }
 
   // The view over layers already read (the services are added by view()).
-  private viewOf(layers: SavedLayers): Omit<HostSettingsView, 'services' | 'authorities'> {
+  private viewOf(layers: SavedLayers): Omit<HostSettingsView, 'services' | 'authorities' | 'edge'> {
     const { env, rules, started } = this.options;
     const usable = this.usable(layers);
     // As it would read after a restart; when that cannot be read (a saved value refused meanwhile), what runs.
@@ -431,6 +482,8 @@ export class HostSettings {
         running: pending && !secret ? shownValue(started, setting.name) : null,
         refused:
           refused && (saved?.revision ?? 0) === refused.revision && source.kind !== 'environment' ? refused.why : null,
+        // One process has one value of each; a split's core says its own (an edge puts in its own, see edgeView).
+        service: this.options.role === 'core' ? 'core' : this.options.role === 'edge' ? 'edge' : null,
       };
     });
     const pending = settings.filter((setting) => setting.pending).map((setting) => setting.name);

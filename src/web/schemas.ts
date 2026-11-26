@@ -436,9 +436,25 @@ export const DoctorSchema = Type.Object(
         name: Type.String(),
         status: Type.Union([Type.Literal('ok'), Type.Literal('warn'), Type.Literal('fail')]),
         detail: Type.String(),
+        service: Type.Optional(
+          Type.Union([Type.Literal('core'), Type.Literal('edge')], {
+            description: "In a split jukecord, whose part it is: the core's, or the answering edge's own",
+          }),
+        ),
       }),
     ),
-    settings: Type.Record(Type.String(), Type.String()),
+    settings: Type.Record(Type.String(), Type.String(), {
+      description: "The settings in effect (in a split, the core's), secrets only as set or not set",
+    }),
+    edge: Type.Optional(
+      Type.Object(
+        {
+          name: Type.String({ description: 'The edge that answered, by its name on the bus' }),
+          settings: Type.Record(Type.String(), Type.String()),
+        },
+        { description: "In a split jukecord, the answering edge's own settings in effect, from its own environment" },
+      ),
+    ),
   },
   { title: 'Doctor' },
 );
@@ -694,6 +710,12 @@ export const SettingStateSchema = Type.Object(
     pending: Type.Boolean({ description: 'Its value waits for a restart' }),
     running: Nullable(Type.String({ description: 'The value in use while one waits for a restart' })),
     refused: Nullable(Type.String({ description: 'Why its saved value was refused when jukecord started' })),
+    service: Nullable(
+      Type.Union([Type.Literal('core'), Type.Literal('edge')], {
+        description:
+          "In a split jukecord, whose value this is: the answering edge's own (from its environment), or the core's; null in one process",
+      }),
+    ),
   },
   { title: 'Setting' },
 );
@@ -797,6 +819,11 @@ export const SettingsViewSchema = Type.Object(
       { description: 'The services of a split jukecord: the core and each edge (none in one process)' },
     ),
     authorities: AuthoritiesSchema,
+    edge: Nullable(
+      Type.String({
+        description: 'The edge that answered (its name on the bus), whose own values the settings marked edge are',
+      }),
+    ),
   },
   { title: 'HostSettings' },
 );

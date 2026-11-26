@@ -490,4 +490,66 @@ describe('the host’s settings in the jukecord command', () => {
       ].join('\n'),
     );
   });
+
+  it("says in a split which values are this edge's own and which the core's", () => {
+    const setting = (name: string, value: string, source: string, variable: string | null, service: string) => ({
+      name,
+      group: 'server',
+      value,
+      secret: false,
+      source,
+      variable,
+      pending: false,
+      running: null,
+      refused: null,
+      defaultNote: null,
+      service,
+    });
+    const shown = COMMANDS['host-settings'].show({
+      groups: [{ id: 'server', label: { en: 'Server and network' } }],
+      settings: [
+        setting('JUKECORD_PUBLISHED_PORT', '28797', 'environment', 'JUKECORD_PUBLISHED_PORT', 'edge'),
+        setting('JUKECORD_HOST', '127.0.0.1', 'default', null, 'edge'),
+        setting('JUKECORD_PORT', '8795', 'environment', 'JUKECORD_PORT', 'core'),
+      ],
+      restart: { pending: [], supervisor: 'docker', refusal: null },
+      edge: 'edge-1a2b3c4d5e6f',
+    });
+    assert.equal(
+      shown,
+      [
+        'Server and network',
+        "  JUKECORD_PUBLISHED_PORT  28797  [this edge's environment (JUKECORD_PUBLISHED_PORT)]",
+        "  JUKECORD_HOST            127.0.0.1  [default (this edge's own)]",
+        "  JUKECORD_PORT            8795  [the core's environment (JUKECORD_PORT)]",
+        '',
+        `This edge: edge-1a2b3c4d5e6f (each edge reads the settings marked "this edge's" from its own environment)`,
+      ].join('\n'),
+    );
+  });
+
+  it("says in a split's doctor whose each check and setting is", () => {
+    const shown = COMMANDS.doctor.show({
+      checks: [
+        { name: 'data directory', status: 'ok', detail: '/data, 253 GiB free', service: 'core' },
+        { name: 'data directory', status: 'warn', detail: '/data, 60 MiB free', service: 'edge' },
+      ],
+      settings: { 'cache limit': '2 GiB', 'sso (oidc)': 'off' },
+      edge: { name: 'edge-1a2b3c4d5e6f', settings: { listen: '0.0.0.0:8795', 'sso (oidc)': 'off' } },
+    });
+    assert.equal(
+      shown,
+      [
+        'ok    data directory (the core): /data, 253 GiB free',
+        'warn  data directory (this edge): /data, 60 MiB free',
+        '',
+        "The core's settings:",
+        '  cache limit: 2 GiB',
+        '',
+        "This edge's settings (edge-1a2b3c4d5e6f):",
+        '  listen: 0.0.0.0:8795',
+        '  sso (oidc): off',
+      ].join('\n'),
+    );
+  });
 });

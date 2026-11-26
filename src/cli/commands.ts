@@ -423,11 +423,15 @@ interface SettingJson {
   defaultNote: { en: string } | null;
   kind: SettingDefinition['kind'];
   off: string | null;
+  // In a split: the answering edge's own value, or the core's (absent from an older jukecord's answer).
+  service?: 'core' | 'edge' | null;
 }
 interface SettingsJson {
   groups: { id: string; label: { en: string }; parts?: { id: string; label: { en: string } }[] }[];
   settings: SettingJson[];
   restart: { pending: string[]; supervisor: string; refusal: string | null };
+  // The edge that answered, in a split.
+  edge?: string | null;
 }
 
 /**
@@ -451,14 +455,18 @@ function settingValue(setting: SettingJson): string {
   return writtenWords(setting, setting.value) ?? setting.value;
 }
 
-// Where a setting's value comes from, and whether it waits for a restart.
+// Where a setting's value comes from, and whether it waits for a restart. In a split, whose: this edge's own (from its
+// environment), or the core's environment; the edge's and the core's showed alike as the core's.
 function settingSource(setting: SettingJson): string {
+  const whose = setting.service === 'edge' ? "this edge's " : setting.service === 'core' ? "the core's " : '';
   const from =
     setting.source === 'environment'
-      ? `environment (${setting.variable})`
+      ? `${whose}environment (${setting.variable})`
       : setting.source === 'saved'
         ? 'saved'
-        : 'default';
+        : setting.service === 'edge'
+          ? "default (this edge's own)"
+          : 'default';
   const waits = setting.pending
     ? `, after a restart${setting.running !== null ? ` (now ${inUseWords(setting, setting.running)})` : ''}`
     : '';
@@ -481,6 +489,12 @@ function showHostSettings(answer: unknown): string {
     }
   }
   lines.push(...restartLines(view));
+  // In a split, which edge the values marked as its own are from.
+  if (view.edge)
+    lines.push(
+      '',
+      `This edge: ${view.edge} (each edge reads the settings marked "this edge's" from its own environment)`,
+    );
   return lines.join('\n');
 }
 
@@ -1061,14 +1075,34 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     request: () => ({}),
     show: (answer) => {
       const report = answer as {
-        checks: { name: string; status: string; detail: string }[];
+        checks: { name: string; status: string; detail: string; service?: 'core' | 'edge' }[];
         settings: Record<string, string>;
+        edge?: { name: string; settings: Record<string, string> };
       };
       const marks: Record<string, string> = { ok: 'ok  ', warn: 'warn', fail: 'FAIL' };
+      // In a split, whose part each is: an edge showed the core's folder and disk as if they were its own.
+      const whose = (service?: 'core' | 'edge') =>
+        service === 'edge' ? ' (this edge)' : service === 'core' ? ' (the core)' : '';
       const lines = report.checks.map(
-        (check) => `${marks[check.status] ?? check.status}  ${check.name}: ${check.detail}`,
+        (check) => `${marks[check.status] ?? check.status}  ${check.name}${whose(check.service)}: ${check.detail}`,
       );
-      lines.push('', ...Object.entries(report.settings).map(([key, value]) => `${key}: ${value}`));
+      const settings = (shown: Record<string, string>) =>
+        Object.entries(shown).map(([key, value]) => `${key}: ${value}`);
+      if (!report.edge) {
+        lines.push('', ...settings(report.settings));
+        return lines.join('\n');
+      }
+      // A split: the core's settings (without what the edge has of its own, its logins), then the edge's, each under
+      // its name.
+      const core = Object.fromEntries(
+        Object.entries(report.settings).filter(([key]) => !(key in (report.edge?.settings ?? {}))),
+      );
+      lines.push('', "The core's settings:", ...settings(core).map((line) => `  ${line}`));
+      lines.push(
+        '',
+        `This edge's settings (${report.edge.name}):`,
+        ...settings(report.edge.settings).map((line) => `  ${line}`),
+      );
       return lines.join('\n');
     },
   },

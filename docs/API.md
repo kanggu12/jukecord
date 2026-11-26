@@ -297,6 +297,10 @@ logged in with `jukecord open`); a member at the admin level gets `403` there.
   `systemd`, `launcher` or `none`) and, with `none`, why a restart is refused.
 - `move`: a database move under way and the last switch that did not finish; `authorities`: the certificate
   authorities in use; `services`: the core and each edge of a split, with their version and readiness.
+- In a split, each setting's `service` says whose value it is: `edge` for the answering edge's own (what each edge
+  reads from its own environment: everything `settings.json` would hold, and any edge setting its environment sets,
+  such as `JUKECORD_PUBLISHED_PORT`), locked; `core` for the rest. `edge` names the edge that answered. Both are null
+  in one process. A change through an edge of a setting its own environment sets is a `409`.
 
 `PATCH /api/v1/settings` changes settings by name, all or none, each checked by the rules jukecord starts with:
 
@@ -344,6 +348,10 @@ milliseconds, a size in bytes (`300000`, `2147483648`). The page and `jukecord s
   copies what changed since, saves the address and starts again on it; `DELETE` stops the copy and forgets the move.
 - `POST /api/v1/restart` and the switch answer `{"supervisor", "restarts"}`, and refuse with `409` where nothing would
   start jukecord again, and while the other is under way (a restart asked drops no switch, a switch no restart).
+
+`GET /api/v1/doctor` answers `ok`, the `checks` (each `name`, `status`: `ok`, `warn` or `fail`, and `detail`) and the
+`settings` in effect. In a split, each check's `service` says whether it is the core's or the answering edge's own (its
+data folder and its connection to the database), and `edge` carries that edge's `name` and its own `settings`.
 
 `GET /api/v1/sessions` lists every panel login that has not ended, the most recently seen first: its `id`, the `way`
 it logged in (`link`, `discord`, `oidc`, `ldap`), who, its scope, and when it began, was last seen and ends. A

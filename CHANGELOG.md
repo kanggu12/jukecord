@@ -41,6 +41,12 @@ All notable changes to jukecord are documented here. The format is based on
 - `jukecord doctor` showed the settings jukecord started with: after `settings set log-level warn queue-max 50` had
   answered "applied", it still said info and 1000. It shows the settings in effect, sizes and durations in their units
   ("2 GiB", "3 h", not 2147483648 bytes and 10800000 ms), and one track as one.
+- In a split, an edge's `settings list`, its Settings page and `doctor` showed the core's environment as its own: the
+  port, the data folder, the role, the core's address, the core's free space for a small disk of the edge's. What each
+  edge reads from its own environment is now shown with the answering edge's value, locked, and marked as the edge's
+  (the API's `service` and `edge`); doctor marks each check as the core's or the edge's, adds the edge's own data folder
+  and database connection, and shows the edge's settings beside the core's. A change through an edge of a setting its
+  own environment sets is refused (409), where it was saved and changed nothing there.
 
 ## [0.4.0] - 2026-11-26
 

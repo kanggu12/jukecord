@@ -338,7 +338,8 @@ index beside the sections marks the one being read; on a narrow window, keys und
   of the data folder (0600) and applied at the next restart; **Remove** puts it away. The page's tests trust what is
   pasted before it is saved.
 - **Services**, in a split only: the core and each edge, with its version, how long it has run and whether it is
-  ready. What each service reads from its own environment (the addresses, the port, the secrets) is locked there.
+  ready. What each service reads from its own environment (the addresses, the port, the secrets) is locked there, and
+  shown with the value of the edge the page is served by.
 
 A change of what the next start connects to is tried before it is saved, as the page's tests try it: a shared cache
 that does not answer, or certificate authorities that would leave the database or a cache over TLS unverified, are

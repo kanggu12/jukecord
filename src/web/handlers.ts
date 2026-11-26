@@ -311,7 +311,13 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
   },
   doctor: async ({ deps }) => {
     const report = await deps.doctor();
-    return { ok: report.ok, checks: report.checks.map((check) => ({ ...check })), settings: { ...report.settings } };
+    return {
+      ok: report.ok,
+      checks: report.checks.map((check) => ({ ...check })),
+      settings: { ...report.settings },
+      // In a split, the answering edge's own settings beside the core's.
+      ...(report.edge ? { edge: { name: report.edge.name, settings: { ...report.edge.settings } } } : {}),
+    };
   },
   // The login page's ways in: Discord, the identity provider and the directory, each when it is set up.
   'auth-methods': ({ deps }) => ({

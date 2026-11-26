@@ -66,7 +66,7 @@ import { type CoreServices, startCoreServices } from './roles/core.ts';
 import { startEdge } from './roles/edge.ts';
 import { transportPart } from './roles/health.ts';
 import { applyLive, type LiveParts } from './settings/apply.ts';
-import { announceOnBus, announceRestart, remoteSettings, takeInFromBus } from './settings/bus.ts';
+import { announceOnBus, announceRestart, edgeSettings, remoteSettings, takeInFromBus } from './settings/bus.ts';
 import { findDefinition } from './settings/definitions.ts';
 import { type FileSettings, readSettingsFile, SettingsFile, SettingsFileError } from './settings/file.ts';
 import { type LayerRules, rulesFor } from './settings/layers.ts';
@@ -1040,6 +1040,8 @@ async function runEdge(start: {
     coreUrl: config.internal.coreUrl ?? '',
     secret: config.internal.secret ?? '',
     fetchTimeoutMs: config.media.fetchTimeoutMs,
+    // This edge's settings in effect, for doctor: its own, with the changes it took in.
+    config: () => own.config,
     web: {
       host: config.host,
       port: config.port,
@@ -1064,8 +1066,9 @@ async function runEdge(start: {
         afterLogout: `${publicUrl}/login`,
         log: log.child('auth-test'),
       }),
-      // The host's settings: the core's, over the bus.
-      settings: (client) => remoteSettings(client),
+      // The host's settings: the core's, over the bus, with this edge's own values where it reads them from its own
+      // environment (the port, the data folder, the core's address ...), which the core cannot know.
+      settings: (client) => edgeSettings(remoteSettings(client), own, name),
     },
     log,
   });
