@@ -140,6 +140,27 @@ describe('jukecord with saved settings', () => {
     after.close();
   });
 
+  it('shows the settings in effect in doctor: a level and a limit changed while it runs', async () => {
+    const dataDir = folder();
+    const port = await freePort();
+    const run = start(dataDir, { JUKECORD_PORT: String(port) });
+    await said(run, 'the panel and the API are up');
+    const api = client(port, dataDir);
+    const changed = await api('PATCH', '/settings', {
+      values: { JUKECORD_LOG_LEVEL: 'warn', JUKECORD_QUEUE_MAX: '50' },
+    });
+    assert.equal(changed.status, 200);
+    // Both apply at once, and doctor says them as they are now, not as jukecord started.
+    const doctor = await api('GET', '/doctor');
+    const settings = doctor.json.settings as Record<string, string>;
+    assert.deepEqual([settings['log level'], settings['queue limit']], ['warn', '50']);
+    // Sizes and durations in their units.
+    assert.equal(settings['cache limit'], '2 GiB');
+    assert.equal(settings['longest track'], '3 h');
+    run.child.kill('SIGTERM');
+    assert.equal(await run.exited, 0);
+  });
+
   it('refuses a restart where nothing would start it again, and does not start on a settings.json it cannot read', async () => {
     const dataDir = folder();
     const port = await freePort();

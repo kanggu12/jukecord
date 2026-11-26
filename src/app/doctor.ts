@@ -195,10 +195,13 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
     };
   });
 
-  await check('media cache', () => ({
-    status: 'ok',
-    detail: `${options.cache.count()} tracks, ${formatSize(options.cache.size())} of ${formatSize(config.media.cacheMaxBytes)}`,
-  }));
+  await check('media cache', () => {
+    const tracks = options.cache.count();
+    return {
+      status: 'ok',
+      detail: `${tracks} track${tracks === 1 ? '' : 's'}, ${formatSize(options.cache.size())} of ${formatSize(config.media.cacheMaxBytes)}`,
+    };
+  });
 
   await check('discord', () => {
     if (!config.discord.token) return { status: 'ok', detail: 'no bot token: browser-only mode' };

@@ -38,6 +38,9 @@ All notable changes to jukecord are documented here. The format is based on
   read, Discord said the application did not respond. It now says what the API says: the database does not answer,
   try again in a moment; a request the data does not allow says what is wrong. Suggestions that cannot be made are
   none, without an error in the log.
+- `jukecord doctor` showed the settings jukecord started with: after `settings set log-level warn queue-max 50` had
+  answered "applied", it still said info and 1000. It shows the settings in effect, sizes and durations in their units
+  ("2 GiB", "3 h", not 2147483648 bytes and 10800000 ms), and one track as one.
 
 ## [0.4.0] - 2026-11-26
 

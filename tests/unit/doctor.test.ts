@@ -50,6 +50,7 @@ function setup(options: {
   const directory = new FakeDirectory();
   return {
     dir,
+    cache,
     run: async () =>
       runDoctor({
         config,
@@ -116,6 +117,35 @@ describe('runDoctor', () => {
       assert.equal(report.checks.find((check) => check.name === 'discord')?.detail, 'connected, in 2 servers');
       assert.equal(report.settings['discord token'], 'set');
       assert.ok(!JSON.stringify(report).includes('"x"'));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('says one track as one, and sizes and durations in their units', async () => {
+    const { dir, cache, run } = setup({
+      env: { JUKECORD_VOICE_IDLE: '90s', JUKECORD_REST_AFTER: '2m', JUKECORD_LOG_FILES: '1' },
+    });
+    try {
+      // One track in the media cache, kept as a fetch keeps it.
+      const source = 'https://example.com/watch?v=v1';
+      const key = MediaCache.keyOf(source);
+      const tmp = cache.tmpPath(key);
+      fs.writeFileSync(tmp, Buffer.alloc(1024));
+      cache.commit(key, tmp, { source, durationMs: 1000, loudness: null });
+      const report = await run();
+      assert.match(report.checks.find((check) => check.name === 'media cache')?.detail ?? '', /^1 track, /);
+      assert.deepEqual(
+        [
+          report.settings['cache limit'],
+          report.settings['fetch timeout'],
+          report.settings['longest track'],
+          report.settings['log rotation'],
+          report.settings['leave voice when alone after'],
+          report.settings['pause with nobody listening after'],
+        ],
+        ['2 GiB', '1 min', '3 h', '1 file of 5 MiB', '90 s', '2 min'],
+      );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -10,6 +10,7 @@ import { AUTH_VARIABLES, type AuthSettings, describeAuth, readAuthSettings } fro
 import { type Authorities, describeAuthorities, readAuthorities } from './authorities.ts';
 import { LINK_SERVICES, type LinkService } from './media/links.ts';
 import { definition, KNOWN_VARIABLES } from './settings/definitions.ts';
+import { durationWords, sizeWords } from './settings/words.ts';
 import { type DatabaseAddress, defaultSqliteFile, describeAddress, parseDatabaseAddress } from './store/address.ts';
 import { parseDuration, parseSize, UnitError } from './util/units.ts';
 
@@ -699,19 +700,20 @@ export function describeConfig(config: Config): Record<string, string> {
     'discord oauth secret': secret(config.discord.clientSecret),
     'yt-dlp': config.media.ytdlp,
     ffmpeg: config.media.ffmpeg,
-    'cache limit': `${config.media.cacheMaxBytes} bytes`,
-    'fetch timeout': `${config.media.fetchTimeoutMs} ms`,
+    // Sizes and durations in their units, as the settings page says them ("2 GiB", "3 h"), not as raw numbers.
+    'cache limit': sizeWords(config.media.cacheMaxBytes),
+    'fetch timeout': durationWords(config.media.fetchTimeoutMs),
     prefetch: String(config.media.prefetch),
     'log level': config.log.level,
     'log format': config.log.format,
-    'log rotation': `${config.log.files} files of ${config.log.maxBytes} bytes`,
-    'longest track': `${config.media.trackMaxMs} ms`,
+    'log rotation': `${config.log.files} file${config.log.files === 1 ? '' : 's'} of ${sizeWords(config.log.maxBytes)}`,
+    'longest track': durationWords(config.media.trackMaxMs),
     'yt-dlp cookies': config.media.cookies ?? 'not set',
     'private addresses': config.media.allowPrivate ? 'allowed' : 'refused',
     'queue limit': String(config.queueMax),
     'live connections limit': String(config.liveMax),
-    'leave voice when alone after': config.voice.idleMs === 0 ? 'never' : `${config.voice.idleMs} ms`,
-    'pause with nobody listening after': config.restAfterMs === 0 ? 'never' : `${config.restAfterMs} ms`,
+    'leave voice when alone after': config.voice.idleMs === 0 ? 'never' : durationWords(config.voice.idleMs),
+    'pause with nobody listening after': config.restAfterMs === 0 ? 'never' : durationWords(config.restAfterMs),
     'daily backup': config.backups.at ? `at ${timeOfDay(config.backups.at)}, keeping ${config.backups.keep}` : 'off',
     lyrics: config.lyrics ? 'from LRCLIB' : 'off',
     'links read': config.links.services.size > 0 ? [...config.links.services].join(', ') : 'none',

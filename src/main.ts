@@ -576,10 +576,12 @@ async function main(): Promise<number> {
       log: log.child('backups'),
       alerts,
     });
-  // The self-check, of this process's parts; `discordLogin` is whether the panel lets people log in with Discord.
+  // The self-check, of this process's parts; `discordLogin` is whether the panel lets people log in with Discord. It
+  // shows the settings in effect: the start's, with every change that applied at once since (a level or a limit set
+  // from the page, the command or the API), as the settings service holds them, not the start's alone.
   const doctor = (discordLogin: boolean) =>
     runDoctor({
-      config,
+      config: hostSettings.config,
       store,
       cache,
       ytdlp,
