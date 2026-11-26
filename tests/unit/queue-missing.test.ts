@@ -17,7 +17,7 @@ describe('a queue item that is not in the queue', () => {
   it('is not found (404) for a remove, a move and a jump alike', async () => {
     const server = await testServer();
     servers.push(server);
-    const ask = (method: 'DELETE' | 'POST', url: string, payload?: unknown) =>
+    const ask = (method: 'DELETE' | 'POST', url: string, payload?: Record<string, unknown>) =>
       server.web.app.inject({
         method,
         url: `${API_PREFIX}/guilds/${GUILD}/queue${url}`,
