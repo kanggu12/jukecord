@@ -6,6 +6,11 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- The database moves to schema 11 at the first start (SQLite's queue table is made again; nothing changes on PostgreSQL
+  and MySQL but the version): 0.4.0 refuses it afterwards, so back up before updating, as for any update.
+
 ### Fixed
 
 - A track that ended while PostgreSQL or MySQL did not answer stopped jukecord, every server's music with it ("jukecord
@@ -50,6 +55,10 @@ All notable changes to jukecord are documented here. The format is based on
 - A queue item that is not in the queue (played or removed meanwhile) answered 400 "item N is not in the queue" to a
   move and to a jump, and 404 to a remove. All three answer 404, "that track is no longer in the queue", as the API's
   guide says.
+- On SQLite, the id of the last queue item, once played or removed, went to the next item added, so a panel or a
+  script holding the old id removed or moved another track. Ids are never given twice now, as on PostgreSQL and MySQL
+  (migration 11 makes SQLite's queue table again, its rows and ids kept; an id given before the update and gone since
+  may still come once more).
 
 ## [0.4.0] - 2026-11-26
 
