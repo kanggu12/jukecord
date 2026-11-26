@@ -894,10 +894,13 @@ export class HostSettings {
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         move.recordFailure(reason);
-        this.options.log.error('the move to another database did not finish; jukecord starts again on the one it used', {
-          to: where,
-          reason,
-        });
+        this.options.log.error(
+          'the move to another database did not finish; jukecord starts again on the one it used',
+          {
+            to: where,
+            reason,
+          },
+        );
       }
     };
     const withinMs = 10_000 + 3 * copyMs + 30_000;

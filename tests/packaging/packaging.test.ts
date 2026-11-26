@@ -316,9 +316,9 @@ describe('the front door with jukecord not running', () => {
       assert.equal(real.stderr, 'jukecord: jukecord is not running here (./jukecord up)\n');
       // Every command whose name has a dash in it too (the words of names were read up to the first dash, and
       // "stop-after" was no command).
-      const dashed = [
-        ...new Set(Object.values(COMMANDS).map((command) => command.name.split(' ')[0] ?? '')),
-      ].filter((name) => name.includes('-'));
+      const dashed = [...new Set(Object.values(COMMANDS).map((command) => command.name.split(' ')[0] ?? ''))].filter(
+        (name) => name.includes('-'),
+      );
       assert.ok(dashed.includes('stop-after'), `the names with a dash: ${dashed.join(', ')}`);
       for (const name of dashed) {
         const said = front(name);
