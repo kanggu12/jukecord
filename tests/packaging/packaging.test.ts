@@ -442,6 +442,48 @@ describe('the front door under each bash', () => {
   });
 });
 
+describe('the front door and Docker', () => {
+  it('tells a socket this user may not use from a Docker that is not running', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const user = os.userInfo().username;
+    const denied = stubDocker(
+      '      ps) ;;',
+      '  info) echo "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock" >&2; exit 1 ;;',
+    );
+    const stopped = stubDocker(
+      '      ps) ;;',
+      '  info) echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; exit 1 ;;',
+    );
+    try {
+      const up = door('bash', denied, ['up']);
+      assert.equal(up.status, 1);
+      // Docker's own line, then what to do: "Docker is not answering; start it" sent people to start a running Docker.
+      assert.equal(
+        up.stderr,
+        'permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n' +
+          `jukecord: this user may not use Docker: add it to the docker group (sudo usermod -aG docker ${user}), then log in again\n`,
+      );
+      assert.match(
+        door('bash', denied, ['doctor']).stdout,
+        new RegExp(
+          `^docker: this user may not use it: permission denied .*; add it to the docker group \\(sudo usermod -aG docker ${user}\\), then log in again$`,
+          'm',
+        ),
+      );
+      // Not running at all: start it, as before.
+      assert.match(door('bash', stopped, ['up']).stderr, /^jukecord: Docker is not answering; start it/m);
+      assert.match(
+        door('bash', stopped, ['doctor']).stdout,
+        /^docker: not answering: Cannot connect to the Docker daemon/m,
+      );
+    } finally {
+      fs.rmSync(denied, { recursive: true, force: true });
+      fs.rmSync(stopped, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door with BusyBox', () => {
   it('knows a command of the first line of the list, with a sed that writes a line at a time', {
     skip: process.platform === 'win32',

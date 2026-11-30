@@ -89,6 +89,9 @@ All notable changes to jukecord are documented here. The format is based on
   on the closed pipe counted as no match. Every command now says that jukecord is not running.
 - `./jukecord status --json` (and `version --json`) left `--json` out and printed the table. The words after `status`
   are the command's, and an answer in JSON comes without the container's line before it.
+- A user whom Docker's socket refuses (not in the docker group, as right after installing Docker on Linux) was told
+  that Docker is not answering and to start it. The front door and `./jukecord doctor` now say that this user may not
+  use Docker, and how to add it to the group.
 
 ## [0.4.0] - 2026-11-26
 

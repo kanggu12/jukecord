@@ -34,6 +34,17 @@ service=jukecord
 # Says something on stderr, prefixed so it is clear where it came from.
 say() { printf 'jukecord: %s\n' "$*" >&2; }
 
+# Whether Docker's error is its socket refusing this user: Docker runs, and this user is not in the docker group (as
+# right after installing Docker on Linux). Starting Docker would not help.
+refused() {
+  [[ $1 == *[Pp]'ermission denied'* ]]
+}
+
+# What lets this user use Docker, to say after its refusal.
+let_in() {
+  printf 'add it to the docker group (sudo usermod -aG docker %s), then log in again' "$(id -un)"
+}
+
 # docker compose, after checking it exists (the error otherwise is "compose is not a docker command").
 compose() {
   if ! docker compose version >/dev/null 2>&1; then
@@ -55,7 +66,11 @@ preflight() {
   # Its error alone (what it prints on stdout then is an empty line).
   if ! out=$(docker info --format '{{.ServerVersion}}' 2>&1 >/dev/null); then
     printf '%s\n' "$out" >&2
-    say "Docker is not answering; start it (or check DOCKER_HOST and the current docker context) and try again"
+    if refused "$out"; then
+      say "this user may not use Docker: $(let_in)"
+    else
+      say "Docker is not answering; start it (or check DOCKER_HOST and the current docker context) and try again"
+    fi
     exit 1
   fi
   if ! out=$(compose config -q 2>&1); then
@@ -395,8 +410,14 @@ case "$command" in
     elif out=$(docker info --format '{{.ServerVersion}} ({{.OSType}}/{{.Architecture}})' 2>/dev/null); then
       printf 'docker: %s\n' "$out"
     else
-      # Asked again for its error alone.
-      printf 'docker: not answering: %s\n' "$(docker info --format '{{.ServerVersion}}' 2>&1 >/dev/null | tr '\n' ' ')"
+      # Asked again for its error alone, on one line.
+      out=$(docker info --format '{{.ServerVersion}}' 2>&1 >/dev/null) || true
+      out=$(tr '\n' ' ' <<<"$out")
+      if refused "$out"; then
+        printf 'docker: this user may not use it: %s; %s\n' "${out% }" "$(let_in)"
+      else
+        printf 'docker: not answering: %s\n' "${out% }"
+      fi
       failed=1
     fi
     if command -v docker >/dev/null 2>&1 && out=$(docker compose version --short 2>&1); then
