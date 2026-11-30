@@ -745,6 +745,23 @@ export function queueCard(): HTMLElement {
     icon('x'),
   );
   const searchField = h('label', { class: 'field head-search' }, icon('search'), search, clearSearch);
+  // The search's words in whole where they fit in the field, else short ("Search": on a phone's head, beside Shuffle
+  // and the tools, "Search the queue" was cut to "Search the queu"); its name for screen readers is whole either way.
+  // Measured in the field's own font, again whenever the field's width changes.
+  let pen: CanvasRenderingContext2D | null = null;
+  const fitSearchWords = () => {
+    const words = t();
+    const style = getComputedStyle(search);
+    const room = search.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+    pen ??= document.createElement('canvas').getContext('2d');
+    if (pen) pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    // Not laid out yet (a hidden card), or no way to measure: the whole words.
+    const fits = !pen || room <= 0 || pen.measureText(words.searchQueue).width <= room;
+    search.placeholder = fits ? words.searchQueue : words.searchQueueShort;
+  };
+  new ResizeObserver(fitSearchWords).observe(search);
+  // A font coming in (the words measured in the one standing in for it) measures them again.
+  document.fonts.addEventListener('loadingdone', fitSearchWords);
   const tool = (name: Parameters<typeof icon>[0], act: string) =>
     h('button', { class: 'key sm quiet', type: 'button', 'data-act': act }, icon(name), h('span', { class: 'label' }));
   const shuffle = tool('shuffle', 'shuffle');
@@ -1088,7 +1105,7 @@ export function queueCard(): HTMLElement {
         : searching
           ? words.tracksOf(matching, items.length)
           : `${words.tracks(items.length)} · ${words.total(lengthText(rounded(total), state.lang))}`;
-    search.placeholder = words.searchQueue;
+    fitSearchWords();
     search.setAttribute('aria-label', words.searchQueue);
     clearSearch.hidden = !searching;
     clearSearch.title = words.clearSearch;
@@ -2430,8 +2447,10 @@ export function voiceCard(): HTMLElement {
     presetWords.textContent = words.presets[sound.preset] ?? sound.preset;
     drawListening();
   };
-  // Who listens in browsers: the words, as many faces as the row holds with Invite at its end (six at most), and the
-  // number of the rest. Five faces and "+1" beside the words sent Invite onto a line of its own at 1440 px.
+  // Who listens in browsers: the words, as many faces as the row holds with Invite at its end (six at most), and how
+  // many listen, in words, as the channels above say theirs ("3 people": faces alone, with no count, said nothing of
+  // how many, and "+2" counted only the ones beyond the faces). Five faces and "+1" beside the words sent Invite onto
+  // a line of its own at 1440 px.
   let fittedWidth = -1;
   // The row's words as drawn last, and whether Invite stands on their line (its top above their foot: a wrapped
   // Invite starts under the line).
@@ -2442,31 +2461,47 @@ export function voiceCard(): HTMLElement {
     const people = state.listeners.people;
     (invite.querySelector('.label') as HTMLElement).textContent = words.invite;
     invite.title = words.inviteToListen;
-    label = h('span', { class: 'grow' }, words.listeningHere);
     const most = Math.min(6, people.length);
     // The faces made once, so fitting moves them rather than making them (and their pictures) again.
     const faces = people.slice(0, most).map((person) => listenerFace(person));
-    const row = (shown: number) =>
+    // The row with as many faces, and its whole words or its short ones ("In browsers", the whole ones its title).
+    const row = (shown: number, short = false) => {
+      label = h(
+        'span',
+        { class: 'grow', title: short ? words.listeningHere : null },
+        short ? words.listeningShort : words.listeningHere,
+      );
       fill(
         listening,
         icon('headphones'),
         label,
-        shown > 0
-          ? h('span', { class: 'faces' }, ...faces.slice(0, shown))
-          : h('span', { class: 'faint' }, words.nobody),
-        // Faces say who; a number only for the browsers beyond the faces shown.
-        state.listeners.count > shown ? h('span', { class: 'faint num' }, `+${state.listeners.count - shown}`) : null,
+        shown > 0 ? h('span', { class: 'faces' }, ...faces.slice(0, shown)) : null,
+        // Faces say who; the count says how many, all of them (nobody, with no face).
+        h(
+          'span',
+          { class: 'faint num' },
+          state.listeners.count > 0 ? words.people(state.listeners.count) : words.nobody,
+        ),
         mayInvite() ? invite : null,
       );
+    };
     row(most);
     fittedWidth = listening.clientWidth;
-    // Nothing to give up (no Invite, one face or none), or not laid out (a hidden card): as drawn.
-    if (!mayInvite() || most <= 1 || fittedWidth === 0 || together()) return;
-    for (let shown = most - 1; shown >= 1; shown -= 1) {
-      row(shown);
-      if (together()) return;
+    // Nothing to give up (no Invite), or not laid out (a hidden card): as drawn.
+    if (!mayInvite() || fittedWidth === 0 || together()) return;
+    // The most faces that stand beside Invite, each person's colour: with the whole words, else with the short ones
+    // (in English the count's words left a 1024 px window's column no room for a face, and 1440 px two of five); a
+    // face is given up only where the short words leave it no room either.
+    for (let shown = most; shown >= 1; shown -= 1) {
+      for (const short of shown === most ? [true] : [false, true]) {
+        row(shown, short);
+        if (together()) return;
+      }
     }
-    // Not even one face beside it (a narrow column): every face on the first line, and Invite under them as before.
+    // No face beside it: the count alone, with the short words.
+    row(0, true);
+    if (together()) return;
+    // Not even the count beside it (a narrow column): every face on the first line, and Invite under them as before.
     row(most);
   };
   // Fitted again in the next frame (never inside the observer's own call, whose sizes it would change) when the row
@@ -2478,7 +2513,7 @@ export function voiceCard(): HTMLElement {
     refit = window.requestAnimationFrame(() => {
       refit = 0;
       const wrapped = mayInvite() && listening.contains(invite) && !together();
-      if (listening.clientWidth !== fittedWidth || (wrapped && listening.querySelectorAll('.faces > *').length > 1))
+      if (listening.clientWidth !== fittedWidth || (wrapped && listening.querySelectorAll('.faces > *').length > 0))
         drawListening();
     });
   };

@@ -727,6 +727,22 @@ async function iconKeysNamed(page) {
     throw new Error(`icon keys with no name or tooltip: ${[...new Set(bare)].slice(0, 6).join(' | ')}`);
 }
 
+// The queue's search says its words whole in its field, or short where they have no room ("Search the queue" was cut to
+// "Search the queu" on a phone's head, beside Shuffle and the tools).
+async function searchWhole(page) {
+  const cut = await page.evaluate(() => {
+    const field = document.querySelector('.queue-head .head-search input');
+    if (!field?.getClientRects().length) return null;
+    const style = getComputedStyle(field);
+    const pen = document.createElement('canvas').getContext('2d');
+    pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const room = field.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+    const width = pen.measureText(field.placeholder).width;
+    return width > room + 0.5 ? `"${field.placeholder}" is ${width.toFixed(1)} px in ${room} px` : null;
+  });
+  if (cut) throw new Error(`the queue's search: ${cut}`);
+}
+
 // ---- the walk ---------------------------------------------------------------------------------------------------
 await api('POST', '/guilds/local/player/stop').catch(() => {});
 // Nothing playing: past the widest the page grows, its content in the middle.
@@ -749,6 +765,7 @@ await sweep('playing', SIZES, async (page) => {
   // The history's list shown, in its head.
   await choicesInBlue(page);
   await iconKeysNamed(page);
+  await searchWhole(page);
 });
 // The app's version beside the mark at every width, read where people look for it (the narrowest phones hid it for the
 // server's name), the mark at the page's side as the cards' edges are (the version's room is the server's name's to
@@ -2658,10 +2675,20 @@ await sweep('lyrics-none', FEW, async (page) => {
   page.lyricsKind = 'none';
   await page.click('[data-act="lyrics"]');
   await page.waitForSelector('.toast');
-  const opened = await page.evaluate(() =>
-    Boolean(document.querySelector('.sheet .lyrics, .lyrics-card:not([hidden])')),
-  );
+  // The pointer moves on, as a person's does once the toast has said it: the key as it rests is what is seen.
+  await page.mouse.move(1, 1);
+  const { opened, on } = await page.evaluate(() => {
+    const key = document.querySelector('[data-act="lyrics"]');
+    return {
+      opened: Boolean(document.querySelector('.sheet .lyrics, .lyrics-card:not([hidden])')),
+      // Nothing opened: the key is not on (it is on, in the brand's soft blue, only while the lyrics are open).
+      on:
+        key?.getAttribute('aria-expanded') === 'true' ||
+        !/rgba\(\d+, \d+, \d+, 0\)|transparent/.test(getComputedStyle(key).backgroundColor),
+    };
+  });
   if (opened) throw new Error('the lyrics opened to say there are none');
+  if (on) throw new Error('the Lyrics key looks on, though nothing opened');
 });
 await sweep('lyrics-forced', FEW, openLyrics, { forced: true });
 // A list of choices holds its rows' words alike: each row's first line as far from its top as the others' (beside a row

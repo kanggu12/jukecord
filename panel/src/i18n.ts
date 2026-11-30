@@ -66,6 +66,8 @@ const EN = {
   load: 'Add',
   clear: 'Clear',
   searchQueue: 'Search the queue',
+  // In the field where its whole words have no room (a phone's queue head, beside Shuffle and the tools).
+  searchQueueShort: 'Search',
   queueEmpty: 'The queue is empty',
   noMatch: 'No track matches',
   playNow: 'Play now',
@@ -96,6 +98,9 @@ const EN = {
   noBot: 'No Discord bot here: the music plays in browsers',
   noChannels: 'No voice channel the bot may join',
   listeningHere: 'Listening in browsers',
+  // The same row's words where the whole ones leave its faces no room (a narrow column): a place, as the channels'
+  // names above are, its headphones saying the rest.
+  listeningShort: 'In browsers',
   nobody: 'Nobody',
   // A guest's card with nobody listening in a browser yet (the guest among them once it listens).
   nobodyListening: 'Nobody is listening yet',
@@ -828,6 +833,7 @@ const KO: Strings = {
   load: '추가',
   clear: '비우기',
   searchQueue: '대기열에서 찾기',
+  searchQueueShort: '찾기',
   queueEmpty: '대기열이 비어 있음',
   noMatch: '맞는 곡 없음',
   playNow: '바로 재생',
@@ -856,6 +862,7 @@ const KO: Strings = {
   noBot: '디스코드 봇 없이 실행 중: 브라우저에서만 들을 수 있음',
   noChannels: '봇이 들어갈 수 있는 음성 채널 없음',
   listeningHere: '브라우저로 듣는 사람',
+  listeningShort: '브라우저에서',
   nobody: '없음',
   nobodyListening: '아직 듣는 사람 없음',
   history: '최근 들은 곡',

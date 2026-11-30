@@ -4993,6 +4993,13 @@ kbd {
     min-height: calc(var(--control-sm) + 2 * var(--s-8) + 1px);
   }
 }
+/* The Lyrics key while the lyrics are open: on, as a key that is on is (the brand's soft blue and its line), so it is
+   told from the faint pane under the pointer (after a lookup that found none, that pane read as the key held down). */
+.card-head .key[data-act="lyrics"][aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--ink);
+}
 /* The right column while the lyrics are open: the lyrics in place of the voice channel and the history. */
 .col.side.lyrics-open > :not(.lyrics-card) {
   display: none;
@@ -5151,11 +5158,6 @@ button.lyric {
 }
 .listeners > .num {
   white-space: nowrap;
-}
-/* The number of the rest beside the faces it adds to, one group 4 px apart: with the 8 px of the row's other parts, a
-   laptop's narrow column (1024 px) was a pixel short of one face beside Invite. */
-.listeners > .faces + .num {
-  margin-left: calc(-1 * var(--s-4));
 }
 .listeners > .key[data-act="invite"] {
   margin-left: auto;

@@ -28,11 +28,15 @@ All notable changes to jukecord are documented here. The format is based on
 - On a phone a search's results keep their Add key alone, and a tap on a result chooses it for Play next and Play now
   above. The add field's keys are in its keys' tooltips and in the shortcuts (the line about them under the results is
   gone), and the queue's key says autoplay is on, on a phone too (the add card said it again).
+- The voice card says how many listen in browsers ("3 people"), beside their faces; where its words would leave a face
+  out, the row says "In browsers".
 - One column for every page: a page's title stands where the bar's mark and the cards start.
 
 ### Fixed
 
 - The menu's close key covered what scrolled under it, the Motion switch on a phone.
+- On a phone the queue's search was cut ("Search the queu"); it says "Search" where its words have no room.
+- The Lyrics key looked held down after a lookup that found none; it is on only while the lyrics are open.
 - A search result's focus ring ran 9 pixels from the card's edge on a phone; it lines up with the field.
 
 ## [0.4.0] - 2026-11-26
