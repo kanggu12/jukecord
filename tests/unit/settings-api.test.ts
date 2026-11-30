@@ -466,6 +466,75 @@ describe('the host’s settings in the jukecord command', () => {
     ]);
   });
 
+  it('says a change that leaves the value in use as it was so, and a yes or no in its own words', () => {
+    // A setting as the view after the change has it: its kind, its words and where its value is from now.
+    const setting = (name: string, fields: Record<string, unknown>) => ({
+      name,
+      group: 'media',
+      secret: false,
+      set: true,
+      shown: null,
+      variable: null,
+      pending: false,
+      running: null,
+      refused: null,
+      defaultNote: null,
+      off: null,
+      words: null,
+      ...fields,
+    });
+    const view = {
+      groups: [{ id: 'media', label: { en: 'Playback' } }],
+      settings: [
+        setting('JUKECORD_LYRICS', { kind: 'boolean', words: ['on', 'off'], value: 'on', source: 'saved' }),
+        setting('JUKECORD_BACKUP_AT', { kind: 'time', off: 'off', value: 'off', source: 'saved' }),
+        setting('JUKECORD_ALLOW_PRIVATE_ADDRESSES', {
+          kind: 'boolean',
+          words: ['true', 'false'],
+          value: 'true',
+          source: 'saved',
+        }),
+        setting('JUKECORD_LOG_LEVEL', { kind: 'choice', value: 'info', source: 'default' }),
+        setting('JUKECORD_SPOTIFY_CLIENT_SECRET', { kind: 'secret', secret: true, value: null, source: 'saved' }),
+      ],
+      restart: { pending: [], supervisor: 'docker', refusal: null },
+    };
+    assert.equal(
+      COMMANDS['host-settings-change'].show({
+        changed: [
+          // Saved as it already was in use: "false -> false, applied" and "JUKECORD_BACKUP_AT, applied" said a change.
+          { name: 'JUKECORD_LYRICS', from: 'true', to: 'true', applies: 'now' },
+          { name: 'JUKECORD_BACKUP_AT', from: null, to: null, applies: 'now' },
+          // A change of a yes or no, in the setting's own words.
+          { name: 'JUKECORD_ALLOW_PRIVATE_ADDRESSES', from: 'false', to: 'true', applies: 'now' },
+          // Put back to a default the same as the value saved.
+          { name: 'JUKECORD_LOG_LEVEL', from: 'info', to: 'info', applies: 'now' },
+          // A secret: whether it is set, never its value.
+          { name: 'JUKECORD_SPOTIFY_CLIENT_SECRET', from: null, to: null, applies: 'restart' },
+        ],
+        view,
+      }),
+      [
+        'JUKECORD_LYRICS: on [saved]; in use as before',
+        'JUKECORD_BACKUP_AT: off [saved]; in use as before',
+        'JUKECORD_ALLOW_PRIVATE_ADDRESSES: false -> true, applied',
+        'JUKECORD_LOG_LEVEL: info [default]; in use as before',
+        'JUKECORD_SPOTIFY_CLIENT_SECRET: set, after a restart',
+      ].join('\n'),
+    );
+    // A time turned off: "off", not "(none)"; lyrics turned on in their words, not "false -> true".
+    assert.equal(
+      COMMANDS['host-settings-change'].show({
+        changed: [
+          { name: 'JUKECORD_BACKUP_AT', from: '04:30', to: null, applies: 'now' },
+          { name: 'JUKECORD_LYRICS', from: 'false', to: 'true', applies: 'now' },
+        ],
+        view,
+      }),
+      'JUKECORD_BACKUP_AT: 04:30 -> off, applied\nJUKECORD_LYRICS: off -> on, applied',
+    );
+  });
+
   it('lists the settings by group, a secret as set, what waits for a restart at the end', () => {
     const shown = COMMANDS['host-settings'].show({
       groups: [

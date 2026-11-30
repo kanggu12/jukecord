@@ -90,6 +90,10 @@ All notable changes to jukecord are documented here. The format is based on
   command says "There was no database move to stop".
 - `jukecord settings set voice-idle off` was refused, though the page and the command show the setting turned off as
   "off": `JUKECORD_VOICE_IDLE` takes `off` as it takes `0`, as `JUKECORD_REST_AFTER` does.
+- A change of settings that left a value in use as it was said "false -> false, applied", and a backup time saved as off
+  "JUKECORD_BACKUP_AT, applied". `jukecord settings set` says such a value with where it is from now and "in use as
+  before", a yes or no in its own words ("off -> on", not "false -> true"), nothing as "off" where the setting can be
+  off, and a secret as set or not set.
 
 ## [0.4.0] - 2026-11-26
 

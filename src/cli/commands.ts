@@ -423,6 +423,8 @@ interface SettingJson {
   defaultNote: { en: string } | null;
   kind: SettingDefinition['kind'];
   off: string | null;
+  // A yes or no's two words as it writes them, yes first ("on", "off"); null for every other kind.
+  words?: readonly string[] | null;
   // In a split: the answering edge's own value, or the core's (absent from an older jukecord's answer).
   service?: 'core' | 'edge' | null;
 }
@@ -517,6 +519,15 @@ function showHostSetting(answer: unknown): string {
   ].join('\n');
 }
 
+// A value in use in words: a yes or no in the setting's own two words ("on", where the API carries true), nothing as
+// off for a setting that can be off (a backup time turned off), or as none; durations and sizes in their units.
+function inUse(setting: SettingJson | undefined, raw: string | null): string {
+  if (raw === null) return setting?.off != null ? 'off' : '(none)';
+  if (setting?.kind === 'boolean' && setting.words && (raw === 'true' || raw === 'false'))
+    return (raw === 'true' ? setting.words[0] : setting.words[1]) ?? raw;
+  return (setting ? inUseWords(setting, raw) : raw) ?? raw;
+}
+
 // What a change did: each setting it touched, and what waits for a restart.
 function showChanged(answer: unknown): string {
   const result = answer as {
@@ -525,11 +536,16 @@ function showChanged(answer: unknown): string {
   };
   if (result.changed.length === 0) return 'Nothing changed: the settings already were so';
   const lines = result.changed.map((entry) => {
-    // In the setting's unit, as the values in use come (milliseconds, bytes).
     const setting = result.view.settings.find((each) => each.name === entry.name);
-    const words = (raw: string | null) => (setting ? inUseWords(setting, raw) : raw) ?? '(none)';
-    const values = entry.from === null && entry.to === null ? '' : `: ${words(entry.from)} -> ${words(entry.to)}`;
-    return `${entry.name}${values}${entry.applies === 'now' ? ', applied' : ', after a restart'}`;
+    const when = entry.applies === 'now' ? ', applied' : ', after a restart';
+    // A secret is never shown, either side: whether it is set now (it read as the setting's name alone).
+    if (setting?.secret) return `${entry.name}: ${setting.set ? 'set' : 'not set'}${when}`;
+    // The value in use is what it was (the same value saved, a default put back that equals it, a setting of a part
+    // that is off): saved all the same, and said as such, where "false -> false, applied" read as a change.
+    if (entry.from === entry.to && setting)
+      return `${entry.name}: ${settingValue(setting)} [${settingSource(setting)}]; in use as before`;
+    // In the setting's unit, as the values in use come (milliseconds, bytes), and a yes or no in its words.
+    return `${entry.name}: ${inUse(setting, entry.from)} -> ${inUse(setting, entry.to)}${when}`;
   });
   lines.push(...restartLines(result.view));
   return lines.join('\n');
