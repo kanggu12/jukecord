@@ -102,6 +102,9 @@ All notable changes to jukecord are documented here. The format is based on
   up`, without a word, and its other commands worked on that copy. The front door now stops, names the first copy's
   folder, and says to give the second its own `COMPOSE_PROJECT_NAME` and `JUKECORD_PORT`, or to bring the first down
   to move jukecord. A checkout that was moved or removed leaves its container to the new one.
+- `./jukecord up` waited a full minute on a start that could never succeed (a setting refused, a database that refuses
+  jukecord) and then said only to read the log. It now stops as soon as the container ends, with jukecord's own reason,
+  and while it waits it shows each warning once, such as a database that does not answer yet.
 
 ## [0.4.0] - 2026-11-26
 

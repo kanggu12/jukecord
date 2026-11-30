@@ -545,6 +545,89 @@ describe('the front door beside another checkout', () => {
   });
 });
 
+describe('the front door waiting for jukecord to answer', () => {
+  // A started container whose readiness check (exec) fails the first FAILS times, and whose console and state are as
+  // given: the console in the file "console" of the stub's folder, the state as STATE ("status restarts").
+  function starting(console: string) {
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && echo ghcr.io/example/jukecord:9.9.9 ;;',
+        '      ps) echo 0123456789ab ;;',
+        '      up | port) ;;',
+        '      exec) n=$(cat "$(dirname "$0")/tries" 2>/dev/null || echo 0); echo $((n + 1)) > "$(dirname "$0")/tries"; [ "$n" -ge "$FAILS" ]; exit ;;',
+      ].join('\n'),
+      [
+        '  logs) cat "$(dirname "$0")/console" ;;',
+        '  inspect) case "$3" in *working_dir*) ;; *State.Status*) echo "$STATE" ;; *RestartCount*) echo 0 ;; esac ;;',
+      ].join('\n'),
+    );
+    fs.writeFileSync(path.join(bin, 'console'), console);
+    return bin;
+  }
+  const tries = (bin: string) => Number(fs.readFileSync(path.join(bin, 'tries'), 'utf8'));
+
+  it('stops waiting when jukecord ends at its start, and says why in its words', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    const bin = starting(
+      [
+        'jukecord cannot start with these settings:',
+        '- JUKECORD_CA_FILE: /data/ca.pem cannot be read',
+        '2026-11-26T19:00:01.100Z error jukecord: jukecord cannot use its database reason=the database already has tables jukecord did not make (tracks, users); give jukecord an empty database',
+        'jukecord cannot start with these settings:',
+        '- JUKECORD_CA_FILE: /data/ca.pem cannot be read',
+        '',
+      ].join('\n'),
+    );
+    try {
+      // Docker started it again once already, and waits before the next start.
+      const up = door('bash', bin, ['up'], { folder, env: { FAILS: '100', STATE: 'restarting 1' } });
+      assert.equal(up.status, 1);
+      assert.equal(
+        up.stderr,
+        [
+          "jukecord: made .env from .env.example; put the bot's token in it to use Discord (browser-only until then)",
+          'jukecord: jukecord stopped at its start:',
+          '  jukecord cannot start with these settings:',
+          '  - JUKECORD_CA_FILE: /data/ca.pem cannot be read',
+          '  jukecord cannot use its database reason=the database already has tables jukecord did not make (tracks, users); give jukecord an empty database',
+          'jukecord: Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console',
+          '',
+        ].join('\n'),
+      );
+      // Asked once, not for a minute.
+      assert.equal(tries(bin), 1);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('says each warning of a start that waits once, then that it is up', { skip: process.platform === 'win32' }, () => {
+    const folder = checkout();
+    const waiting = (seconds: string) =>
+      `2026-11-26T19:00:0${seconds}.000Z warn  database: the database does not answer yet; trying again database=PostgreSQL (database:5432, database jukecord, without TLS) reason=database:5432 refused the connection inSeconds=${seconds}`;
+    const bin = starting(
+      ['2026-11-26T19:00:00.000Z info  jukecord: starting jukecord 9.9.9', waiting('1'), waiting('2'), ''].join('\n'),
+    );
+    try {
+      const up = door('bash', bin, ['up'], { folder, env: { FAILS: '2', STATE: 'running 0' } });
+      assert.equal(up.status, 0, up.stderr);
+      assert.match(up.stdout, /^jukecord is up: http:\/\/localhost:8795$/m);
+      assert.equal(
+        up.stderr,
+        "jukecord: made .env from .env.example; put the bot's token in it to use Discord (browser-only until then)\n" +
+          'jukecord: the database does not answer yet; trying again database=PostgreSQL (database:5432, database jukecord, without TLS) reason=database:5432 refused the connection\n',
+      );
+      assert.equal(tries(bin), 3);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door when its port is taken', () => {
   it('says which port and what to change, and leaves no container behind', {
     skip: process.platform === 'win32',

@@ -363,18 +363,50 @@ start_again() {
   wait_ready || exit 1
 }
 
-# Waits until the panel answers, up to a minute.
+# Waits until the panel answers, up to a minute. Meanwhile each warning of jukecord's console is shown once as it
+# comes (a database that does not answer yet, say), so a slow start is not a silent one. A jukecord that ends instead
+# (Docker starts it again by the restart policy, which counts it) has said why on its console: that is shown at once,
+# and the wait ends there, since waiting would not change it.
 wait_ready() {
-  local tries=60
+  local tries=60 began=$SECONDS id first now console said='' line
+  id=$(container)
+  first=$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null) || first=0
   while [ "$tries" -gt 0 ]; do
     if compose exec -T "$service" node -e "fetch('http://127.0.0.1:8795/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" >/dev/null 2>&1; then
       return 0
     fi
+    # The console since the wait began, and a few seconds before it: the start the command before it made.
+    console=$(docker logs --since "$((SECONDS - began + 5))s" "$id" 2>&1) || console=''
+    now=$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id" 2>/dev/null) || now='gone 0'
+    if [ "${now%% *}" != running ] || [ "${now##* }" != "$first" ]; then
+      ended "$console"
+      return 1
+    fi
+    # Its warnings without the time and the level, each once: the waits' counters (inSeconds=2) are left out, or a
+    # database that is waited for would be said again every second.
+    while IFS= read -r line; do
+      if [ -z "$line" ] || [[ $'\n'$said$'\n' == *$'\n'"$line"$'\n'* ]]; then continue; fi
+      said+=$'\n'$line
+      say "$line"
+    done <<<"$(sed -n -e 's/ in[A-Z][A-Za-z]*=[0-9.]*//g' -e 's/^[0-9][0-9T:.-]*Z warn  *[^ :]*: //p' <<<"$console")"
     sleep 1
     tries=$((tries - 1))
   done
   say "jukecord did not answer within a minute; its console says why: ./jukecord logs -f"
   return 1
+}
+
+# Says why jukecord ended at its start, in its console's words: its errors and the settings it refused, without the
+# lines of a stack, each once (Docker starts it again, and each start says the same), or else the console's last
+# lines. Docker goes on starting it again, as its restart policy says.
+ended() {
+  local why
+  why=$(sed -n -e 's/^[0-9][0-9T:.-]*Z error  *[^ :]*: //p' -e '/^jukecord cannot start/p' -e '/^- /p' \
+    -e '/^jukecord could not start: /p' <<<"$1" | awk '!seen[$0]++')
+  [ -n "$why" ] || why=$(tail -n 5 <<<"$1")
+  say "jukecord stopped at its start:"
+  sed 's/^/  /' <<<"$why" >&2
+  say "Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console"
 }
 
 # The time zone the container runs in (compose.yaml passes TZ on): the shell's, else TZ in .env, else this machine's,
