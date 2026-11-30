@@ -1047,8 +1047,9 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   },
   'login-link': {
     name: 'link',
-    usage: '[--scope read|control]',
-    summary: 'A one-time login link (10 minutes): the host, or a friend who may view or control',
+    // Every scope the refusal of a wrong one names: admin (the host, as without --scope) was missing here.
+    usage: '[--scope read|control|admin]',
+    summary: 'A one-time login link (10 minutes): the host (admin), or a friend who may view (read) or control',
     request: (words) => {
       const scope = words.flags.get('scope');
       if (scope === undefined) return {};
@@ -1432,6 +1433,11 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     request: (words) => {
       if (words.args.length === 0 || words.args.length % 2 !== 0)
         throw new UsageError('say each setting and its value');
+      // The standard input is read once, whole: a second "-" was saved as an empty value (the setting's default), with
+      // nothing said. Refused before anything is read.
+      const fromInput = words.args.filter((word, index) => index % 2 === 1 && word === '-').length;
+      if (fromInput > 1)
+        throw new UsageError('only one value can come from the standard input (-); set the others one at a time');
       const values: Record<string, string> = {};
       for (let index = 0; index < words.args.length; index += 2) {
         const value = words.args[index + 1] ?? '';

@@ -360,7 +360,7 @@ alone stays the server's own settings: [above](#the-servers-settings)). A name i
 ```bash
 ./jukecord settings list                              # every setting by group, its value and where it is from
 ./jukecord settings get queue-max
-./jukecord settings set queue-max 2000 log-level debug   # all or nothing; - reads a value from the standard input
+./jukecord settings set queue-max 2000 log-level debug   # all or nothing; - reads one value from the standard input
 ./jukecord settings reset log-level
 ./jukecord settings test-database postgres://jukecord:...@db.example.internal/jukecord   # also test-cache, test-bus
 ./jukecord settings ca                                # the certificate authorities; ca import <file>, ca remove

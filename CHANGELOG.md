@@ -81,6 +81,10 @@ All notable changes to jukecord are documented here. The format is based on
 - A directory account in more than a thousand groups (Active Directory's limit for an answer that is not paged) was
   refused as in none: the group search failed past its limit and no group was taken. Groups are read a page at a time,
   up to 10,000; past that the login is refused with why and what to narrow.
+- `jukecord link` names every scope it takes in its usage line, `admin` (the host) among them; the refusal of a wrong
+  one named it, the usage did not.
+- `jukecord settings set a - b -` read the standard input for the first value and saved the second as empty, the
+  setting's default, with nothing said. A second `-` is refused (exit 2) before anything is read.
 
 ## [0.4.0] - 2026-11-26
 
