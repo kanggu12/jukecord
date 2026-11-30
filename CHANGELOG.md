@@ -112,6 +112,9 @@ All notable changes to jukecord are documented here. The format is based on
 - The release's programs stopped at "HOME: parameter not set" when started without a HOME (by some service managers,
   or a system unit without `User=`), even with `JUKECORD_DATA_DIR` given. They need no HOME when the data folder is
   given, and say to set `JUKECORD_DATA_DIR` when nothing gives one.
+- On Alpine and other Linux systems built on musl, the release's programs failed with "node: not found" next to a
+  Node.js that is there. They now say that they need a Linux with glibc, and that jukecord runs there with Docker or
+  from source; the install guide says so too.
 
 ## [0.4.0] - 2026-11-26
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # jukecord, run from the folder it was unpacked into (scripts/bundle.ts writes this file into each Linux and macOS
-# program, @YTDLP@ filled in):
+# program, @YTDLP@ and @LOADER@ filled in):
 #
 #   ./jukecord start       run jukecord here, until Ctrl+C
 #   ./jukecord open        a login link for this computer's browser, opened when there is one
@@ -66,6 +66,18 @@ fi
 
 node=$here/lib/node/bin/node
 app=$here/lib/app
+# Node.js's Linux builds run on glibc, through its loader at this place (none to look for on macOS). Without one, Node.js
+# fails with "not found" for a file that is there: said plainly instead, with what works on such a system.
+loader='@LOADER@'
+if [ -n "$loader" ] && [ ! -e "$loader" ]; then
+  guide=https://github.com/kanggu12/jukecord/blob/main/docs/INSTALL.md
+  if ls /lib/ld-musl-* >/dev/null 2>&1; then
+    say "the release's programs need a Linux with glibc, and this one is built on musl (Alpine, say): run jukecord with Docker, or from source ($guide)"
+  else
+    say "the release's programs need a 64-bit Linux with glibc, and this one has no $loader: run jukecord with Docker, or from source ($guide)"
+  fi
+  exit 1
+fi
 # Node with .env read when there is one, and only then named (Node says so about a file it was given that is not
 # there). The source is already JavaScript, so Node's notice about stripping types would only be noise.
 nodejs() {

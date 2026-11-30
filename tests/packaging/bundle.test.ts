@@ -11,7 +11,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { archiveName, folderName, readPins, TARGETS, YTDLP_PROGRAM } from '../../scripts/bundle.ts';
+import { archiveName, folderName, LOADER, readPins, TARGETS, YTDLP_PROGRAM } from '../../scripts/bundle.ts';
 import { VERSION } from '../../src/version.ts';
 
 const read = (file: string) => fs.readFileSync(file, 'utf8');
@@ -166,7 +166,12 @@ describe('the launcher for Linux and macOS', () => {
     fs.writeFileSync(into, text);
   }
   const launcher = path.join(dir, 'jukecord');
-  fs.writeFileSync(launcher, read('deploy/bundle/jukecord').replaceAll('@YTDLP@', YTDLP_PROGRAM['linux-x64']));
+  // The launcher as the bundle writes it, Node.js's loader that of this machine's processor (none to look for where
+  // this machine has none: macOS, or a system built on musl, whose Node.js runs these tests).
+  const loader = LOADER[`linux-${process.arch}` as keyof typeof LOADER] ?? '';
+  const written = (loaded: string) =>
+    read('deploy/bundle/jukecord').replaceAll('@YTDLP@', YTDLP_PROGRAM['linux-x64']).replaceAll('@LOADER@', loaded);
+  fs.writeFileSync(launcher, written(loader !== '' && fs.existsSync(loader) ? loader : ''));
   fs.chmodSync(launcher, 0o755);
   const home = path.join(root, 'home');
   fs.mkdirSync(home);
@@ -343,6 +348,30 @@ describe('the launcher for Linux and macOS', () => {
     );
     // The help needs no data folder.
     assert.equal(homeless([]).status, 0);
+  });
+
+  it("says plainly that a Linux without glibc's loader cannot run it, and what can", {
+    skip: process.platform === 'win32',
+  }, () => {
+    // The same folder's launcher, with a loader that is nowhere: Node.js would fail with "not found" for itself.
+    const elsewhere = path.join(dir, 'jukecord-without-glibc');
+    fs.writeFileSync(elsewhere, written(path.join(root, 'no-such-loader.so.2')), { mode: 0o755 });
+    try {
+      for (const words of [['start'], ['status'], []]) {
+        const ran = spawnSync(elsewhere, words, {
+          env: { PATH: process.env.PATH ?? '', HOME: home },
+          encoding: 'utf8',
+        });
+        assert.equal(ran.status, 1);
+        assert.match(
+          ran.stderr,
+          /^jukecord: the release's programs need a (64-bit )?Linux with glibc, and this one (is built on musl \(Alpine, say\)|has no \S+no-such-loader\.so\.2): run jukecord with Docker, or from source \(https:\/\/github\.com\/kanggu12\/jukecord\/blob\/main\/docs\/INSTALL\.md\)\n$/,
+        );
+        assert.equal(ran.stdout, '');
+      }
+    } finally {
+      fs.rmSync(elsewhere, { force: true });
+    }
   });
 
   it('finds its folder through a symbolic link to it', () => {

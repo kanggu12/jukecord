@@ -178,7 +178,9 @@ The cache holds up to 2 GiB by default; `JUKECORD_CACHE_MAX` sets a size that fi
 
 Each release has jukecord for Linux, macOS and Windows, on x64 and on arm64: one folder with its own Node.js, FFmpeg
 and yt-dlp, so nothing else is installed. It runs on Linux with glibc 2.28 or newer (Debian 10, Ubuntu 20.04, a
-64-bit Raspberry Pi OS and later), on macOS 13.5 or newer and on Windows 10 or newer.
+64-bit Raspberry Pi OS and later), on macOS 13.5 or newer and on Windows 10 or newer. Alpine and other systems built on
+musl have no glibc: there, jukecord runs with [Docker Compose](#docker-compose) or [from source](#from-source), and
+the programs say so when started.
 
 **Linux** (x64; on a Raspberry Pi 4 or 5 and other ARM machines, `x64` becomes `arm64`)
 
