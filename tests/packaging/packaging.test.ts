@@ -498,6 +498,53 @@ describe('the front door and Docker', () => {
   });
 });
 
+describe('the front door beside another checkout', () => {
+  it("stops before it acts on another checkout's container, and goes on once that checkout is gone", {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-first-')));
+    // The project's container is there, made from the folder that OWNER names (Compose's labels say so).
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && echo ghcr.io/example/jukecord:9.9.9 ;;',
+        '      ps) echo 0123456789ab ;;',
+        '      up | exec | port) echo "compose $1" ;;',
+      ].join('\n'),
+      '  inspect) case "$3" in *working_dir*) echo "$OWNER" ;; *project*) echo jukecord ;; *) echo "running 0" ;; esac ;;',
+    );
+    try {
+      for (const words of [['up'], ['status'], ['down']]) {
+        const ran = door('bash', bin, words, { folder, env: { OWNER: other } });
+        assert.equal(ran.status, 1, words.join(' '));
+        assert.equal(
+          ran.stderr,
+          `jukecord: the Compose project "jukecord" belongs to the checkout in ${other}: what is done here would be done to that copy and its data\n` +
+            'jukecord: for a second copy, set COMPOSE_PROJECT_NAME and JUKECORD_PORT of its own in this .env; to move jukecord here instead, run ./jukecord down there first\n',
+        );
+        // Nothing was asked of Compose: up took over the container and its volume.
+        assert.doesNotMatch(fs.readFileSync(path.join(bin, 'calls'), 'utf8'), /^compose (up|down|exec)/m);
+      }
+      // This checkout's own container, by another path to it (a link), and one whose checkout is gone: on with it.
+      const link = `${folder}-link`;
+      fs.symlinkSync(folder, link);
+      try {
+        assert.equal(door('bash', bin, ['up'], { folder, env: { OWNER: link } }).status, 0);
+      } finally {
+        fs.unlinkSync(link);
+      }
+      fs.rmSync(other, { recursive: true });
+      const gone = door('bash', bin, ['up'], { folder, env: { OWNER: other } });
+      assert.equal(gone.status, 0, gone.stderr);
+      assert.match(gone.stdout, /^compose up$/m);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(other, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door when its port is taken', () => {
   it('says which port and what to change, and leaves no container behind', {
     skip: process.platform === 'win32',

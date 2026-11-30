@@ -78,6 +78,24 @@ preflight() {
     say "Compose cannot read compose.yaml with these settings; the line above says which (usually in .env)"
     exit 1
   fi
+  elsewhere
+}
+
+# Stops when this project's container is another checkout's: every checkout is the project "jukecord" unless its .env
+# names another, so what is done here would be done to that copy, and up would take over its container and its data
+# volume, without a word. A checkout that is no longer there (moved, or removed) leaves its container to this one.
+elsewhere() {
+  local id dir project
+  id=$(container)
+  [ -n "$id" ] || return 0
+  dir=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id" 2>/dev/null) || return 0
+  [ -n "$dir" ] && [ -d "$dir" ] || return 0
+  # The same folder by whichever path (a link to it, say).
+  [ "$(cd "$dir" 2>/dev/null && pwd -P)" != "$(pwd -P)" ] || return 0
+  project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$id" 2>/dev/null) || project=jukecord
+  say "the Compose project \"$project\" belongs to the checkout in $dir: what is done here would be done to that copy and its data"
+  say "for a second copy, set COMPOSE_PROJECT_NAME and JUKECORD_PORT of its own in this .env; to move jukecord here instead, run ./jukecord down there first"
+  exit 1
 }
 
 # This machine's time zone, so times the jukecord command prints and "today" in the statistics are local.

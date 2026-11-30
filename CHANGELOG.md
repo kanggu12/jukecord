@@ -98,6 +98,10 @@ All notable changes to jukecord are documented here. The format is based on
 - A port in use already (by another program, or another copy of jukecord) ended `./jukecord up` with Docker's error
   alone and left a container behind that never started. The front door now says which address is taken and to set
   `JUKECORD_PORT` in `.env`, and removes that container; `update` and `restore` do the same.
+- A second checkout without a project name of its own took over the first copy's container and data with `./jukecord
+  up`, without a word, and its other commands worked on that copy. The front door now stops, names the first copy's
+  folder, and says to give the second its own `COMPOSE_PROJECT_NAME` and `JUKECORD_PORT`, or to bring the first down
+  to move jukecord. A checkout that was moved or removed leaves its container to the new one.
 
 ## [0.4.0] - 2026-11-26
 

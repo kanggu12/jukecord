@@ -69,7 +69,8 @@ JUKECORD_PORT=8796
 ```
 
 Its data is then in the `jukecord-second_jukecord-data` volume. Each copy needs its own bot: Discord lets one token
-hold one connection.
+hold one connection. Without a name of its own, `./jukecord` in the second checkout stops and names the folder of the
+first: what it did would be done to that copy and its data.
 
 ### Friends on other machines
 
