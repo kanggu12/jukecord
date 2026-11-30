@@ -357,13 +357,14 @@ function bashes(): string[] {
 // A folder with a docker that answers as given, for the front door: never a real Docker. `compose` is a shell case on
 // what follows "compose" ($1 is its first word), and `other` one on docker's own first word; each comes before the
 // answers every test needs (a Compose of a version that reads the settings, a Docker that answers), so it may replace
-// them.
+// them. Every call is written down in the folder's file "calls", one a line.
 function stubDocker(compose: string, other = ''): string {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-docker-'));
   fs.writeFileSync(
     path.join(bin, 'docker'),
     [
       '#!/bin/sh',
+      'printf "%s\\n" "$*" >> "$(dirname "$0")/calls"',
       'case "$1" in',
       '  compose)',
       '    shift',
@@ -494,6 +495,42 @@ describe('the front door and Docker', () => {
       fs.rmSync(denied, { recursive: true, force: true });
       fs.rmSync(stopped, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the front door when its port is taken', () => {
+  it('says which port and what to change, and leaves no container behind', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // Docker's two ways of saying it: another container publishes the port, or another program listens on it.
+    for (const error of [
+      'Bind for 127.0.0.1:8795 failed: port is already allocated',
+      'failed to bind host port 127.0.0.1:8795/tcp: address already in use',
+    ]) {
+      // The container is made, its start fails, and Docker leaves it Created with the reason.
+      const bin = stubDocker(
+        [
+          '      config) [ "$2" = --images ] && echo ghcr.io/example/jukecord:9.9.9 ;;',
+          `      up) echo "Error response from daemon: failed to set up container networking: ${error}" >&2; exit 1 ;;`,
+          '      ps) [ "$2" = -a ] && echo 0123456789ab ;;',
+        ].join('\n'),
+        `  inspect) echo "created failed to set up container networking: driver failed programming external connectivity on endpoint x: ${error}" ;;`,
+      );
+      try {
+        const up = door('bash', bin, ['up'], { folder });
+        assert.equal(up.status, 1);
+        assert.match(
+          up.stderr,
+          /\njukecord: 127\.0\.0\.1:8795 is in use already \(by another program, or another copy of jukecord\): set JUKECORD_PORT in \.env to a free port \(JUKECORD_PORT=8796, say\), then run \.\/jukecord up again\n$/,
+        );
+        // The container that could not start was removed.
+        assert.match(fs.readFileSync(path.join(bin, 'calls'), 'utf8'), /^compose rm -f jukecord$/m);
+      } finally {
+        fs.rmSync(bin, { recursive: true, force: true });
+      }
+    }
+    fs.rmSync(folder, { recursive: true, force: true });
   });
 });
 

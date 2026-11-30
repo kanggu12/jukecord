@@ -95,6 +95,9 @@ All notable changes to jukecord are documented here. The format is based on
 - With a database beside jukecord in `compose.override.yaml`, as the guide sets it, the front door took the database's
   image for jukecord's: the first `./jukecord up` left the build to Compose, which first printed that `jukecord:local`
   cannot be pulled, and `./jukecord update` stopped on that refusal and never built the newer image.
+- A port in use already (by another program, or another copy of jukecord) ended `./jukecord up` with Docker's error
+  alone and left a container behind that never started. The front door now says which address is taken and to set
+  `JUKECORD_PORT` in `.env`, and removes that container; `update` and `restore` do the same.
 
 ## [0.4.0] - 2026-11-26
 

@@ -100,6 +100,33 @@ running() {
   [ -n "$(compose ps --status running -q "$service" 2>/dev/null)" ]
 }
 
+# This project's jukecord container, running or not: its id, or nothing when there is none.
+container() {
+  local ids
+  ids=$(compose ps -a -q "$service" 2>/dev/null) || true
+  printf '%s' "${ids%%$'\n'*}"
+}
+
+# After a compose up that failed: when jukecord's container was made but could not start because its port is taken
+# (by another program, or another copy of jukecord), says which and what to change, and removes the container, which
+# Docker leaves behind as Created. Docker's own words are above it.
+unstarted() {
+  local id state address
+  id=$(container)
+  [ -n "$id" ] || return 0
+  state=$(docker inspect -f '{{.State.Status}} {{.State.Error}}' "$id" 2>/dev/null) || return 0
+  case "$state" in
+    'created '*'port is already allocated'* | 'created '*'address already in use'*) ;;
+    *) return 0 ;;
+  esac
+  # The address in Docker's words: "Bind for 127.0.0.1:8795 failed" (another container's), "host port
+  # 127.0.0.1:8795/tcp" (a program's), "listen tcp4 0.0.0.0:8795: bind" (older Docker).
+  address=$(sed -n -e 's/.*[Bb]ind for \([^ ]*\) failed.*/\1/p' -e 's/.*host port \([^ /]*\)\/tcp.*/\1/p' \
+    -e 's/.*listen tcp[46]* \([^ ]*\): bind.*/\1/p' <<<"$state")
+  compose rm -f "$service" >/dev/null 2>&1 || true
+  say "${address%%$'\n'*} is in use already (by another program, or another copy of jukecord): set JUKECORD_PORT in .env to a free port (JUKECORD_PORT=8796, say), then run ./jukecord up again"
+}
+
 # Runs the jukecord command inside the running container; it finds the host token there, so no login is needed.
 inside() {
   if ! running; then
@@ -310,6 +337,8 @@ start_again() {
   local out
   if ! out=$(compose up -d "$service" 2>&1); then
     printf '%s\n' "$out" >&2
+    # Its port taken meanwhile, say: which, and what to change.
+    unstarted
     say "jukecord did not start again"
     exit 1
   fi
@@ -357,7 +386,10 @@ case "$command" in
       say "building the image first (FFmpeg is compiled for audio: a few minutes, longer on a small machine)"
       compose build
     fi
-    compose up -d "${@:2}"
+    if ! compose up -d "${@:2}"; then
+      unstarted
+      exit 1
+    fi
     wait_ready
     printf 'jukecord is up: %s\n' "$(panel_url)"
     printf 'Log in with: ./jukecord open\n'
@@ -444,7 +476,10 @@ case "$command" in
     ;;
   update)
     if [ -n "$(local_image)" ]; then compose build --pull; else compose pull; fi
-    compose up -d
+    if ! compose up -d; then
+      unstarted
+      exit 1
+    fi
     wait_ready
     inside status
     ;;
