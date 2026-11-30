@@ -63,7 +63,8 @@ const EN = {
   save: 'Save',
   // A playlist's key in the playlists dialog: it adds the playlist's tracks to the queue, as its toast then says
   // ("Added 4 tracks"), and as Korean's 추가 says.
-  load: 'Add',
+  // A saved playlist's key: what it adds to ("Add" alone did not say where).
+  load: 'Add to queue',
   clear: 'Clear',
   searchQueue: 'Search the queue',
   // In the field where its whole words have no room (a phone's queue head, beside Shuffle and the tools).
@@ -81,7 +82,9 @@ const EN = {
   total: (time: string) => `${time} in all`,
   showMore: (n: number, left: number) => (n >= left ? `Show the last ${left}` : `Show ${n} more (${left} left)`),
   queueTools: 'More queue tools',
-  deduped: (n: number) => (n === 0 ? 'No duplicates' : n === 1 ? 'Removed 1 duplicate' : `Removed ${n} duplicates`),
+  // Nothing removed says what there was nothing of ("No duplicates" read as a state of the queue, not the key's answer).
+  deduped: (n: number) =>
+    n === 0 ? 'No duplicates to remove' : n === 1 ? 'Removed 1 duplicate' : `Removed ${n} duplicates`,
   // Adding.
   addPlaceholder: 'An address or search words',
   add: 'Add',
@@ -149,6 +152,8 @@ const EN = {
   scopeControl: 'Control',
   scopeAdmin: 'Manage',
   tokenAccess: 'What the token may do',
+  // The dialog that shows a new token once: what happened, and the token's name.
+  tokenMade: (name: string) => `Token made: ${name}`,
   create: 'Create',
   revoke: 'Revoke',
   copy: 'Copy',
@@ -502,6 +507,8 @@ const EN = {
   shareFound: 'Shared link',
   // "Night Owls' queue", "jukecord's queue".
   shareServer: (name: string) => `${name}${/s$/i.test(name) ? "'" : "'s"} queue`,
+  // Browser-only, where there is one queue and no server to name ("jukecord's queue" named the program).
+  shareHere: 'This queue',
   shareNothing: 'Nothing to add came with it',
   shareOther: 'Another server',
   // The share page for someone who may not add: the way back.
@@ -516,7 +523,8 @@ const EN = {
   voteSkipNoRole: 'Works once a DJ role is chosen above',
   voteToSkip: 'Vote to skip',
   // The count of a vote to skip on the Skip key, saying what it counts and whether this person's vote is in it.
-  votesCount: (votes: number, needed: number, voted: boolean) => `${voted ? 'vote cast' : 'votes'} ${votes}/${needed}`,
+  // After the key's word and a dot ("Skip · voted 1/2"): "Skip vote cast 1/2" ran on as one phrase.
+  votesCount: (votes: number, needed: number, voted: boolean) => `${voted ? 'voted' : 'votes'} ${votes}/${needed}`,
   // The count in words, after the key's name ("Vote to skip: 1 of 2 votes").
   skipVotes: (votes: number, needed: number) => `${votes} of ${needed} votes`,
   votedToSkip: (votes: number, needed: number) => `Voted to skip: ${votes} of ${needed}`,
@@ -815,7 +823,8 @@ const KO: Strings = {
   paused: '일시정지',
   loading: '준비 중',
   idle: '재생 중인 곡 없음',
-  stopped: '멈춤',
+  // One word for the player's stop: 정지 on the key, 정지됨 for the state (멈춤 beside 정지 read as two things).
+  stopped: '정지됨',
   idleHint: '아래에서 곡을 추가하면 바로 재생',
   idleQueued: '재생을 누르면 대기열 첫 곡부터 재생',
   play: '재생',
@@ -837,7 +846,7 @@ const KO: Strings = {
   shuffle: '섞기',
   dedupe: '중복 제거',
   save: '저장',
-  load: '추가',
+  load: '대기열에 추가',
   clear: '비우기',
   searchQueue: '대기열에서 찾기',
   searchQueueShort: '찾기',
@@ -854,7 +863,7 @@ const KO: Strings = {
   total: (time: string) => `총 ${time}`,
   showMore: (n: number, left: number) => (n >= left ? `남은 ${left}곡 보기` : `${n}곡 더 보기 (${left}곡 남음)`),
   queueTools: '대기열 도구 더 보기',
-  deduped: (n: number) => (n === 0 ? '중복 없음' : `중복 ${n}곡 제거함`),
+  deduped: (n: number) => (n === 0 ? '중복된 곡 없음' : `중복 ${n}곡 제거함`),
   addPlaceholder: '링크 또는 검색어',
   add: '추가',
   adding: '찾는 중',
@@ -910,6 +919,7 @@ const KO: Strings = {
   scopeControl: '조작',
   scopeAdmin: '관리',
   tokenAccess: '토큰 권한',
+  tokenMade: (name: string) => `토큰 만듦: ${name}`,
   create: '만들기',
   revoke: '폐기',
   copy: '복사',
@@ -1131,8 +1141,8 @@ const KO: Strings = {
   lyricsGoTo: (time: string) => `${time}부터 재생`,
   nowMore: '지금 곡 메뉴',
   stopAfter: '이 곡이 끝나면 정지',
-  stopAfterHint: '끝까지 재생하고 멈춤',
-  stopsAfter: '이 곡이 끝나면 멈춤',
+  stopAfterHint: '끝까지 재생하고 정지',
+  stopsAfter: '이 곡이 끝나면 정지됨',
   keepPlaying: '계속 재생',
   keepPlayingHint: '이 곡 뒤에도 계속 재생',
   sleep: '취침 타이머',
@@ -1180,6 +1190,7 @@ const KO: Strings = {
   shareTitle: '대기열에 추가',
   shareFound: '공유받은 링크',
   shareServer: (name: string) => `${name} 대기열`,
+  shareHere: '이 대기열',
   shareNothing: '추가할 내용이 함께 오지 않음',
   shareOther: '다른 서버',
   shareBack: '플레이어로 돌아가기',
@@ -1203,17 +1214,17 @@ const KO: Strings = {
   noLimit: '없음',
   leftLimit: (n: number) => `${n}곡은 한 사람당 곡 수 제한으로 추가하지 못함`,
   voiceVolume: '음성 채널 음량',
-  soundName: '음향 효과',
+  soundName: '음향',
   soundHint: '음성 채널과 브라우저로 같이 듣는 사람 모두에게 적용됨',
   presets: {
-    off: '효과 없음',
+    off: '원음',
     bass: '저음 강조',
     voices: '목소리 또렷하게',
     bright: '밝게',
     night: '밤 모드',
   },
   presetsShort: {
-    off: '효과 없음',
+    off: '원음',
     bass: '저음',
     voices: '목소리',
     bright: '밝게',
@@ -1241,7 +1252,7 @@ const KO: Strings = {
   autoplay: '자동 재생',
   autoplayKey: { off: '자동 재생 끔', history: '자동 재생: 들은 곡', related: '자동 재생: 비슷한 곡' },
   autoplayOff: '끔',
-  autoplayOffHint: '대기열이 비면 음악이 멈춤',
+  autoplayOffHint: '대기열이 비면 음악이 정지됨',
   autoplayHistory: '들은 곡',
   autoplayHistoryHint: '이 서버의 재생 기록에서 고름. 많이 듣고 좋아요를 누른 곡일수록 자주 나오고, 최근 30곡은 빠짐',
   autoplayRelated: '마지막 곡과 비슷한 곡',

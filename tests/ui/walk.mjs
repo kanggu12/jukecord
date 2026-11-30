@@ -3377,7 +3377,7 @@ await until('playing');
 async function skipSays(page, voted) {
   // The count comes with the live state, a moment after the page: waited for (and said missing below if it never came).
   await page.waitForSelector('.now [data-act="skip"] .votes', { timeout: 10000 }).catch(() => {});
-  const { text, lang, rows, word, box, pressed } = await page.evaluate(() => {
+  const { text, lang, rows, word, dot, box, pressed } = await page.evaluate(() => {
     const row = document.querySelector('.now .keys');
     const tops = new Map();
     for (const key of row?.querySelectorAll(':scope > .key') ?? []) {
@@ -3392,14 +3392,17 @@ async function skipSays(page, voted) {
       text: skip?.querySelector('.votes')?.textContent ?? '',
       lang: document.documentElement.lang,
       rows: [...tops.values()],
-      // The key's own word and its box, as a person sees them.
+      // The key's own word and its box, as a person sees them, and the dot between the word and the count.
       word: skip?.querySelector('.label')?.getClientRects().length ? skip.querySelector('.label').textContent : '',
+      dot: Boolean(skip?.querySelector('.votes-dot')?.getClientRects().length),
       box: Boolean(look && (seen(look.backgroundColor) || seen(look.borderTopColor))),
       pressed: skip?.getAttribute('aria-pressed') ?? null,
     };
   });
-  const want = lang === 'ko' ? `${voted ? '투표 완료' : '투표'} 1/2` : `${voted ? 'vote cast' : 'votes'} 1/2`;
+  const want = lang === 'ko' ? `${voted ? '투표 완료' : '투표'} 1/2` : `${voted ? 'voted' : 'votes'} 1/2`;
   if (text !== want) throw new Error(`Skip's count says "${text}", not "${want}"`);
+  // "Skip · voted 1/2": the key's word and its count apart by a dot (run on, "Skip vote cast 1/2" read as one phrase).
+  if (word && !dot) throw new Error("Skip's word and its count stand with no dot between them");
   if (rows.length > 2 || (rows.length === 2 && rows[0] !== 1)) throw new Error(`the keys lie in rows of ${rows}`);
   // A key that looks like one and says what it does, at every width (on a phone it was its count beside a bare icon,
   // which read as a line of status), and the vote cast shown as a key that is on (before and after differed by a

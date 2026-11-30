@@ -37,6 +37,9 @@ All notable changes to jukecord are documented here. The format is based on
 - A track's length and a place in it are rounded to the nearest second, so the bar at a track's end reads its length
   as the lists write it (2:17 / 2:17 for a file of 136.6 s).
 - One column for every page: a page's title stands where the bar's mark and the cards start.
+- Words: Korean 정지 on the key and 정지됨 for the state; the sound is 음향, the plain one 원음; "Skip · voted 1/2";
+  "No duplicates to remove" (중복된 곡 없음); a playlist's key "Add to queue" (대기열에 추가); a new token's dialog
+  "Token made: …", and its form's two fields named; in browser-only, the share page's queue is "This queue" (이 대기열).
 
 ### Fixed
 

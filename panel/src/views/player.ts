@@ -588,6 +588,9 @@ export function nowCard(live: Live): HTMLElement {
       `${words.skip}|${count}`,
       icon('skip-forward'),
       h('span', { class: 'label' }, words.skip),
+      // "Skip · voted 1/2": the key's word and the vote's count apart by a dot (run on, "Skip vote cast 1/2" read as one
+      // phrase); the dot goes with the word where a narrow row shows the icon and the count alone (style.css).
+      counting ? h('span', { class: 'votes-dot', 'aria-hidden': 'true' }, '·') : null,
       counting ? h('span', { class: 'votes num', 'aria-hidden': 'true' }, count) : null,
     );
     // Its name says the same in words, the count too ("1/2" is read out as a half).

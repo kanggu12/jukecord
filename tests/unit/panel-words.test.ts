@@ -127,14 +127,20 @@ describe('one name for one thing', () => {
     for (const lang of ['en', 'ko'] as const) assert.ok(!/[()]/.test(words(lang).queueEmptyHint), lang);
   });
 
-  it("names a playlist's key in the playlists dialog as its toast says what it did, in both languages", () => {
-    // It adds the playlist's tracks to the queue: "Load" beside "Added 4 tracks" and Korean's 추가 said two things.
-    for (const lang of ['en', 'ko'] as const) {
+  it("names a playlist's key in the playlists dialog as its toast says what it did, and where, in both languages", () => {
+    // It adds the playlist's tracks to the queue: "Load" beside "Added 4 tracks" and Korean's 추가 said two things, and
+    // "Add" alone did not say where.
+    for (const [lang, verb, where] of [
+      ['en', 'add', 'queue'],
+      ['ko', '추가', '대기열'],
+    ] as const) {
       const said = words(lang);
+      const key = said.load.toLowerCase();
       assert.ok(
-        said.added(4).toLowerCase().includes(said.load.toLowerCase()),
+        key.includes(verb) && said.added(4).toLowerCase().includes(verb),
         `${lang}: ${said.load} / ${said.added(4)}`,
       );
+      assert.ok(key.includes(where), `${lang}: ${said.load}`);
     }
   });
 
@@ -159,12 +165,16 @@ describe('one name for one thing', () => {
     }
   });
 
-  it('says on Skip that the vote is cast in words apart from the count before it, and no "투표함" (a ballot box)', () => {
+  it('says on Skip that the vote is cast in words beside the count, and no "투표함" (a ballot box)', () => {
     for (const lang of ['en', 'ko'] as const) {
       const before = words(lang).votesCount(1, 2, false);
       const after = words(lang).votesCount(1, 2, true);
-      assert.ok(after.split(' ').length > before.split(' ').length, `${lang}: "${before}" / "${after}"`);
+      assert.notEqual(after, before, lang);
+      assert.ok(before.endsWith('1/2') && after.endsWith('1/2'), `${lang}: "${before}" / "${after}"`);
     }
+    // After the key's word and its dot: "Skip · voted 1/2" ("Skip vote cast 1/2" ran on as one phrase).
+    assert.equal(words('en').votesCount(1, 2, true), 'voted 1/2');
+    assert.equal(words('ko').votesCount(1, 2, true), '투표 완료 1/2');
     assert.ok(!lines(words('ko')).some((line) => line.includes('투표함')));
   });
 });

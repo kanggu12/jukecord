@@ -521,11 +521,12 @@ async function drawTokens(box: HTMLElement): Promise<void> {
     return;
   }
   // The field and the key are made anew at each drawing: their data-key lets the focus find them again.
+  // Named by the label over it (tokenFields), which stays when it is filled (a placeholder alone went with the first
+  // letter typed).
   const name = h('input', {
     type: 'text',
     maxlength: '100',
-    placeholder: words.tokenName,
-    'aria-label': words.tokenName,
+    id: 'token-name',
     dataset: { key: 'token-name' },
   });
   let scope: Token['scope'] = 'control';
@@ -565,8 +566,9 @@ async function drawTokens(box: HTMLElement): Promise<void> {
         fill(result, icon('circle-alert'), words.notCopied);
       }
     };
+    // Titled with what happened and the token's name (its name alone, "Walk", said nothing of what the dialog is).
     showDialog(
-      created.info.name,
+      words.tokenMade(created.info.name),
       h('div', null, h('p', { class: 'faint dialog-note' }, words.shownOnce), secret, result),
       [copy],
     );
@@ -715,27 +717,38 @@ function fillTokens(
             revoke,
           );
         })),
-    // A new token: its name, then what it may do and the key that makes it, the two lines apart (on a touch screen
-    // both are a finger's height, and the field touched the choices under it).
+    // A new token: its name, then what it may do and the key that makes it, each under its name (the row of View,
+    // Control and Manage had none on the page), the two apart (on a touch screen both are a finger's height, and the
+    // field touched the choices under it).
     h(
       'div',
       { class: 'token-new' },
-      h('div', { class: 'line' }, h('label', { class: 'field' }, name)),
       h(
         'div',
-        { class: 'line' },
-        segmented(
-          [
-            ['read', words.scopeRead],
-            ['control', words.scopeControl],
-            ['admin', words.scopeAdmin],
-          ],
-          scope,
-          setScope,
-          words.tokenAccess,
+        { class: 'labelled' },
+        h('label', { class: 'field-label', for: 'token-name' }, words.tokenName),
+        h('label', { class: 'field' }, name),
+      ),
+      h(
+        'div',
+        { class: 'labelled' },
+        h('span', { class: 'field-label', id: 'token-access-h' }, words.tokenAccess),
+        h(
+          'div',
+          { class: 'line' },
+          segmented(
+            [
+              ['read', words.scopeRead],
+              ['control', words.scopeControl],
+              ['admin', words.scopeAdmin],
+            ],
+            scope,
+            setScope,
+            words.tokenAccess,
+          ),
+          h('span', { class: 'grow' }),
+          make,
         ),
-        h('span', { class: 'grow' }),
-        make,
       ),
     ),
   );

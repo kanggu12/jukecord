@@ -4024,11 +4024,15 @@ kbd {
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
+/* The dot between the key's word and the count ("Skip · voted 1/2"), in the quiet ink, the key's 6 px on each side. */
+.key .votes-dot {
+  color: var(--ink-3);
+}
 /* A vote under way makes Skip wider by its count, so the keys give up their words sooner than the now-keys rule below
    has them do (the widest row of keys with words, Korean while paused by touch, takes 519 px with the count). Skip
    keeps its count, and the room for it. */
 @container now-keys (max-width: 540px) {
-  .now .keys:not(.alone):has(.votes) .key:has(.label) .label {
+  .now .keys:not(.alone):has(.votes) .key:has(.label) :is(.label, .votes-dot) {
     display: none;
   }
   .now .keys:not(.alone):has(.votes) .key:has(.label) {
@@ -4039,8 +4043,8 @@ kbd {
     width: auto;
     padding: 0 var(--s-12);
   }
-  /* Its word hidden, the count leads the key and starts with a capital as a key's words do ("Voted 1/2"); beside the
-     word it reads on from it ("Skip voted 1/2"). */
+  /* Its word hidden (and the dot with it), the count leads the key and starts with a capital as a key's words do
+     ("Voted 1/2"); beside the word it comes after the dot ("Skip · voted 1/2"). */
   .now .keys:not(.alone) .key .votes::first-letter {
     text-transform: uppercase;
   }
@@ -4411,7 +4415,7 @@ kbd {
    the disc, in two columns up to a window about 1,060 px wide, the card was wide enough by the old rule and the last
    key went alone onto a second row. */
 @container now-keys (max-width: 480px) {
-  .now .keys:not(.alone) .key:has(.label) .label {
+  .now .keys:not(.alone) .key:has(.label) :is(.label, .votes-dot) {
     display: none;
   }
   .now .keys:not(.alone) .key:has(.label) {
