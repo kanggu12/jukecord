@@ -442,6 +442,30 @@ describe('the front door under each bash', () => {
   });
 });
 
+describe('the front door with BusyBox', () => {
+  it('knows a command of the first line of the list, with a sed that writes a line at a time', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const bin = stubDocker('      ps) ;;');
+    try {
+      // BusyBox's sed writes each line as it finds it, so a reader that stops early leaves it writing into a closed
+      // pipe: here the first line comes, then a pause, then the rest, as when the reader has already gone.
+      const sed = spawnSync('sh', ['-c', 'command -v sed'], { encoding: 'utf8' }).stdout.trim();
+      fs.writeFileSync(
+        path.join(bin, 'sed'),
+        `#!/bin/sh\n"${sed}" "$@" | { IFS= read -r line && printf '%s\\n' "$line" && sleep 1; cat; }\n`,
+        { mode: 0o755 },
+      );
+      // np is the first command of src/cli/commands.ts: the whole list was taken for not having it.
+      const ran = door('bash', bin, ['np']);
+      assert.equal(ran.stderr, 'jukecord: jukecord is not running here (./jukecord up)\n');
+      assert.equal(ran.status, 1);
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door with jukecord running', () => {
   it("leaves the words it does not know to the running jukecord's own command, its help for a command too", () => {
     // A Docker whose jukecord runs: the command inside prints what it was asked (an image newer than this checkout

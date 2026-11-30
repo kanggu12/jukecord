@@ -84,6 +84,9 @@ All notable changes to jukecord are documented here. The format is based on
 - `./jukecord db status` and `db copy` in a terminal stopped at "tty[@]: unbound variable" under macOS's bash 3.2
   while jukecord was stopped. `sh ./jukecord` stopped at bash's first line on Debian and Ubuntu, whose sh is dash: the
   front door now runs itself with bash, or says that bash is missing.
+- With BusyBox's tools (an Alpine machine with bash), `./jukecord np` while jukecord was stopped said there is no
+  command "np": the list of commands was read through a pipe that stopped at the first match, and the writer's error
+  on the closed pipe counted as no match. Every command now says that jukecord is not running.
 
 ## [0.4.0] - 2026-11-26
 

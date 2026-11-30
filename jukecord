@@ -67,10 +67,11 @@ preflight() {
 
 # This machine's time zone, so times the jukecord command prints and "today" in the statistics are local.
 timezone() {
-  local link
+  local link zone
   if [ -n "${TZ:-}" ]; then printf '%s' "$TZ"
-  elif command -v timedatectl >/dev/null 2>&1 && timedatectl show -p Timezone --value 2>/dev/null | grep -q .; then
-    timedatectl show -p Timezone --value
+  elif command -v timedatectl >/dev/null 2>&1 && zone=$(timedatectl show -p Timezone --value 2>/dev/null) &&
+    [ -n "$zone" ]; then
+    printf '%s' "$zone"
   elif [ -f /etc/timezone ]; then cat /etc/timezone
   # macOS (and Linux without the two above): /etc/localtime links to the zone's file, .../zoneinfo/Europe/Berlin.
   elif link=$(readlink /etc/localtime 2>/dev/null) && [ "${link#*zoneinfo/}" != "$link" ]; then
@@ -95,6 +96,15 @@ inside() {
   local tty=(-T)
   if [ -t 0 ] && [ -t 1 ]; then tty=(-it); fi
   compose exec "${tty[@]}" -e "TZ=$(timezone)" "$service" jukecord "$@"
+}
+
+# Whether a word is the first word of one of the jukecord command's commands, in the checkout beside this file. The
+# names are read whole first, then looked through: grep -q in a pipe stops reading at its first match, and the program
+# writing into the pipe then fails on it (BusyBox's sed writes a line at a time), which pipefail took for no match.
+known() {
+  local names
+  names=$(sed -n "s/.*name: '\([a-z-]*\).*/\1/p" "$here/src/cli/commands.ts")
+  [[ $'\n'$names$'\n' == *$'\n'"$1"$'\n'* ]]
 }
 
 # Runs the jukecord command in a container of its own, for the db commands, which work on the database itself: in the
@@ -481,13 +491,15 @@ if (verdict !== "ok") {
 }'
     if ! problem=$(compose run --rm --no-deps -T --entrypoint node "$service" --disable-warning=ExperimentalWarning --input-type=module -e "$check" /data <"$file" 2>&1); then
       # The check's own line when it said one; else the first line of an error (Docker's, or Node's), else the last.
-      reason=$(printf '%s\n' "$problem" | sed -n 's/^restore-check: //p' | head -n 1)
+      # (Each read from a here-string, not a pipe: a reader that stops at its first line would leave the writer on a
+      # closed pipe, which pipefail counts as a failure.)
+      reason=$(sed -n '/^restore-check: /{s///p;q;}' <<<"$problem")
       if [ -n "$reason" ]; then
         say "$file is not a whole jukecord backup ($reason); nothing was changed"
         exit 2
       fi
-      reason=$(printf '%s\n' "$problem" | sed -n 's/^restore-copy: //p' | head -n 1)
-      [ -n "$reason" ] || reason=$(printf '%s\n' "$problem" | sed -n '/Error/{p;q;}')
+      reason=$(sed -n '/^restore-copy: /{s///p;q;}' <<<"$problem")
+      [ -n "$reason" ] || reason=$(sed -n '/Error/{p;q;}' <<<"$problem")
       [ -n "$reason" ] || reason=${problem##*$'\n'}
       say "$file could not be checked in the data volume ($reason); nothing was changed"
       exit 1
@@ -514,7 +526,7 @@ if (verdict !== "ok") {
       # Removes the copy of the backup from the volume, whatever happened.
       clear_restoring() { compose run --rm --no-deps -T --entrypoint rm "$service" -f "/data/$restoring" >/dev/null 2>&1 || true; }
       if ! out=$(compose run --rm --no-deps -T "$service" jukecord db copy configured "sqlite:/data/$saved" 2>&1); then
-        if printf '%s\n' "$out" | grep -q 'holds no jukecord data'; then
+        if [[ $out == *'holds no jukecord data'* ]]; then
           saved=''
         else
           printf '%s\n' "$out" >&2
@@ -606,8 +618,7 @@ mv jukecord.db.restoring jukecord.db'
     # know commands the checkout does not). Not running, a word that is not one of its commands in the checkout beside
     # this file is a typing mistake, said as one rather than as "not running" (a name's first word, dashes and all:
     # stop-after). Options (--json ...) and a checkout without the source go to the command as they are.
-    if ! running && [ -f "$here/src/cli/commands.ts" ] && [ "${1#-}" = "$1" ] &&
-      ! sed -n "s/.*name: '\([a-z-]*\).*/\1/p" "$here/src/cli/commands.ts" | grep -qx -- "$1"; then
+    if ! running && [ -f "$here/src/cli/commands.ts" ] && [ "${1#-}" = "$1" ] && ! known "$1"; then
       say "there is no command \"$1\" (./jukecord help)"
       exit 2
     fi
