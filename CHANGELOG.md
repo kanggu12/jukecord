@@ -12,6 +12,8 @@ All notable changes to jukecord are documented here. The format is based on
   times, a playlist's ⋯) are sheets at the foot of the screen, as wide as it, their close key across the bottom.
 - Every dialog's keys stand in one order: Cancel, Close or Back first, the main key last (Import and Save as picture
   stood before Close).
+- On a narrow window a toast is itself a strip of the bars' glass above the listening bar, with no box inside it, over
+  the page, a sheet or a list; said in a dialog, it is the dialog's own words, with no frame.
 - Paragraphs fill their lines, so a short note no longer ends at half its box's width; headings and the names of
   tracks stay balanced.
 

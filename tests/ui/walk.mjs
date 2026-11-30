@@ -1093,38 +1093,81 @@ const NARROW = [
   [412, 915],
   [744, 1000],
 ];
-// The strip a toast hangs in above the listening bar, on a narrow window, is solid: nothing of the page shows through
-// it (in the top bar, whose glass is its backdrop, its own blur saw nothing, and the row behind showed through its thin
-// glass in the 8 px between the toast and the bar).
-async function stripIsSolid(page) {
+// A toast on a narrow window is itself a strip of the bars' glass right above the listening bar, as wide as the window,
+// with no box inside it (a bordered box in a strip, its sides at the cards', was a box in a box): its glass as thick
+// and as blurred as the bars' (a face of half or more, a blur of 12 px or more: what passes under it is a haze, never
+// words among its words), meeting the listening bar (a pixel between them showed the page), and seen: the middle of
+// it is the toast, over whatever is open under it (a sheet).
+async function stripIsGlass(page) {
   const strip = await page.evaluate(() => {
-    const element = document.querySelector('.toasts');
-    const look = getComputedStyle(element);
+    const toast = document.querySelector('.toasts > .toast');
+    if (!toast) return null;
+    const look = getComputedStyle(toast);
+    const box = toast.getBoundingClientRect();
+    const probe = document.createElement('i');
+    probe.style.color = look.backgroundColor;
+    document.body.append(probe);
+    // The face's alpha, as the browser has it (rgba(r, g, b, a), or rgb() when solid).
+    const face = getComputedStyle(probe)
+      .color.match(/[\d.]+/g)
+      .map(Number);
+    probe.remove();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return {
-      position: look.position,
-      background: look.backgroundColor,
-      // Where it ends, and where the listening bar starts: they meet (a pixel between them showed the page).
-      bottom: element.getBoundingClientRect().bottom,
+      position: getComputedStyle(toast.parentElement).position,
+      alpha: face.length > 3 ? face[3] : 1,
+      blur: Number((look.backdropFilter.match(/blur\(([\d.]+)px\)/) ?? [0, 0])[1]),
+      frame: look.borderLeftWidth !== '0px' || look.borderRadius !== '0px',
+      left: box.left,
+      right: box.right,
+      width: document.documentElement.clientWidth,
+      bottom: box.bottom,
       bar: document.querySelector('.listen').getBoundingClientRect().top,
+      seen: toast.contains(hit),
     };
   });
-  if (strip.position !== 'absolute') return;
-  if (!/^rgb\(/.test(strip.background)) throw new Error(`the toast's strip is ${strip.background}`);
+  if (!strip) throw new Error('no toast in the strip');
+  // Seen wherever it is, over whatever is open under it (a sheet hangs under the bar, which holds the toast).
+  if (!strip.seen) throw new Error("something else is drawn over the toast's middle");
+  // A wide window's toast stands in the top bar: the rest is about the strip.
+  if (strip.position !== 'fixed') return;
+  const found = [];
+  if (strip.alpha < 0.5 || strip.blur < 12) found.push(`its glass is ${strip.alpha} thick, blurred ${strip.blur} px`);
+  if (strip.frame) found.push('it has a frame of its own');
+  if (strip.left > 0.5 || strip.right < strip.width - 0.5) found.push(`it spans ${strip.left} to ${strip.right} px`);
   if (Math.abs(strip.bottom - strip.bar) > 0.5)
-    throw new Error(`the toast's strip ends at ${strip.bottom} px, the listening bar starts at ${strip.bar}`);
+    found.push(`it ends at ${strip.bottom} px, the bar starts at ${strip.bar}`);
+  if (found.length > 0) throw new Error(`the toast's strip: ${found.join(', ')}`);
 }
 await sweep('toast', NARROW, async (page) => {
   await tool(page, 'dedupe');
   await page.waitForSelector('.toast');
-  await stripIsSolid(page);
+  await stripIsGlass(page);
 });
+// The same on a phone scrolled down to the queue's rows: the strip lies over the rows passing under it, as the bars do.
+await sweep(
+  'toast-scrolled',
+  [
+    [390, 844],
+    [412, 915],
+  ],
+  async (page) => {
+    await page
+      .locator('.queue-list .row')
+      .nth(3)
+      .evaluate((row) => row.scrollIntoView({ block: 'end' }));
+    await tool(page, 'dedupe');
+    await page.waitForSelector('.toast');
+    await stripIsGlass(page);
+  },
+);
 await sweep(
   'toast-discord',
   NARROW,
   async (page) => {
     await tool(page, 'dedupe');
     await page.waitForSelector('.toast');
-    await stripIsSolid(page);
+    await stripIsGlass(page);
   },
   { discord: true },
 );
@@ -1140,13 +1183,31 @@ async function refusal(page) {
   await page.waitForSelector('.bar .pill.tone-idle');
   return () => inject({ type: 'error', message: LONG_REFUSAL });
 }
-await sweep('menu-toast', NARROW, async (page) => {
+// A toast said in a dialog is the dialog's own words over its keys: no frame of a toast's (a box with its line round it
+// inside the dialog's), a problem in the colour of one, seen (its middle is itself).
+async function saidPlainly(page) {
+  const off = await page.evaluate(() => {
+    const toast = document.querySelector('.dialog .dialog-notes .toast');
+    if (!toast) return 'no toast in the dialog';
+    const look = getComputedStyle(toast);
+    const found = [];
+    if (look.borderTopWidth !== '0px' || look.borderLeftWidth !== '0px') found.push('a frame');
+    if (!/rgba\(0, 0, 0, 0\)|transparent/.test(look.backgroundColor)) found.push(`a face of ${look.backgroundColor}`);
+    const box = toast.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (!toast.contains(hit)) found.push(`under ${hit?.className}`);
+    return found.length > 0 ? `the dialog's toast has ${found.join(', ')}` : null;
+  });
+  if (off) throw new Error(off);
+}
+await sweep('menu-toast', [...NARROW, [1440, 900]], async (page) => {
   const raise = await refusal(page);
   await page.click('[data-act="menu"]');
   await page.waitForSelector('.sheet .section');
   raise();
   await page.waitForSelector('.toast');
   await page.waitForTimeout(300);
+  await stripIsGlass(page);
 });
 await sweep('dialog-toast', FEW, async (page) => {
   const raise = await refusal(page);
@@ -1156,6 +1217,7 @@ await sweep('dialog-toast', FEW, async (page) => {
   // Wherever it is said: the instrument tells whether it can be seen.
   await page.waitForSelector('.toast');
   await page.waitForTimeout(300);
+  await saidPlainly(page);
 });
 // The same long reason in the bar of a wide window, beside the made-up server's name: on two lines.
 await sweep(
@@ -1170,6 +1232,7 @@ await sweep(
     madeUpSay(page, { type: 'error', message: LONG_REFUSAL });
     await page.waitForSelector('.toast');
     await page.waitForTimeout(300);
+    await stripIsGlass(page);
   },
   { discord: true },
 );
@@ -1260,6 +1323,23 @@ await sweep(
     await page.locator('.row .more-key:visible').first().click();
     await page.waitForSelector('.dialog .menu-list .choice');
     await page.waitForTimeout(300);
+  },
+);
+// A toast while a phone's list of choices is open: said in the sheet, as its own words over its close key.
+await sweep(
+  'list-toast',
+  [
+    [360, 780],
+    [390, 844],
+  ],
+  async (page) => {
+    const raise = await refusal(page);
+    await page.locator('.row .more-key:visible').first().click();
+    await page.waitForSelector('.dialog .menu-list .choice');
+    raise();
+    await page.waitForSelector('.dialog .dialog-notes .toast');
+    await page.waitForTimeout(300);
+    await saidPlainly(page);
   },
 );
 // A contrast theme: the menu over the player (its choices, the switch; the seek bar under it) and the statistics (the
@@ -3059,7 +3139,7 @@ await sweep(
 await sweep('take-turns', [...NARROW, [1440, 900]], async (page) => {
   await tool(page, 'turns');
   await page.waitForSelector('.toast');
-  await stripIsSolid(page);
+  await stripIsGlass(page);
 });
 // The voice channel's sound: the volume and a preset on, in the voice card, and the presets' dialog open over it.
 await api('PUT', '/guilds/local/voice/volume', { percent: 120 });

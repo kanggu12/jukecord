@@ -4,9 +4,13 @@
  * drawn by the panel, never by the browser (no alert, confirm or prompt), and each closes with Escape.
  *
  * Toasts never float over the cards: they take the free space in the bar, one at a time, so they cannot cut across
- * another box's edge (on a narrow window, a strip of the bars' glass right above the listening bar); while a dialog
- * is open, whose shade covers the bar, they are said in the dialog. Sheets hang below the bar, under it, with the scrim
- * under the bar too, so the bar and its toasts stay readable over them. The system's Back closes the layer on top.
+ * another box's edge (on a narrow window the toast is itself a strip of the bars' glass, as wide as the window, right
+ * above the listening bar); while a dialog is open, whose shade covers the bar, they are said in the dialog, as its
+ * own words. Sheets hang below the bar, under it, with the scrim under the bar too, so the bar and its toasts stay
+ * readable over them. The system's Back closes the layer on top.
+ *
+ * A dialog's keys stand in one order everywhere: the key that leaves (Cancel, Close, Back) first, the main key last,
+ * at the dialog's right.
  */
 
 import { sayError, translate } from '../../../src/core/say.ts';
@@ -78,6 +82,17 @@ function handOver(from: HTMLElement): void {
     shown.element.remove();
     return;
   }
+  shown.element.style.setProperty('--toast-ms', `${left}ms`);
+  box.replaceChildren(shown.element);
+}
+
+// A dialog opening while a toast shows: the toast goes on in the dialog for the rest of its time, its line running out
+// there (left in the bar, it lay under the dialog's shade, where it could not be read).
+function bringToast(): void {
+  if (!shown) return;
+  const left = shown.ends - Date.now();
+  const box = toastBox();
+  if (!box || box.contains(shown.element) || left < 300) return;
   shown.element.style.setProperty('--toast-ms', `${left}ms`);
   box.replaceChildren(shown.element);
 }
@@ -355,7 +370,8 @@ function dialog<T>(
       h('div', { class: 'dialog-head' }, h('h2', null, parts.title)),
       parts.text ? h('p', { class: 'dialog-text' }, parts.text) : null,
       content,
-      // Toasts raised while this dialog is on top: its shade covers the bar where they are said otherwise.
+      // Toasts raised while this dialog is on top, said as its own words over its keys (its shade covers the bar where
+      // they are said otherwise).
       h('div', { class: 'dialog-notes' }),
       h('div', { class: 'dialog-keys' }, ...parts.keys),
     );
@@ -363,9 +379,13 @@ function dialog<T>(
     scrim.onclick = () => finish(cancel);
     if (under) stepAside(under, true);
     document.body.append(scrim, box);
-    // The input, else the first choice of a list, else the first key (Cancel, in a question): the first one that can
-    // take the focus (a list's first choice can be off: the queue's tools for someone who may only look), or the focus
-    // stayed on the key under the shade, and Enter opened the dialog again.
+    // A toast showing in the bar goes on over the shade, in this dialog.
+    bringToast();
+    // The input, else the first choice of a list or key of what the dialog holds, else among its own keys the main one
+    // of a dialog that shows something (Copy of a token shown once: Close comes first now, and Enter on it lost the
+    // token), or the first (Cancel, in a question): the first one that can take the focus (a list's first choice can be
+    // off: the queue's tools for someone who may only look), or the focus stayed on the key under the shade, and Enter
+    // opened the dialog again.
     queueMicrotask(() =>
       (
         (box.querySelector(

@@ -531,10 +531,20 @@ img {
   height: var(--bar-h);
   /* Mostly solid: the bar carries words, and through thinner glass the words passing under it showed among them. */
   background: color-mix(in srgb, var(--bg) 90%, transparent);
-  backdrop-filter: var(--glass);
-  -webkit-backdrop-filter: var(--glass);
   border-bottom: 1px solid var(--line);
   box-shadow: 0 6px 24px -18px rgba(0, 0, 0, 0.6);
+}
+/* The bar's blur, on a layer of its own under its parts rather than on the bar: a bar that blurs is the box of what is
+   placed inside it and the only backdrop its parts can see, so a narrow window's toast strip, placed from the bar over
+   the page's foot, could be no glass of its own (it was a solid strip with a box in it). */
+.bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  backdrop-filter: var(--glass);
+  -webkit-backdrop-filter: var(--glass);
+  pointer-events: none;
 }
 /* The mark, and beside it the name in heavy tight letters with the version: the name and the version one group on
    one baseline (centred each on its own, the version stood 1.6 px above the name's line), the group centred with the
@@ -3202,7 +3212,9 @@ img {
   gap: var(--s-8);
   padding: var(--s-12) var(--pad) var(--pad);
 }
-/* Said in a dialog (its shade covers the bar): above its keys, the whole message. */
+/* Said in a dialog (its shade covers the bar): above its keys, the whole message, as the dialog's own words: its icon
+   and its words with no frame (a toast's box with its line round it, inside the dialog's, was a box in a box), a
+   problem in the colour of one, as a form says a refusal under its field. */
 .dialog .dialog-notes {
   padding: 0 var(--pad);
 }
@@ -3210,7 +3222,18 @@ img {
   display: none;
 }
 .dialog .dialog-notes .toast {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: none;
+  color: var(--ink-2);
+}
+.dialog .dialog-notes .toast.tone-bad {
+  color: var(--bad);
 }
 .dialog .dialog-notes .toast span {
   display: block;
@@ -4354,31 +4377,40 @@ kbd {
   }
 }
 /* On a narrow window the top bar has no room for a toast: it hangs at the bottom of the window instead, right above
-   the listening bar, as a strip in the bars' own colour as wide as the window (the content passes under it as under
-   the bar), and its words may take two lines. Under the top bar it lay across the playing card's head, its Lyrics and
-   More keys, and over a sheet's first row and close key; above the listening bar it covers what passes under that bar
-   anyway. (Placed from the top bar, which is its box: the bar's glass makes it the box of anything placed inside it,
-   and the bar stays at the top.) */
+   the listening bar, as wide as the window (the content passes under it as under the bars), and its words may take two
+   lines. Under the top bar it lay across the playing card's head, its Lyrics and More keys, and over a sheet's first
+   row and close key; above the listening bar it covers what passes under that bar anyway. The toast is itself the
+   strip, of the bars' own glass (as thick, and as blurred: what passes under it at the page's foot shows as the bars'
+   haze, never as words among its words), its icon and words where the listening bar's start: a toast's box inside a
+   strip, its sides where the cards' are, was a box in a box. */
 @media (max-width: 900px) {
   .toasts {
-    position: absolute;
+    position: fixed;
     left: 0;
     right: 0;
-    /* Placed from the bar's box inside its 1 px line, so the line counts too: without it the strip ended a pixel above
-       the listening bar, and the page showed through that pixel. */
-    bottom: calc(var(--bar-h) - 1px + var(--listen-h) - 100dvh);
-    padding: var(--s-8) max(var(--pad), var(--safe-right)) var(--s-8) max(var(--pad), var(--safe-left));
-    /* Solid: inside the top bar, whose glass is the backdrop of everything it holds, a blur of the strip's own saw
-       nothing of the page, and the row behind showed through its thin glass unblurred (1.33:1, in the 8 px between a
-       toast and the listening bar). */
-    background: var(--bg);
-    border-top: 1px solid var(--line);
+    bottom: var(--listen-h);
   }
   .toasts:empty {
     display: none;
   }
-  .toast {
+  .toasts > .toast {
     flex: 1;
+    padding: var(--s-8) max(var(--gap), 16px, var(--safe-right)) var(--s-8) max(var(--gap), 16px, var(--safe-left));
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    background: color-mix(in srgb, var(--bg) 90%, transparent);
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
+    box-shadow: 0 -6px 24px -18px rgba(0, 0, 0, 0.6);
+    animation-name: strip-in;
+  }
+}
+/* A strip rises from the listening bar it stands on. */
+@keyframes strip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
   }
 }
 @media (max-width: 900px) {
@@ -4763,10 +4795,12 @@ kbd {
     background: CanvasText;
   }
   /* The bars solid, with nothing blurred behind them: their glass was the canvas thinned, and on a phone the page under
-     the listening bar showed through as a haze (the charts' bars behind the track's boxed title). */
+     the listening bar showed through as a haze (the charts' bars behind the track's boxed title). A toast too, which on
+     a narrow window is a strip of the bars' glass. */
   .bar,
+  .bar::before,
   .listen,
-  .toasts {
+  .toast {
     background: Canvas;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -4784,9 +4818,13 @@ kbd {
     background: var(--panel-solid);
   }
   .bar,
-  .listen,
-  .toasts {
+  .listen {
     background: var(--bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  /* The bar's blur is on its own layer (.bar::before). */
+  .bar::before {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -4798,6 +4836,12 @@ kbd {
     background: var(--panel-opaque);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+  }
+  /* A narrow window's toast is a strip of the bars: solid in their colour, as they are. */
+  @media (max-width: 900px) {
+    .toasts > .toast {
+      background: var(--bg);
+    }
   }
 }
 
