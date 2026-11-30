@@ -151,6 +151,10 @@ export const AddResultSchema = Type.Object(
     skippedNotFound: Type.Integer({
       description: 'Tracks of a Deezer, Spotify or Apple Music link not found on YouTube',
     }),
+    started: Type.Boolean({
+      description:
+        'Whether the first item began playing at once: it is the current track, out of the queue, and the others stand one place nearer the front than their positions',
+    }),
   },
   { title: 'AddResult' },
 );

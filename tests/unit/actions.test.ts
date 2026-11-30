@@ -79,6 +79,25 @@ describe('Actions', () => {
     );
   });
 
+  it('says whether the first track added began playing at once, which is in the queue no more', async () => {
+    const { actions, media, players } = await setup();
+    // Nothing playing: the track added plays at once (it was said to be "added at 1").
+    const first = await actions.add(DJ, 'one');
+    assert.equal(first.started, true);
+    // Playing: what is added waits in the queue, at the place it says.
+    const second = await actions.add(DJ, 'list');
+    assert.deepEqual([second.started, second.items.map((item) => item.position)], [false, [0, 1]]);
+    // Play now plays the first at once, whatever played.
+    media.finish(180_000);
+    await flush();
+    assert.equal((await actions.playNow(DJ, 'two')).started, true);
+    // A stopped player with a queue starts the queue's first, which is not the one added at the end.
+    await players.get(GUILD).stop();
+    const behind = await actions.add(DJ, 'one');
+    assert.equal(behind.started, false);
+    assert.equal(actions.nowPlaying(DJ).track?.title, 'Track 3');
+  });
+
   it('plays now by putting the track first and skipping the current one', async () => {
     const { actions, media } = await setup();
     await actions.add(DJ, 'one');

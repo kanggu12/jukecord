@@ -83,6 +83,23 @@ describe('the jukecord command shows', () => {
     );
   });
 
+  it('a track added that plays at once as playing, not as added at 1', () => {
+    const item = (position: number, title: string) => ({
+      position,
+      track: { title, url: `https://example.com/watch?v=${title}`, durationMs: 180_000 },
+      addedByName: null,
+    });
+    const none = { skippedTooLong: 0, skippedFull: 0, skippedLimit: 0, skippedNotFound: 0 };
+    assert.equal(COMMANDS.add.show({ items: [item(0, 'a')], started: true, ...none }), 'Playing now: a · 3:00');
+    assert.equal(COMMANDS.add.show({ items: [item(2, 'a')], started: false, ...none }), 'Added at 3: a · 3:00');
+    assert.equal(
+      COMMANDS['playlist-load'].show({ items: [item(0, 'a'), item(1, 'b')], started: true, ...none }),
+      'Added 2 tracks; the first is playing now',
+    );
+    // An older jukecord does not say: as before.
+    assert.equal(COMMANDS.add.show({ items: [item(0, 'a')], ...none }), 'Added at 1: a · 3:00');
+  });
+
   it('a track whose length is not known: no colon with nothing after it, and the place alone while it plays', () => {
     const track = { title: 'Quiet Tone', url: 'https://files.example.com/tone.ogg', durationMs: null };
     const player = {

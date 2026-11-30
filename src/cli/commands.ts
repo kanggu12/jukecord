@@ -123,6 +123,8 @@ interface AddJson {
   skippedFull: number;
   skippedLimit?: number;
   skippedNotFound?: number;
+  // Whether the first item began playing at once (absent from a jukecord before 0.5).
+  started?: boolean;
 }
 
 // A test's checks, one a line, as the doctor shows its own.
@@ -226,10 +228,16 @@ function showPlayer(answer: unknown): string {
 
 function showAdded(answer: unknown): string {
   const added = answer as AddJson;
+  const first = added.items[0];
+  // A track that plays at once is playing, in no queue: "Added at 1" named a place it was no longer in.
   const lines =
-    added.items.length === 1 && added.items[0]
-      ? [`Added at ${added.items[0].position + 1}: ${trackLine(added.items[0].track, null)}`]
-      : [`Added ${added.items.length} tracks`];
+    added.items.length === 1 && first
+      ? [
+          added.started
+            ? `Playing now: ${trackLine(first.track, null)}`
+            : `Added at ${first.position + 1}: ${trackLine(first.track, null)}`,
+        ]
+      : [`Added ${added.items.length} tracks${added.started ? '; the first is playing now' : ''}`];
   if (added.skippedTooLong > 0) lines.push(`${added.skippedTooLong} left out: longer than the limit`);
   if (added.skippedFull > 0) lines.push(`${added.skippedFull} left out: the queue is full`);
   if ((added.skippedLimit ?? 0) > 0) lines.push(`${added.skippedLimit} left out: your limit of tracks in the queue`);

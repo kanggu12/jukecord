@@ -124,7 +124,8 @@ describe('the jukecord command', () => {
 
   it('adds, shows, moves and removes by the numbers people see', async () => {
     const extra = { JUKECORD_GUILD: GUILD };
-    assert.equal((await cli('add three', extra)).out, 'Added 3 tracks');
+    // Nothing played: the first plays at once, and the other two are 1 and 2 in the queue.
+    assert.equal((await cli('add three', extra)).out, 'Added 3 tracks; the first is playing now');
     assert.equal((await cli('queue', extra)).out, '1. Track b · 3:00\n2. Track c · 3:00');
     assert.equal((await cli('move 2 1', extra)).code, 0);
     assert.equal((await cli('queue', extra)).out, '1. Track c · 3:00\n2. Track b · 3:00');

@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import type { SettingsView } from '../../src/app/actions.ts';
 import type { PlayerSnapshot } from '../../src/core/player.ts';
 import type { Playlist, QueueItem } from '../../src/core/types.ts';
-import { djCard, nowCard, playlistsCard, queueCard, statsCard } from '../../src/discord/cards.ts';
+import { addedCard, djCard, nowCard, playlistsCard, queueCard, statsCard } from '../../src/discord/cards.ts';
 import { COMMUNITY_DEFAULTS } from '../../src/store/store.ts';
 
 // A track playing, as the player says it.
@@ -162,5 +162,38 @@ describe('the statistics card', () => {
     // "**1** plays · listened **3 min** · **1** tracks" was the plural of every count.
     const totals = statsCard(stats, 'en').toJSON().description?.split('\n')[0];
     assert.equal(totals, '**1** play · listened **3 min** · **1** track');
+  });
+});
+
+describe('the card of what was added', () => {
+  // A queue item as an add answers it.
+  const item = (id: number, position: number): QueueItem => ({
+    id,
+    guildId: '100000000000000001',
+    position,
+    track: { ...(playing.track as NonNullable<PlayerSnapshot['track']>), id, title: `Track ${id}` },
+    addedBy: null,
+    addedAt: 0,
+  });
+  const none = { skippedTooLong: 0, skippedFull: 0, skippedLimit: 0, skippedNotFound: 0 };
+
+  it('says a track that plays at once is playing, without a place in the queue it is not in', () => {
+    const card = addedCard({ items: [item(1, 0)], started: true, ...none }, 'en').toJSON();
+    // "Added" with "1. Track 1" was a track already playing, in no queue.
+    assert.equal(card.title, 'Playing now');
+    assert.doesNotMatch(card.description ?? '', /^1\. /);
+    // Added behind what plays: its place, as before.
+    const waiting = addedCard({ items: [item(1, 2)], started: false, ...none }, 'en').toJSON();
+    assert.equal(waiting.title, 'Added');
+    assert.match(waiting.description ?? '', /^3\. \[Track 1\]/);
+  });
+
+  it('numbers the rest of a list by their places once the first plays', () => {
+    const card = addedCard({ items: [item(1, 0), item(2, 1), item(3, 2)], started: true, ...none }, 'en').toJSON();
+    const lines = (card.description ?? '').split('\n');
+    // The first is playing; the others are 1 and 2 in the queue now, not 2 and 3.
+    assert.match(lines[0] ?? '', /^Playing now: \[Track 1\]/);
+    assert.match(lines[1] ?? '', /^1\. \[Track 2\]/);
+    assert.match(lines[2] ?? '', /^2\. \[Track 3\]/);
   });
 });

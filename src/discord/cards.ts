@@ -196,25 +196,28 @@ function fit(lines: readonly string[], lang: Lang, max = CARD_TEXT_MAX): string 
   return text;
 }
 
-/** What was added, and where it landed in the queue; `playingNow` for /play, which plays it at once. */
-export function addedCard(result: AddResult, lang: Lang, playingNow = false): EmbedBuilder {
+/**
+ * What was added, and where it landed in the queue. A first track that plays at once (nothing was playing, or /play) is
+ * said to be playing, with no place: it is in no queue, and the others stand one place nearer the front.
+ */
+export function addedCard(result: AddResult, lang: Lang): EmbedBuilder {
   const items = result.items;
   const first = items[0];
+  const started = result.started;
   const embed = new EmbedBuilder()
     .setColor(COLOUR.added)
-    .setTitle(playingNow ? TEXT.playingNow[lang] : TEXT.added[lang](items.length));
+    .setTitle(started && items.length === 1 ? TEXT.playingNow[lang] : TEXT.added[lang](items.length));
   if (items.length === 1 && first) {
-    embed.setDescription(
-      `${first.position + 1}. ${line(first.track.title, first.track.url, first.track.durationMs, first.addedBy, lang)}`,
-    );
+    const shown = line(first.track.title, first.track.url, first.track.durationMs, first.addedBy, lang);
+    embed.setDescription(started ? shown : `${first.position + 1}. ${shown}`);
     if (first.track.thumbnail) embed.setThumbnail(first.track.thumbnail);
   } else {
-    // A playlist: the first five, then how many more.
-    const shown = items
-      .slice(0, 5)
-      .map(
-        (item) => `${item.position + 1}. ${line(item.track.title, item.track.url, item.track.durationMs, null, lang)}`,
-      );
+    // A playlist: the first five, then how many more; the one playing first, the rest by their places now.
+    const shown = items.slice(0, 5).map((item, index) => {
+      const text = line(item.track.title, item.track.url, item.track.durationMs, null, lang);
+      if (started && index === 0) return `${TEXT.playingNow[lang]}: ${text}`;
+      return `${item.position + (started ? 0 : 1)}. ${text}`;
+    });
     if (items.length > 5) shown.push(`+${items.length - 5}`);
     embed.setDescription(shown.join('\n'));
   }

@@ -526,7 +526,7 @@ export class Bot implements Directory, AlertSink {
         }
         case 'play': {
           const result = await actions.playNow(context, options.getString('input', true));
-          await interaction.editReply({ embeds: [addedCard(result, lang, true)] });
+          await interaction.editReply({ embeds: [addedCard(result, lang)] });
           await this.autoJoin(interaction, context, lang);
           return;
         }

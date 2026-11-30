@@ -107,6 +107,10 @@ All notable changes to jukecord are documented here. The format is based on
 - For a track whose length is not known (a file from a site that does not say), `jukecord np`, `jump` and the other
   player commands printed "Getting ready:" with nothing after it, and the bot's now-playing card had an empty line under
   the title. Both show where the track is while it plays, and the state alone while it gets ready.
+- A track added while nothing played was said to be "Added at 1" by the command line and numbered 1 on the bot's card,
+  though it played at once and was in no queue; the rest of a list added so were numbered one place too far. An add's
+  answer says `started` (the first item began playing at once): the command says "Playing now", the card "Playing now"
+  with no number, and the other tracks by their places in the queue.
 
 ## [0.4.0] - 2026-11-26
 

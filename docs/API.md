@@ -270,6 +270,11 @@ playlist) so a program does not need to ask again.
 
 <!-- operations:end -->
 
+What adds tracks (`add`, `play-now`, `playlist-load`, `likes-add`) answers the queue `items` it made, what it left out
+and why (`skippedTooLong`, `skippedFull`, `skippedLimit`, `skippedNotFound`), and `started`: whether the first item
+began playing at once. That one is the current track then, out of the queue, and the others stand one place nearer the
+front than their `position` says.
+
 `auth-test-oidc`, `auth-test-ldap` and `auth-test-discord` check the logins' settings and log nobody in.
 `{"settings": {...}}` tests values not saved yet, by their environment names (`JUKECORD_OIDC_ISSUER`,
 `JUKECORD_LDAP_URL` ...), in place of the ones in use: the host's alone, as an admin member tests the saved ones. A
