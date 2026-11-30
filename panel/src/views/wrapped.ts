@@ -176,7 +176,9 @@ export function wrappedPage(): HTMLElement {
                 { class: 'name', title: first.track.title, 'data-clip': 'ok' },
                 h('a', { href: first.track.url, target: '_blank', rel: 'noopener noreferrer' }, first.track.title),
               ),
-              subLine(h('span', null, firstWhen(first.playedAt, wrapped.period)), h('span', null, firstBy(first))),
+              // When and who, one line apart by a dot, as the page's other lines of facts and the picture write it
+              // ("Dec 6, 04:30 · added by the host": with a gap alone the two ran on as one).
+              subLine(h('span', null, `${firstWhen(first.playedAt, wrapped.period)} · ${firstBy(first)}`)),
             ),
           ),
         )
@@ -600,11 +602,13 @@ function pictureContent(wrapped: Wrapped, guild: Guild): PictureContent {
             cover: coverUrl(guild.id, first.track),
           }
         : null,
+    // The page's four totals, the same four (its fourth was the days with music, where the page shows the people who
+    // added: two pictures of one time disagreed).
     numbers: [
       { label: words.tilePlays, value: count(wrapped.plays), unit: '' },
       { label: words.tileListened, value: hours, unit: rest },
       { label: words.tileTracks, value: count(wrapped.tracks), unit: '' },
-      { label: words.tileDays, value: count(wrapped.days), unit: '' },
+      { label: words.tilePeople, value: count(wrapped.people), unit: '' },
     ],
     tracksLabel: words.mostPlayed,
     // Each with its unit and its place, as on the page.

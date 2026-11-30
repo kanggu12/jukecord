@@ -74,12 +74,16 @@
   --focus: #8ea4ff;
   --groove: rgba(255, 255, 255, 0.045);
   --disc: #0b0c10;
-  /* The charts' bars and the ranks' meters: ink, as the rest of the page's figures (a blue of their own meant nothing;
-     colour is for what it means: play, pause, load, a problem, and the rainbow of the mark).
+  /* A meter's fill that counts no plays (the database move's copy): ink, as the rest of the page's figures.
      Every mix with transparent is made in srgb, which keeps the colour as it is and thins it. In oklch a colour of
      little chroma (the inks, the light field) lost its hue against transparent's, and the browser drew the chroma
      left at hue 0, a rose: the light theme's bars were pink and its grey ink warm. */
   --series: color-mix(in srgb, var(--ink) 58%, transparent);
+  /* Plays, the one measure the statistics and Wrapped chart: the violet of the brand's second light, which tells no
+     state (the blue is what you act on, green playing, amber paused, red a problem). In the text's grey, the charts'
+     bars read as keys turned off. Checked with the dataviz method's validator: in its band of lightness and chroma,
+     3:1 and more on the cards' glass in both themes. */
+  --plays: #9254e6;
   --rest: #f4f4f5;
   /* The mark's colours: the same rainbow on the arch, the disc's rim and the progress bar. */
   --rainbow: #ff6f61, #ffb84d, #4fcf86, #4aa3ff, #a77bff, #ff6f61;
@@ -126,6 +130,7 @@
   --groove: rgba(255, 255, 255, 0.06);
   --disc: #16181f;
   --series: color-mix(in srgb, var(--ink) 52%, transparent);
+  --plays: #a060eb;
   --rest: #aab0c0;
 }
 @media (prefers-color-scheme: light) {
@@ -169,6 +174,7 @@
     --groove: rgba(255, 255, 255, 0.06);
     --disc: #16181f;
     --series: color-mix(in srgb, var(--ink) 52%, transparent);
+    --plays: #a060eb;
     --rest: #aab0c0;
   }
 }
@@ -3421,7 +3427,7 @@ kbd {
   width: min(100%, 24px);
   min-height: 2px;
   border-radius: var(--r-sm) var(--r-sm) 0 0;
-  background: var(--series);
+  background: var(--plays);
 }
 .bars .slot.zero .b {
   background: transparent;
@@ -3482,9 +3488,10 @@ kbd {
   line-height: var(--lh-md);
   font-variant-numeric: tabular-nums;
 }
-/* The labels under the bars: each one centred under its own bar (its place, --at, a percentage of the chart's width,
-   set by the panel's code), and kept inside the chart: a label that would stick out past either end moves in by just
-   that much. (Anchored by their outer edge before, the first and the last ended half a bar off on a phone.) */
+/* The labels under the bars: each one centred on its place (--at, a percentage of the chart's width set by the
+   panel's code: a day's bar's middle, an hour's edge), and kept inside the chart: a label that would stick out past
+   either end moves in by just that much (the hours' 0 and 24 stand at the chart's ends). (Anchored by their outer edge
+   before, the first and the last ended half a bar off on a phone.) */
 .axis {
   position: relative;
   height: var(--lh-sm);
@@ -3543,7 +3550,7 @@ kbd {
 .rank .meter i {
   display: block;
   height: 100%;
-  background: var(--series);
+  background: var(--plays);
   border-radius: var(--r-round);
 }
 .rank .n {
@@ -3671,12 +3678,14 @@ kbd {
   padding: 0;
 }
 /* Beside the song, on a wide window, the first track is a smaller record of its own: its album made bigger with its
-   words beside it, in the middle of the card's room as the song's record is in its own. As a row under the card's
-   head, it held 40 px of a box as tall as the song's, the rest of it empty. */
+   words beside it, as the song's record is in its own. As a row under the card's head, it held 40 px of a box as tall
+   as the song's, the rest of it empty. Its album at the card's inset under the head, where the song's record starts
+   beside it (in the middle of the card's room, it stood 25 px lower than the song's). */
 @media (min-width: 1101px) {
   .wrapped-first .list {
     flex: 1;
-    justify-content: center;
+    justify-content: flex-start;
+    padding-top: calc(var(--pad) - var(--s-8));
   }
   .wrapped-first .row {
     grid-template-columns: auto minmax(0, 1fr);
@@ -3749,10 +3758,10 @@ kbd {
   flex: 1;
   min-width: 0;
   border-radius: var(--r-sm) var(--r-sm) 0 0;
-  background: color-mix(in srgb, var(--series) 38%, transparent);
+  background: color-mix(in srgb, var(--plays) 38%, transparent);
 }
 .moment .spark i.top {
-  background: var(--series);
+  background: var(--plays);
 }
 .moment .spark i.zero {
   background: var(--line-2);

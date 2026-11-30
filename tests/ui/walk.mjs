@@ -1550,6 +1550,17 @@ await sweep('stats', SIZES, async (page) => {
     return title && key ? Math.abs(title.top + title.height / 2 - (key.top + key.height / 2)) : 0;
   });
   if (apart > 1) problems.push(`Wrapped stands ${Math.round(apart)} px off the title's line`);
+  // The hours at the edges where they start, 0 to 24 (23 under the last bar read as a day an hour short), and the bars
+  // in the plays' colour (in the text's grey they read as keys turned off).
+  const chart = await page.evaluate(() => {
+    const hours = document.querySelectorAll('.axis')[1];
+    const labels = [...(hours?.querySelectorAll('.tick') ?? [])].map((tick) => tick.textContent).join(',');
+    const bar = document.querySelector('.bars .slot:not(.zero):not(.on) .b');
+    const [r, g, b] = (getComputedStyle(bar).backgroundColor.match(/[\d.]+/g) ?? []).map(Number);
+    return { labels, grey: Math.max(r, g, b) - Math.min(r, g, b) < 24 };
+  });
+  if (chart.labels !== '0,6,12,18,24') problems.push(`the hours read ${chart.labels}`);
+  if (chart.grey) problems.push("the charts' bars are grey");
   if (problems.length > 0) throw new Error(problems.join('; '));
 });
 // The column a chart's tip is about: lit, alone, and the tip at it, over it with its point at the column's middle, or
@@ -2261,6 +2272,14 @@ async function wrappedIsTrue(page, period) {
       song: Boolean(song),
       side: Boolean(song && first && song.getBoundingClientRect().top === first.getBoundingClientRect().top),
       fill: row && first && head ? row.offsetHeight / (first.offsetHeight - head.offsetHeight) : 1,
+      // The tops of the song's record and the first track's album, side by side (centred in its card's room, the first
+      // track's stood 25 px lower than the song's).
+      tops:
+        song && first
+          ? [song.querySelector('.album'), first.querySelector('.album')].map(
+              (album) => album?.getBoundingClientRect().top ?? 0,
+            )
+          : null,
       // The busiest hour as the page says it, and the moments' grid: its columns, and each moment's width in it.
       hourSaid:
         moments.find((tile) => tile.querySelectorAll('.spark i').length === 24)?.querySelector('.v')?.textContent ??
@@ -2302,6 +2321,8 @@ async function wrappedIsTrue(page, period) {
     problems.push(`${wrapped.days} days of at most ${facts.longest} min under ${facts.total}`);
   if (facts.side && facts.fill < 0.5)
     problems.push(`the first track's row fills ${Math.round(facts.fill * 100)} % of its card`);
+  if (facts.side && facts.tops && Math.abs(facts.tops[0] - facts.tops[1]) > 0.5)
+    problems.push(`the first track's album stands ${(facts.tops[1] - facts.tops[0]).toFixed(1)} px under the song's`);
   // Its column's width, with or without the song beside it (alone across the row, a laptop's card was 1,408 px wide
   // with its row in the first 360).
   if (facts.wide > 0.5) problems.push(`the first track's card is ${Math.round(facts.wide * 100)} % of the row wide`);

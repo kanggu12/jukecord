@@ -85,12 +85,13 @@ function columns(
       'div',
       null,
       bars,
-      // Each label under the middle of its own bar.
+      // Each label where it belongs on the bars, in bars from the first one's left edge (a day under the middle of its
+      // bar, an hour at the edge where it starts: the hours' last label is 24, at the end of the last bar).
       h(
         'div',
         { class: 'axis', 'aria-hidden': 'true' },
         ...axis.map((tick) =>
-          h('span', { class: 'tick', style: `--at:${((tick.at + 0.5) / values.length) * 100}` }, tick.label),
+          h('span', { class: 'tick', style: `--at:${(tick.at / values.length) * 100}` }, tick.label),
         ),
       ),
     ),
@@ -287,7 +288,8 @@ export function statsPage(): HTMLElement {
     const middle = Math.floor(buckets.length / 2);
     const tickOf = (index: number) => {
       const day = buckets[index]?.first ?? '';
-      return { at: index, label: span > 1 ? monthText(day, state.lang) : dayText(day, state.lang, false) };
+      // Under the middle of the bar (a day is the bar itself).
+      return { at: index + 0.5, label: span > 1 ? monthText(day, state.lang) : dayText(day, state.lang, false) };
     };
     const perDay = columns(
       dayValues,
@@ -301,9 +303,11 @@ export function statsPage(): HTMLElement {
       tip: hourSpanText(hour, state.lang),
       value,
     }));
+    // The hours at the edges between the bars, where each starts, as a clock's are read: 0, 6, 12, 18 and 24 at the
+    // end of the day (23 under the last bar's middle read as a day that ends an hour early).
     const perHour = columns(
       hourValues,
-      [0, 6, 12, 18, 23].map((hour) => ({ at: hour, label: String(hour) })),
+      [0, 6, 12, 18, 24].map((hour) => ({ at: hour, label: String(hour) })),
       [words.hourColumn, words.playsColumn],
     );
     // Ranked lists with a meter each, longest first; the count beside the name with its unit (the people's are plays

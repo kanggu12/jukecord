@@ -28,6 +28,10 @@ All notable changes to jukecord are documented here. The format is based on
 - On a phone a search's results keep their Add key alone, and a tap on a result chooses it for Play next and Play now
   above. The add field's keys are in its keys' tooltips and in the shortcuts (the line about them under the results is
   gone), and the queue's key says autoplay is on, on a phone too (the add card said it again).
+- The statistics' bars and meters, and Wrapped's small charts, are violet, the brand's second light: in grey they read
+  as keys turned off. The hours read 0, 6, 12, 18 and 24.
+- Wrapped's picture shows the page's four totals (the people who added, not the days with music); the first track's
+  album starts where the song's record does, its line "Dec 6, 04:30 · added by the host".
 - The voice card says how many listen in browsers ("3 people"), beside their faces; where its words would leave a face
   out, the row says "In browsers".
 - A track's length and a place in it are rounded to the nearest second, so the bar at a track's end reads its length
