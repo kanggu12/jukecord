@@ -320,6 +320,31 @@ describe('the launcher for Linux and macOS', () => {
     }
   });
 
+  it('needs no HOME when the data folder is given, and says what to set when nothing gives one', {
+    skip: process.platform !== 'linux',
+  }, () => {
+    // Started with no HOME, as a service manager may start it, and with only what is given here.
+    const homeless = (args: readonly string[], env: Record<string, string> = {}) =>
+      spawnSync(launcher, args, { env: { PATH: process.env.PATH ?? '', ...env }, encoding: 'utf8' });
+    assert.equal(json(homeless(['status'], { JUKECORD_DATA_DIR: '/srv/jukecord' }).stdout).data, '/srv/jukecord');
+    assert.equal(json(homeless(['status'], { XDG_DATA_HOME: '/srv/xdg' }).stdout).data, '/srv/xdg/jukecord');
+    try {
+      fs.writeFileSync(settings, 'JUKECORD_DATA_DIR=/srv/from-the-file\n');
+      assert.equal(json(homeless(['status']).stdout).data, '/srv/from-the-file');
+    } finally {
+      fs.rmSync(settings, { force: true });
+    }
+    // Nothing gives one: said in a sentence (it stopped at "HOME: parameter not set", even with the folder given).
+    const nowhere = homeless(['start']);
+    assert.equal(nowhere.status, 2);
+    assert.equal(
+      nowhere.stderr,
+      "jukecord: HOME is not set, so there is no folder for jukecord's data: set JUKECORD_DATA_DIR in .env or in the environment\n",
+    );
+    // The help needs no data folder.
+    assert.equal(homeless([]).status, 0);
+  });
+
   it('finds its folder through a symbolic link to it', () => {
     const bin = path.join(root, 'bin');
     fs.mkdirSync(bin, { recursive: true });
