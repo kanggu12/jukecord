@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import { BOT_CHECK } from '../core/reasons.ts';
 import type { NewTrack } from '../core/types.ts';
 import type { ToolMeter, ToolTask, ToolWatch } from '../metrics/media.ts';
+import type { FileTags } from './ffmpeg.ts';
 import { childEnv, lastLines, ProcessError, type RunOptions, type RunResult, run, watch } from './process.ts';
 import { canonicalSource, type Input, isPlaylistAddress, youtubeVideoId } from './source.ts';
 
@@ -39,6 +40,11 @@ export interface YtDlpOptions {
   readonly proxy?: string | null;
   /** Counts the runs (the metrics, and whether yt-dlp is there at all); none in tests that do not look. */
   readonly tools?: ToolWatch;
+  /**
+   * Reads a file's own tags and length at an address (FFmpeg, src/media/ffmpeg.ts), for a direct link to a file: yt-dlp
+   * names such a track by the file's name and says no length. None: a direct link keeps what yt-dlp says.
+   */
+  readonly probe?: (url: string, signal?: AbortSignal) => Promise<FileTags>;
 }
 
 // Titles YouTube gives entries that cannot be played; they are left out of an added playlist.
@@ -108,6 +114,25 @@ export function trackFromEntry(entry: Record<string, unknown>): NewTrack | null 
     ...(song && artist
       ? { music: { artist: artist.trim(), title: song.trim(), album: text(entry.album)?.trim() ?? null } }
       : {}),
+  };
+}
+
+/**
+ * A track of a direct link with what its file says of itself: its title and artist in place of the file's name (yt-dlp
+ * names it by its address), its length where yt-dlp says none, and the song it is, for its lyrics. What the file does
+ * not say stays as yt-dlp had it.
+ */
+export function withFileTags(track: NewTrack, tags: FileTags): NewTrack {
+  const title = tags.title?.trim() || null;
+  const artist = tags.artist?.trim() || null;
+  return {
+    ...track,
+    title: title ?? track.title,
+    // The performer where a site would name its channel.
+    uploader: artist ?? track.uploader,
+    durationMs: tags.durationMs ?? track.durationMs,
+    // Both a title and an artist name a recording; lyrics are found by them.
+    ...(title && artist ? { music: { artist, title, album: tags.album?.trim() || null } } : {}),
   };
 }
 
@@ -229,6 +254,11 @@ export class YtDlp {
     if (tracks.length === 0) {
       throw new ProcessError(input.kind === 'search' ? 'nothing was found' : 'there is nothing playable there', result);
     }
+    // A direct link to a file (yt-dlp's generic page for one, `direct`): yt-dlp names it by the file's name and says no
+    // length, so the file is asked what it is.
+    const [only] = tracks;
+    if (only && tracks.length === 1 && record(info)?.direct === true && this.options.probe)
+      return [withFileTags(only, await this.options.probe(only.url, signal))];
     return tracks;
   }
 

@@ -345,6 +345,7 @@ async function main(): Promise<number> {
   const egress = config.media.allowPrivate ? null : await startEgressGuard({ log: log.child('egress') });
   // Every run of yt-dlp and ffmpeg is counted, and tells whether the program is there (/readyz says so).
   const tools = new ToolWatch(registry);
+  const ffmpeg = new Ffmpeg(config.media.ffmpeg, tools);
   // yt-dlp runs YouTube's scripts with this very Node binary (the image has no other JavaScript runtime).
   const ytdlp = new YtDlp({
     proxy: egress?.url ?? null,
@@ -355,8 +356,15 @@ async function main(): Promise<number> {
     maxPlaylist: MAX_PLAYLIST,
     cacheDir: path.join(config.dataDir, 'yt-dlp'),
     tools,
+    // A direct link's file is asked its own tags and length, through the same guard (the image has no ffprobe: FFmpeg
+    // reads them), within the fetch's time limit and half a minute at most: what it says is a lookup's extra.
+    probe: (url, signal) =>
+      ffmpeg.tags(url, {
+        proxy: egress?.url ?? null,
+        ...(signal ? { signal } : {}),
+        timeoutMs: Math.min(config.media.fetchTimeoutMs, 30_000),
+      }),
   });
-  const ffmpeg = new Ffmpeg(config.media.ffmpeg, tools);
   const media = new Media({
     cache,
     ytdlp,

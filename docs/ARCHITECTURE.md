@@ -67,7 +67,8 @@ never start.
 ## Getting a track
 
 The resolver turns what was typed into tracks: an address seen before without asking the site, anything else through
-yt-dlp (one request for a whole playlist). The preparer runs yt-dlp and ffmpeg together through a pipe: yt-dlp fetches
+yt-dlp (one request for a whole playlist). A direct link to a file, which yt-dlp names by the file's name, is asked its
+own title, artist and length by FFmpeg (the image carries no ffprobe). The preparer runs yt-dlp and ffmpeg together through a pipe: yt-dlp fetches
 the best audio, ffmpeg evens the loudness (measured once per track and stored), adds a short fade in and out, and
 writes Ogg Opus. That file is what Discord carries, so voice sends it as it is, and browsers get the same file (or an
 MP3 copy made the first time a browser without Opus asks). A server that set a volume for its voice channel or a sound
@@ -84,10 +85,11 @@ the shared cache for a day; such lists, and an imported playlist's lines, take t
 (`src/media/batch.ts`), apart from the lookups people wait for. Autoplay (`src/app/autoplay.ts`) listens to the players
 and queues one track when a queue is about to run out.
 
-yt-dlp reaches the internet only through a small proxy inside jukecord (`--proxy` to 127.0.0.1). The proxy resolves
-each name itself, refuses addresses on private networks, and connects to the very address it checked, so a redirect, a
-playlist entry or a name that answers differently the second time cannot make the server fetch from its own network.
-An address someone types is also checked before yt-dlp starts, which gives the clearer message.
+yt-dlp reaches the internet only through a small proxy inside jukecord (`--proxy` to 127.0.0.1), and so does FFmpeg when
+it reads a direct link's tags (`-http_proxy`). The proxy resolves each name itself, refuses addresses on private
+networks, and connects to the very address it checked, so a redirect, a playlist entry or a name that answers
+differently the second time cannot make the server fetch from its own network. An address someone types is also checked
+before yt-dlp starts, which gives the clearer message.
 
 ## Looking after itself
 

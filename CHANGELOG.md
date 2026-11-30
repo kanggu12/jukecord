@@ -132,6 +132,9 @@ All notable changes to jukecord are documented here. The format is based on
 - `jukecord settings` (a server's settings) and `jukecord settings list` (jukecord's own) read alike in the help and in
   what they print. Each says whose settings it shows, in its line of the help and at the top of its output. A group's
   help named a choice once for each of its commands ("ca|ca|ca"): once now.
+- A direct link to a file was named by the file's name ("tone"), with no length, so `jump` printed "Getting ready:" with
+  nothing after it. When it is looked up, the file is asked its own title, artist (shown as its channel) and length, by
+  FFmpeg through the same address guard as yt-dlp; a file that says nothing keeps what yt-dlp said.
 
 ## [0.4.0] - 2026-11-26
 

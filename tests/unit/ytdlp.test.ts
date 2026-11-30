@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { tracksFromInfo } from '../../src/media/ytdlp.ts';
+import { tracksFromInfo, withFileTags } from '../../src/media/ytdlp.ts';
 
 // Shapes copied from yt-dlp's -J output (values made up, addresses on example.com where the site does not matter).
 const VIDEO = {
@@ -65,5 +65,35 @@ describe('tracksFromInfo', () => {
   it('gives nothing for output that is not a video or a list', () => {
     assert.deepEqual(tracksFromInfo(null, 10), []);
     assert.deepEqual(tracksFromInfo({ title: 'no address' }, 10), []);
+  });
+});
+
+describe('a direct link to a file', () => {
+  // What yt-dlp's generic page says of an address that is a file: its name for a title, no length (made-up address).
+  const DIRECT = {
+    id: 'tone',
+    title: 'tone',
+    direct: true,
+    extractor: 'generic',
+    webpage_url: 'https://files.example.com/tone.ogg',
+    url: 'https://files.example.com/tone.ogg',
+    ext: 'ogg',
+  };
+
+  it("takes the file's own title, artist and length where its file says them", () => {
+    const [track] = tracksFromInfo(DIRECT, 100);
+    assert.ok(track);
+    const tagged = withFileTags(track, {
+      title: 'Quiet Tone',
+      artist: 'Pale Orchard',
+      album: null,
+      durationMs: 136_600,
+    });
+    assert.deepEqual(
+      [tagged.title, tagged.uploader, tagged.durationMs, tagged.music],
+      ['Quiet Tone', 'Pale Orchard', 136_600, { artist: 'Pale Orchard', title: 'Quiet Tone', album: null }],
+    );
+    // A file that says nothing keeps its name: a track still, as yt-dlp had it.
+    assert.deepEqual(withFileTags(track, { title: '  ', artist: null, album: null, durationMs: null }), track);
   });
 });
