@@ -166,6 +166,54 @@ describe('the bot answers commands', () => {
     }
   });
 
+  it('loads a playlist next when asked, as the panel, the API and the command line can', async () => {
+    const { bot, queue } = await playing();
+    // The two queued tracks saved with the one playing, then the queue as it was.
+    await handlers(bot).onCommand(interaction('command', 'playlist', { sub: 'save', name: 'Mix' }).interaction);
+    const before = (await queue.list('100000000000000001')).map((item) => item.track.title);
+    const next = interaction('command', 'playlist', { sub: 'load', name: 'Mix', where: 'next' });
+    await handlers(bot).onCommand(next.interaction);
+    // The list's three go before what was queued (/playlist load had no choice of where, and went to the end).
+    const titles = (await queue.list('100000000000000001')).map((item) => item.track.title);
+    assert.deepEqual(titles, ['Track 1', 'Track 2', 'Track 3', ...before]);
+    await bot.client.destroy();
+  });
+
+  it('refuses a move to a place past the end of the queue, as the command line and the API do', async () => {
+    const { bot, queue } = await playing();
+    const before = (await queue.list('100000000000000001')).map((item) => item.track.title);
+    const far = interaction('command', 'move', { from: 1, to: 9 });
+    await handlers(bot).onCommand(far.interaction);
+    // Said to the person alone, nothing moved (it went to the end, saying "Moved to 2").
+    assert.equal(far.shown.at(-1)?.ephemeral, true);
+    assert.equal(far.shown.at(-1)?.text, kept('There is no number 9⍽in the queue (it has 2)'));
+    assert.deepEqual(
+      (await queue.list('100000000000000001')).map((item) => item.track.title),
+      before,
+    );
+    const korean = interaction('command', 'move', { from: 1, to: 9 }, { locale: 'ko' });
+    await handlers(bot).onCommand(korean.interaction);
+    assert.equal(korean.shown.at(-1)?.text, '대기열에 9번 자리가 없음(2곡 있음)');
+    // A place there is moves as before.
+    const near = interaction('command', 'move', { from: 1, to: 2 });
+    await handlers(bot).onCommand(near.interaction);
+    assert.equal(near.shown[0]?.text, 'Moved "Track 2" to 2');
+    await bot.client.destroy();
+  });
+
+  it('keeps the card of /stop after-track current, as every now-playing card is', async () => {
+    const made = await playing();
+    const asked = interaction('command', 'stop', { 'after-track': true });
+    await handlers(made.bot).onCommand(asked.interaction);
+    assert.match(asked.shown.at(-1)?.text ?? '', /Stops after this track/);
+    // Paused from the panel: the card says so (it stayed "Playing now" with Pause, a key that would do nothing).
+    await made.players.get('100000000000000001').pause();
+    await made.clock.advance(0);
+    assert.match(asked.shown.at(-1)?.text ?? '', /^Paused \| /);
+    assert.match(asked.shown.at(-1)?.text ?? '', /\[Resume jukecord:resume:en\]/);
+    await made.bot.client.destroy();
+  });
+
   it('says a limit of one track per person in the singular', async () => {
     const { bot } = await playing();
     const one = interaction('command', 'limit', { tracks: 1 }, { manage: true });

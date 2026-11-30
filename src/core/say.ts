@@ -34,6 +34,8 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['that track is no longer in the queue', '대기열에 없는 곡'],
   ['the bot is not in that server', '봇이 그 서버에 없음'],
   ['there is no track with that number in the queue', '대기열에 그 번호의 곡이 없음'],
+  // A place past the end of the queue, for a move (/move, as the command line says it).
+  [/^there is no number (\d+) in the queue \(it has (\d+)\)$/, '대기열에 $1번 자리가 없음($2곡 있음)'],
   [/^there is no playlist named "(.+)"$/, '"$1" 플레이리스트 없음'],
   [/^a playlist named "(.+)" exists$/, '"$1" 플레이리스트가 이미 있음'],
   ['a playlist name is 1 to 100 characters', '플레이리스트 이름은 1자부터 100자까지'],

@@ -195,7 +195,7 @@ and encodes it again
 | `/shuffle` `/dedupe` `/clear`                | the whole queue                                                           |
 | `/autoplay`                                  | when the queue runs out: off, past plays, related tracks                  |
 | `/history`                                   | recently played                                                           |
-| `/playlist save, load, list, rename, delete` | saved playlists                                                           |
+| `/playlist save, load, list, rename, delete` | saved playlists; load puts one at the end or next                         |
 | `/playlist export, import`                   | a saved playlist as a file, and a playlist from an attached file          |
 | `/like`, `/likes show, add, remove`          | like the track playing; your likes: the list, all into the queue, one off |
 | `/lyrics`                                    | the lyrics of the track playing, a page at a time                         |

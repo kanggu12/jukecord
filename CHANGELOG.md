@@ -111,6 +111,12 @@ All notable changes to jukecord are documented here. The format is based on
   though it played at once and was in no queue; the rest of a list added so were numbered one place too far. An add's
   answer says `started` (the first item began playing at once): the command says "Playing now", the card "Playing now"
   with no number, and the other tracks by their places in the queue.
+- `/playlist load` had no choice of where, and always added at the end; it takes `where` (at the end, or next), as
+  `/add` and `/likes add` do and as the panel, the API and the command line can.
+- `/move` to a number past the end of the queue moved the track to the end and said so with the end's number. It is
+  refused, as the command line and the API refuse it, with how many tracks the queue has.
+- The card `/stop after-track` answers with was not kept current: paused or skipped elsewhere, it still showed the track
+  playing, with a key that did nothing. It is kept current as every now-playing card is.
 
 ## [0.4.0] - 2026-11-26
 

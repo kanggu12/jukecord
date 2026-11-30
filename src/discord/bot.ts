@@ -562,7 +562,8 @@ export class Bot implements Directory, AlertSink {
           // With after-track: when this track ends (True), or not after all (False); the card says which.
           const after = options.getBoolean('after-track');
           if (after !== null) {
-            await interaction.editReply(await this.card(await actions.stopAfter(context, after), lang));
+            // A now-playing card like any other, kept current as the player changes (it stayed as it was drawn).
+            await this.replyCard(interaction, await actions.stopAfter(context, after), lang);
             return;
           }
           await actions.stop(context);
@@ -592,7 +593,10 @@ export class Bot implements Directory, AlertSink {
           const items = (await actions.queue(context)).items;
           const item = items[options.getInteger('from', true) - 1];
           if (!item) throw new ActionError('not-found', 'there is no track with that number in the queue');
-          const to = Math.min(options.getInteger('to', true), items.length);
+          // A place past the end is said, as the command line and the API say it: it was moved to the end unsaid.
+          const to = options.getInteger('to', true);
+          if (to > items.length)
+            throw new ActionError('invalid', `there is no number ${to} in the queue (it has ${items.length})`);
           await actions.move(context, item.id, to - 1);
           const title = item.track.title;
           await interaction.editReply({
@@ -860,7 +864,9 @@ export class Bot implements Directory, AlertSink {
         return;
       }
       case 'load': {
-        const result = await actions.playlistLoad(context, options.getString('name', true));
+        // At the end unless next is chosen, as /add and /likes add take it.
+        const at = options.getString('where') === 'next' ? 'next' : 'end';
+        const result = await actions.playlistLoad(context, options.getString('name', true), at);
         await interaction.editReply({ embeds: [addedCard(result, lang)] });
         await this.autoJoin(interaction, context, lang);
         return;
