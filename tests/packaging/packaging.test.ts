@@ -573,6 +573,26 @@ describe('the front door with jukecord running', () => {
     }
   });
 
+  it('passes the words after status and version on, and leaves the container out of an answer in JSON', {
+    skip: process.platform === 'win32',
+  }, () => {
+    // Running: ps names the container, and the command inside says what it was asked (exec -T -e TZ=... jukecord
+    // jukecord WORDS).
+    const bin = stubDocker('      ps) echo 0123456789ab ;;\n      exec) shift 6; echo "inside: $*" ;;');
+    try {
+      assert.equal(door('bash', bin, ['status']).stdout, '0123456789ab\ninside: status\n');
+      // --json was left out, and the container's line came before the JSON.
+      assert.equal(door('bash', bin, ['status', '--json']).stdout, 'inside: status --json\n');
+      assert.equal(door('bash', bin, ['version', '--json']).stdout, 'inside: status --json\n');
+      assert.equal(
+        door('bash', bin, ['status', '--guild', '1234']).stdout,
+        '0123456789ab\ninside: status --guild 1234\n',
+      );
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it("reads the options that take a value as the jukecord command does, to find an import's file", () => {
     // The front door's list and the command's own (src/cli/main.ts VALUED) must be the same words.
     const door = /valued=' ([^']*) '/.exec(read('jukecord'))?.[1]?.split(' ') ?? [];

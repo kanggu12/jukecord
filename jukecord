@@ -370,8 +370,10 @@ case "$command" in
     ;;
   status)
     if running; then
-      compose ps "$service"
-      inside status
+      # The container's line first, unless the answer is JSON, which a script reads whole.
+      if [[ " ${*:2} " != *' --json '* ]]; then compose ps "$service"; fi
+      # The words after status (--json, --guild ...) are the command's.
+      inside status "${@:2}"
     else
       say "jukecord is not running (./jukecord up)"
       exit 1
@@ -578,7 +580,7 @@ mv jukecord.db.restoring jukecord.db'
     printf 'restored %s (the database before it: jukecord.db.before-restore-%s in the volume)\n' "$file" "$stamp"
     ;;
   version)
-    inside status
+    inside status "${@:2}"
     ;;
   db)
     # The database itself (db status, db copy), in jukecord's container or a new one: it works while jukecord is

@@ -87,6 +87,8 @@ All notable changes to jukecord are documented here. The format is based on
 - With BusyBox's tools (an Alpine machine with bash), `./jukecord np` while jukecord was stopped said there is no
   command "np": the list of commands was read through a pipe that stopped at the first match, and the writer's error
   on the closed pipe counted as no match. Every command now says that jukecord is not running.
+- `./jukecord status --json` (and `version --json`) left `--json` out and printed the table. The words after `status`
+  are the command's, and an answer in JSON comes without the container's line before it.
 
 ## [0.4.0] - 2026-11-26
 
