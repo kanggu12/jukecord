@@ -90,11 +90,11 @@ Every error is the same shape, with the HTTP status that matches its code:
 
 | Status | Code           | Means                                                                                        |
 | -----: | :------------- | :------------------------------------------------------------------------------------------- |
-|    400 | `invalid`      | the request is not valid (a missing field, a playlist name that is taken)                    |
+|    400 | `invalid`      | the request is not valid (a missing field, a value out of its range)                         |
 |    401 | `unauthorized` | no login, or a token that is not valid                                                       |
 |    403 | `forbidden`    | not allowed: the DJ role, the token's scope, the host only, no CSRF header                   |
 |    404 | `not-found`    | no such server, queue item, playlist or token                                                |
-|    409 | `conflict`     | not possible now: nothing is playing, the queue is full                                      |
+|    409 | `conflict`     | not possible now: nothing is playing, the queue is full, a playlist name that is taken       |
 |    429 | `too-many`     | too many failed logins from this address                                                     |
 |    429 | `rate-limited` | changes faster than the rates below; `Retry-After` says when to try again                    |
 |    503 | `unavailable`  | a part jukecord needs is missing: no bot (browser-only), a feature turned off                |

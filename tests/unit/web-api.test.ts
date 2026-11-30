@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import type { InjectOptions } from 'fastify';
 import { MediaCache } from '../../src/media/cache.ts';
 import { API, API_PREFIX, OPERATIONS } from '../../src/web/api.ts';
@@ -141,6 +142,37 @@ describe('the HTTP API', () => {
       payload: { name: 'Mix', content: '' },
     });
     assert.deepEqual([empty.statusCode, empty.json().error.message], [400, 'content is empty']);
+  });
+
+  it('answers a playlist name that is taken with 409, as the guide’s table of errors says', async () => {
+    // Two lists: the second renamed to the first's name.
+    await server.queue.add(GUILD, [(await server.store.tracks.upsert(exampleTrack('named'))).id], 'end', null);
+    for (const name of ['Morning', 'Evening']) {
+      const saved = await inject({
+        method: 'POST',
+        url: api(`/guilds/${GUILD}/playlists`),
+        headers: asHost,
+        payload: { name },
+      });
+      assert.equal(saved.statusCode, 200, name);
+    }
+    const taken = await inject({
+      method: 'PATCH',
+      url: api(`/guilds/${GUILD}/playlists/Evening`),
+      headers: asHost,
+      payload: { name: 'Morning' },
+    });
+    assert.deepEqual([taken.statusCode, taken.json().error.code], [409, 'conflict']);
+    // The guide put the taken name under 400 (invalid); it is a conflict with a list there is.
+    const guide = fs.readFileSync(fileURLToPath(new URL('../../docs/API.md', import.meta.url)), 'utf8');
+    // The rows of "## Errors" by their status and code (the directory form's table has a 409 of its own).
+    const row = (status: number, code: string) =>
+      guide.split('\n').find((line) => new RegExp(`^\\|\\s+${status} \\| \`${code}\``).test(line));
+    assert.match(row(409, 'conflict') ?? '', /a playlist name that is taken/);
+    assert.doesNotMatch(row(400, 'invalid') ?? '', /taken/);
+    // Each kept for the next tests as it was: the queue empty, no lists.
+    await server.queue.clear(GUILD);
+    for (const playlist of await server.store.playlists.list(GUILD)) await server.store.playlists.remove(playlist.id);
   });
 
   it('keeps a read token to looking', async () => {

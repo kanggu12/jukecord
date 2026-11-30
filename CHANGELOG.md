@@ -98,6 +98,8 @@ All notable changes to jukecord are documented here. The format is based on
   it were too large; to `settings ca import`, with "pem is the certificates in PEM"; and as a test's `--ca`, it went on
   as if none were given. The command says the file is empty (exit 2), and the API says an empty text is empty ("content
   is empty").
+- The API's guide gave 400 for a playlist name that is taken; the API answers 409 (`conflict`), as for any change that
+  clashes with what is there, and the guide now says so.
 
 ## [0.4.0] - 2026-11-26
 
