@@ -215,7 +215,8 @@ cd jukecord-0.4.0-windows-x64; .\jukecord start
 - **Data**: the database, the saved settings, the cache, the logs and the backups are in `~/.local/share/jukecord` on
   Linux, `~/Library/Application Support/jukecord` on macOS and `%LOCALAPPDATA%\jukecord` on Windows.
   `JUKECORD_DATA_DIR` puts them elsewhere, and `JUKECORD_DATABASE_URL` puts the database on a server
-  ([the database](#the-database)).
+  ([the database](#the-database)). One jukecord runs on one data folder: a second copy on the same machine needs a
+  `JUKECORD_DATA_DIR` and a `JUKECORD_PORT` of its own, or it is refused, naming the one that runs there.
 - **Updating**: unpack the newer release beside the folder and copy `.env` into it. It finds the same data, and the
   database moves to the newer schema on the first start, as with Compose.
 - **Downloaded with a browser**, macOS keeps the programs in the folder from starting until they are let through:
@@ -970,6 +971,16 @@ copy that file of the data folder too. To put one back:
 - A file that is not a whole jukecord backup (another file, or a backup cut short) is refused before anything stops,
   whatever its size.
 
+With the release's programs (and from source, `node src/cli/main.ts restore`), stop jukecord, then:
+
+```bash
+./jukecord restore ~/.local/share/jukecord/backups/jukecord-<time>.db
+```
+
+It checks the file whole first, and is refused while jukecord runs on the data folder. The database it replaces stays
+beside it, as `jukecord.db.before-restore-<time>` (on a database server, `jukecord-before-restore-<time>.db` in the
+data folder); a jukecord started meanwhile waits for it to end.
+
 ### On a database server
 
 A backup of PostgreSQL or MySQL/MariaDB is a SQLite file of the whole database too, read as one moment's view, so any
@@ -979,13 +990,8 @@ snapshots) work beside it.
 - With `JUKECORD_DATABASE_URL` in `.env`, `./jukecord restore <file>` copies the backup into that database in one
   transaction, all of it or nothing. What the database held is saved in the volume first, as
   `jukecord-before-restore-<time>.db`.
-- With the release's programs, stop jukecord, then copy the backup into the database jukecord uses, and start it
-  again:
-
-  ```bash
-  ./jukecord db copy configured sqlite:before-restore.db    # what it holds now, beside the data
-  ./jukecord db copy sqlite:/path/to/jukecord-<time>.db --replace
-  ```
+- With the release's programs, stop jukecord, and `./jukecord restore <file>` does the same: what the database holds
+  is saved in the data folder first, and the backup goes in in one transaction.
 
 - On Kubernetes, [backup and restore](KUBERNETES.md#backup-and-restore) has both kinds.
 

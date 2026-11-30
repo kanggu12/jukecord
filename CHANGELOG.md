@@ -97,6 +97,20 @@ All notable changes to jukecord are documented here. The format is based on
   localhost link that nothing served, with no word of it. It says the link opens through `kubectl port-forward <pod>
   8795`, and that through an Ingress its path goes after the Ingress's address; the start says the same.
 - An IPv6 address is written in brackets where jukecord says where it listens: `listen=[::]:8795`, not `:::8795`.
+- The commonest failed first starts end on a sentence that says what to do, where they ended on Node's stack trace: a
+  data folder this user may not make or write, or a file in its place (said as the data folder, not as settings.json
+  that cannot be read), a full disk, a `jukecord.db` that is no SQLite database or is damaged, a port another program
+  holds, a `JUKECORD_HOST` this machine does not have, a port below 1024. `JUKECORD_LOG_LEVEL=debug` adds the trace.
+- A database user that may not make tables (on PostgreSQL 15 and newer, one that does not own the database may not use
+  `public`) stopped the start on a stack trace. It is refused as the database's other refusals are, naming the user and
+  the statement that gives the right; `jukecord db copy` into such a database says the same.
+- A second jukecord on the data folder of a running one (a newer release unpacked beside it, started on another port to
+  dodge the clash) ran beside it: both drove the same queues, removed each other's cached tracks and made the daily
+  backup twice. It is refused now, naming the folder and the one that runs there (its process and address), through a
+  lock of `jukecord.lock` in the data folder that the system lets go when jukecord ends, a crash included.
+- The release's programs had no way to put a backup back. `./jukecord restore <file>` (`node src/cli/main.ts restore`
+  from source) does it as the front door's does with Compose: the file is checked whole first, a running jukecord
+  refuses it, the database it replaces is kept beside it, and a jukecord started meanwhile waits for it to end.
 
 ## [0.4.0] - 2026-11-26
 

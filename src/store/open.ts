@@ -12,6 +12,7 @@ import type { Logger } from '../log.ts';
 import { type DatabaseAddress, describeAddress } from './address.ts';
 import { ConnectionError, pause } from './network.ts';
 import type { PoolOptions } from './pooled.ts';
+import { databaseRefusal } from './refusals.ts';
 import type { SqlExecutor } from './sql.ts';
 import { SqliteExecutor } from './sqlite.ts';
 import { Store } from './store.ts';
@@ -79,8 +80,21 @@ export async function openExecutor(address: DatabaseAddress, options: OpenOption
   }
 }
 
-/** The store of an address's database: its executor (see openExecutor), and the schema brought up to date. */
+/**
+ * The store of an address's database: its executor (see openExecutor), and the schema brought up to date. A database
+ * that cannot be used (a SQLite file that is no database, a full disk, a server's user that may not make tables) is a
+ * StoreError that says why and what to do (store/refusals.ts).
+ */
 export async function openStore(address: DatabaseAddress, options: OpenOptions = {}): Promise<Store> {
-  const sql = await openExecutor(address, options);
-  return Store.open(sql, options.now ? { now: options.now } : {});
+  let sql: SqlExecutor;
+  try {
+    sql = await openExecutor(address, options);
+  } catch (error) {
+    throw databaseRefusal(error, address) ?? error;
+  }
+  try {
+    return await Store.open(sql, options.now ? { now: options.now } : {});
+  } catch (error) {
+    throw databaseRefusal(error, address) ?? error;
+  }
 }

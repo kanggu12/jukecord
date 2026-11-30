@@ -227,6 +227,7 @@ export function helpText(): string {
     'The database itself, from here (also while jukecord is stopped; jukecord help db says more):',
     '  db status [<address>]             The database: kind, version, schema, size, round trip',
     '  db copy <from> [<to>] [--replace] Every row of one database into another',
+    '  restore <file>                    Put a backup back, while jukecord is stopped',
     '',
     'Settings: JUKECORD_URL, JUKECORD_TOKEN, JUKECORD_GUILD (or the options above).',
     'Without a token, the host token in the data directory is used.',
@@ -362,6 +363,19 @@ export async function run(
     );
     return 2;
   };
+  // Putting a backup back (jukecord restore <file>): on the data folder and the database themselves, as the db commands
+  // are, while jukecord is stopped (it is refused while one runs there).
+  if (words.args[0] === 'restore' || (words.args[0] === 'help' && words.args[1] === 'restore')) {
+    const { runRestore, RESTORE_HELP } = await import('./restore.ts');
+    if (words.args[0] === 'help' || words.flags.has('help')) {
+      print(RESTORE_HELP);
+      return 0;
+    }
+    // It takes the file alone: any option is a typing mistake.
+    const option = [...words.flags.keys()][0];
+    if (option !== undefined) return mistake(`there is no option --${option} for restore`);
+    return runRestore(words.args.slice(1), env, print);
+  }
   // One command's help: "help add", or "add --help".
   const asked = words.args[0] === 'help' ? words.args.slice(1) : words.flags.has('help') ? words.args : [];
   if (asked.length > 0) {

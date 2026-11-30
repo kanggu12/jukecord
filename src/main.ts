@@ -42,6 +42,7 @@ import { GuildLanes, throwFromTimer } from './core/lanes.ts';
 import { Players } from './core/players.ts';
 import { QueueService } from './core/queue.ts';
 import { Bot } from './discord/bot.ts';
+import { FolderHeld, type FolderHold, holdDataFolder } from './folder-hold.ts';
 import { ConsoleSink, createLogger, FileSink, type RootLogger } from './log.ts';
 import { publicAddressesOnly } from './media/address.ts';
 import { BatchLookups } from './media/batch.ts';
@@ -64,7 +65,7 @@ import { MetricsRegistry } from './metrics/registry.ts';
 import { diskMetrics, EventLoop, runtimeMetrics } from './metrics/runtime.ts';
 import { describeService, discordMetrics, playerMetrics } from './metrics/service.ts';
 import { sharedCacheReport } from './metrics/services.ts';
-import { clusterLinkNote, hostAndPort, loginLine, networkUrls } from './reach.ts';
+import { clusterLinkNote, commandHere, hostAndPort, loginLine, networkUrls } from './reach.ts';
 import { type CoreServices, startCoreServices } from './roles/core.ts';
 import { startEdge } from './roles/edge.ts';
 import { transportPart } from './roles/health.ts';
@@ -77,6 +78,7 @@ import { DatabaseMove } from './settings/move.ts';
 import { RESTART_EXIT_CODE, supervisorOf } from './settings/restart.ts';
 import { HostSettings } from './settings/service.ts';
 import { allSettings, dataFolderOf, firstSettings, settledProblems } from './settings/start.ts';
+import { dataFolderProblem, type StartContext, startFailure } from './start-failure.ts';
 import { describeAddress } from './store/address.ts';
 import { holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
@@ -111,6 +113,11 @@ function refuseSettings(problems: readonly string[]): number {
   return 2;
 }
 
+// What a start that fails knew so far, for its sentence: the ports and the command (see start-failure.ts).
+let startContext: StartContext | null = null;
+// This process's hold on its data folder (folder-hold.ts), given back as it stops (the system does it at its end too).
+let folderHold: FolderHold = { release: () => {} };
+
 async function main(): Promise<number> {
   // A console nobody reads any more (piped into head, a tee that ended) leaves jukecord running on its log file, rather
   // than ending it on an error of the console's own.
@@ -122,6 +129,14 @@ async function main(): Promise<number> {
   // Where values may come from (src/settings/layers.ts): one process may save every setting but the data folder; a
   // split jukecord's services read what settings.json would hold from their environment only (the one predicate).
   const rules = rulesFor(env);
+  // The data folder first, made when it is not there and written once: one this user may not make or write, a file in
+  // its place, a disk that is full, is said as itself (it was a stack trace, or settings.json "cannot be read").
+  const folder = dataFolderProblem(dataFolderOf(env, cwd));
+  if (folder?.setting) return refuseSettings([folder.message]);
+  if (folder) {
+    process.stderr.write(`jukecord could not start: ${folder.message}\n`);
+    return 1;
+  }
   // The settings saved in the data folder (settings.json): where the database is, where jukecord listens, the secrets.
   // A file that cannot be read keeps jukecord from starting, as a setting that cannot is.
   let fileSettings: FileSettings;
@@ -139,6 +154,14 @@ async function main(): Promise<number> {
   const settled = settledProblems(env, cwd, fileSettings, rules);
   if (settled.length > 0) return refuseSettings(settled);
   const boot: Config = first.config;
+  // What a failure from here on is said with: the ports this process listens on, by their setting, and the command.
+  startContext = {
+    ports: new Map([
+      [boot.port, 'JUKECORD_PORT'],
+      ...(boot.role === 'core' ? ([[boot.internal.port, 'JUKECORD_INTERNAL_PORT']] as const) : []),
+    ]),
+    command: commandHere({ supervisor: supervisorOf(boot.supervisor, env) }).command,
+  };
 
   // The two sinks are kept: their format and rotation change when the settings say so.
   const consoleSink = new ConsoleSink(boot.log.format);
@@ -152,6 +175,27 @@ async function main(): Promise<number> {
     // Readable lines, or with JUKECORD_LOG_FORMAT=json the log file's JSON lines, for a log shipper.
     sinks: [consoleSink, fileSink],
   });
+  // One jukecord per data folder (folder-hold.ts), before anything is said or opened: a second one is refused with the
+  // folder and the one that runs there, in a line of its own (not in the log of the one that runs); one that starts
+  // while a restore puts a backup back waits for it.
+  try {
+    folderHold = await holdDataFolder(
+      boot.dataDir,
+      { what: 'jukecord', listen: hostAndPort(boot.host, boot.port) },
+      {
+        wait: true,
+        said: () => log.warn('a restore is putting a backup back in the data folder; jukecord starts once it is done'),
+        cannot: (reason) =>
+          log.warn('could not hold the data folder, which keeps a second jukecord off it; starting all the same', {
+            reason,
+          }),
+      },
+    );
+  } catch (error) {
+    if (!(error instanceof FolderHeld)) throw error;
+    process.stderr.write(`jukecord could not start: ${error.message}\n`);
+    return 1;
+  }
   for (const warning of unknownVariables(env)) log.warn(warning);
   // The host's own certificate authorities (JUKECORD_CA_FILE, from the environment or settings.json), trusted from
   // here on by every TLS connection this process makes, in every role: the database's, the bus's, the identity
@@ -876,6 +920,7 @@ async function main(): Promise<number> {
             // has left Discord and its database: a core waiting for the lease never meets this one there. Then out.
             void Promise.allSettled([store.close(), sharedCache.close()])
               .then(() => hold.release())
+              .then(() => folderHold.release())
               .then(() => beat?.release())
               .catch(() => {})
               .then(() => transport?.close())
@@ -1123,9 +1168,10 @@ async function runEdge(start: {
       .then(() => takingIn.stop())
       .then(() => running?.stop())
       .finally(() => {
-        void Promise.allSettled([transport.close(), store.close(), sharedCache.close(), hold.release()]).finally(() =>
-          process.exit(code),
-        );
+        void Promise.allSettled([transport.close(), store.close(), sharedCache.close(), hold.release()]).finally(() => {
+          folderHold.release();
+          process.exit(code);
+        });
       });
   };
   // The core asked every service to restart (the page's Restart): this edge too, a moment apart from the others, so
@@ -1235,9 +1281,12 @@ main().then(
     if (code !== 0) process.exit(code);
   },
   (error: unknown) => {
-    process.stderr.write(
-      `jukecord could not start: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
-    );
+    // The commonest failures in a sentence with what to do (a port in use, a full disk, a folder this user may not
+    // write); their trace too when the log is at debug. Anything else with its trace, which says where it came from.
+    const said = startFailure(error, startContext);
+    const trace = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    const debug = process.env.JUKECORD_LOG_LEVEL?.trim().toLowerCase() === 'debug';
+    process.stderr.write(`jukecord could not start: ${said ?? trace}\n${said && debug ? `${trace}\n` : ''}`);
     process.exit(1);
   },
 );

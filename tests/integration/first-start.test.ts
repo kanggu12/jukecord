@@ -153,4 +153,116 @@ describe('the first start', () => {
     );
     assert.equal(await stop(run), 0);
   });
+
+  it('refuses a second jukecord on the same data folder, naming the folder and the first one', {
+    timeout: LIMIT,
+  }, async () => {
+    const dataDir = folder();
+    const first = jukecord(dataDir, await freePort());
+    await said(first, 'the panel and the API are up');
+    try {
+      // Another port, as a copy unpacked beside the first one would be given to dodge the clash.
+      const second = jukecord(dataDir, await freePort());
+      assert.equal(await second.exited, 1);
+      assert.match(
+        second.output(),
+        new RegExp(
+          `^jukecord could not start: another jukecord \\(pid ${first.child.pid}, on 127\\.0\\.0\\.1:\\d+\\) runs on the data folder .+: stop it, or give this one a data folder of its own \\(JUKECORD_DATA_DIR\\) and a port of its own \\(JUKECORD_PORT\\)\\n$`,
+        ),
+      );
+    } finally {
+      assert.equal(await stop(first), 0);
+    }
+    // The first stopped: the next one starts there.
+    const again = jukecord(dataDir, await freePort());
+    await said(again, 'the panel and the API are up');
+    assert.equal(await stop(again), 0);
+  });
+
+  it('says a data folder that is a file, a file that is no database and a port in use, each in a sentence', {
+    timeout: LIMIT,
+  }, async () => {
+    const dir = folder();
+    // A file where the data folder would be: refused as a setting, exit 2.
+    const file = path.join(dir, 'not-a-folder');
+    fs.writeFileSync(file, 'a file');
+    const notFolder = jukecord(file, await freePort());
+    assert.equal(await notFolder.exited, 2);
+    assert.match(notFolder.output(), /- the data folder .+not-a-folder is a file, not a folder; set JUKECORD_DATA_DIR/);
+    // A jukecord.db that is no database.
+    const broken = path.join(dir, 'broken');
+    fs.mkdirSync(broken);
+    fs.writeFileSync(path.join(broken, 'jukecord.db'), 'these bytes are no SQLite database, only text\n'.repeat(4));
+    const notDatabase = jukecord(broken, await freePort());
+    assert.equal(await notDatabase.exited, 1);
+    assert.match(
+      notDatabase.output(),
+      /jukecord cannot use its database reason=.+jukecord\.db is not a SQLite database/,
+    );
+    // A port another program holds.
+    const holder = net.createServer();
+    const port = await freePort();
+    await new Promise<void>((resolve) => holder.listen(port, '127.0.0.1', () => resolve()));
+    try {
+      const taken = jukecord(path.join(dir, 'taken'), port);
+      assert.equal(await taken.exited, 1);
+      assert.match(
+        taken.output(),
+        new RegExp(
+          `jukecord could not start: 127\\.0\\.0\\.1:${port} is in use by another program \\(another jukecord\\? .+ status says\\); set JUKECORD_PORT to a free port\\n$`,
+        ),
+      );
+      // No stack: the sentence is the whole of it.
+      for (const output of [notFolder.output(), notDatabase.output(), taken.output()]) {
+        assert.doesNotMatch(output, /^\s+at /m);
+      }
+    } finally {
+      holder.close();
+    }
+  });
+});
+
+describe('putting a backup back without Docker', () => {
+  it('is refused while jukecord runs on the data folder, and puts it back once jukecord stopped', {
+    timeout: LIMIT,
+  }, async () => {
+    const dataDir = folder();
+    const port = await freePort();
+    const run = jukecord(dataDir, port);
+    await said(run, 'the panel and the API are up');
+    const env = { JUKECORD_DATA_DIR: dataDir, JUKECORD_PORT: String(port) };
+    // A backup, through jukecord, as `jukecord backup` makes one.
+    const backup = launch(CLI, ['backup'], env);
+    assert.equal(await backup.exited, 0, backup.output());
+    const file = backup.output().split(' (')[0]?.trim() ?? '';
+    assert.ok(fs.existsSync(file), backup.output());
+    try {
+      const refused = launch(CLI, ['restore', file], env);
+      assert.equal(await refused.exited, 1);
+      assert.match(
+        refused.output(),
+        new RegExp(
+          `^jukecord restore: jukecord runs \\(pid ${run.child.pid}\\) on the data folder .+: stop it first, then restore; nothing was changed\\n$`,
+        ),
+      );
+    } finally {
+      assert.equal(await stop(run), 0);
+    }
+    const restored = launch(CLI, ['restore', file], env);
+    assert.equal(await restored.exited, 0, restored.output());
+    assert.match(
+      restored.output(),
+      /^restored .+ \(the database before it: .+jukecord\.db\.before-restore-\d{8}T\d{6}Z\)\n$/,
+    );
+    // A file that is no backup changes nothing, before anything is stopped or moved.
+    const other = path.join(dataDir, 'notes.txt');
+    fs.writeFileSync(other, 'not a backup');
+    const wrong = launch(CLI, ['restore', other], env);
+    assert.equal(await wrong.exited, 2);
+    assert.match(wrong.output(), /is not a whole jukecord backup \(not an SQLite database\); nothing was changed/);
+    // jukecord starts on what was put back.
+    const again = jukecord(dataDir, port);
+    await said(again, 'the panel and the API are up');
+    assert.equal(await stop(again), 0);
+  });
 });

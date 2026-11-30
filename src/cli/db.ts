@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { trustAuthorities } from '../authorities.ts';
-import { ConfigError } from '../config.ts';
+import { type Config, ConfigError } from '../config.ts';
 import { readSettingsFile, SettingsFileError } from '../settings/file.ts';
 import { ONE_PROCESS } from '../settings/layers.ts';
 import { dataFolderOf, firstSettings } from '../settings/start.ts';
@@ -33,6 +33,7 @@ import { copyStore } from '../store/copy.ts';
 import { takeDatabase } from '../store/hold.ts';
 import { ConnectionError, pause } from '../store/network.ts';
 import { openExecutor } from '../store/open.ts';
+import { databaseRefusal } from '../store/refusals.ts';
 import { TABLES } from '../store/schema.ts';
 import { type SqlExecutor, StoreError } from '../store/sql.ts';
 import { SqliteExecutor } from '../store/sqlite.ts';
@@ -79,24 +80,7 @@ export async function runDatabaseCommand(
       print(DB_HELP);
       return verb === undefined ? 2 : 0;
     }
-    // The settings, for the database jukecord uses and the data folder a SQLite path is taken from: the environment's
-    // and settings.json's (a database moved to from the panel's Settings is named there), as jukecord reads them
-    // before it opens its database.
-    let saved: ReturnType<typeof readSettingsFile>;
-    try {
-      saved = readSettingsFile(dataFolderOf(env, process.cwd()));
-    } catch (error) {
-      if (error instanceof SettingsFileError) throw new ConfigError([error.message]);
-      throw error;
-    }
-    const first = firstSettings(env, process.cwd(), saved, ONE_PROCESS);
-    if (!first.config) throw new ConfigError(first.problems);
-    const config = first.config;
-    // The host's certificate authorities as jukecord itself reads them: the environment's, or those saved from the
-    // settings page into settings.json, which the command's entry does not read. Trusted before anything connects, so
-    // a database on a certificate of the host's own authority is reached as jukecord reaches it (status, copy and the
-    // front door's restore failed there on TLS).
-    if (config.ca) trustAuthorities(config.ca);
+    const config = hostConfig(env);
     const address = (text: string): DatabaseAddress => {
       if (text === 'configured') return config.database.address;
       try {
@@ -145,6 +129,30 @@ export async function runDatabaseCommand(
     failed('failed', error instanceof Error ? error.message : String(error));
     return 1;
   }
+}
+
+/**
+ * The settings jukecord reads before it opens its database, for the database it uses and the data folder a SQLite path
+ * is taken from: the environment's and settings.json's (a database moved to from the panel's Settings is named there).
+ * The host's certificate authorities among them are trusted from here on (see below). A ConfigError when they cannot
+ * be read.
+ */
+export function hostConfig(env: NodeJS.ProcessEnv): Config {
+  let saved: ReturnType<typeof readSettingsFile>;
+  try {
+    saved = readSettingsFile(dataFolderOf(env, process.cwd()));
+  } catch (error) {
+    if (error instanceof SettingsFileError) throw new ConfigError([error.message]);
+    throw error;
+  }
+  const first = firstSettings(env, process.cwd(), saved, ONE_PROCESS);
+  if (!first.config) throw new ConfigError(first.problems);
+  // The host's certificate authorities as jukecord itself reads them: the environment's, or those saved from the
+  // settings page into settings.json, which the command's entry does not read. Trusted before anything connects, so
+  // a database on a certificate of the host's own authority is reached as jukecord reaches it (status, copy and the
+  // front door's restore failed there on TLS).
+  if (first.config.ca) trustAuthorities(first.config.ca);
+  return first.config;
 }
 
 // An error met while working on one database, said with the database it is about (a SQLite error does not name its
@@ -232,8 +240,14 @@ async function countRows(sql: SqlExecutor): Promise<Record<string, number>> {
   return counts;
 }
 
-// Copies every row of one database into another (see src/store/copy.ts), and says what it did.
-async function copy(from: DatabaseAddress, to: DatabaseAddress, replace: boolean, dataDir: string, json: boolean) {
+/** Copies every row of one database into another (see src/store/copy.ts), and says what it did. */
+export async function copy(
+  from: DatabaseAddress,
+  to: DatabaseAddress,
+  replace: boolean,
+  dataDir: string,
+  json: boolean,
+): Promise<string> {
   // The same database by its address, or under another one: a link to the file (asked of the files at once), a host
   // name and its address (asked of the servers once both answer, below).
   const same = new StoreError('the source and the target are the same database');
@@ -296,7 +310,8 @@ async function copyHeld(from: DatabaseAddress, to: DatabaseAddress, replace: boo
       else opened = await Store.open(sql);
     } catch (error) {
       unmake();
-      throw about(`the target, ${describeAddress(to)}`, error);
+      // A user that may not make jukecord's tables there, a full disk: said with what to do, as jukecord's start says it.
+      throw about(`the target, ${describeAddress(to)}`, databaseRefusal(error, to) ?? error);
     }
     if (!opened) throw same;
     const target = opened;
