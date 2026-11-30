@@ -248,9 +248,10 @@ export function addedCard(result: AddResult, lang: Lang, playingNow = false): Em
   return embed;
 }
 
-// A text progress bar for the card: 20 cells, the played part filled.
-function bar(position: number, duration: number | null): string {
-  if (!duration) return '';
+// A text progress bar for the card: 20 cells, the played part filled. With no length known (a file from a site that
+// does not say), where it is alone while it plays, and nothing while it gets ready (an empty line stood there).
+function bar(position: number, duration: number | null, loading: boolean): string {
+  if (!duration) return loading ? '' : formatDuration(position);
   const cells = 20;
   const filled = Math.min(cells, Math.round((position / duration) * cells));
   return `\`${'━'.repeat(filled)}${'─'.repeat(cells - filled)}\` ${formatDuration(position)} / ${formatDuration(duration)}`;
@@ -284,11 +285,14 @@ export function nowCard(
           : TEXT.loading[lang];
   const colour =
     snapshot.status === 'playing' ? COLOUR.playing : snapshot.status === 'paused' ? COLOUR.paused : COLOUR.neutral;
+  // How far it is, or where it is alone (see bar).
+  const progress = bar(snapshot.positionMs, snapshot.durationMs, snapshot.status === 'loading');
   const embed = new EmbedBuilder()
     .setColor(colour)
     .setAuthor({ name: state })
     .setDescription(
-      `${line(snapshot.track.title, snapshot.track.url, null, snapshot.addedBy, lang)}\n${bar(snapshot.positionMs, snapshot.durationMs)}${notice}`,
+      // The bar on a line of its own under the title, when there is one to draw.
+      `${line(snapshot.track.title, snapshot.track.url, null, snapshot.addedBy, lang)}${progress ? `\n${progress}` : ''}${notice}`,
     );
   if (snapshot.track.thumbnail) embed.setThumbnail(snapshot.track.thumbnail);
   // The repeat mode, when one is on, autoplay, when on, a stop asked for after this track, and a vote to skip under

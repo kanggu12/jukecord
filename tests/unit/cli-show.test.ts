@@ -83,6 +83,35 @@ describe('the jukecord command shows', () => {
     );
   });
 
+  it('a track whose length is not known: no colon with nothing after it, and the place alone while it plays', () => {
+    const track = { title: 'Quiet Tone', url: 'https://files.example.com/tone.ogg', durationMs: null };
+    const player = {
+      status: 'loading',
+      track,
+      addedByName: null,
+      positionMs: 0,
+      at: Date.now(),
+      durationMs: null,
+      repeat: 'off',
+      progress: null,
+      error: null,
+      notice: null,
+      waiting: false,
+    };
+    // "Getting ready:" with nothing after it was what `jump` printed for a direct link.
+    assert.equal(COMMANDS['now-playing'].show(player), 'Getting ready\nQuiet Tone');
+    assert.equal(COMMANDS['now-playing'].show({ ...player, progress: 0.42 }), 'Getting ready (42%)\nQuiet Tone');
+    assert.equal(
+      COMMANDS['now-playing'].show({ ...player, status: 'paused', positionMs: 42_000 }),
+      'Paused: 0:42\nQuiet Tone',
+    );
+    // Known: where it is of how long, as before.
+    assert.equal(
+      COMMANDS['now-playing'].show({ ...player, status: 'paused', positionMs: 42_000, durationMs: 180_000 }),
+      'Paused: 0:42 / 3:00\nQuiet Tone',
+    );
+  });
+
   it('the rows of a database one by one, one of a kind as one', () => {
     assert.equal(
       rowsLine({ tracks: 1, history: 1, queue_items: 0, playlists: 1 }),

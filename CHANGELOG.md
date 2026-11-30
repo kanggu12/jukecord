@@ -104,6 +104,9 @@ All notable changes to jukecord are documented here. The format is based on
   (playlists, statistics, imports, the limit per person, a database move and test, listening links, `jukecord db status`
   and `db copy`), the bot (the limit per person, an import, the statistics card) and the API's refusal over a limit of
   one track per person ("each person may have 1 track in the queue here").
+- For a track whose length is not known (a file from a site that does not say), `jukecord np`, `jump` and the other
+  player commands printed "Getting ready:" with nothing after it, and the bot's now-playing card had an empty line under
+  the title. Both show where the track is while it plays, and the state alone while it gets ready.
 
 ## [0.4.0] - 2026-11-26
 

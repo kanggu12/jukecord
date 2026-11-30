@@ -205,7 +205,13 @@ function showPlayer(answer: unknown): string {
   // Where it is now: the snapshot's position plus the time since it was taken, while playing.
   const position =
     player.status === 'playing' ? player.positionMs + Math.max(0, Date.now() - player.at) : player.positionMs;
-  const where = player.durationMs ? ` ${formatDuration(position)} / ${formatDuration(player.durationMs)}` : '';
+  // Where it is of how long; with no length known (a file from a site that does not say), where it is alone while it
+  // plays, and nothing while it gets ready: "Getting ready:" stood with nothing after it.
+  const where = player.durationMs
+    ? ` ${formatDuration(position)} / ${formatDuration(player.durationMs)}`
+    : player.status === 'loading'
+      ? ''
+      : ` ${formatDuration(position)}`;
   const state =
     player.status === 'loading'
       ? player.waiting
@@ -214,7 +220,8 @@ function showPlayer(answer: unknown): string {
       : player.status === 'paused'
         ? 'Paused'
         : 'Playing';
-  return `${state}:${where}\n${trackLine(player.track, player.addedByName)}${repeat}${notice}`;
+  // The colon only before what follows it.
+  return `${state}${where ? `:${where}` : ''}\n${trackLine(player.track, player.addedByName)}${repeat}${notice}`;
 }
 
 function showAdded(answer: unknown): string {

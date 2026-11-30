@@ -63,6 +63,20 @@ describe('the playing card', () => {
     assert.deepEqual(ids, ['jukecord:pause:en', 'jukecord:skip:en:1']);
     assert.equal(plain.embeds[0]?.toJSON().footer, undefined);
   });
+
+  it('shows the place alone for a track whose length is not known, and no empty line while it gets ready', () => {
+    const unknown = {
+      ...playing,
+      durationMs: null,
+      track: playing.track ? { ...playing.track, durationMs: null } : null,
+    };
+    // Playing: where it is, with no bar to fill (an empty line stood under the title).
+    const description = nowCard(unknown, 'en', null).embeds[0]?.toJSON().description ?? '';
+    assert.equal(description.split('\n').at(-1), '1:00');
+    // Getting ready: the title alone.
+    const loading = nowCard({ ...unknown, status: 'loading', positionMs: 0 }, 'en', null);
+    assert.doesNotMatch(loading.embeds[0]?.toJSON().description ?? '', /\n/);
+  });
 });
 
 describe('the DJ card', () => {
