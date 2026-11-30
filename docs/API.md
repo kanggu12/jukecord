@@ -48,11 +48,12 @@ lists and ends every login (`GET /api/v1/sessions`, `DELETE /api/v1/sessions/{id
 jukecord's own settings are the host's alone: its token, or a browser it logged in with `jukecord open`.
 
 Twenty failed logins (a wrong token, a used login link, a wrong directory password) from one address block that address
-for ten minutes, counted from the first, with `429`, for credentials that do not work: a token, a cookie or a login link
-that works still gets in from there. A directory login's failures count against the name too (as directories compare
-names) and against the account it found. Each try is counted before it is made, so tries sent at once cannot pass the
-limit, and a login that works takes its try back. Logging in with Discord or SSO waits for the block to end, since only
-the provider's answer says whether it works.
+for ten minutes, counted from the first, with `429` and `Retry-After` (the seconds left of the ten minutes, which the
+message says in minutes), for credentials that do not work: a token, a cookie or a login link that works still gets in
+from there. A browser held back on its way in is sent to `/login?error=too-many&retry=<seconds>`. A directory login's
+failures count against the name too (as directories compare names) and against the account it found. Each try is counted
+before it is made, so tries sent at once cannot pass the limit, and a login that works takes its try back. Logging in
+with Discord or SSO waits for the block to end, since only the provider's answer says whether it works.
 
 ### The browser's logins
 
@@ -76,7 +77,7 @@ form's answers are JSON: `{"ok": true, "next"}` with the session's cookie, or an
 |    401 | `wrong-password`   | the name or the password is wrong, or the directory refused a right one: an expired password, an account turned off (the log says which) |
 |    403 | `no-group`         | the account is in none of the groups jukecord lets in       |
 |    409 | `ambiguous`        | the directory has more than one account by that name        |
-|    429 | `too-many`         | too many failed logins from this address or for this name   |
+|    429 | `too-many`         | too many failed logins from this address or for this name, with `Retry-After` |
 |    503 | `directory-down`   | the directory did not answer                                |
 
 `GET /api/v1/auth/methods` says which ways are set up, and the words of their keys: `{"discord": true, "sso": {"label":
@@ -97,7 +98,7 @@ Every error is the same shape, with the HTTP status that matches its code:
 |    403 | `forbidden`    | not allowed: the DJ role, the token's scope, the host only, no CSRF header                   |
 |    404 | `not-found`    | no such server, queue item, playlist or token                                                |
 |    409 | `conflict`     | not possible now: nothing is playing, the queue is full, a playlist name that is taken       |
-|    429 | `too-many`     | too many failed logins from this address                                                     |
+|    429 | `too-many`     | too many failed logins from this address; `Retry-After` says when the block ends             |
 |    429 | `rate-limited` | changes faster than the rates below; `Retry-After` says when to try again                    |
 |    503 | `unavailable`  | a part jukecord needs is missing: no bot (browser-only), a feature turned off                |
 |    503 | `unavailable`  | a moment's trouble: lookups all taken, Discord, LRCLIB or the database silent; `Retry-After` |

@@ -359,6 +359,11 @@ describe('the HTTP API', () => {
     const refused = await from('10.0.0.7', { authorization: 'Bearer jkc_wrong-again' });
     assert.equal(refused.statusCode, 429);
     assert.equal(refused.json().error.code, 'too-many');
+    // When to ask again: the end of the ten minutes that began at the first failure (it said "wait ten minutes" with no
+    // Retry-After, so the command line exited 1, not 4 as for every "try again later").
+    const after = Number(refused.headers['retry-after']);
+    assert.ok(after > 590 && after <= 600, `Retry-After ${after}`);
+    assert.equal(refused.json().error.message, 'too many failed logins from this address; try again in 10 minutes');
     assert.equal((await from('10.0.0.7', { cookie: `${SESSION_COOKIE}=stale` })).statusCode, 429);
     // A credential that works still gets in from that address: one stale browser does not lock out the household.
     assert.equal((await from('10.0.0.7', asHost)).statusCode, 200);
@@ -373,7 +378,8 @@ describe('the HTTP API', () => {
     assert.equal(used.headers.location, '/');
     assert.match(String(used.headers['set-cookie']), new RegExp(`${SESSION_COOKIE}=`));
     const again = await inject({ method: 'GET', url: `/auth/link/${link.code}`, remoteAddress: '10.0.0.7' });
-    assert.equal(again.headers.location, '/login?error=too-many');
+    // The login page is told how long, in seconds, for its words.
+    assert.match(String(again.headers.location), /^\/login\?error=too-many&retry=(59\d|600)$/);
     // Other addresses are not affected.
     assert.equal((await from('10.0.0.8', { authorization: 'Bearer jkc_wrong' })).statusCode, 401);
   });
@@ -574,7 +580,10 @@ describe('failed logins with Discord', () => {
       );
       assert.equal(trades, 20);
       assert.equal(answers.filter((answer) => answer.headers.location === '/login?error=failed').length, 20);
-      assert.equal(answers.filter((answer) => answer.headers.location === '/login?error=too-many').length, 10);
+      assert.equal(
+        answers.filter((answer) => /^\/login\?error=too-many&retry=\d+$/.test(String(answer.headers.location))).length,
+        10,
+      );
     } finally {
       await server.close();
     }

@@ -382,7 +382,10 @@ describe('logging in through SSO with the server', () => {
     );
     assert.equal(provider.tokenRequests.length - traded, 20);
     assert.equal(answers.filter((answer) => answer.headers.location === '/login?error=sso-failed').length, 20);
-    assert.equal(answers.filter((answer) => answer.headers.location === '/login?error=too-many').length, 10);
+    assert.equal(
+      answers.filter((answer) => /^\/login\?error=too-many&retry=\d+$/.test(String(answer.headers.location))).length,
+      10,
+    );
   });
 
   it('holds one address to ten logins started at once, then one every six seconds', async () => {

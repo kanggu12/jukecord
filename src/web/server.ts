@@ -252,6 +252,25 @@ function reasonOf(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure);
 }
 
+// What a try held back after too many failed logins is told: what failed too often (this address, or the name typed
+// at the directory form), and when it may try again, in whole minutes, the end of the window that began at its first
+// failure. It said ten minutes whatever was left of them, and nothing a script could wait by.
+function tooManyWords(waitMs: number, by: 'address' | 'name'): string {
+  const minutes = Math.max(1, Math.ceil(waitMs / 60_000));
+  const from = by === 'name' ? 'for this name' : 'from this address';
+  return `too many failed logins ${from}; try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+}
+
+// The refusal of a try held back (429), with Retry-After: the command line exits 4 on it, as for every "try again".
+function tooMany(reply: FastifyReply, waitMs: number, by: 'address' | 'name' = 'address'): FastifyReply {
+  return later(reply, 'too-many', tooManyWords(waitMs, by), waitMs);
+}
+
+// The login page's address for a try held back, with when it may try again in seconds (the page says it in its words).
+function tooManyPage(waitMs: number): string {
+  return `/login?error=too-many&retry=${Math.max(1, Math.ceil(waitMs / 1000))}`;
+}
+
 // The key a caller's changes are counted under: its session, or its API token.
 function loginKey(caller: Caller): string {
   return caller.sessionHash ? `session ${caller.sessionHash}` : `token ${caller.tokenId ?? 'host'}`;
@@ -648,19 +667,21 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
   const identify = async (
     request: FastifyRequest,
     reply?: FastifyReply,
-  ): Promise<{ caller: Caller | null; blocked: boolean }> => {
+  ): Promise<{ caller: Caller | null; blocked: boolean; waitMs: number }> => {
     const caller = await auth.identify({
       authorization: request.headers.authorization,
       cookie: request.headers.cookie,
     });
     const session = request.headers.cookie?.includes(`${SESSION_COOKIE}=`) ?? false;
     // A request without any credential is not a failed login (a public page, or a "log in first").
-    if (caller || (!request.headers.authorization && !session)) return { caller, blocked: false };
+    if (caller || (!request.headers.authorization && !session)) return { caller, blocked: false, waitMs: 0 };
     // Counted, and whether the address was blocked before this failure, as before: the attempt after the twentieth is
     // the first one refused.
     const blocked = await auth.limiter.fail([addressFailures(request.ip)]);
     if (reply && session) reply.header('set-cookie', await auth.endSession(null));
-    return { caller: null, blocked };
+    // How long it waits, for the refusal to say (read only for an address held back).
+    const waitMs = blocked ? await auth.limiter.wait([addressFailures(request.ip)]) : 0;
+    return { caller: null, blocked, waitMs };
   };
 
   // The API, one route per operation.
@@ -679,8 +700,8 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
         response: { 200: plain(spec.response) },
       },
       handler: async (request, reply) => {
-        const { caller, blocked } = await identify(request, reply);
-        if (blocked) return failure(reply, 'too-many', 'too many failed logins; wait ten minutes');
+        const { caller, blocked, waitMs } = await identify(request, reply);
+        if (blocked) return tooMany(reply, waitMs);
         const verdict = permission(spec.access, caller);
         // No login, or one that names nobody now: each said as what it is (a token not valid was "log in first").
         if (verdict === 'unauthorized') return failure(reply, 'unauthorized', notLoggedIn(request.headers));
@@ -782,8 +803,8 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       // a moment (the panel does not take this for a format it cannot play).
       if (behind()) return later(reply, 'busy', BUSY, 2000);
       // An address that failed too often is refused here too, for a credential that does not work.
-      const { caller, blocked } = await identify(request, reply);
-      if (blocked) return failure(reply, 'too-many', 'too many failed logins; wait ten minutes');
+      const { caller, blocked, waitMs } = await identify(request, reply);
+      if (blocked) return tooMany(reply, waitMs);
       if (!caller) return failure(reply, 'unauthorized', notLoggedIn(request.headers));
       const context = await deps.access.context(caller.principal, request.params.guild);
       // From this process's media cache, or the core's (files.ts): the same checks, files and refusals.
@@ -801,8 +822,8 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
   app.get<{ Params: { guild: string; track: string } }>(
     `${API_PREFIX}/guilds/:guild/tracks/:track/cover`,
     async (request, reply) => {
-      const { caller, blocked } = await identify(request, reply);
-      if (blocked) return failure(reply, 'too-many', 'too many failed logins; wait ten minutes');
+      const { caller, blocked, waitMs } = await identify(request, reply);
+      if (blocked) return tooMany(reply, waitMs);
       if (!caller) return failure(reply, 'unauthorized', notLoggedIn(request.headers));
       const context = await deps.access.context(caller.principal, request.params.guild);
       const guest = caller.principal.kind === 'guest';
@@ -816,8 +837,8 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
   app.get<{ Params: { guild: string }; Querystring: { url?: unknown } }>(
     `${API_PREFIX}/guilds/:guild/search/cover`,
     async (request, reply) => {
-      const { caller, blocked } = await identify(request, reply);
-      if (blocked) return failure(reply, 'too-many', 'too many failed logins; wait ten minutes');
+      const { caller, blocked, waitMs } = await identify(request, reply);
+      if (blocked) return tooMany(reply, waitMs);
       // Held to what the search itself needs, as the operations are: whoever cannot search has no result to see.
       const verdict = permission(API.search.access, caller);
       if (!caller || verdict === 'unauthorized') return failure(reply, 'unauthorized', notLoggedIn(request.headers));
@@ -843,9 +864,9 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     const take = async (): Promise<void> => {
       // A blocked address with a credential that does not work is told to come back later (1013), which a panel takes
       // as "reconnect after a wait"; one that works gets in.
-      const { caller, blocked } = await identify(request);
+      const { caller, blocked, waitMs } = await identify(request);
       if (blocked) {
-        socket.close(1013, 'too many failed logins; wait ten minutes');
+        socket.close(1013, tooManyWords(waitMs, 'address'));
         return;
       }
       if (!caller) {
@@ -915,7 +936,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       const keys = [addressFailures(request.ip)];
       if (!(await auth.limiter.enter(keys))) {
         auth.counted('discord', 'blocked');
-        return reply.redirect('/login?error=too-many');
+        return reply.redirect(tooManyPage(await auth.limiter.wait(keys)));
       }
       let failed = false;
       try {
@@ -1006,7 +1027,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     const keys = [addressFailures(request.ip)];
     if (!(await auth.limiter.enter(keys))) {
       auth.counted('oidc', 'blocked');
-      return reply.redirect('/login?error=too-many');
+      return reply.redirect(tooManyPage(await auth.limiter.wait(keys)));
     }
     let failed = false;
     // The provider's answer, as it put it after the "?".
@@ -1096,9 +1117,15 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       // at the same moment are each counted before any is answered, so twenty get through however many come at once.
       // A try that was no failure (a person let in, a directory that did not answer) is forgiven at the end.
       const keys = [addressFailures(request.ip), nameFailures('ldap', username)];
+      // Held back: by the name when the name failed too often (from anywhere), else by the address, and until when.
+      const heldBack = async (byKeys: readonly string[]) => {
+        const name = await auth.limiter.wait(byKeys.slice(1));
+        const waitMs = Math.max(name, await auth.limiter.wait(byKeys.slice(0, 1)));
+        return tooMany(reply, waitMs, name > 0 ? 'name' : 'address');
+      };
       if (!(await auth.limiter.enter(keys))) {
         auth.counted('ldap', 'blocked');
-        return refused(429, 'too-many', 'too many failed logins; wait ten minutes');
+        return heldBack(keys);
       }
       let failed = false;
       // What this try is counted under: the address and the name, and the account the name found once it is found.
@@ -1135,7 +1162,8 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
         if (code === 'invalid') return refused(400, 'invalid', 'type your name and your password');
         if (code === 'blocked') {
           auth.counted('ldap', 'blocked');
-          return refused(429, 'too-many', 'too many failed logins; wait ten minutes');
+          // The account the name found failed too often: said as the name's, which tells nothing of the account.
+          return heldBack(counted);
         }
         if (code === 'unavailable') {
           auth.counted('ldap', 'unavailable');
@@ -1173,7 +1201,8 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     if (scope === null) {
       const blocked = await auth.limiter.fail([addressFailures(request.ip)]);
       auth.counted('link', blocked ? 'blocked' : 'failed');
-      return reply.redirect(blocked ? '/login?error=too-many' : '/login?error=link');
+      if (blocked) return reply.redirect(tooManyPage(await auth.limiter.wait([addressFailures(request.ip)])));
+      return reply.redirect('/login?error=link');
     }
     auth.counted('link', 'ok');
     log.info(scope === 'admin' ? 'logged in with a login link' : 'a friend logged in with a login link', { scope });
@@ -1194,7 +1223,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       const blocked = await auth.limiter.fail([addressFailures(request.ip)]);
       auth.counted('listen', blocked ? 'blocked' : 'failed');
       return blocked
-        ? failure(reply, 'too-many', 'too many failed logins; wait ten minutes')
+        ? tooMany(reply, await auth.limiter.wait([addressFailures(request.ip)]))
         : failure(reply, 'not-found', 'this listening link has ended or does not exist');
     }
     if (used.kind === 'full') {
@@ -1207,8 +1236,8 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     return reply.header('set-cookie', used.cookie).send({ ok: true });
   });
   app.post('/auth/logout', async (request, reply) => {
-    const { caller, blocked } = await identify(request);
-    if (blocked) return failure(reply, 'too-many', 'too many failed logins; wait ten minutes');
+    const { caller, blocked, waitMs } = await identify(request);
+    if (blocked) return tooMany(reply, waitMs);
     if (caller && !auth.csrfOk(caller, request.headers[CSRF_HEADER] as string | undefined)) {
       return failure(reply, 'forbidden', "the logout came without the panel's CSRF token");
     }

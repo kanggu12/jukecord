@@ -78,7 +78,8 @@ describe('sayError', () => {
       'jukecord has as many live connections as it allows',
       'too many live connections for this login; close a tab or two',
       'too many live connections from this address; close a tab or two',
-      'too many failed logins; wait ten minutes',
+      'too many failed logins from this address; try again in 10 minutes',
+      'too many failed logins from this address; try again in 1 minute',
     ]) {
       assert.notEqual(sayError(reason, 'ko'), sayError(reason, 'en'), `no Korean for "${reason}"`);
     }

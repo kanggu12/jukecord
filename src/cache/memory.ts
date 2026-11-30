@@ -159,6 +159,13 @@ export class MemoryCache implements Cache {
     return count;
   }
 
+  async left(key: string): Promise<number> {
+    this.open();
+    // A counter's window, or a value's age; an expired one is dropped on the way and has nothing left.
+    const until = this.liveCounter(key)?.expiresAt ?? this.live(key)?.expiresAt ?? null;
+    return until === null ? 0 : Math.max(0, until - this.now());
+  }
+
   async spend(keys: readonly string[], rate: TokenRate): Promise<number> {
     this.open();
     // First whether every bucket has a token: none is taken unless all can give one.

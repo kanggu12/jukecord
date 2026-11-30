@@ -264,7 +264,10 @@ describe('live connections from an address that failed to log in too often', () 
       }
       const base = `${server.url.replace('http://', 'ws://')}/api/v1/events`;
       const wrong = new Socket(base, { authorization: 'Bearer jkc_wrong' });
-      assert.deepEqual(await wrong.closed, { code: 1013, reason: 'too many failed logins; wait ten minutes' });
+      assert.deepEqual(await wrong.closed, {
+        code: 1013,
+        reason: 'too many failed logins from this address; try again in 10 minutes',
+      });
       const host = new Socket(base, { authorization: `Bearer ${HOST_TOKEN}` });
       await host.next('hello');
       host.close();

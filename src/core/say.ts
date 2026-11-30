@@ -158,7 +158,15 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     'too many live connections from this address; close a tab or two',
     '이 주소의 실시간 연결이 너무 많음: 탭을 한두 개 닫으세요',
   ],
-  ['too many failed logins; wait ten minutes', '로그인 실패가 너무 많음: 10분 뒤 다시 시도하세요'],
+  // A try held back after too many failed logins (src/web/server.ts tooManyWords), and when it may try again.
+  [
+    /^too many failed logins from this address; try again in (\d+) minutes?$/,
+    '이 주소의 로그인 실패가 너무 많음: $1분 뒤 다시 시도하세요',
+  ],
+  [
+    /^too many failed logins for this name; try again in (\d+) minutes?$/,
+    '이 이름의 로그인 실패가 너무 많음: $1분 뒤 다시 시도하세요',
+  ],
   // The reasons a track could not be got (core/reasons.ts).
   [REASONS.botCheck, '지금은 YouTube가 이 jukecord를 막고 있음'],
   [REASONS.privateNetwork, '사설망 주소라 가져오지 않음'],

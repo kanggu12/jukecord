@@ -258,6 +258,20 @@ export class LoginLimiter {
   }
 
   /**
+   * How long a refused try waits: the longest time left of the windows of the keys that are blocked (each closes ten
+   * minutes after its first failure), in milliseconds; 0 when none is.
+   */
+  async wait(keys: readonly string[]): Promise<number> {
+    const waits = await Promise.all(
+      keys.map(async (key) => {
+        const count = Number((await this.cache.get(`auth:fail:${key}`)) ?? 0);
+        return count >= this.limit ? this.cache.left(`auth:fail:${key}`) : 0;
+      }),
+    );
+    return Math.max(0, ...waits);
+  }
+
+  /**
    * Counts one failure for each key, after the try (one jukecord answers itself, a token or a link), and says whether
    * any of them was blocked already before this one: the try after the twentieth failure is the first one refused.
    */

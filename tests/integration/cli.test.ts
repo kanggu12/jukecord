@@ -156,6 +156,20 @@ describe('the jukecord command', () => {
     assert.match(wrong.out, /token was refused/);
   });
 
+  it('exits 4 for an address held back after too many failed logins, as for every "try again later"', async () => {
+    const held = await testServer({ listen: true });
+    try {
+      const wrong = { JUKECORD_URL: held.url, JUKECORD_TOKEN: 'jkc_wrong' };
+      for (let i = 0; i < 20; i += 1) assert.equal(await run(['whoami'], wrong, () => {}), 1);
+      const out: string[] = [];
+      // It said "wait ten minutes" with no Retry-After, and exited 1 as for a refusal.
+      assert.equal(await run(['whoami'], wrong, (text) => out.push(text)), 4);
+      assert.match(out.join(''), /too many failed logins from this address; try again in 10 minutes/);
+    } finally {
+      await held.close();
+    }
+  });
+
   it('makes a token that then works on its own', async () => {
     const made = await cli('token create laptop --scope read');
     const token = made.out.split('\n')[0] ?? '';

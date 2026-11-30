@@ -138,6 +138,11 @@ All notable changes to jukecord are documented here. The format is based on
 - `jukecord logs` printed its times in UTC as ISO ("2026-11-26T08:41:43.120Z") and `jukecord history` in the machine's
   own form ("11/26/2026, 5:41:43 PM"). Every time the command prints (the log, the history, tokens, logins, listening
   links, Wrapped's first track) is one form now, in the time zone of the machine it runs on: "2026-11-26 17:41:43".
+- An address held back after twenty failed logins was answered 429 "wait ten minutes", with no `Retry-After`, so the
+  command line exited 1 and not 4 as for every "try again later", and the ten minutes were said whatever was left of the
+  ten that began at the first failure. The answer carries `Retry-After` (the seconds left) and says the minutes left,
+  from this address or for this name; a live connection's refusal says them too, and a browser held back on its way in
+  is sent to `/login?error=too-many&retry=<seconds>`.
 
 ## [0.4.0] - 2026-11-26
 
