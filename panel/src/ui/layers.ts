@@ -12,6 +12,7 @@
 import { sayError, translate } from '../../../src/core/say.ts';
 import { ApiError } from '../api.ts';
 import { h, icon } from '../dom.ts';
+import { wholeEnd } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
 import { state, t } from '../state.ts';
 import { fadeEdges } from './fade.ts';
@@ -33,9 +34,11 @@ let shown: { element: HTMLElement; ends: number } | null = null;
  * so the message is said in the dialog instead, and moves to the bar for the rest of its time if the dialog closes
  * first.
  */
-export function toast(message: string, tone: Tone = 'done', name: IconName = 'check'): void {
+export function toast(said: string, tone: Tone = 'done', name: IconName = 'check'): void {
   const box = toastBox();
   if (!box) return;
+  // Its last two words kept together, as the panel's own sentences are (i18n.ts): jukecord's messages come as they are.
+  const message = wholeEnd(said);
   window.clearTimeout(toastTimer);
   shown?.element.remove();
   // Problems stay a little longer: they usually need reading.

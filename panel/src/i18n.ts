@@ -257,7 +257,10 @@ const EN = {
   loginUser: 'User name',
   loginPassword: 'Password',
   loggingIn: 'Logging in',
-  loginHost: 'Ask the person who runs jukecord for a login link. On that machine:',
+  // The ask, then on a line of its own what the commands under it are for: run on as one paragraph, its lines broke
+  // inside the ask ("... for a login / link. On that machine:").
+  loginHost: 'Ask the person who runs jukecord for a login link.',
+  loginHostWhere: 'On that machine:',
   loginGuest: 'Ask the person who shared the link for a new one.',
   loginCompose: 'Docker Compose',
   loginElsewhere: 'Kubernetes or from source',
@@ -995,7 +998,8 @@ const KO: Strings = {
   loginUser: '사용자 이름',
   loginPassword: '암호',
   loggingIn: '로그인하는 중',
-  loginHost: 'jukecord를 운영하는 사람에게 로그인 링크를 받으세요. jukecord가 실행 중인 컴퓨터에서:',
+  loginHost: 'jukecord를 운영하는 사람에게 로그인 링크를 받으세요.',
+  loginHostWhere: 'jukecord가 실행 중인 컴퓨터에서:',
   loginGuest: '링크를 보내 준 사람에게 새 링크를 받으세요.',
   loginCompose: 'Docker Compose로 실행할 때',
   loginElsewhere: '쿠버네티스나 소스로 실행할 때',
@@ -1415,13 +1419,36 @@ const KO: Strings = {
   caRemoved: '지움. 다시 시작하면 적용',
 };
 
+// A sentence's words, six or more apart by plain spaces (what together() kept whole counts as one): shorter lines (a
+// key's, a heading's, a span of days) never leave a word alone below the others. A long one, nine words or more.
+const SENTENCE = /^[^ ]+(?: +[^ ]+){5,}$/;
+const LONG = /^[^ ]+(?: +[^ ]+){8,}$/;
+
+/**
+ * A sentence's last words kept together, two of them (three of a long sentence), so where it wraps its last line is
+ * never a word or two under a full line: the panel's paragraphs fill their lines ("pretty": style.css), which keeps a
+ * single word off the last line, and the words kept together count as one word there (". . . ending a login logs that
+ * browser out at / once", then "out at once" under a full line, and ". . . so it cannot join / voice"). Shorter lines
+ * are left as they are. Running it again changes nothing.
+ */
+export function wholeEnd(text: string): string {
+  const plain = text.trim();
+  const space = String.fromCharCode(0xa0);
+  // Kept together already (its last words joined by no-break spaces), or too short to need it.
+  if (!SENTENCE.test(plain) || plain.slice(plain.lastIndexOf(' ') + 1).includes(space)) return text;
+  // The spaces between the last words, from the end: one for two words, two for three.
+  const kept = text.replace(/ (?=[^ ]+ *$)/, space);
+  return LONG.test(plain) ? kept.replace(/ (?=[^ ]+ *$)/, space) : kept;
+}
+
 /**
  * A table's words as the panel shows them, kept whole where a line wraps (core/say.ts together(): "10 minutes",
- * "Nov 14", "쓸 수 있음" never split): each string, each line a function gives (with what was put in it), and the
- * lists and records inside. Done to the whole table, so a line added later is kept too.
+ * "Nov 14", "쓸 수 있음" never split, and a sentence's last two words: wholeEnd): each string, each line a function
+ * gives (with what was put in it), and the lists and records inside. Done to the whole table, so a line added later is
+ * kept too.
  */
 function kept<T>(value: T): T {
-  if (typeof value === 'string') return together(value) as T;
+  if (typeof value === 'string') return wholeEnd(together(value)) as T;
   // A function's line is kept when it is made: its values (a name, a count) are part of the line.
   if (typeof value === 'function')
     return ((...args: unknown[]) => kept((value as (...args: unknown[]) => unknown)(...args))) as T;

@@ -638,7 +638,8 @@ export function loginPage(status: Status | null, methods: AuthMethods | null, er
     : h(
         'div',
         { class: 'login-host' },
-        h('p', null, words.loginHost),
+        // The ask, and under it, from a line of its own, where the commands below are typed.
+        h('p', null, words.loginHost, h('br'), words.loginHostWhere),
         h(
           'dl',
           { class: 'login-commands' },

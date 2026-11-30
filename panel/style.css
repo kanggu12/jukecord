@@ -306,10 +306,18 @@ body {
   font-feature-settings: "ss06";
   -webkit-font-smoothing: antialiased;
   overflow-wrap: anywhere;
-  /* Words that wrap are split into lines of about one length, so a word or two is never left alone on the last line
-     ("voice", "없음", "is none" read as a slip). Inherited by every text that wraps (a key's words do not wrap); a line
-     that fits is left as it is. Balanced, not "pretty": Chromium's pretty left "voice" alone under a full line, and two
-     short Korean words. The panel's texts are short; past six lines a browser wraps them as usual. */
+  /* Words that wrap fill each line and keep a word or two from standing alone on the last one ("voice", "없음", "is
+     none" read as a slip). Inherited by every text that wraps (a key's words do not wrap); a line that fits is left as
+     it is. Pretty, not balanced: balanced lines of about one length ended a short paragraph at half its box's width (the
+     login's lead, a sheet's notes, a dialog's lead, the sleep timer's note, the Invite dialog's lead), a column of words
+     beside empty room. Headings alone are balanced (below). */
+  text-wrap: pretty;
+}
+/* A heading of two lines reads as one thing: its lines of about one length, not a full line over a word. */
+h1,
+h2,
+h3,
+h4 {
   text-wrap: balance;
 }
 /* A link, a token or what is typed has no words to balance: it fills each line as it goes (balanced, a link in its box
@@ -1848,6 +1856,9 @@ img {
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
+  /* A track's name heads its row: its lines of about one length, as a heading's (filling its lines, a name a little
+     longer than a line left its last two words under a full one, "(Extended Mix)" under 479 px). */
+  text-wrap: balance;
 }
 .row .name a {
   text-decoration: none;
@@ -2291,7 +2302,8 @@ img {
   flex-direction: column;
   min-width: 0;
 }
-/* Two lines of a title at most; the whole title is the row's tooltip. */
+/* Two lines of a title at most; the whole title is the row's tooltip. Its lines of about one length, as a row's name's
+   (.row .name). */
 .result .name {
   font-weight: 500;
   display: -webkit-box;
@@ -2299,6 +2311,7 @@ img {
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
+  text-wrap: balance;
 }
 /* The channel and the length on one line, cut short when long (the whole is its title). */
 .result .sub {
@@ -2519,6 +2532,9 @@ img {
 .now .title-row {
   font-size: var(--fs-xl);
   line-height: var(--lh-xl);
+  /* The card's heading, its lines of about one length as a heading's (filling its lines, a long title ended with "Mix)"
+     alone beside the heart). */
+  text-wrap: balance;
 }
 .title-row .title {
   display: inline;
@@ -3733,6 +3749,11 @@ kbd {
 }
 .log .fields {
   color: var(--ink-3);
+}
+/* A record's message with its fields, its lines of about one length where it wraps: filling its lines, it left a
+   field's last words alone under a full line on a phone ("took=3.8 s" under 300 px). */
+.log > :last-child {
+  text-wrap: balance;
 }
 /* A record's level when it needs no look: its word in the quiet ink, as the time beside it, in the chip's place (so
    it stands where a warning's word does). Only a warning and an error keep a chip of their colour. */

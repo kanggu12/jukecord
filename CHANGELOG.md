@@ -6,6 +6,11 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Paragraphs fill their lines, so a short note no longer ends at half its box's width; headings and the names of
+  tracks stay balanced.
+
 ## [0.4.0] - 2026-11-26
 
 jukecord on a database server, split into services, watched from outside, logged in to with your own accounts and set
