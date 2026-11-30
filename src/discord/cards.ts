@@ -431,7 +431,7 @@ export function statsCard(stats: StatsView, lang: Lang): EmbedBuilder {
   const totals =
     lang === 'ko'
       ? `재생 **${stats.plays}**회 · 들은 시간 **${hoursMinutes(stats.playedMs, lang)}** · **${stats.tracks}**곡`
-      : `**${stats.plays}** ${TEXT.plays[lang]} · ${TEXT.listened[lang]} **${hoursMinutes(stats.playedMs, lang)}** · **${stats.tracks}** ${TEXT.distinct[lang]}`;
+      : `**${stats.plays}** ${stats.plays === 1 ? 'play' : TEXT.plays[lang]} · ${TEXT.listened[lang]} **${hoursMinutes(stats.playedMs, lang)}** · **${stats.tracks}** ${stats.tracks === 1 ? 'track' : TEXT.distinct[lang]}`;
   const lines = [
     totals,
     // The last 30 days at most: a card is narrow, and longer spans are what the panel's chart is for.

@@ -37,6 +37,7 @@ import { TABLES } from '../store/schema.ts';
 import { type SqlExecutor, StoreError } from '../store/sql.ts';
 import { SqliteExecutor } from '../store/sqlite.ts';
 import { fileIdentity, healthOf, identityOf, LATEST_SCHEMA, Store, schemaVersionOf, sizeOf } from '../store/store.ts';
+import { counted } from '../util/count.ts';
 import { formatSize } from '../util/units.ts';
 
 /** The help of the db commands, as `jukecord help db` prints it. */
@@ -212,16 +213,27 @@ async function described(address: DatabaseAddress, json: boolean): Promise<strin
       `Size: ${bytes === null ? 'not said' : formatSize(bytes)}`,
       `Round trip: ${health.roundTripMs ?? '?'} ms`,
     ];
-    if (rows) {
-      const total = Object.values(rows).reduce((sum, count) => sum + count, 0);
-      lines.push(
-        `Rows: ${total} (${rows.tracks} tracks, ${rows.history} plays, ${rows.queue_items} queued, ${rows.playlists} playlists)`,
-      );
-    }
+    if (rows) lines.push(rowsLine(rows));
     return lines.join('\n');
   } finally {
     await sql.close();
   }
+}
+
+/**
+ * The rows of a database in one line: all of them, then the tracks, the plays, what is queued and the playlists, one of
+ * a kind as one ("1 track", where every count was a plural).
+ */
+export function rowsLine(rows: Readonly<Record<string, number>>): string {
+  // Every table's rows count toward the whole; four of them are named.
+  const total = Object.values(rows).reduce((sum, count) => sum + count, 0);
+  const kinds = [
+    counted(rows.tracks ?? 0, 'track', 'tracks'),
+    counted(rows.history ?? 0, 'play', 'plays'),
+    `${rows.queue_items ?? 0} queued`,
+    counted(rows.playlists ?? 0, 'playlist', 'playlists'),
+  ];
+  return `Rows: ${total} (${kinds.join(', ')})`;
 }
 
 // How many rows each table of jukecord's schema has.
@@ -321,7 +333,7 @@ async function copyHeld(from: DatabaseAddress, to: DatabaseAddress, replace: boo
       }
       const width = Math.max(...report.tables.map((entry) => entry.name.length));
       return [
-        `Copied ${report.rows} rows in ${(report.ms / 1000).toFixed(1)} s`,
+        `Copied ${counted(report.rows, 'row', 'rows')} in ${(report.ms / 1000).toFixed(1)} s`,
         `  from ${describeAddress(from)}`,
         `  to   ${describeAddress(to)}`,
         ...report.tables.map((entry) => `  ${entry.name.padEnd(width)}  ${entry.rows}`),

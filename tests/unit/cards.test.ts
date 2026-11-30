@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import type { SettingsView } from '../../src/app/actions.ts';
 import type { PlayerSnapshot } from '../../src/core/player.ts';
 import type { Playlist, QueueItem } from '../../src/core/types.ts';
-import { djCard, nowCard, playlistsCard, queueCard } from '../../src/discord/cards.ts';
+import { djCard, nowCard, playlistsCard, queueCard, statsCard } from '../../src/discord/cards.ts';
 import { COMMUNITY_DEFAULTS } from '../../src/store/store.ts';
 
 // A track playing, as the player says it.
@@ -130,5 +130,23 @@ describe('the cards with lists', () => {
     // A name with Discord's marks in it reads as written, not as bold or struck through.
     const marked = playlistsCard([{ id: 1, name: 'Mix **2** ~~old~~', size: 3 }] as unknown as Playlist[], 'en');
     assert.equal(marked.toJSON().description, '**Mix \\*\\*2\\*\\* \\~\\~old\\~\\~** · 3');
+  });
+});
+
+describe('the statistics card', () => {
+  it('says one play and one track in the singular', () => {
+    const stats = {
+      span: 30,
+      from: '2026-11-01',
+      plays: 1,
+      playedMs: 180_000,
+      tracks: 1,
+      days: [{ day: '2026-11-30', plays: 1, playedMs: 180_000 }],
+      topTracks: [],
+      topPeople: [],
+    } as unknown as Parameters<typeof statsCard>[0];
+    // "**1** plays · listened **3 min** · **1** tracks" was the plural of every count.
+    const totals = statsCard(stats, 'en').toJSON().description?.split('\n')[0];
+    assert.equal(totals, '**1** play · listened **3 min** · **1** track');
   });
 });

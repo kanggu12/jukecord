@@ -100,6 +100,10 @@ All notable changes to jukecord are documented here. The format is based on
   is empty").
 - The API's guide gave 400 for a playlist name that is taken; the API answers 409 (`conflict`), as for any change that
   clashes with what is there, and the guide now says so.
+- One of a thing was said in the plural: "1 tracks", "1 plays", "1 rows", "up to 1 guests", in the command line
+  (playlists, statistics, imports, the limit per person, a database move and test, listening links, `jukecord db status`
+  and `db copy`), the bot (the limit per person, an import, the statistics card) and the API's refusal over a limit of
+  one track per person ("each person may have 1 track in the queue here").
 
 ## [0.4.0] - 2026-11-26
 

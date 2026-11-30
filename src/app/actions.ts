@@ -401,6 +401,11 @@ export function djRoleNow(chosen: string | null, roles: readonly RoleInfo[] | nu
   return roles.some((role) => role.id === chosen) ? chosen : null;
 }
 
+/** The refusal of a track over a server's limit per person: one track in the singular ("1 tracks" before). */
+function overLimit(limit: number): string {
+  return `each person may have ${limit} ${limit === 1 ? 'track' : 'tracks'} in the queue here`;
+}
+
 /** The highest limit of tracks per person a server may set. */
 export const PERSON_LIMIT_MAX = 1000;
 
@@ -536,7 +541,7 @@ export class Actions {
     if (fitting.length === 0) {
       if (skippedFull > 0 && roomy.length === 0)
         throw new ActionError('conflict', `the queue is full (${queueMax} tracks)`);
-      if (skippedLimit > 0) throw new ActionError('conflict', `each person may have ${limit} tracks in the queue here`);
+      if (skippedLimit > 0) throw new ActionError('conflict', overLimit(limit));
       throw new ActionError('invalid', `longer than the ${Math.round(trackMax / 60_000)} minute limit`);
     }
     const ids = fitting.map((track) => track.id);
@@ -642,7 +647,7 @@ export class Actions {
       if (skippedFull > 0) throw new ActionError('conflict', `the queue is full (${this.queueMax} tracks)`);
       if (skippedLimit > 0) {
         const limit = (await this.options.store.settings.community(context.guildId)).personLimit;
-        throw new ActionError('conflict', `each person may have ${limit} tracks in the queue here`);
+        throw new ActionError('conflict', overLimit(limit));
       }
       if (skippedTooLong > 0)
         throw new ActionError('invalid', `longer than the ${Math.round(this.trackMaxMs / 60_000)} minute limit`);

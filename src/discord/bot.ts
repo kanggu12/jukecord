@@ -53,6 +53,7 @@ import {
   type UserRepository,
   type VoiceChannelRepository,
 } from '../store/store.ts';
+import { counted } from '../util/count.ts';
 import { parseTimestamp } from '../util/time.ts';
 import {
   addedCard,
@@ -762,7 +763,7 @@ export class Bot implements Directory, AlertSink {
                   ? note(lang, 'The queue already takes turns', '대기열이 이미 번갈아 놓여 있음')
                   : note(
                       lang,
-                      `Moved ${moved === 1 ? '1 track' : `${moved} tracks`} so people take turns`,
+                      `Moved ${counted(moved, 'track', 'tracks')} so people take turns`,
                       `사람마다 번갈아 오도록 ${moved}곡 옮김`,
                     ),
               ],
@@ -791,7 +792,7 @@ export class Bot implements Directory, AlertSink {
                 ? note(lang, 'No limit of tracks per person', '한 사람당 곡 수 제한 없음')
                 : note(
                     lang,
-                    `Each person may have ${settings.personLimit} tracks in the queue`,
+                    `Each person may have ${counted(settings.personLimit, 'track', 'tracks')} in the queue`,
                     `한 사람이 대기열에 ${settings.personLimit}곡까지 추가할 수 있음`,
                   ),
             ],
@@ -908,7 +909,7 @@ export class Bot implements Directory, AlertSink {
           embeds: [
             note(
               lang,
-              `Imported "${name}": ${result.tracks} tracks${left > 0 ? `, ${left} left out` : ''}`,
+              `Imported "${name}": ${counted(result.tracks, 'track', 'tracks')}${left > 0 ? `, ${left} left out` : ''}`,
               `"${name}" 가져옴: ${result.tracks}곡${left > 0 ? `, ${left}곡 빠짐` : ''}`,
             ),
           ],

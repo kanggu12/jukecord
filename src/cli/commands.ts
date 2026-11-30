@@ -12,6 +12,7 @@ import { type Length, withLongest } from '../core/lengths.ts';
 import { sayFailure, sayNotice } from '../core/say.ts';
 import type { SettingDefinition } from '../settings/definitions.ts';
 import { inUseWords, writtenWords } from '../settings/words.ts';
+import { counted } from '../util/count.ts';
 import { formatDuration, parseTimestamp } from '../util/time.ts';
 import { API, type OperationName } from '../web/api.ts';
 import { Snowflake } from '../web/schemas.ts';
@@ -298,7 +299,7 @@ function showSettings(answer: unknown): string {
 
 function showPlaylist(answer: unknown): string {
   const playlist = answer as { name: string; size: number };
-  return `${playlist.name} (${playlist.size} tracks)`;
+  return `${playlist.name} (${counted(playlist.size, 'track', 'tracks')})`;
 }
 
 // What a server's time in music has, as the CLI reads it (the API's Wrapped, the fields the text uses).
@@ -363,17 +364,15 @@ function showWrapped(answer: unknown): string {
   // The feature's name after the time, as the command and the panel's page name it ("2026, wrapped").
   const lines = [`${time.charAt(0).toUpperCase()}${time.slice(1)}, wrapped (${period.from} to ${period.to})`];
   if (wrapped.plays === 0) return [...lines, 'Nothing was played in this period'].join('\n');
-  // Each count with its word in the singular or the plural, as it reads.
-  const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
   // The time listened and the longest day rounded together, so that they agree as the panel shows them.
   const { total, longest } = withLongest(wrapped.playedMs, wrapped.longestDay?.playedMs ?? 0, wrapped.days);
   lines.push(
     [
-      many(wrapped.plays, 'play', 'plays'),
+      counted(wrapped.plays, 'play', 'plays'),
       listened(total),
-      many(wrapped.tracks, 'track', 'tracks'),
-      many(wrapped.people, 'person', 'people'),
-      `music on ${many(wrapped.days, 'day', 'days')}`,
+      counted(wrapped.tracks, 'track', 'tracks'),
+      counted(wrapped.people, 'person', 'people'),
+      `music on ${counted(wrapped.days, 'day', 'days')}`,
     ].join(' · '),
   );
   // A song of the time only when one played more than once (core/facts.ts): among tracks played once each, it was only
@@ -387,7 +386,7 @@ function showWrapped(answer: unknown): string {
     );
   }
   // The counts with their word: they are plays, of a track or of what a person added (not tracks added).
-  const plays = (count: number) => many(count, 'play', 'plays').padStart(10);
+  const plays = (count: number) => counted(count, 'play', 'plays').padStart(10);
   lines.push('Most played:');
   for (const entry of wrapped.topTracks) lines.push(`  ${plays(entry.plays)}  ${entry.track.title}`);
   lines.push('Whose picks played most:');
@@ -402,7 +401,7 @@ function showWrapped(answer: unknown): string {
   if (busiest.some(Boolean)) lines.push(`Busiest: ${busiest.filter(Boolean).join(', ')}`);
   if (wrapped.longestDay) {
     const day = wrapped.longestDay;
-    lines.push(`Longest day: ${day.day}, ${listened(longest)} (${many(day.plays, 'play', 'plays')})`);
+    lines.push(`Longest day: ${day.day}, ${listened(longest)} (${counted(day.plays, 'play', 'plays')})`);
   }
   if (wrapped.firstTrack) {
     const first = wrapped.firstTrack;
@@ -639,9 +638,9 @@ function showMove(answer: unknown): string {
   if (!move) return 'No database move';
   const phase =
     move.phase === 'copying'
-      ? `copying, ${move.rows} of ${move.total} rows`
+      ? `copying, ${move.rows} of ${counted(move.total, 'row', 'rows')}`
       : move.phase === 'copied'
-        ? `copied ${move.rows} rows in ${((move.ms ?? 0) / 1000).toFixed(1)} s (switch with: jukecord settings move-switch)`
+        ? `copied ${counted(move.rows, 'row', 'rows')} in ${((move.ms ?? 0) / 1000).toFixed(1)} s (switch with: jukecord settings move-switch)`
         : move.phase === 'failed'
           ? `failed: ${move.error}`
           : 'switching';
@@ -807,10 +806,10 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
         topPeople: { name: string | null; plays: number }[];
       };
       const lines = [
-        `The last ${stats.span} days: ${stats.plays} plays, ${hoursMinutes(stats.playedMs)}, ${stats.tracks} tracks`,
+        `The last ${stats.span} days: ${counted(stats.plays, 'play', 'plays')}, ${hoursMinutes(stats.playedMs)}, ${counted(stats.tracks, 'track', 'tracks')}`,
       ];
       // The counts with their word: they are plays, of a track or of what a person added (not tracks added).
-      const plays = (count: number) => `${count} ${count === 1 ? 'play' : 'plays'}`.padStart(10);
+      const plays = (count: number) => counted(count, 'play', 'plays').padStart(10);
       if (stats.topTracks.length > 0) lines.push('Most played:');
       for (const entry of stats.topTracks.slice(0, 10)) lines.push(`  ${plays(entry.plays)}  ${entry.track.title}`);
       if (stats.topPeople.length > 0) lines.push('Whose picks played most:');
@@ -1254,7 +1253,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       return links
         .map(
           (link) =>
-            `${link.id}  until ${new Date(link.expiresAt).toLocaleString()}, ${link.guests} of ${link.maxGuests} guests, made by ${link.createdBy ? (link.createdByName ?? link.createdBy) : 'the host'}`,
+            `${link.id}  until ${new Date(link.expiresAt).toLocaleString()}, ${link.guests} of ${counted(link.maxGuests, 'guest', 'guests')}, made by ${link.createdBy ? (link.createdByName ?? link.createdBy) : 'the host'}`,
         )
         .join('\n');
     },
@@ -1270,7 +1269,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     },
     show: (answer) => {
       const created = answer as { url: string; link: { id: number; expiresAt: number; maxGuests: number } };
-      return `${created.url}\n(link ${created.link.id}, until ${new Date(created.link.expiresAt).toLocaleString()}, up to ${created.link.maxGuests} guests; it is not shown again)`;
+      return `${created.url}\n(link ${created.link.id}, until ${new Date(created.link.expiresAt).toLocaleString()}, up to ${counted(created.link.maxGuests, 'guest', 'guests')}; it is not shown again)`;
     },
   },
   'listen-link-revoke': {
@@ -1320,7 +1319,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       const moved = (answer as { moved: number }).moved;
       return moved === 0
         ? 'The queue already takes turns'
-        : `Moved ${moved} ${moved === 1 ? 'track' : 'tracks'} so people take turns`;
+        : `Moved ${counted(moved, 'track', 'tracks')} so people take turns`;
     },
   },
   'person-limit': {
@@ -1336,7 +1335,9 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     },
     show: (answer) => {
       const limit = (answer as { personLimit: number }).personLimit;
-      return limit === 0 ? 'No limit of tracks per person' : `Each person may have ${limit} tracks in the queue`;
+      return limit === 0
+        ? 'No limit of tracks per person'
+        : `Each person may have ${counted(limit, 'track', 'tracks')} in the queue`;
     },
   },
   volume: {
@@ -1435,7 +1436,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     show: (answer) => {
       const result = answer as { playlist: { name: string }; tracks: number; leftOut: number };
       const left = result.leftOut > 0 ? `, ${result.leftOut} left out` : '';
-      return `Imported ${result.playlist.name}: ${result.tracks} tracks${left}`;
+      return `Imported ${result.playlist.name}: ${counted(result.tracks, 'track', 'tracks')}${left}`;
     },
   },
 
@@ -1512,7 +1513,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
             test.server,
             test.roundTripMs === null ? null : `${test.roundTripMs} ms there and back`,
             test.schema === null ? null : test.schema === 0 ? 'no jukecord data' : `schema ${test.schema}`,
-            test.rows === null || test.schema === 0 ? null : `${test.rows} rows`,
+            test.rows === null || test.schema === 0 ? null : counted(test.rows, 'row', 'rows'),
           ]
             .filter(Boolean)
             .join(', ');

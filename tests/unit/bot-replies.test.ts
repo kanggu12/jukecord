@@ -166,6 +166,18 @@ describe('the bot answers commands', () => {
     }
   });
 
+  it('says a limit of one track per person in the singular', async () => {
+    const { bot } = await playing();
+    const one = interaction('command', 'limit', { tracks: 1 }, { manage: true });
+    await handlers(bot).onCommand(one.interaction);
+    // "Each person may have 1 tracks in the queue" was the plural of every limit.
+    assert.equal(one.shown[0]?.text, 'Each person may have 1 track in the queue');
+    const three = interaction('command', 'limit', { tracks: 3 }, { manage: true });
+    await handlers(bot).onCommand(three.interaction);
+    assert.equal(three.shown[0]?.text, 'Each person may have 3 tracks in the queue');
+    await bot.client.destroy();
+  });
+
   it('counts what /clear took out in words, one track and none too', async () => {
     const { bot, queue } = await playing();
     // The two queued after the one playing: one is taken out first, so one is left for /clear.

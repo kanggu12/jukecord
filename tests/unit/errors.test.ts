@@ -116,6 +116,11 @@ describe('sayError', () => {
       kept('친구 로그인으로는 서버 설정이나 토큰을 바꿀⍽수⍽없음'),
     );
     assert.equal(sayError('no such address: GET /api/v1/nothing', 'ko'), '없는 주소: GET /api/v1/nothing');
+    // A limit of one track per person, in the singular, and in Korean as the plural is.
+    assert.equal(
+      sayError('each person may have 1 track in the queue here', 'ko'),
+      kept('이 서버에서는 한 사람이 대기열에 1곡까지 추가할⍽수⍽있음'),
+    );
     // jukecord's name keeps its small letter at the start of a sentence, as everywhere else.
     assert.equal(
       sayError('jukecord runs without a Discord bot here, so there are no roles', 'en'),
