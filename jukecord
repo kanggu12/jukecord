@@ -15,6 +15,14 @@
 #   ./jukecord <command>   anything else goes to the jukecord command: np, add, skip, queue, token create ...
 #
 # Exit codes: those of the command run; 1 when Docker or the settings are not usable; 2 for a typing mistake here.
+
+# Read by another shell (sh ./jukecord, which is dash on Debian and Ubuntu): bash runs it instead, since what follows
+# is bash's. Plain sh up to here, so that any shell gets this far.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if command -v bash >/dev/null 2>&1; then exec bash "$0" "$@"; fi
+  echo "jukecord: the front door is a bash script, and this system has no bash: install it (apk add bash on Alpine)" >&2
+  exit 1
+fi
 set -euo pipefail
 
 # Where the command was typed, for file names given relative to it (restore), before moving to the checkout.
@@ -82,23 +90,27 @@ inside() {
     say "jukecord is not running here (./jukecord up)"
     exit 1
   fi
-  local tty=()
-  # A terminal when there is one (colours, Ctrl+C); none for scripts and pipes.
-  if [ -t 0 ] && [ -t 1 ]; then tty=(-it); else tty=(-T); fi
+  # A terminal when there is one (colours, Ctrl+C); none for scripts and pipes. Never an empty list: bash before 4.4
+  # calls one unset under set -u.
+  local tty=(-T)
+  if [ -t 0 ] && [ -t 1 ]; then tty=(-it); fi
   compose exec "${tty[@]}" -e "TZ=$(timezone)" "$service" jukecord "$@"
 }
 
 # Runs the jukecord command in a container of its own, for the db commands, which work on the database itself: in the
 # running container when there is one, else in a new one that ends with the command (jukecord need not be running).
 database_command() {
-  local tty=()
   if running; then
     inside "$@"
     return
   fi
-  # A terminal when there is one (Ctrl+C); none for scripts and pipes.
-  if ! { [ -t 0 ] && [ -t 1 ]; }; then tty=(-T); fi
-  compose run --rm --no-deps "${tty[@]}" -e "TZ=$(timezone)" "$service" jukecord "$@"
+  # A terminal when there is one (Ctrl+C); none for scripts and pipes. Written out twice rather than with a list of
+  # options that may be empty: bash before 4.4 (macOS's /bin/bash is 3.2) calls an empty list unset under set -u.
+  if [ -t 0 ] && [ -t 1 ]; then
+    compose run --rm --no-deps -e "TZ=$(timezone)" "$service" jukecord "$@"
+  else
+    compose run --rm --no-deps -T -e "TZ=$(timezone)" "$service" jukecord "$@"
+  fi
 }
 
 # Whether jukecord's database is named somewhere: in .env (JUKECORD_DATABASE_URL, or its _FILE), or saved from the

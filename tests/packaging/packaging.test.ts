@@ -335,6 +335,113 @@ describe('the front door with jukecord not running', () => {
   });
 });
 
+// Every bash the front door may meet here: the one on the PATH, /bin/bash when it is another (macOS's is 3.2), and
+// those JUKECORD_TEST_BASH names (separated like the PATH), such as a bash 3.2 built for this machine.
+function bashes(): string[] {
+  const found = (name: string) =>
+    spawnSync('sh', ['-c', 'command -v "$1"', 'sh', name], { encoding: 'utf8' }).stdout.trim();
+  const listed = [
+    found('bash'),
+    fs.existsSync('/bin/bash') ? '/bin/bash' : '',
+    ...(process.env.JUKECORD_TEST_BASH ?? '').split(path.delimiter),
+  ];
+  // Each program once, by where it really is (/bin/bash is the PATH's own on most Linux systems).
+  const byPlace = new Map<string, string>();
+  for (const file of listed.filter((name) => name !== '')) {
+    const place = fs.existsSync(file) ? fs.realpathSync(file) : file;
+    if (!byPlace.has(place)) byPlace.set(place, file);
+  }
+  return [...byPlace.values()];
+}
+
+// A folder with a docker that answers as given, for the front door: never a real Docker. `compose` is a shell case on
+// what follows "compose" ($1 is its first word), and `other` one on docker's own first word.
+function stubDocker(compose: string, other = ''): string {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-docker-'));
+  fs.writeFileSync(
+    path.join(bin, 'docker'),
+    [
+      '#!/bin/sh',
+      'case "$1" in',
+      '  compose)',
+      '    shift',
+      '    case "$1" in',
+      '      version) echo v2.30.0 ;;',
+      '      config) ;;',
+      compose,
+      '    esac ;;',
+      other,
+      '  info) echo 27.0.0 ;;',
+      'esac',
+      'exit 0',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  return bin;
+}
+
+// The front door run by a bash, with that docker first on the PATH, in a terminal of its own when asked (script(1)
+// gives one: util-linux's on Linux, the BSD one on macOS), with UTC as the time zone.
+function door(
+  shell: string,
+  bin: string,
+  words: readonly string[],
+  options: { terminal?: boolean; cwd?: string; env?: Record<string, string> } = {},
+) {
+  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, TZ: 'UTC', ...options.env };
+  const command = [shell, path.resolve('jukecord'), ...words];
+  if (!options.terminal)
+    return spawnSync(command[0] ?? 'bash', command.slice(1), { encoding: 'utf8', env, cwd: options.cwd });
+  const quoted = command.map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(' ');
+  const linux = spawnSync('script', ['--version']).status === 0;
+  const args = linux ? ['-qec', quoted, '/dev/null'] : ['-q', '/dev/null', ...command];
+  return spawnSync('script', args, { encoding: 'utf8', env, cwd: options.cwd });
+}
+
+describe('the front door under each bash', () => {
+  it('is run by bash when another shell reads it (sh ./jukecord)', { skip: process.platform === 'win32' }, () => {
+    // A Docker that runs nothing, so the help is the front door's own.
+    const bin = stubDocker('      ps) ;;');
+    try {
+      const bash = door('bash', bin, ['help']);
+      // dash, Debian's and Ubuntu's sh, stopped at bash's first words ("set: Illegal option -o pipefail").
+      const sh = door('sh', bin, ['help']);
+      assert.equal(sh.status, 0, sh.stderr);
+      assert.equal(sh.stdout, bash.stdout);
+      assert.match(sh.stdout, /\.\/jukecord up /);
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('runs a db command in a container of its own while jukecord is stopped, with a terminal and without', {
+    skip: process.platform === 'win32',
+  }, () => {
+    // Stopped: nothing runs, and what Compose is asked to run is said.
+    const bin = stubDocker('      ps) ;;\n      *) echo "compose $*" ;;');
+    try {
+      for (const shell of bashes()) {
+        for (const terminal of [true, false]) {
+          const ran = door(shell, bin, ['db', 'status'], { terminal });
+          const said = `${ran.stdout}${ran.stderr}`.replaceAll('\r', '');
+          // bash before 4.4 stopped here with "tty[@]: unbound variable", in a terminal, before Docker was asked.
+          assert.doesNotMatch(said, /unbound variable/, `${shell}${terminal ? ' in a terminal' : ''}: ${said}`);
+          assert.match(
+            said,
+            terminal
+              ? /^compose run --rm --no-deps -e TZ=UTC jukecord jukecord db status$/m
+              : /^compose run --rm --no-deps -T -e TZ=UTC jukecord jukecord db status$/m,
+            `${shell}${terminal ? ' in a terminal' : ''}: ${said}`,
+          );
+        }
+      }
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door with jukecord running', () => {
   it("leaves the words it does not know to the running jukecord's own command, its help for a command too", () => {
     // A Docker whose jukecord runs: the command inside prints what it was asked (an image newer than this checkout
