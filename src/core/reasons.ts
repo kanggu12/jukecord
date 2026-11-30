@@ -22,10 +22,13 @@ export const REASONS = {
   nothingFound: 'nothing was found',
   failed: 'it could not be downloaded',
   offline: 'jukecord cannot reach the internet',
+  ytdlpTooOld: "jukecord's yt-dlp is too old for YouTube",
 } as const;
 
 /** The short reason for a failure, from the full text of the error. */
 export function plainReason(message: string): string {
+  // A yt-dlp older than YouTube needs (media/ytdlp.ts says so before its own words): whatever it said after.
+  if (/too old for YouTube/i.test(message)) return REASONS.ytdlpTooOld;
   if (BOT_CHECK.test(message)) return REASONS.botCheck;
   if (/private network/i.test(message)) return REASONS.privateNetwork;
   // Nothing jukecord can play there: a page it does not know, no sound in it, or sound locked by DRM. Before the

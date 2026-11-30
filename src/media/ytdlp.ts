@@ -2,7 +2,10 @@
  * yt-dlp: looking tracks up (title, length, picture) and downloading their audio.
  *
  * yt-dlp needs a JavaScript runtime for YouTube's player code. The image has Node (jukecord runs on it), so yt-dlp is
- * told to use Node instead of Deno, which it would look for by default and which the image does not carry.
+ * told to use Node instead of Deno, which it would look for by default and which the image does not carry. Only a
+ * yt-dlp that takes the option is told (2025.11.12 and newer): a distribution's older one (Debian's 2025.04.30, Ubuntu's
+ * 2022.04.08) refused it, so nothing ever played from source; such a one still plays direct links and other sites, and
+ * is said to be too old for YouTube (the doctor, the start, and a YouTube lookup that fails).
  * User and system yt-dlp config files are ignored, so a stray ~/.config/yt-dlp/config cannot change what jukecord does.
  */
 import { type ChildProcess, spawn } from 'node:child_process';
@@ -13,6 +16,44 @@ import type { NewTrack } from '../core/types.ts';
 import type { ToolMeter, ToolTask, ToolWatch } from '../metrics/media.ts';
 import { childEnv, lastLines, ProcessError, type RunOptions, type RunResult, run, watch } from './process.ts';
 import { canonicalSource, type Input, isPlaylistAddress, youtubeVideoId } from './source.ts';
+
+// Whether an address is YouTube's (a video's, a playlist's, a channel's), whose lookups need its scripts run.
+function isYouTube(url: URL): boolean {
+  return /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(url.hostname);
+}
+
+/** The first yt-dlp that takes --js-runtimes, and runs YouTube's scripts with a JavaScript runtime it is given. */
+export const JS_RUNTIMES_SINCE = '2025.11.12';
+
+// A yt-dlp version's date as numbers ("2025.04.30", a nightly's "2025.11.12.232850" too), or null for words that are
+// not a version of yt-dlp's (a fork's own): compared as dates, part by part.
+function versionParts(version: string): number[] | null {
+  const match = /^(\d{4})\.(\d{1,2})\.(\d{1,2})(?:\.(\d+))?/.exec(version.trim());
+  if (!match) return null;
+  return match.slice(1).map((part) => Number(part ?? 0));
+}
+
+/** Whether a yt-dlp version is older than another (false when either cannot be read as one). */
+export function olderThan(version: string, than: string): boolean {
+  const a = versionParts(version);
+  const b = versionParts(than);
+  if (!a || !b) return false;
+  for (let index = 0; index < 4; index += 1) {
+    const x = a[index] ?? 0;
+    const y = b[index] ?? 0;
+    if (x !== y) return x < y;
+  }
+  return false;
+}
+
+/**
+ * Why a yt-dlp of this version cannot play YouTube, with what to do, or null when it can: one older than
+ * JS_RUNTIMES_SINCE cannot run YouTube's scripts. It plays the other sites and direct links all the same.
+ */
+export function tooOldForYouTube(version: string): string | null {
+  if (!olderThan(version, JS_RUNTIMES_SINCE)) return null;
+  return `yt-dlp ${version.trim()} is too old for YouTube, which needs ${JS_RUNTIMES_SINCE} or newer (other sites and direct links play): update it the way it was installed (yt-dlp -U for yt-dlp's own program, pipx upgrade yt-dlp, the system's package), or name a newer one in JUKECORD_YTDLP`;
+}
 
 // WebM/Opus is what YouTube serves best and ffmpeg reads it from a pipe; anything else as a fallback.
 const AUDIO_FORMAT = 'bestaudio[ext=webm]/bestaudio/best';
@@ -150,6 +191,11 @@ export function ytdlpFailure(stderr: string, code: number | null): string {
   if (BOT_CHECK.test(stderr)) {
     return 'YouTube asks this server to sign in to prove it is not a bot; give jukecord a cookies file (JUKECORD_YTDLP_COOKIES)';
   }
+  // An option this yt-dlp does not know: it is older than jukecord's (its usage and the option, not "failed").
+  const unknown = /no such option: (\S+)/.exec(stderr)?.[1];
+  if (unknown) {
+    return `this yt-dlp does not take ${unknown}, which jukecord gives it: it is too old; update it the way it was installed, or name a newer one in JUKECORD_YTDLP`;
+  }
   return `yt-dlp failed: ${lastLines(stderr) || `exit ${code}`}`;
 }
 
@@ -167,9 +213,33 @@ async function runExplained(binary: string, args: readonly string[], options: Ru
 
 export class YtDlp {
   private readonly options: YtDlpOptions;
+  // The installed version, asked once (what the options given to it depend on); null until it has answered.
+  private installed: Promise<string | null> | null = null;
 
   constructor(options: YtDlpOptions) {
     this.options = options;
+  }
+
+  /**
+   * The installed version, asked of yt-dlp once and kept; null when it cannot be asked (no yt-dlp there: every run
+   * fails then, with its own words), which is asked again next time.
+   */
+  installedVersion(): Promise<string | null> {
+    this.installed ??= this.version().catch(() => {
+      // Not kept: yt-dlp may be put in place later (a mount, an update), and is asked again then.
+      this.installed = null;
+      return null;
+    });
+    return this.installed;
+  }
+
+  // Whether a failure of a YouTube lookup comes from a yt-dlp too old for YouTube: said so, in place of its own words.
+  private async explainOld(error: unknown): Promise<never> {
+    const version = await this.installedVersion();
+    const old = version === null ? null : tooOldForYouTube(version);
+    // Its own words after it, for the log; the reason people are shown is the age (core/reasons.ts).
+    if (old && error instanceof ProcessError) throw new ProcessError(`${old}; ${error.message}`, error.result);
+    throw error;
   }
 
   /** The meter of one run for `task`, started now (for a run that another part watches: the download into ffmpeg). */
@@ -183,9 +253,12 @@ export class YtDlp {
     return { timeoutMs, ...(signal ? { signal } : {}), ...(meter ? { meter } : {}) };
   }
 
-  // Arguments every run shares: no config files, no warnings in the output we parse, Node as the JS runtime.
-  private common(): string[] {
-    const args = ['--ignore-config', '--no-warnings', '--js-runtimes', this.options.jsRuntime];
+  // Arguments every run shares: no config files, no warnings in the output we parse, Node as the JS runtime for a
+  // yt-dlp that takes it (an older one refuses every run that names it; one that cannot be asked gets it, as before).
+  private async common(): Promise<string[]> {
+    const args = ['--ignore-config', '--no-warnings'];
+    const version = await this.installedVersion();
+    if (version === null || !olderThan(version, JS_RUNTIMES_SINCE)) args.push('--js-runtimes', this.options.jsRuntime);
     if (this.options.cacheDir) args.push('--cache-dir', this.options.cacheDir);
     // Redirects, playlist entries and the media itself go through the guard, which connects to public addresses only.
     if (this.options.proxy) args.push('--proxy', this.options.proxy);
@@ -205,7 +278,13 @@ export class YtDlp {
    * Flat listing keeps a 300-track playlist to one request instead of 300.
    */
   async lookup(input: Input, signal?: AbortSignal): Promise<NewTrack[]> {
-    const args = [...this.common(), '-J', '--flat-playlist', '--playlist-end', String(this.options.maxPlaylist)];
+    const args = [
+      ...(await this.common()),
+      '-J',
+      '--flat-playlist',
+      '--playlist-end',
+      String(this.options.maxPlaylist),
+    ];
     if (input.kind === 'search') {
       // The first result only: a search that adds ten tracks surprises people.
       args.push(`ytsearch1:${input.query}`);
@@ -214,11 +293,13 @@ export class YtDlp {
       if (!isPlaylistAddress(input.url)) args.push('--no-playlist');
       args.push(input.url.href);
     }
+    // A search is YouTube's, and so is a YouTube address: a yt-dlp too old for it says so when it fails.
+    const youtube = input.kind === 'search' || youtubeVideoId(input.url) !== null || isYouTube(input.url);
     const result = await runExplained(
       this.options.binary,
       args,
       this.runOptions('lookup', this.options.timeoutMs, signal),
-    );
+    ).catch((error: unknown) => (youtube ? this.explainOld(error) : Promise.reject(error)));
     let info: unknown;
     try {
       info = JSON.parse(result.stdout);
@@ -246,7 +327,7 @@ export class YtDlp {
     onProgress?: (fraction: number) => void,
   ): Promise<void> {
     const args = [
-      ...this.common(),
+      ...(await this.common()),
       '--format',
       AUDIO_FORMAT,
       '--no-playlist',
@@ -299,9 +380,9 @@ export class YtDlp {
    * Starts downloading a track's best audio to stdout. The caller pipes stdout into ffmpeg and watches both
    * processes (see ffmpeg.ts); keeping the download in a pipe means no second temporary file.
    */
-  audio(url: string): ChildProcess {
+  async audio(url: string): Promise<ChildProcess> {
     const args = [
-      ...this.common(),
+      ...(await this.common()),
       '--format',
       AUDIO_FORMAT,
       '--no-playlist',
@@ -326,7 +407,7 @@ export class YtDlp {
   async search(words: string, limit: number, signal?: AbortSignal): Promise<NewTrack[]> {
     const count = Math.max(1, Math.min(20, Math.floor(limit)));
     const args = [
-      ...this.common(),
+      ...(await this.common()),
       '-J',
       '--flat-playlist',
       '--playlist-end',
@@ -345,7 +426,7 @@ export class YtDlp {
     // A watch address with the mix's list (RD and the video's ID) is the mix itself: without --no-playlist, yt-dlp
     // lists the playlist rather than the one video.
     const page = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&list=RD${encodeURIComponent(videoId)}`;
-    const args = [...this.common(), '-J', '--flat-playlist', '--playlist-end', String(count), page];
+    const args = [...(await this.common()), '-J', '--flat-playlist', '--playlist-end', String(count), page];
     return this.listing('mix', args, count, signal);
   }
 
@@ -356,7 +437,12 @@ export class YtDlp {
     count: number,
     signal?: AbortSignal,
   ): Promise<NewTrack[]> {
-    const result = await runExplained(this.options.binary, args, this.runOptions(task, this.options.timeoutMs, signal));
+    // A search and a mix are YouTube's: a yt-dlp too old for it says so when it fails.
+    const result = await runExplained(
+      this.options.binary,
+      args,
+      this.runOptions(task, this.options.timeoutMs, signal),
+    ).catch((error: unknown) => this.explainOld(error));
     let info: unknown;
     try {
       info = JSON.parse(result.stdout);

@@ -118,7 +118,12 @@ describe('media, end to end', { skip: !haveFfmpeg() && 'ffmpeg with libopus and 
     assert.equal(cache.count(), 1);
     // yt-dlp was told to use Node for JavaScript, to ignore config files, to keep its cache in the data directory and
     // to make every connection through the address guard: the lookup and the download alike.
-    const runs = fs.readFileSync(path.join(dir, 'args.log'), 'utf8').trim().split('\n');
+    // (Its version, asked once first, is no lookup or download.)
+    const runs = fs
+      .readFileSync(path.join(dir, 'args.log'), 'utf8')
+      .trim()
+      .split('\n')
+      .filter((run) => run !== JSON.stringify(['--version']));
     assert.ok(runs.length >= 2, `only ${runs.length} yt-dlp runs were recorded`);
     for (const run of runs) {
       const args = JSON.parse(run) as string[];

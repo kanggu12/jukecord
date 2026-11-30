@@ -2,8 +2,9 @@
  * The self-check behind `jukecord doctor`: every part jukecord needs, each with a plain verdict and the fact behind it.
  *
  * "fail" means something does not work now (no ffmpeg with Opus, a database that does not answer or does not pass
- * SQLite's check, a bot that cannot reach Discord). "warn" means it works but will not for long (the disk nearly full, a yt-dlp older than
- * the newest release, which YouTube's changes break sooner or later). Everything else is "ok" with what was seen.
+ * SQLite's check, a bot that cannot reach Discord, a yt-dlp too old for YouTube). "warn" means it works but will not for
+ * long (the disk nearly full, a yt-dlp of the host's own older than the newest release, which YouTube's changes break
+ * sooner or later). Everything else is "ok" with what was seen.
  */
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -12,7 +13,7 @@ import type { AuthSettings } from '../auth/settings.ts';
 import { type Config, describeConfig, timeOfDay } from '../config.ts';
 import type { MediaCache } from '../media/cache.ts';
 import type { Ffmpeg } from '../media/ffmpeg.ts';
-import type { YtDlp } from '../media/ytdlp.ts';
+import { tooOldForYouTube, type YtDlp } from '../media/ytdlp.ts';
 import { LATEST_SCHEMA, type Store } from '../store/store.ts';
 import { formatSize } from '../util/units.ts';
 import type { Directory } from './actions.ts';
@@ -79,6 +80,15 @@ export async function latestYtDlpRelease(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether the yt-dlp jukecord runs is the one it brings: the image's (/opt/yt-dlp) or the release folder's (lib/yt-dlp
+ * beside the app), which change with jukecord's own updates.
+ */
+export function ownYtDlp(binary: string): boolean {
+  const normal = binary.replace(/\\/g, '/');
+  return normal.startsWith('/opt/yt-dlp/') || /\/lib\/yt-dlp\/[^/]+$/.test(normal);
 }
 
 // yt-dlp versions are dates ("2026.10.26", sometimes with a fourth part); compared part by part as numbers.
@@ -236,9 +246,18 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
 
   await check('yt-dlp', async () => {
     const installed = await options.ytdlp.version();
+    // Older than YouTube needs (a distribution's package, from source): it plays the other sites, and says so.
+    const old = tooOldForYouTube(installed);
+    if (old) return { status: 'fail', detail: old.replace(`yt-dlp ${installed.trim()}`, installed.trim()) };
+    // jukecord's own (the image's, the release's folder's) changes with jukecord, which the host does not do by hand:
+    // a newer release out is nothing to act on here.
+    if (ownYtDlp(config.media.ytdlp)) return { status: 'ok', detail: `${installed}, jukecord's own` };
     const latest = await (options.latestYtDlp ?? latestYtDlpRelease)();
     if (latest && newer(latest, installed)) {
-      return { status: 'warn', detail: `${installed}; ${latest} is out (a newer jukecord image brings it)` };
+      return {
+        status: 'warn',
+        detail: `${installed}; ${latest} is out: update it the way it was installed (yt-dlp -U for yt-dlp's own program, pipx upgrade yt-dlp, the system's package)`,
+      };
     }
     return {
       status: 'ok',

@@ -288,8 +288,13 @@ npm start
 ```
 
 Without the token it runs browser-only. The data goes to `./data`, with the host token in `./data/host-token`, so
-`node src/cli/main.ts link` in the same folder makes a login link. yt-dlp needs a JavaScript runtime for YouTube:
-jukecord passes it its own Node.
+`node src/cli/main.ts link` in the same folder makes a login link (the start says so too).
+
+YouTube needs yt-dlp 2025.11.12 or newer, which runs YouTube's scripts with a JavaScript runtime: jukecord passes it
+its own Node. A distribution's package is often older (Debian 13 has 2025.04.30, Ubuntu 24.04 2024.04.09): it plays
+direct links and the other sites, and `node src/cli/main.ts doctor` and the start say it is too old for YouTube. A
+newer one comes from `pipx install yt-dlp`, or as yt-dlp's own program from its
+[releases](https://github.com/yt-dlp/yt-dlp/releases) (`JUKECORD_YTDLP` names it when it is not on the `PATH`).
 
 ## Settings and restarts
 

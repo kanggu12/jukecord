@@ -163,6 +163,7 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [REASONS.nothingFound, '검색 결과 없음'],
   [REASONS.failed, '가져오지 못함'],
   [REASONS.offline, 'jukecord가 인터넷에 연결하지 못함'],
+  [REASONS.ytdlpTooOld, 'jukecord의 yt-dlp가 YouTube에 쓰기에는 너무 오래됨'],
   // A site's answer by its status ("the site answered 404") is said in words, in either language: siteAnswer() below.
   // The audio of a long track for a browser that needs MP3, while its copy is still being made.
   [
@@ -744,6 +745,10 @@ const CAUSES: ReadonlyMap<string, { readonly en: string; readonly ko: string }> 
   // Not "it could not be downloaded": after "Could not play ... because" it said "could not" twice.
   [REASONS.failed, { en: 'the download failed', ko: '다운로드에 실패해' }],
   [REASONS.offline, { en: 'jukecord cannot reach the internet', ko: 'jukecord가 인터넷에 연결되지 않아' }],
+  [
+    REASONS.ytdlpTooOld,
+    { en: "jukecord's yt-dlp is too old for YouTube", ko: 'jukecord의 yt-dlp가 YouTube에 쓰기에는 너무 오래돼서' },
+  ],
 ]);
 
 // The no-break space: a line that wraps never breaks at it. Made from its code, so no editor turns it into a plain space

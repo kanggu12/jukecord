@@ -125,7 +125,7 @@ export class Ffmpeg {
     timeoutMs: number,
     onProgress?: (fraction: number) => void,
   ): Promise<EncodeResult> {
-    const download = ytdlp.audio(url);
+    const download = await ytdlp.audio(url);
     // yt-dlp prints a progress line per update on stderr; each one is passed on as a fraction.
     if (onProgress && download.stderr) {
       let pending = '';

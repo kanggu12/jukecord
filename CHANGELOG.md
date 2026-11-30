@@ -111,6 +111,13 @@ All notable changes to jukecord are documented here. The format is based on
 - The release's programs had no way to put a backup back. `./jukecord restore <file>` (`node src/cli/main.ts restore`
   from source) does it as the front door's does with Compose: the file is checked whole first, a running jukecord
   refuses it, the database it replaces is kept beside it, and a jukecord started meanwhile waits for it to end.
+- From source with a distribution's yt-dlp (Debian 13's 2025.04.30, Ubuntu's), nothing ever played and every add said
+  "it could not be downloaded": jukecord gave it `--js-runtimes`, which yt-dlp takes since 2025.11.12. An older yt-dlp
+  is given only what it takes, so direct links and the other sites play; `doctor` and the start say it is too old for
+  YouTube and what to do, and a YouTube add that fails says so. The guide names the yt-dlp YouTube needs.
+- `doctor` said a newer yt-dlp was out "(a newer jukecord image brings it)", though no such image existed. It says only
+  what the host can act on: a yt-dlp of the host's own and how to update it; jukecord's own (the image's, the release's
+  folder's), which changes with jukecord, is no warning.
 
 ## [0.4.0] - 2026-11-26
 

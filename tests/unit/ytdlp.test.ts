@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { tracksFromInfo } from '../../src/media/ytdlp.ts';
+import { olderThan, tooOldForYouTube, tracksFromInfo, ytdlpFailure } from '../../src/media/ytdlp.ts';
 
 // Shapes copied from yt-dlp's -J output (values made up, addresses on example.com where the site does not matter).
 const VIDEO = {
@@ -65,5 +65,28 @@ describe('tracksFromInfo', () => {
   it('gives nothing for output that is not a video or a list', () => {
     assert.deepEqual(tracksFromInfo(null, 10), []);
     assert.deepEqual(tracksFromInfo({ title: 'no address' }, 10), []);
+  });
+});
+
+describe('a yt-dlp older than jukecord', () => {
+  it('compares versions as dates, a nightly’s too, and leaves words that are no version alone', () => {
+    assert.equal(olderThan('2025.04.30', '2025.11.12'), true);
+    assert.equal(olderThan('2025.11.12', '2025.11.12'), false);
+    assert.equal(olderThan('2025.11.12.232850', '2025.11.12'), false);
+    assert.equal(olderThan('2026.10.26', '2025.11.12'), false);
+    assert.equal(olderThan('a-fork-1.0', '2025.11.12'), false);
+  });
+
+  it('says which yt-dlp is too old for YouTube and what to do, and nothing of a new one', () => {
+    assert.match(
+      tooOldForYouTube('2025.04.30') ?? '',
+      /^yt-dlp 2025\.04\.30 is too old for YouTube, which needs 2025\.11\.12 or newer \(other sites and direct links play\): update it .+JUKECORD_YTDLP$/,
+    );
+    assert.equal(tooOldForYouTube('2025.11.12'), null);
+    // An option it does not know: too old, not "failed".
+    assert.match(
+      ytdlpFailure('Usage: yt-dlp [OPTIONS] URL [URL...]\n\nyt-dlp: error: no such option: --js-runtimes\n', 2),
+      /^this yt-dlp does not take --js-runtimes, which jukecord gives it: it is too old/,
+    );
   });
 });

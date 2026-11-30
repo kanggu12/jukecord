@@ -58,7 +58,7 @@ import { Prefetcher } from './media/prefetch.ts';
 import { Media } from './media/preparer.ts';
 import { Resolver } from './media/resolver.ts';
 import { Search } from './media/search.ts';
-import { YtDlp } from './media/ytdlp.ts';
+import { tooOldForYouTube, YtDlp } from './media/ytdlp.ts';
 import { databaseReport } from './metrics/database.ts';
 import { ToolWatch } from './metrics/media.ts';
 import { MetricsRegistry } from './metrics/registry.ts';
@@ -406,6 +406,12 @@ async function main(): Promise<number> {
     maxPlaylist: MAX_PLAYLIST,
     cacheDir: path.join(config.dataDir, 'yt-dlp'),
     tools,
+  });
+  // A yt-dlp too old for YouTube (a distribution's, from source) is said once, as soon as it says its version: the
+  // other sites and direct links play with it, YouTube does not.
+  void ytdlp.installedVersion().then((version) => {
+    const old = version === null ? null : tooOldForYouTube(version);
+    if (old) log.warn(old);
   });
   const ffmpeg = new Ffmpeg(config.media.ffmpeg, tools);
   const media = new Media({

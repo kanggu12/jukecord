@@ -166,6 +166,38 @@ describe('runDoctor', () => {
     }
   });
 
+  it('fails a yt-dlp too old for YouTube, and says only what the host can do about a newer one', async () => {
+    // A distribution's (from source): too old for YouTube, with what to do.
+    const debian = setup({ ytdlp: '2025.04.30' });
+    try {
+      const check = (await debian.run()).checks.find((entry) => entry.name === 'yt-dlp');
+      assert.equal(check?.status, 'fail');
+      assert.match(check?.detail ?? '', /^2025\.04\.30 is too old for YouTube, which needs 2025\.11\.12 or newer/);
+    } finally {
+      fs.rmSync(debian.dir, { recursive: true, force: true });
+    }
+    // One of the host's own, older than the newest: how to update it (no image that brings it).
+    const own = setup({ ytdlp: '2026.03.17', latest: '2026.10.26' });
+    try {
+      const check = (await own.run()).checks.find((entry) => entry.name === 'yt-dlp');
+      assert.equal(check?.status, 'warn');
+      assert.match(check?.detail ?? '', /^2026\.03\.17; 2026\.10\.26 is out: update it the way it was installed/);
+      assert.doesNotMatch(check?.detail ?? '', /image/);
+    } finally {
+      fs.rmSync(own.dir, { recursive: true, force: true });
+    }
+    // jukecord's own (the image's, a release folder's): it changes with jukecord, nothing for the host to do here.
+    for (const binary of ['/opt/yt-dlp/yt-dlp', '/srv/jukecord-0.5.0-linux-x64/lib/yt-dlp/yt-dlp_linux']) {
+      const bundled = setup({ ytdlp: '2026.03.17', latest: '2026.10.26', env: { JUKECORD_YTDLP: binary } });
+      try {
+        const check = (await bundled.run()).checks.find((entry) => entry.name === 'yt-dlp');
+        assert.deepEqual([check?.status, check?.detail], ['ok', "2026.03.17, jukecord's own"]);
+      } finally {
+        fs.rmSync(bundled.dir, { recursive: true, force: true });
+      }
+    }
+  });
+
   it('does not count an offline update check against yt-dlp', async () => {
     const { dir, run } = setup({ latest: null });
     try {
