@@ -18,6 +18,8 @@ const EN = {
   connected: 'Connected',
   reconnecting: 'Reconnecting',
   connectingLive: 'Connecting',
+  // Where the player's and the queue's content would be, until the first state comes.
+  connectingTo: 'Connecting to jukecord…',
   seekLabel: 'Place in the track',
   networkFailed: 'Could not reach jukecord; check the connection',
   browserOnly: 'Browser only',
@@ -788,6 +790,7 @@ const KO: Strings = {
   connected: '연결됨',
   reconnecting: '다시 연결 중',
   connectingLive: '연결 중',
+  connectingTo: 'jukecord에 연결하는 중…',
   seekLabel: '재생 위치',
   networkFailed: 'jukecord에 연결하지 못함: 네트워크를 확인하세요',
   browserOnly: '브라우저 전용',

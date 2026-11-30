@@ -21,6 +21,10 @@ All notable changes to jukecord are documented here. The format is based on
 - The menu's head, who is logged in and the close key, stays at its top while the menu scrolls.
 - A server's settings in the menu are one group under the server's name; Vote to skip shows off while no DJ role is
   chosen, as it then has nothing to vote on.
+- While a track gets ready the playing card's head says so once ("Getting ready 42%", "Waiting to download"), and its
+  main key is Play, turned off, with its loader.
+- While the panel connects, the playing card and the queue say "Connecting to jukecord…", and the add field waits for
+  the connection.
 - One column for every page: a page's title stands where the bar's mark and the cards start.
 
 ### Fixed

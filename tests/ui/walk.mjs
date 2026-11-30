@@ -1955,12 +1955,24 @@ if (!ONLY || ONLY.has('settings-restart')) {
   });
   await api('PATCH', '/settings', { values: { JUKECORD_DATABASE_POOL: null } });
 }
-// While the track gets ready there is nothing to press: the main key's place (and on a phone the listening bar's pause
-// key) says the state, the loader turning, in words on the card ("Getting ready"), with no key's fill and not dimmed (a
-// dim slab of the brand's blue saying "Pause" was the loudest thing on the card, and named what was not happening).
+// While the track gets ready there is nothing to press, and the state is said once, in the playing card's head
+// ("Waiting to download", "Getting ready 42%"): the main key is Play turned off, its loader turning in place of its
+// icon, never the head's words again (it said "Getting ready" under "Waiting to download", and under "Getting ready
+// 42%" said it twice); on a phone the listening bar's pause key is its loader alone, in the quiet ink, named in words.
 async function gettingReady(page) {
-  const keys = await page.evaluate(() =>
-    ['.now [data-act="pause"]', '.listen .mini > .key:first-child']
+  const found = await page.evaluate(() => {
+    const card = document.querySelector('.card[aria-labelledby="now-h"]');
+    const head = card.querySelector('#now-h').textContent.trim();
+    // Every piece of the card's words that says the state, shown (the head's own among them): its text nodes.
+    const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    const saying = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const holder = node.parentElement;
+      if (!holder?.getClientRects().length || holder.closest('[aria-hidden="true"], [hidden]')) continue;
+      if (getComputedStyle(holder).visibility === 'hidden') continue;
+      if (/Getting\sready|준비\s중|Waiting\sto\sdownload|다운로드\s대기/.test(node.textContent)) saying.push(node);
+    }
+    const keys = ['.now [data-act="pause"]', '.listen .mini > .key:first-child']
       .map((selector) => document.querySelector(selector))
       .filter((key) => key?.getClientRects().length)
       .map((key) => {
@@ -1972,22 +1984,24 @@ async function gettingReady(page) {
           turning: [...key.querySelectorAll('svg.spin')].some((icon) => icon.getClientRects().length > 0),
           // The words: the card's shown face, or the bar's key's name (its icon alone, in a row of icons).
           words: face ? face.textContent : (key.getAttribute('aria-label') ?? ''),
-          fill: look.backgroundColor,
-          opacity: look.opacity,
+          clear: /rgba\(\d+, \d+, \d+, 0\)|transparent/.test(look.backgroundColor),
+          opacity: Number(look.opacity),
         };
-      }),
-  );
-  const wrong = keys
-    .filter(
-      (key) =>
-        !key.busy ||
-        !key.turning ||
-        !/Getting\sready|준비\s중/.test(key.words) ||
-        !/rgba\(\d+, \d+, \d+, 0\)|transparent/.test(key.fill) ||
-        key.opacity !== '1',
+      });
+    return { head, said: saying.length, keys };
+  });
+  const wrong = found.keys
+    .filter((key) =>
+      key.key === "the card's"
+        ? // Play, turned off: the key's own fill, dimmed as a key turned off is, its loader turning.
+          !key.busy || !key.turning || !/^(Play|재생)$/.test(key.words.trim()) || key.clear || key.opacity > 0.6
+        : // The bar's: its loader alone in the quiet ink, its name the state.
+          !key.busy || !key.turning || !/Getting\sready|준비\s중/.test(key.words) || !key.clear || key.opacity !== 1,
     )
     .map((key) => JSON.stringify(key));
-  if (keys.length === 0 || wrong.length > 0) throw new Error(`the keys while the track gets ready: ${wrong.join(' ')}`);
+  if (found.said !== 1) wrong.push(`the card says the state ${found.said} times (its head: "${found.head}")`);
+  if (found.keys.length === 0 || wrong.length > 0)
+    throw new Error(`while the track gets ready: ${wrong.join(' ') || 'no key'}`);
 }
 
 await sweep('loading', FEW, async (page) => {
@@ -2036,11 +2050,20 @@ await sweep('disconnected', FEW, async (page) => {
     words: document.querySelector('#now-h')?.textContent ?? '',
     lamp: document.querySelector('#now-h .dot')?.className ?? '',
     title: document.querySelector('.now .title')?.getClientRects().length > 0,
+    // Said where the track and the rows would be (a blank disc over an empty card, and an empty box, said nothing).
+    card: document.querySelector('.now .connecting:not([hidden])')?.textContent ?? '',
+    queue: document.querySelector('.queue-list .connecting')?.textContent ?? '',
+    // The add card's field and keys off until there is a player to add to (they looked ready).
+    live: [...document.querySelectorAll('.add-card :is(input, .key)')].filter((part) => !part.disabled).length,
   }));
   if (!/^(Connecting|연결\s중)$/.test(head.words) || !head.lamp.includes('tone-pause') || head.title)
     throw new Error(
       `connecting, the playing card says "${head.words}" (${head.lamp})${head.title ? ' over a title' : ''}`,
     );
+  const said = /Connecting to jukecord|jukecord에 연결하는 중/;
+  if (!said.test(head.card) || !said.test(head.queue))
+    throw new Error(`connecting, the card says "${head.card}" and the queue "${head.queue}"`);
+  if (head.live > 0) throw new Error(`connecting, ${head.live} of the add card's field and keys are on`);
 });
 // The playing track's heart right after the title's last word, on the line the title ends on, however it wraps (beside
 // a title of two balanced lines it stood at the column's end, 320 px from the words).

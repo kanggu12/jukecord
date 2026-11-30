@@ -286,6 +286,9 @@ export function nowCard(live: Live): HTMLElement {
   );
   // Why there are no live updates, while there are none for a reason: in whole, where a touch screen shows it too.
   const liveNote = h('div', { class: 'live-note', role: 'status' });
+  // Before the first state, while the live connection is being made: said where the track would be (a blank disc
+  // over an empty card said nothing, beside an add card that looked ready).
+  const connecting = h('div', { class: 'connecting', role: 'status' }, icon('loader-circle', 'spin'), h('span'));
   const fillBar = h('div', { class: 'fill' });
   const knob = h('div', { class: 'knob' });
   const tip = h('div', { class: 'tip', hidden: true });
@@ -309,7 +312,19 @@ export function nowCard(live: Live): HTMLElement {
     icon('heart'),
   );
   const titleRow = h('div', { class: 'title-row' }, title, like);
-  const info = h('div', { class: 'info' }, titleRow, meta, error, notice, stopNote, liveNote, progress, keys);
+  const info = h(
+    'div',
+    { class: 'info' },
+    connecting,
+    titleRow,
+    meta,
+    error,
+    notice,
+    stopNote,
+    liveNote,
+    progress,
+    keys,
+  );
   const body = h('div', { class: 'now' }, art, info);
   // The keys in the card's head: the lyrics (they open beside the player, or as a sheet on a phone). Quiet, as every
   // key in a card's head is.
@@ -484,6 +499,9 @@ export function nowCard(live: Live): HTMLElement {
     // Refused for good, or turned away for now (jukecord full): the reason, which the bar keeps in its title only.
     const why = liveWhy();
     liveNote.hidden = !why;
+    // Connecting, with no reason to give: said where the track will be, its loader turning.
+    connecting.hidden = Boolean(player) || state.live === 'refused' || Boolean(why);
+    (connecting.lastElementChild as HTMLElement).textContent = words.connectingTo;
     liveNote.classList.toggle('refused', state.live === 'refused');
     refill(liveNote, why ?? '', why ? icon('wifi-off') : null, why ? h('span', null, why) : null);
     progress.hidden = !track;
@@ -511,25 +529,25 @@ export function nowCard(live: Live): HTMLElement {
     for (const key of [pause, stop, repeat]) key.hidden = keySet !== 'all';
     skip.hidden = keySet === 'none';
     // While the track gets ready (waiting for its turn to download, or downloading) there is nothing to press: Pause
-    // then only marked the track to start paused, which nothing showed (see pause.onclick). The main key's place says
-    // the state instead, quietly: the loader turning and "Getting ready", with no key's fill (a dim slab of the brand's
-    // blue saying "Pause" was the loudest thing on the card, and named what was not happening).
+    // then only marked the track to start paused, which nothing showed (see pause.onclick). The card's head says the
+    // state (waiting, or getting ready with how far); the main key is Play, turned off, its loader turning in place of
+    // its icon: what comes once the track is ready, never the head's words again (it said "Getting ready" under a head
+    // saying "Waiting to download", and under "Getting ready 42%" said it twice).
     const getting = status === 'loading';
-    // The main key: Pause while the music plays, Resume while paused, Play with nothing playing, the state while the
-    // track gets ready. Its four faces share one place, those not shown hidden in it, so the key is as wide as its
-    // widest face whatever it says: Skip, Stop and Repeat after it stay put as the music pauses or gets ready (Resume
-    // was 11 px wider than Pause, 14 in Korean, and moved them).
+    // The main key: Pause while the music plays, Resume while paused, Play with nothing playing, Play with its loader
+    // while the track gets ready. Its four faces share one place, those not shown hidden in it, so the key is as wide as
+    // its widest face whatever it says: Skip, Stop and Repeat after it stay put as the music pauses or gets ready
+    // (Resume was 11 px wider than Pause, 14 in Korean, and moved them).
     const face = getting ? 'getting' : moving ? 'pause' : status === 'paused' ? 'resume' : 'play';
-    const faceWords = { pause: words.pause, resume: words.resume, play: words.play, getting: words.loading };
+    const faceWords = { pause: words.pause, resume: words.resume, play: words.play, getting: words.play };
     refill(
       pause,
       `${face}|${Object.values(faceWords).join('|')}`,
       ...(['pause', 'resume', 'play', 'getting'] as const).map((name) =>
         h(
           'span',
-          // The faces not shown are hidden from screen readers too: the key's name is the one it shows. The state's
-          // face is of its own (style.css: its weight in every state, so the key's width never changes).
-          { class: name === 'getting' ? 'face status' : 'face', 'aria-hidden': name === face ? null : 'true' },
+          // The faces not shown are hidden from screen readers too: the key's name is the one it shows.
+          { class: 'face', 'aria-hidden': name === face ? null : 'true' },
           // The loader turns only while it is seen.
           name === 'getting'
             ? icon('loader-circle', name === face ? 'spin' : '')
@@ -538,7 +556,8 @@ export function nowCard(live: Live): HTMLElement {
         ),
       ),
     );
-    // The state's look (style.css): no fill, the quiet ink, not dimmed as a key turned off is.
+    // The listening bar's key keeps its own look while the track gets ready (style.css); the main key is a key turned
+    // off, as any (below).
     pause.classList.toggle('getting', getting);
     // Nothing to press, said to screen readers as a busy key's is (aria-disabled keeps the keyboard's focus on it, where
     // disabled would drop it, and it is a key again once the track plays); a press under way (act()) sets and clears it
@@ -1122,8 +1141,14 @@ export function queueCard(): HTMLElement {
     // keyboard focus back.
     keepingFocus(list, () => {
       if (!state.queue) {
-        // No state yet (connecting): an empty list, not "the queue is empty".
-        fill(list);
+        // No state yet: while connecting, said where the rows will be (an empty box said nothing), not "the queue is
+        // empty"; refused for good, an empty list (the playing card says why).
+        fill(
+          list,
+          state.live === 'refused'
+            ? null
+            : h('li', { class: 'empty connecting' }, icon('loader-circle', 'spin'), words.connectingTo),
+        );
       } else if (items.length === 0) {
         // Empty: what to add, and where (the add card is right above), for someone who may add.
         fill(
@@ -1311,7 +1336,7 @@ export function queueCard(): HTMLElement {
     // The new server's rows are not new to its queue: none slides in as if just added.
     drawnIds = null;
   });
-  watch(['queue', 'lang', 'guild', 'me'], draw);
+  watch(['queue', 'lang', 'guild', 'me', 'live'], draw);
   // Whether there is anything to save (a track playing, with nothing queued) follows the player too.
   watch(['player'], drawTools);
   draw();
@@ -1837,10 +1862,13 @@ export function addCard(): HTMLElement {
     if (busy !== next) fill(next, icon('arrow-up-to-line'), words.playNext);
     if (busy !== now) fill(now, icon('play'), words.playNow);
     const control = mayControl();
-    input.disabled = !control;
+    // Before the first state (connecting) there is nothing to add to yet: the field and its keys are off until the
+    // player's state comes (they looked ready beside a card saying it was connecting).
+    const ready = state.player !== null;
+    input.disabled = !control || !ready;
     // While an add runs the keys are busy, not disabled: a disabled key drops the keyboard focus.
     for (const key of [add, next, now]) {
-      key.disabled = !control;
+      key.disabled = !control || !ready;
       if (busy !== null) key.setAttribute('aria-disabled', 'true');
       else key.removeAttribute('aria-disabled');
     }
