@@ -81,6 +81,11 @@ All notable changes to jukecord are documented here. The format is based on
 - A directory account in more than a thousand groups (Active Directory's limit for an answer that is not paged) was
   refused as in none: the group search failed past its limit and no group was taken. Groups are read a page at a time,
   up to 10,000; past that the login is refused with why and what to narrow.
+- From source, a Node.js older than 24.11 (Node 22 runs the source too) started without a word and failed later in ways
+  nobody could tell from a bug. jukecord and its command now stop at once on one, saying what they need and what they
+  found.
+- A `jukecord` command piped into `head` or a pager that stopped reading ended on twenty lines of Node's trace (EPIPE).
+  It ends quietly, with its own exit code; jukecord itself goes on writing its log file when its console goes so.
 
 ## [0.4.0] - 2026-11-26
 

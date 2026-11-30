@@ -11,6 +11,8 @@
  * so a slash command never meets a half-restored player, and on shutdown the positions are saved before the database
  * closes.
  */
+// First of all: an older Node.js than jukecord needs is told so and stops here, before any other module runs.
+import './node-version.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,6 +83,7 @@ import { openStore } from './store/open.ts';
 import { DatabaseOutage } from './store/outage.ts';
 import { StoreError } from './store/sql.ts';
 import type { SavedSetting, Store } from './store/store.ts';
+import { quietWhenReaderGoes } from './util/pipes.ts';
 import { VERSION } from './version.ts';
 import { startWatchdog, takeWatchdogMark } from './watchdog.ts';
 import { Auth, ensureHostToken } from './web/auth.ts';
@@ -108,6 +111,9 @@ function refuseSettings(problems: readonly string[]): number {
 }
 
 async function main(): Promise<number> {
+  // A console nobody reads any more (piped into head, a tee that ended) leaves jukecord running on its log file, rather
+  // than ending it on an error of the console's own.
+  quietWhenReaderGoes();
   // Everything jukecord writes (the database, logins, logs, the cache) is for its own user only.
   process.umask(0o077);
   const env = process.env;

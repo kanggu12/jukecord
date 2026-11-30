@@ -14,9 +14,12 @@
  * jukecord said to try again later (a rate, a busy moment: an answer with Retry-After). Under --json a failure is said
  * as JSON too, on stderr: {"error":{"code","message"}}, with the API's code, or usage or unreachable.
  */
+// First of all: an older Node.js than jukecord needs is told so and stops here, before any other module runs.
+import '../node-version.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readAuthorities, trustAuthorities, withAuthorityHint } from '../authorities.ts';
+import { quietWhenReaderGoes } from '../util/pipes.ts';
 import { VERSION } from '../version.ts';
 import { API, API_PREFIX, OPERATIONS, type OperationName, type OperationSpec } from '../web/api.ts';
 import { type FieldSchema, GuildId, misfit } from '../web/schemas.ts';
@@ -551,6 +554,9 @@ export function trustHostAuthorities(env: NodeJS.ProcessEnv, cwd: string): strin
 
 // Run as a program (not imported by a test).
 if (import.meta.main) {
+  // Piped into head or a pager that stops reading: the rest of the output is dropped and the command ends with its own
+  // code, quietly, as a Unix tool does (it ended on a trace of Node's twenty lines).
+  quietWhenReaderGoes();
   const print = (text: string, error?: boolean) => (error ? process.stderr : process.stdout).write(`${text}\n`);
   // Before anything connects; a file that cannot be used is a setting's mistake (exit 2), said before the command runs.
   const problem = trustHostAuthorities(process.env, process.cwd());
