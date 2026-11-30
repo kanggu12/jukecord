@@ -695,6 +695,21 @@ export class TrackRepository {
   async setLoudness(id: number, lufs: number): Promise<void> {
     await this.store.sql.run('UPDATE tracks SET loudness = ?, updated_at = ? WHERE id = ?', [lufs, this.now(), id]);
   }
+
+  /**
+   * Records the length of the track's file as jukecord measured it, in place of the site's figure: the lists show the
+   * length the player plays. A lookup that says a length again puts the site's back (upsert), until the next file made
+   * or found measures it back.
+   */
+  async setLength(id: number, ms: number): Promise<void> {
+    // A whole number of milliseconds: a length from the file's granules can be a fraction off one, which PostgreSQL's
+    // BIGINT refuses.
+    await this.store.sql.run('UPDATE tracks SET duration_ms = ?, updated_at = ? WHERE id = ?', [
+      Math.round(ms),
+      this.now(),
+      id,
+    ]);
+  }
 }
 
 // Columns of a queue item joined with its track.

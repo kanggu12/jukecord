@@ -10,6 +10,10 @@ All notable changes to jukecord are documented here. The format is based on
 
 - The database moves to schema 11 at the first start (SQLite's queue table is made again; nothing changes on PostgreSQL
   and MySQL but the version): 0.4.0 refuses it afterwards, so back up before updating, as for any update.
+- Lengths and places in a track are shown in whole seconds rounded to the nearest, by the command line and the bot, as
+  the sites round their lengths (they were cut down to the second). Once jukecord has made a track's file, or finds it
+  in its cache, the file's own length is the track's: the lists, the player and the command line show one length, where
+  the player's and the list's were a second apart.
 
 ### Fixed
 

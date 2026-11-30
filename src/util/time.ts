@@ -2,9 +2,14 @@
  * Track times as people read and type them: "3:07", "1:02:45", and the inputs "83", "1:23", "1m23s".
  */
 
-/** Formats milliseconds as m:ss, or h:mm:ss from an hour up. */
+/**
+ * Formats milliseconds as m:ss, or h:mm:ss from an hour up, in whole seconds rounded to the nearest: lengths and places
+ * alike, as the panel's clock does. The sites round their lengths (a file of 136.6 s is YouTube's 2:17), so rounding
+ * the length jukecord measured the same way makes the lists, the player and the command line agree; flooring left a
+ * second between them, and the bar at the end of a track read 2:16 / 2:17.
+ */
 export function formatDuration(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
+  const total = Math.max(0, Math.round(ms / 1000));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = String(total % 60).padStart(2, '0');

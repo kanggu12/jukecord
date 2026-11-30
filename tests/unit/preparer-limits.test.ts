@@ -182,6 +182,42 @@ describe('Media under a crowd', () => {
   });
 });
 
+describe("Media keeping a track's measured length", () => {
+  it('gives the track the length of its file found in the cache, once, where the track says another', async () => {
+    const { store, cache, media } = await setup();
+    // The site said 2:17 (137 s); the file jukecord made of it is 136.6 s long.
+    const track = await store.tracks.upsert({
+      source: 'https://example.com/watch?v=measured',
+      url: 'https://example.com/watch?v=measured',
+      title: 'Measured',
+      uploader: 'Example',
+      durationMs: 137_000,
+      thumbnail: null,
+    });
+    const key = MediaCache.keyOf(track.source);
+    const tmp = cache.tmpPath(key);
+    fs.writeFileSync(tmp, Buffer.alloc(100, 1));
+    cache.commit(key, tmp, { source: track.source, durationMs: 136_600, loudness: null });
+    const prepared = await media.prepare(track, new AbortController().signal);
+    assert.deepEqual([prepared.durationMs, prepared.fromCache], [136_600, true]);
+    // Kept beside the play, which does not wait for the database.
+    await flush();
+    assert.equal((await store.tracks.get(track.id))?.durationMs, 136_600);
+    // A track that says it already is left as it is: no write for every play.
+    const writes: number[] = [];
+    const setLength = store.tracks.setLength.bind(store.tracks);
+    store.tracks.setLength = async (id, ms) => {
+      writes.push(id);
+      return setLength(id, ms);
+    };
+    const again = await store.tracks.get(track.id);
+    assert.ok(again);
+    await media.prepare(again, new AbortController().signal);
+    await flush();
+    assert.deepEqual(writes, []);
+  });
+});
+
 describe('Media making MP3 copies', () => {
   it('does not make a copy that just failed again for every request, and says why in the log', async () => {
     const store = await memoryStore();
