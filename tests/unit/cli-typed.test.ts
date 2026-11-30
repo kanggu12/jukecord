@@ -3,6 +3,9 @@
  * takes, and what cannot be taken is said as a typing mistake.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { COMMANDS, UsageError } from '../../src/cli/commands.ts';
 
@@ -19,6 +22,30 @@ describe('the jukecord command takes', () => {
     assert.match(link.usage, /--scope read\|control\|admin/);
     assert.deepEqual(await link.request(words([], [['scope', 'admin']]), lookups), { query: { scope: 'admin' } });
     assert.throws(() => link.request(words([], [['scope', 'owner']]), lookups), /--scope read, control or admin/);
+  });
+
+  it('no empty file to import, and says it is empty', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-empty-'));
+    try {
+      const empty = path.join(dir, 'empty.pem');
+      fs.writeFileSync(empty, '');
+      // Each says the file is empty, before jukecord is asked (the API said "content is the file's text (up to 1 MiB)"
+      // for a playlist, and nothing at all for a test's --ca, which went on as if none were given).
+      for (const [operation, typed] of [
+        ['settings-authorities-import', words([empty])],
+        ['playlist-import', words(['Mix', empty])],
+        ['settings-test-database', words(['sqlite:other.db'], [['ca', empty]])],
+        ['auth-test-oidc', words([], [['ca', empty]])],
+      ] as const) {
+        assert.throws(
+          () => COMMANDS[operation].request(typed, lookups),
+          (error: unknown) => error instanceof UsageError && error.message === `${empty} is empty`,
+          operation,
+        );
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('one value from the standard input in a change of settings, and says so for a second', async () => {

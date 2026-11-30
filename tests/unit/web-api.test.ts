@@ -132,6 +132,15 @@ describe('the HTTP API', () => {
     assert.equal(await said('/guilds/123/player'), 'guild is a Discord server ID, or "local"');
     assert.equal(await said(`/guilds/${GUILD}/player/repeat`, { mode: 'sometimes' }), 'mode is off, track or queue');
     assert.equal(await said(`/guilds/${GUILD}/player/repeat`, { other: 1 }), 'mode is missing');
+    // An empty text where some is needed is said to be empty: an empty file imported read "content is the file's text
+    // (up to 1 MiB)", as if it were too large.
+    const empty = await inject({
+      method: 'POST',
+      url: api(`/guilds/${GUILD}/playlists/import`),
+      headers: asHost,
+      payload: { name: 'Mix', content: '' },
+    });
+    assert.deepEqual([empty.statusCode, empty.json().error.message], [400, 'content is empty']);
   });
 
   it('keeps a read token to looking', async () => {

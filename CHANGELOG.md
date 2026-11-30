@@ -94,6 +94,10 @@ All notable changes to jukecord are documented here. The format is based on
   "JUKECORD_BACKUP_AT, applied". `jukecord settings set` says such a value with where it is from now and "in use as
   before", a yes or no in its own words ("off -> on", not "false -> true"), nothing as "off" where the setting can be
   off, and a secret as set or not set.
+- An empty file given to `jukecord playlist import` was refused with "content is the file's text (up to 1 MiB)", as if
+  it were too large; to `settings ca import`, with "pem is the certificates in PEM"; and as a test's `--ca`, it went on
+  as if none were given. The command says the file is empty (exit 2), and the API says an empty text is empty ("content
+  is empty").
 
 ## [0.4.0] - 2026-11-26
 

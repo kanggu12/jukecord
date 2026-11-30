@@ -80,6 +80,17 @@ export function readImport(file: string, input: () => Buffer = () => fs.readFile
   return bytes.toString('utf8');
 }
 
+/**
+ * A file that must hold something (a playlist, certificate authorities), read as readImport reads it: an empty one is
+ * said to be empty here. jukecord's answer named the field's size ("up to 1 MiB"), and a test's --ca went on as if none
+ * were given.
+ */
+export function readFilled(file: string, input?: () => Buffer): string {
+  const text = readImport(file, input);
+  if (text.trim() === '') throw new UsageError(`${file === '-' ? 'the standard input' : file} is empty`);
+  return text;
+}
+
 // Answers as the CLI reads them (the API's shapes, only the fields the text uses).
 interface TrackJson {
   title: string;
@@ -565,7 +576,8 @@ function authoritiesOf(words: Words): { ca?: string } {
   const file = words.flags.get('ca');
   if (file === undefined) return {};
   if (file === true) throw new UsageError('--ca takes a PEM file of certificate authorities');
-  return { ca: readImport(file) };
+  // An empty file is a mistake to say, not a test with no authorities added.
+  return { ca: readFilled(file) };
 }
 
 /** The certificate authorities: where they come from, each one, and whether a restart applies them. */
@@ -1418,7 +1430,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     request: (words) => {
       const [name, file] = words.args;
       if (!name || !file) throw new UsageError('say the new playlist name and the file');
-      return { body: { name, content: readImport(file) } };
+      return { body: { name, content: readFilled(file) } };
     },
     show: (answer) => {
       const result = answer as { playlist: { name: string }; tracks: number; leftOut: number };
@@ -1539,7 +1551,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     name: 'settings ca import',
     usage: '<file>',
     summary: 'Save certificate authorities from a PEM file (- reads the standard input); a restart applies them',
-    request: (words) => ({ body: { pem: readImport(rest(words, 'a PEM file of certificate authorities')) } }),
+    request: (words) => ({ body: { pem: readFilled(rest(words, 'a PEM file of certificate authorities')) } }),
     show: showChanged,
   },
   'settings-authorities-remove': {

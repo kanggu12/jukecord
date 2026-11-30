@@ -17,6 +17,7 @@ export interface FieldSchema {
   readonly type?: string;
   readonly minimum?: number;
   readonly maximum?: number;
+  readonly minLength?: number;
   readonly maxLength?: number;
   readonly anyOf?: readonly { readonly const?: unknown }[];
   readonly description?: string;
@@ -47,6 +48,10 @@ export function misfit(schema: FieldSchema | undefined, value: unknown): string 
   }
   if (schema.maxLength !== undefined && String(value).length > schema.maxLength)
     return `is at most ${schema.maxLength} characters`;
+  // Too short: an empty text where some is needed says so (it fell through to the field's description, "the file's
+  // text (up to 1 MiB)", which read as a file too large).
+  if (schema.minLength !== undefined && String(value).length < schema.minLength)
+    return String(value).length === 0 ? 'is empty' : `is at least ${schema.minLength} characters`;
   return null;
 }
 
