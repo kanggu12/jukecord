@@ -135,6 +135,9 @@ All notable changes to jukecord are documented here. The format is based on
 - A direct link to a file was named by the file's name ("tone"), with no length, so `jump` printed "Getting ready:" with
   nothing after it. When it is looked up, the file is asked its own title, artist (shown as its channel) and length, by
   FFmpeg through the same address guard as yt-dlp; a file that says nothing keeps what yt-dlp said.
+- `jukecord logs` printed its times in UTC as ISO ("2026-11-26T08:41:43.120Z") and `jukecord history` in the machine's
+  own form ("11/26/2026, 5:41:43 PM"). Every time the command prints (the log, the history, tokens, logins, listening
+  links, Wrapped's first track) is one form now, in the time zone of the machine it runs on: "2026-11-26 17:41:43".
 
 ## [0.4.0] - 2026-11-26
 

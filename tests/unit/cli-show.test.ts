@@ -176,6 +176,33 @@ describe('the jukecord command shows', () => {
     assert.equal(COMMANDS['host-settings'].show(host).split('\n')[0], "jukecord's own settings");
   });
 
+  it('every time in one form, in the time zone of the machine it runs on: the log as the history', () => {
+    const zone = process.env.TZ;
+    try {
+      process.env.TZ = 'Asia/Seoul';
+      // The log said UTC as ISO ("2026-11-26T08:41:43.120Z"), the history "11/26/2026, 5:41:43 PM".
+      const record = {
+        time: '2026-11-26T08:41:43.120Z',
+        level: 'info',
+        component: 'player',
+        msg: 'started',
+        fields: {},
+      };
+      assert.equal(COMMANDS.logs.show([record]), '2026-11-26 17:41:43 info  player: started');
+      const played = { track: { title: 'a', url: 'https://example.com/a', durationMs: null }, addedByName: null };
+      assert.equal(
+        COMMANDS.history.show([{ ...played, playedAt: Date.parse('2026-11-26T08:41:43Z') }]),
+        '2026-11-26 17:41:43  a',
+      );
+      // The other times the command prints, in the same form.
+      const token = { id: 3, name: 'script', scope: 'control', usedAt: Date.parse('2026-11-30T23:05:09Z') };
+      assert.equal(COMMANDS.tokens.show([token]), '3  script (control), used 2026-12-01 08:05:09');
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
   it('the rows of a database one by one, one of a kind as one', () => {
     assert.equal(
       rowsLine({ tracks: 1, history: 1, queue_items: 0, playlists: 1 }),

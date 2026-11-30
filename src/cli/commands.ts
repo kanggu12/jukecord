@@ -191,6 +191,20 @@ function hoursMinutes(ms: number): string {
   return hours > 0 ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 }
 
+/**
+ * A moment as the command prints every one: "2026-11-26 17:41:43", in the time zone of the machine it runs on. The
+ * log said UTC as ISO and the history the machine's own format ("11/26/2026, 5:41:43 PM"); one form, sortable, in one
+ * zone now. `at` is milliseconds since the epoch, or an ISO time as the log has it.
+ */
+export function localTime(at: number | string): string {
+  const date = new Date(at);
+  // A time that cannot be read stays as it came (a log line from another program, say).
+  if (Number.isNaN(date.getTime())) return String(at);
+  const two = (value: number) => String(value).padStart(2, '0');
+  const day = `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+  return `${day} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
+}
+
 function showPlayer(answer: unknown): string {
   const player = answer as PlayerJson;
   const repeat =
@@ -424,7 +438,7 @@ function showWrapped(answer: unknown): string {
   if (wrapped.firstTrack) {
     const first = wrapped.firstTrack;
     const by = first.addedByName ? `, added by ${first.addedByName}` : '';
-    lines.push(`First track: ${new Date(first.playedAt).toLocaleString()}, ${first.track.title}${by}`);
+    lines.push(`First track: ${localTime(first.playedAt)}, ${first.track.title}${by}`);
   }
   // The history no longer reaches the time's start: from when it does.
   if (wrapped.keptFrom) lines.push(`The history goes back to ${wrapped.keptFrom}`);
@@ -805,7 +819,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       const entries = answer as { track: TrackJson; addedByName: string | null; playedAt: number }[];
       if (entries.length === 0) return 'Nothing has been played yet';
       return entries
-        .map((entry) => `${new Date(entry.playedAt).toLocaleString()}  ${trackLine(entry.track, entry.addedByName)}`)
+        .map((entry) => `${localTime(entry.playedAt)}  ${trackLine(entry.track, entry.addedByName)}`)
         .join('\n');
     },
   },
@@ -992,7 +1006,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       return tokens
         .map(
           (token) =>
-            `${token.id}  ${token.name} (${token.scope}), ${token.usedAt ? `used ${new Date(token.usedAt).toLocaleString()}` : 'never used'}`,
+            `${token.id}  ${token.name} (${token.scope}), ${token.usedAt ? `used ${localTime(token.usedAt)}` : 'never used'}`,
         )
         .join('\n');
     },
@@ -1041,7 +1055,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       return sessions
         .map(
           (session) =>
-            `${session.id}  ${whose(session)} (${session.way}, ${session.scope}), seen ${new Date(session.seenAt).toLocaleString()}, ends ${new Date(session.expiresAt).toLocaleString()}${session.current ? ' (this one)' : ''}`,
+            `${session.id}  ${whose(session)} (${session.way}, ${session.scope}), seen ${localTime(session.seenAt)}, ends ${localTime(session.expiresAt)}${session.current ? ' (this one)' : ''}`,
         )
         .join('\n');
     },
@@ -1087,7 +1101,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
           const fields = Object.entries(record.fields)
             .map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
             .join(' ');
-          return `${record.time} ${record.level.padEnd(5)} ${record.component}: ${record.msg}${fields ? ` ${fields}` : ''}`;
+          return `${localTime(record.time)} ${record.level.padEnd(5)} ${record.component}: ${record.msg}${fields ? ` ${fields}` : ''}`;
         })
         .join('\n');
     },
@@ -1273,7 +1287,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       return links
         .map(
           (link) =>
-            `${link.id}  until ${new Date(link.expiresAt).toLocaleString()}, ${link.guests} of ${counted(link.maxGuests, 'guest', 'guests')}, made by ${link.createdBy ? (link.createdByName ?? link.createdBy) : 'the host'}`,
+            `${link.id}  until ${localTime(link.expiresAt)}, ${link.guests} of ${counted(link.maxGuests, 'guest', 'guests')}, made by ${link.createdBy ? (link.createdByName ?? link.createdBy) : 'the host'}`,
         )
         .join('\n');
     },
@@ -1289,7 +1303,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     },
     show: (answer) => {
       const created = answer as { url: string; link: { id: number; expiresAt: number; maxGuests: number } };
-      return `${created.url}\n(link ${created.link.id}, until ${new Date(created.link.expiresAt).toLocaleString()}, up to ${counted(created.link.maxGuests, 'guest', 'guests')}; it is not shown again)`;
+      return `${created.url}\n(link ${created.link.id}, until ${localTime(created.link.expiresAt)}, up to ${counted(created.link.maxGuests, 'guest', 'guests')}; it is not shown again)`;
     },
   },
   'listen-link-revoke': {
