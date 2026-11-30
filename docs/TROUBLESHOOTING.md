@@ -153,7 +153,8 @@ In a split an edge has nothing to serve while it hears no core, and says so on `
 
 - **core** is down: the core is not running, is restarting, or listens on another bus. Its log says why
   (`docker compose -f deploy/split/compose.yaml logs core`). A second core waits while one runs ("another core runs on
-  this bus"); it takes over when the first stops.
+  this bus"); it takes over when the first stops. For its first minute away the edges say jukecord starts or restarts;
+  after that, "jukecord's core has not answered for N minutes": it has stopped, and its log says why.
 - **bus** is down: the service cannot reach Redis or Valkey at `JUKECORD_BUS_URL`.
 - "the core refuses this edge: JUKECORD_INTERNAL_SECRET is not the same on both": the audio and the covers stay away
   until the core and every edge are given the same secret.

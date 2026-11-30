@@ -361,6 +361,43 @@ for (const { name, make } of testBuses()) {
   });
 }
 
+describe('a split jukecord whose core is away', () => {
+  it('answers the playlists from the database, which needs no core, and the rest with the core away', async () => {
+    const { memoryBus } = await import('../support/bus.ts');
+    const pieces = await split(memoryBus(), {
+      found: { 'one track': [exampleTrack('c')] },
+      coreLostAfterMs: 400,
+    });
+    try {
+      const core = await pieces.core();
+      const edge = await pieces.edge(core);
+      await eventually(() => edge.edge.watch.seen, 'the core heard');
+      core.directory.join(GUILD, ALICE);
+      // A list saved while the core runs.
+      assert.equal((await ask(edge, 'POST', `/guilds/${GUILD}/queue`, { input: 'one track' })).status, 200);
+      assert.equal((await ask(edge, 'POST', `/guilds/${GUILD}/playlists`, { name: 'Kept' })).status, 200);
+      await core.stop();
+      await eventually(() => !edge.edge.watch.seen, 'the core gone');
+      // The host's list comes from the database every service shares (it was refused, "starting or restarting").
+      const lists = await ask(edge, 'GET', `/guilds/${GUILD}/playlists`);
+      assert.equal(lists.status, 200);
+      assert.deepEqual(
+        (lists.body as unknown as { name: string }[]).map((playlist) => playlist.name),
+        ['Kept'],
+      );
+      // A Discord user is a member of the server by Discord's word, which only the core asks: refused for now.
+      const alice = await sessionHeaders(edge, ALICE);
+      const theirs = await ask(edge, 'GET', `/guilds/${GUILD}/playlists`, undefined, alice);
+      assert.equal(theirs.status, 503);
+      // What needs the core waits for it, as before.
+      const queue = await ask(edge, 'GET', `/guilds/${GUILD}/queue`);
+      assert.deepEqual([queue.status, queue.headers.get('retry-after')], [503, '2']);
+    } finally {
+      await pieces.close();
+    }
+  });
+});
+
 describe('a split jukecord whose edge is cut off from the bus', () => {
   it('refuses at once while cut off, and tells its panels to reconnect when the bus is back', async () => {
     const { memoryBus } = await import('../support/bus.ts');

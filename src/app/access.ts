@@ -87,6 +87,23 @@ function wider(
   return { mayControl: a.mayControl || b.mayControl, mayManage: a.mayManage || b.mayManage };
 }
 
+/**
+ * What a login may do in a server without asking Discord: the host everything, a friend its view or control, a member
+ * (and an SSO login that names a Discord user) its level, a guest its own server's look and listen. Null for a Discord
+ * user without a level, whose membership and roles only Discord says. A split's edge uses it while its core is away
+ * (roles/edge.ts), for what it answers from the database alone; it cannot tell whether the bot is in that server.
+ */
+export function contextWithoutDiscord(principal: Principal, guildId: string): ActionContext | null {
+  const userId = personOf(principal);
+  if (principal.kind === 'host') return { guildId, userId: null, mayControl: true, mayManage: true };
+  if (principal.kind === 'friend') return { guildId, userId: null, ...narrowed(principal) };
+  // A guest's link opens its own server only, here as everywhere.
+  if (principal.kind === 'guest')
+    return principal.guildId === guildId ? { guildId, userId: null, ...narrowed(principal) } : null;
+  if (principal.kind === 'member') return { guildId, userId, ...LEVEL_RIGHTS[principal.level] };
+  return principal.level ? { guildId, userId, ...LEVEL_RIGHTS[principal.level] } : null;
+}
+
 /** The single queue of browser-only mode: without a bot there are no Discord servers, so jukecord keeps one of its own. */
 export const LOCAL_GUILD: GuildInfo = { id: 'local', name: 'jukecord', icon: null };
 

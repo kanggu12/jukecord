@@ -260,6 +260,8 @@ export class CoreWatch {
   private readonly now: () => number;
   private readonly timer: NodeJS.Timeout;
   private current: { instance: string; at: number; facts: CoreFacts; version: string; epoch: number } | null = null;
+  // Since when no core has been heard: this edge's start until one is, then each time one is lost.
+  private awaySince: number;
   // Whether a core was heard since this edge started (a core heard after it was lost is back, not found).
   private everSeen = false;
   private stopListening: (() => Promise<void>) | null = null;
@@ -269,6 +271,7 @@ export class CoreWatch {
   private constructor(options: CoreWatchOptions) {
     this.options = options;
     this.now = options.now ?? Date.now;
+    this.awaySince = this.now();
     const lostAfter = options.lostAfterMs ?? CORE_LOST_AFTER_MS;
     this.timer = setInterval(
       () => {
@@ -298,6 +301,11 @@ export class CoreWatch {
   /** Which core runs (its instance), or null. */
   get instance(): string | null {
     return this.current?.instance ?? null;
+  }
+
+  /** How long no core has been heard, in milliseconds (since it was lost, or since this edge began); null while one is. */
+  awayFor(): number | null {
+    return this.current ? null : Math.max(0, this.now() - this.awaySince);
   }
 
   async stop(): Promise<void> {
@@ -353,6 +361,8 @@ export class CoreWatch {
     if (!this.current) return;
     this.options.log.warn('the core is gone', { core: this.current.instance, why });
     this.current = null;
+    // Away from now on (a core lost a moment ago is said to restart, see coreAwayWords).
+    this.awaySince = this.now();
     this.options.changed('lost');
   }
 }

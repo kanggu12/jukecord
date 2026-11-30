@@ -18,7 +18,8 @@
  * Its readiness is the database's, the bus's and the shared cache's, as one process's is, and the core's heartbeat:
  * an edge that hears no core has nothing to serve, so a front that asks /readyz sends it no browsers.
  */
-import type { Principal } from '../app/access.ts';
+import { contextWithoutDiscord, type Principal } from '../app/access.ts';
+import type { ActionContext } from '../app/actions.ts';
 import {
   type Check,
   type DoctorReport,
@@ -31,7 +32,7 @@ import { cachePart, databasePart, Health } from '../app/health.ts';
 import type { LoginChecks } from '../auth/check.ts';
 import { type AuthSettings, describeAuth } from '../auth/settings.ts';
 import { type CoreChange, CoreWatch } from '../bus/beat.ts';
-import { COMMAND_LIMIT_MS, CommandClient } from '../bus/commands.ts';
+import { COMMAND_LIMIT_MS, CommandClient, coreAwayWords } from '../bus/commands.ts';
 import { Presence, PresenceReporter } from '../bus/presence.ts';
 import { EventReceiver, EventSender } from '../bus/relay.ts';
 import type { BusNames, BusTransport } from '../bus/transport.ts';
@@ -92,8 +93,12 @@ export class QueueVersions {
   }
 }
 
-/** The actions as commands to the core, answering what Actions answers. */
-export function remoteActions(client: CommandClient, versions: QueueVersions): ActionsPort {
+/**
+ * The actions as commands to the core, answering what Actions answers; the ones that only read the database every
+ * service shares are answered here from it, with no core needed (a server's playlists: refused while the core was
+ * away, though nothing of the core's is in them).
+ */
+export function remoteActions(client: CommandClient, versions: QueueVersions, store?: Store): ActionsPort {
   const port: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
   for (const name of WEB_ACTIONS) {
     const at = SIGNAL_AT[name as WebAction];
@@ -113,13 +118,22 @@ export function remoteActions(client: CommandClient, versions: QueueVersions): A
       return value;
     };
   }
+  // A server's playlists, as Actions.playlists reads them.
+  if (store) port.playlists = async (context: unknown) => store.playlists.list((context as ActionContext).guildId);
   return port as unknown as ActionsPort;
 }
 
-/** The access rules as commands to the core, which asks Discord (and remembers its answers for a minute). */
-export function remoteAccess(client: CommandClient, log: Logger): AccessPort {
+/**
+ * The access rules as commands to the core, which asks Discord (and remembers its answers for a minute). While no core
+ * is heard (`coreAway`), a login whose rights are not Discord's word (the host, a friend, a member by their level) has
+ * them here, so what the edge answers from the database answers it; anyone else waits for the core.
+ */
+export function remoteAccess(client: CommandClient, log: Logger, coreAway: () => boolean = () => false): AccessPort {
   return {
-    context: (principal, guildId) => client.call('access.context', [principal, guildId]),
+    context: async (principal, guildId) => {
+      const offline = coreAway() ? contextWithoutDiscord(principal, guildId) : null;
+      return offline ?? client.call('access.context', [principal, guildId]);
+    },
     guilds: (principal: Principal) => client.call('access.guilds', [principal]),
     forget: (userId) => {
       client.call('access.forget', [userId]).catch((error: unknown) => {
@@ -189,6 +203,10 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
   const { transport, names, bus, log } = options;
   // When this edge started, for the core's list of its services.
   const startedAt = Date.now();
+  // The core's watch, made below (the client must listen first): how long the core has been away, for the words of
+  // what cannot reach it.
+  let watching: CoreWatch | null = null;
+  const away = () => coreAwayWords(watching?.awayFor() ?? null);
   const client = await CommandClient.start({
     transport,
     names,
@@ -196,6 +214,7 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
     log: log.child('commands'),
     report: busReport(options.registry, CORE_COMMANDS),
     limitMs: (command) => commandLimit(command, options.fetchTimeoutMs),
+    away,
   });
   const versions = new QueueVersions();
   // The web server, once made (the parts below are started first and hear it late).
@@ -221,6 +240,7 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
       restart(`the core was ${change}`, change === 'lost' || change === 'replaced');
     },
   });
+  watching = watch;
   let wasDown = false;
   const offChange = transport.onChange((up) => {
     if (!up) {
@@ -251,13 +271,13 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
     log: log.child('presence'),
     changed: (guildId) => web?.hub.elsewhereChanged(guildId),
   });
-  const actions = remoteActions(client, versions);
-  const access = remoteAccess(client, log);
+  const actions = remoteActions(client, versions, options.store);
+  const access = remoteAccess(client, log, () => !watch.seen);
   const host: HostJobs = {
     backup: () => client.call('core.backup', []),
     logs: (query: LogQuery) => client.call<LogLine[]>('core.logs', [query]),
   };
-  const files = new RemoteFiles({ coreUrl: options.coreUrl, secret: options.secret, log: log.child('files') });
+  const files = new RemoteFiles({ coreUrl: options.coreUrl, secret: options.secret, log: log.child('files'), away });
   const facts = () => watch.facts;
   const { web: settings } = options;
   // Whether this edge can serve, part by part: its database, its bus and its shared cache, as one process's, and

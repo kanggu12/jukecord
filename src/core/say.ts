@@ -86,6 +86,15 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     'jukecord가 시작하거나 다시 시작하는 중: 잠시 뒤 다시 시도하세요',
   ],
   ['jukecord did not answer in time; try again in a moment', 'jukecord가 제때 답하지 않음: 잠시 뒤 다시 시도하세요'],
+  // A split's core away past a restart (src/bus/commands.ts coreAwayWords), by minutes or hours.
+  [
+    /^jukecord's core has not answered for (\d+) minutes?; check that it is running$/,
+    'jukecord 코어가 $1분째 응답하지 않음: 코어가 실행 중인지 확인하세요',
+  ],
+  [
+    /^jukecord's core has not answered for (\d+) hours; check that it is running$/,
+    'jukecord 코어가 $1시간째 응답하지 않음: 코어가 실행 중인지 확인하세요',
+  ],
   // A server's state that could not be read for a live connection (the panel asks again).
   [
     'jukecord could not read this server now; try again in a moment',

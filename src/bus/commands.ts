@@ -29,6 +29,24 @@ const RETRY_MS = 2000;
 
 /** What people are told when the core cannot be reached: it is starting, restarting, or the bus is down. */
 export const CORE_AWAY = 'jukecord is starting or restarting; try again in a moment';
+
+// How long a core may be away and still be said to start or restart: a restart, a second core taking the lease over,
+// or a first start waiting for its database take well under a minute.
+const RESTART_MS = 60_000;
+
+/**
+ * What people are told when the core cannot be reached, by how long it has been away (null: heard lately, or no word
+ * of it): starting or restarting for its first minute, and after that for how long and what to check, where "starting
+ * or restarting" was said for as long as it stayed away.
+ */
+export function coreAwayWords(awayMs: number | null): string {
+  if (awayMs === null || awayMs < RESTART_MS) return CORE_AWAY;
+  // Whole minutes, then whole hours past two of them.
+  const minutes = Math.floor(awayMs / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const span = hours >= 2 ? `${hours} hours` : minutes === 1 ? '1 minute' : `${minutes} minutes`;
+  return `jukecord's core has not answered for ${span}; check that it is running`;
+}
 /** What people are told when the core took longer than the command may. */
 export const CORE_LATE = 'jukecord did not answer in time; try again in a moment';
 
@@ -54,6 +72,8 @@ export interface CommandClientOptions {
   readonly limitMs?: (command: string) => number;
   /** The clock the deadlines are on (wall time: the core compares them with its own). */
   readonly now?: () => number;
+  /** What a call is refused with when the core cannot be reached (an edge says how long it has been away). */
+  readonly away?: () => string;
 }
 
 // One call waiting for its answer.
@@ -156,21 +176,21 @@ export class CommandClient {
           const waiting = this.settle(id);
           if (!waiting) return;
           waiting.done('unavailable');
-          reject(coreUnavailable());
+          reject(coreUnavailable(this.awayWords()));
         },
         () => {
           // The bus is down: nothing can reach the core.
           const waiting = this.settle(id);
           if (!waiting) return;
           waiting.done('unavailable');
-          reject(coreUnavailable());
+          reject(coreUnavailable(this.awayWords()));
         },
       );
     });
   }
 
   /** Refuses every call waiting: the core was lost or replaced, and the answers of the one that ran will not come. */
-  failAll(message = CORE_AWAY): void {
+  failAll(message = this.awayWords()): void {
     for (const id of [...this.waiting.keys()]) {
       const waiting = this.settle(id);
       if (!waiting) continue;
@@ -184,6 +204,11 @@ export class CommandClient {
     this.failAll();
     await this.stop?.();
     this.stop = null;
+  }
+
+  // The words for a core that cannot be reached: the edge's (how long it has been away), or starting or restarting.
+  private awayWords(): string {
+    return this.options.away?.() ?? CORE_AWAY;
   }
 
   // An answer from the core: the call it is for gets its value or its error.

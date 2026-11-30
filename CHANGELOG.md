@@ -143,6 +143,11 @@ All notable changes to jukecord are documented here. The format is based on
   ten that began at the first failure. The answer carries `Retry-After` (the seconds left) and says the minutes left,
   from this address or for this name; a live connection's refusal says them too, and a browser held back on its way in
   is sent to `/login?error=too-many&retry=<seconds>`.
+- An edge whose core stayed away said "jukecord is starting or restarting; try again in a moment" for as long as it
+  stayed away, hours on end. After its first minute away the edge says for how long the core has not answered, and to
+  check that it is running. An edge also refused a server's playlists, which only read the database every service
+  shares: it answers them itself, without the core, to the logins whose rights are not Discord's word (the host,
+  friends, members).
 
 ## [0.4.0] - 2026-11-26
 
