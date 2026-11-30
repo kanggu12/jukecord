@@ -4548,10 +4548,11 @@ kbd {
     grid-template-columns: var(--pos-w) 48px minmax(0, 1fr) auto;
   }
   /* A log record on a narrow window: time, level and component on one line, the message across the line under them.
-     Its edges fade over a record of two lines. */
+     Its edges fade over a record of three lines: a message with its fields ("cached a track title=… seconds=180
+     took=3.8 s") takes two on a phone, and a fade of two lines' height halved such a record at the edge. */
   .logs {
     column-gap: var(--s-8);
-    --fade: 56px;
+    --fade: 72px;
   }
   .log {
     row-gap: 2px;
@@ -5046,6 +5047,13 @@ kbd {
   /* The lines fade out at the box's edges as every scrolling box's do (.scroll[data-fade]), over a line and a third:
      over 24 and 32 px, under a line's 36, a line halved by the edge still showed as half a line at both edges. */
   --fade: 48px;
+}
+/* On a phone a line of words often takes two (a lyric of 35 letters is 330 px in its bold size): the fade is a row of
+   two lines there, their 28 px each and their room, so a line the edge cuts still fades out whole. */
+@media (max-width: 560px) {
+  .lyrics-body {
+    --fade: calc(2 * var(--lh-xl) + 2 * var(--s-4));
+  }
 }
 /* Room after the last line, so it too can stand a third of the way down when it is sung. */
 .lyrics-body::after {

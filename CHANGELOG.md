@@ -40,6 +40,9 @@ All notable changes to jukecord are documented here. The format is based on
 - Words: Korean 정지 on the key and 정지됨 for the state; the sound is 음향, the plain one 원음; "Skip · voted 1/2";
   "No duplicates to remove" (중복된 곡 없음); a playlist's key "Add to queue" (대기열에 추가); a new token's dialog
   "Token made: …", and its form's two fields named; in browser-only, the share page's queue is "This queue" (이 대기열).
+- The panel's walk also looks at a fresh install, a guest's first Listen here in a browser that holds sound back until
+  a tap, a paused player's guest, an invitation made on the machine itself, and toasts over a sheet, a list and a
+  scrolled phone, with made-up lyrics, logs and addresses that read like real use.
 
 ### Fixed
 

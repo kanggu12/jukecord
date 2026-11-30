@@ -327,21 +327,82 @@ function madeUpSay(page, message) {
 }
 
 // Made-up lyrics for the track playing, in the shape the server gives them: a line every four seconds of the seeded
-// three-minute tracks, so that one is being sung whenever a page looks. `page.lyricsKind` picks what the answer is
-// (timed lines unless a state says otherwise). Every word is made up.
-const LYRIC_LINES = [
-  'Fold the morning into paper',
-  'Set it down where the water bends',
-  '',
-  'Every boat a little letter',
-  'Every letter never ends',
-  '종이배에 아침을 접어 실어 보내',
-  '강물이 굽는 곳까지 천천히',
-  'Lanterns on the far side of the river, waiting for the last of the boats to come home again',
-];
+// three-minute tracks, so that one is being sung whenever a page looks. Each title has its own text, in its language,
+// its title sung as the chorus, as songs do (the same eight lines under every track read as the walk's own, not a
+// song's). `page.lyricsKind` picks what the answer is (timed lines unless a state says otherwise). Every word is made
+// up.
+const LYRIC_BANK = {
+  en: [
+    'The city hums a little lower',
+    'Streetlights counting down the hour',
+    'You left the window open wide',
+    'I hear the river from inside',
+    'Keep the radio on low',
+    'Every song we used to know',
+    'Paper cups and borrowed coats',
+    'Small talk drifting like the boats',
+    'We were young and running late',
+    'Dancing by the station gate',
+    'Hold the light a little longer',
+    'Every echo growing stronger',
+    'Chalk lines on the summer road',
+    'Carry what we never showed',
+    'Slow trains folding into night',
+    'Your hand in mine, the static bright',
+    'Turn the corner, find the sea',
+    "Hum the part that's left for me",
+    'Lanterns swaying on the pier',
+    "Nothing's lost while you are here",
+    'Morning comes in shades of blue',
+    'Every road leads back to you',
+    'Count the stars we cannot see',
+    'Leave the door unlocked for me',
+  ],
+  ko: [
+    '창문 너머로 번지는 불빛',
+    '오늘도 같은 길을 걸어',
+    '이어폰 속 오래된 노래',
+    '네가 웃던 그 계절이 와',
+    '버스 창가에 기대어 잠든',
+    '느린 오후의 햇살처럼',
+    '말하지 못한 마음들이',
+    '밤하늘에 조용히 내려',
+    '젖은 운동화 끝에 묻은',
+    '여름 냄새가 아직 남아',
+    '천천히 가도 괜찮아',
+    '너의 이름을 불러 볼게',
+    '골목 끝에 켜진 가로등',
+    '우리 둘만 아는 노래',
+    '바람이 머리칼을 스치면',
+    '다시 처음처럼 걸어가',
+  ],
+};
+// A title's own lines: six from the bank of its language, picked and ordered by the title (the same each time), and
+// the title's first words as the chorus, twice, with a pause between the verses.
+function lyricsFor(title) {
+  const bank = LYRIC_BANK[/[가-힣]/.test(title) ? 'ko' : 'en'];
+  let seed = 0;
+  for (const char of title) seed = (Math.imul(seed, 31) + (char.codePointAt(0) ?? 0)) >>> 0;
+  const next = () => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return seed / 2 ** 32;
+  };
+  const lines = [...bank];
+  for (let at = lines.length - 1; at > 0; at -= 1) {
+    const other = Math.floor(next() * (at + 1));
+    [lines[at], lines[other]] = [lines[other], lines[at]];
+  }
+  // "Glass Garden (Live at the Old Hall)" sings "Glass Garden"; "The Long Way Home, Part II: ..." sings its first part.
+  const chorus = title
+    .replace(/\s*\(.*\)\s*$/, '')
+    .split(/[:,]/)[0]
+    .trim();
+  return [lines[0], lines[1], chorus, lines[2], '', lines[3], lines[4], chorus, lines[5]];
+}
 // The panel's logins, made up: this browser's own link, a Discord login, the provider's and the directory's members,
-// and a friend's link, seen from a moment ago to two days ago (every name made up).
-function walkLogins() {
+// and a friend's link, seen from a moment ago to two days ago (every name made up). `mine` is the one this browser is
+// logged in with (the host's link, unless a state logs in as someone else): it is seen now and has no End key.
+function walkLogins(mine = 'a1b2c3d4e5f60718') {
   const now = Date.now();
   const login = (id, way, kind, name, scope, seenAgo, current = false) => ({
     id,
@@ -356,12 +417,12 @@ function walkLogins() {
     current,
   });
   return [
-    login('a1b2c3d4e5f60718', 'link', 'host', null, 'admin', 0, true),
+    login('a1b2c3d4e5f60718', 'link', 'host', null, 'admin', mine === 'a1b2c3d4e5f60718' ? 0 : 40 * 60_000),
     login('0f1e2d3c4b5a6978', 'discord', 'user', 'Mina Park', 'admin', 2 * 60_000),
-    login('5e6f708192a3b4c5', 'oidc', 'member', 'Hana Seo', 'admin', 25 * 60_000),
+    login('5e6f708192a3b4c5', 'oidc', 'member', 'Hana Seo', 'admin', mine === '5e6f708192a3b4c5' ? 0 : 25 * 60_000),
     login('9a8b7c6d5e4f3a2b', 'ldap', 'member', 'Joon Choi', 'control', 3 * 3_600_000),
     login('c0ffee0123456789', 'link', 'friend', null, 'read', 2 * 86_400_000),
-  ];
+  ].map((session) => ({ ...session, current: session.id === mine }));
 }
 async function madeUpLogins(page) {
   await page.route(/\/api\/v1\/sessions$/, (route) =>
@@ -369,14 +430,62 @@ async function madeUpLogins(page) {
   );
 }
 
+// The log of a jukecord used through an evening, made up as its records are written (its own words, its parts' names,
+// their fields): a page of the walk's own logins was twenty lines alike. Oldest first, as the server sends a page;
+// `level` keeps that level and those above it, as the server's filter does, and `component` the parts it names.
+function walkLog(query) {
+  const now = Date.now();
+  const minutes = (ago) => new Date(now - ago * 60_000).toISOString();
+  const records = [
+    [312, 'info', 'web', 'logged in with a login link', { scope: 'admin' }],
+    [309, 'debug', 'search', 'searched', { words: 'paper boats', found: 8 }],
+    [308, 'info', 'media', 'cached a track', { title: 'Paper Boats on the River', seconds: 180, took: '3.8 s' }],
+    [307, 'info', 'lyrics', 'looked up lyrics', { track: 'Paper Boats on the River', found: 'synced', by: 'title' }],
+    [296, 'info', 'media', 'cached a track', { title: '새벽 세 시의 편의점', seconds: 180, took: '4.4 s' }],
+    [281, 'info', 'web', 'made a listening link', { guild: 'local', link: 12, days: 7 }],
+    [279, 'info', 'web', 'a guest came in with a listening link', { link: 12, guild: 'local' }],
+    [254, 'info', 'web', 'logged in with a directory account', { user: 'Joon Choi', level: 'control' }],
+    [
+      251,
+      'info',
+      'media',
+      'cached a track',
+      { title: 'Glass Garden (Live at the Old Hall)', seconds: 180, took: '5.1 s' },
+    ],
+    [
+      233,
+      'warn',
+      'media',
+      'skipping a track that could not be got ready',
+      { title: 'Copper Skies', reason: 'the site does not have it' },
+    ],
+    [232, 'info', 'media', 'cached a track', { title: 'Neon Rain', seconds: 180, took: '3.6 s' }],
+    [214, 'info', 'autoplay', 'autoplay queued a track', { guild: 'local', mode: 'history', track: 'Velvet Hours' }],
+    [188, 'info', 'web', 'logged in through SSO', { user: 'Hana Seo', level: 'admin' }],
+    [171, 'debug', 'search', 'searched', { words: 'golden hour', found: 8 }],
+    [170, 'info', 'media', 'cached a track', { title: 'Golden Hour Radio', seconds: 180, took: '4.0 s' }],
+    [143, 'warn', 'media', 'could not make an MP3 copy', { title: 'Neon Rain', reason: 'ffmpeg ended with code 1' }],
+    [121, 'info', 'rest', 'paused: nobody was listening', { guild: 'local', afterSeconds: 120 }],
+    [96, 'info', 'web', 'revoked a listening link', { guild: 'local', link: 12 }],
+    [64, 'info', 'media', 'cleaned up the media cache', { removed: 6, freed: '212 MB' }],
+    [42, 'info', 'media', 'cached a track', { title: '여름밤 옥상에서', seconds: 180, took: '3.9 s' }],
+    [41, 'info', 'lyrics', 'looked up lyrics', { track: '여름밤 옥상에서', found: 'none', by: 'title' }],
+    [12, 'info', 'backups', 'made the scheduled backup', { file: 'jukecord-backup.db', bytes: 4194304, kept: 7 }],
+    [3, 'info', 'media', 'cached a track', { title: 'Morning Light', seconds: 180, took: '4.2 s' }],
+  ];
+  const order = ['debug', 'info', 'warn', 'error'];
+  const least = order.indexOf(query.get('level') ?? 'debug');
+  const part = (query.get('component') ?? '').trim().toLowerCase();
+  return records
+    .filter(([, level, component]) => order.indexOf(level) >= least && (!part || component.includes(part)))
+    .map(([ago, level, component, msg, fields]) => ({ time: minutes(ago), level, component, msg, fields }));
+}
 async function madeUpLyrics(page) {
   await page.route(/\/api\/v1\/guilds\/[^/]+\/lyrics$/, async (route) => {
     const player = await api('GET', '/guilds/local/player');
     const kind = page.lyricsKind ?? 'synced';
-    const lines = Array.from({ length: 45 }, (_, index) => ({
-      atMs: index * 4000,
-      text: LYRIC_LINES[index % LYRIC_LINES.length],
-    }));
+    const own = lyricsFor(player.track?.title ?? '');
+    const lines = Array.from({ length: 45 }, (_, index) => ({ atMs: index * 4000, text: own[index % own.length] }));
     const json =
       kind === 'none'
         ? { trackId: player.track?.id ?? 0, kind, lines: [], text: null, source: null }
@@ -1082,6 +1191,11 @@ await sweep('member-menu', [[360, 780], ...FEW], async (page) => {
       },
     });
   });
+  // The logins as she sees them: hers is this browser's (the host's link was marked "this browser", and her own row had
+  // an End key).
+  await page.route(/\/api\/v1\/sessions$/, (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: walkLogins('5e6f708192a3b4c5') }) : route.continue(),
+  );
   await page.reload();
   await page.waitForSelector('.app .card', { timeout: 15000 });
   await page.click('[data-act="menu"]');
@@ -1089,6 +1203,12 @@ await sweep('member-menu', [[360, 780], ...FEW], async (page) => {
   await page.waitForTimeout(400);
   const head = await page.locator('.sheet .who-name').textContent();
   if (head !== 'Hana Seo') throw new Error(`the menu names ${head}`);
+  const own = page.locator('.sheet .line[data-id="5e6f708192a3b4c5"]');
+  if (
+    (await own.locator('[data-key="login-end"]').count()) > 0 ||
+    !/this browser|이 브라우저/.test((await own.textContent()) ?? '')
+  )
+    throw new Error("her own login is not this browser's");
   if (!(await page.locator('.sheet').textContent())?.match(/SSO/)) throw new Error('the menu does not say SSO');
   if (await page.locator('[data-key="token-create"]').count()) throw new Error('a member is offered to make tokens');
 });
@@ -1621,6 +1741,10 @@ await sweep('stats-tip', FEW, async (page) => {
   await tipAtColumn(page);
 });
 await sweep('logs', FEW, async (page) => {
+  // An evening's log, made up (walkLog): the walk's own server has its logins and little else.
+  await page.route(/\/api\/v1\/logs\?/, (route) =>
+    route.fulfill({ json: walkLog(new URL(route.request().url()).searchParams) }),
+  );
   await page.goto(`${BASE}/logs`);
   await page.waitForSelector('.logs');
   // Every problem of the page said at once: the records' moments in the panel's style (a message says what it says),
@@ -2202,6 +2326,34 @@ await sweep('empty', FEW, async (page) => {
   await queueAtRest(page);
 });
 
+// A fresh install's first view: browser-only (as the walk's own server is), nothing playing, nothing queued, and nothing
+// played, liked or saved yet (the server's answers for those made empty, as a new jukecord gives them). At every width
+// and in both languages: the add field ready (on, the keyboard on it at a press of "/"), each empty card saying it is
+// empty and what comes next in one line, and no key that does nothing.
+await sweep('first-run', SIZES, async (page) => {
+  for (const what of [/\/history(\?.*)?$/, /\/likes$/, /\/playlists$/])
+    await page.route(what, (route) =>
+      route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.continue(),
+    );
+  await page.reload();
+  await page.waitForSelector('.app .card');
+  await page.waitForSelector('.history .empty');
+  const found = await page.evaluate(() => {
+    const field = document.getElementById('add-input');
+    return {
+      field: Boolean(field && !field.disabled && field.getClientRects().length),
+      keys: [...document.querySelectorAll('.add-card .key')].filter((key) => key.disabled).length,
+      history: document.querySelector('.history .empty')?.textContent ?? '',
+    };
+  });
+  if (!found.field || found.keys > 0)
+    throw new Error(`a fresh install's add card: the field ${found.field ? 'on' : 'off'}, ${found.keys} keys off`);
+  await page.keyboard.press('/');
+  if ((await page.evaluate(() => document.activeElement?.id)) !== 'add-input')
+    throw new Error('"/" does not reach the field');
+  await page.evaluate(() => document.activeElement?.blur());
+  await queueAtRest(page);
+});
 // Wrapped: the seed's year of plays, the server's first month (a few plays), and a time with none; the times to
 // choose from, the picture to save, and the page in a contrast theme.
 // Its months as the pages count them, in their time zone.
@@ -3329,7 +3481,8 @@ await sweep(
   },
 );
 // What another app shared, on the page that adds it: for the host, and for a guest (who only listens).
-const SHARED = `/add?title=Paper%20Boats&text=${encodeURIComponent('Listen to this https://media.example/demo005')}`;
+// A video's address as a sharing app sends one (an id, not the seed's own "demo005", which read as a test's).
+const SHARED = `/add?title=Paper%20Boats&text=${encodeURIComponent('Listen to this https://media.example/watch?v=Pb7xQ2mLk9w')}`;
 // What came reads as words (its name over its address, in no box like a field's), and a key leaves without a change:
 // Cancel beside the keys that add; for a guest, who may not add, no key that does nothing, and one back to the player
 // (it had three dead keys and the logo for a way back).
@@ -3780,11 +3933,15 @@ await sweep(
     await page.click('.dialog [data-act="import"]');
     await page.waitForSelector('.dialog .paste');
     await page.locator('.dialog .import-form input[type="text"]').fill('Saturday');
-    await page
-      .locator('.dialog .paste')
-      .fill(
-        ['https://media.example/demo001', 'https://media.example/demo002', 'Quiet Atlas - Velvet Hours'].join('\n'),
-      );
+    await page.locator('.dialog .paste').fill(
+      // A list as a person pastes one: two videos' addresses and a song in words (the seed's own "demo001" read as a
+      // test's).
+      [
+        'https://media.example/watch?v=Kp4mT9xQ2zL',
+        'https://media.example/watch?v=fR8nW3cY7hB',
+        'Quiet Atlas - Velvet Hours',
+      ].join('\n'),
+    );
     // Filled, each field still shows its name (a placeholder alone went with the first letter), and Import is the
     // dialog's own key after Close, the main key last as in every dialog (it stood in the body, Close alone on a row
     // under it; then left of Close, where every question has Cancel first).
@@ -3856,14 +4013,18 @@ for (const theme of ONLY && !ONLY.has('readme') ? [] : ['light', 'dark']) {
     await page.waitForTimeout(600);
     await page.screenshot({ path: path.join(OUT, `readme-phone-${n}-${theme}.png`) });
   };
-  // The lyrics, as the sheet a phone opens, while a line is sung: its first, from 32 s to 36 s (a line every four
-  // seconds). Where the track stood was the walk's chance, and one theme's picture lit the note of a pause instead.
+  // The lyrics, as the sheet a phone opens, while a line is sung: the one from 32 s to 36 s (a line every four seconds,
+  // the title's own: madeUpLyrics), a line of words, not a pause. Where the track stood was the walk's chance, and one
+  // theme's picture lit the note of a pause instead.
   await page.evaluate(() => window.scrollTo(0, 0));
   await api('POST', '/guilds/local/player/seek', { positionMs: 32_500 });
+  const sungNow = lyricsFor((await api('GET', '/guilds/local/player')).track?.title ?? '');
+  const sung = sungNow[Math.floor(32_500 / 4000) % sungNow.length];
   await openLyrics(page);
-  // A line's words follow its time for screen readers ("0:32 Fold ...").
-  await page.waitForFunction(() =>
-    document.querySelector('.lyrics .lyric.lit')?.textContent.endsWith('Fold the morning into paper'),
+  // A line's words follow its time for screen readers ("0:32 " and its words).
+  await page.waitForFunction(
+    (sung) => sung && document.querySelector('.lyrics .lyric.lit')?.textContent.endsWith(sung),
+    sung,
   );
   await shot(4);
   await page.keyboard.press('Escape');
