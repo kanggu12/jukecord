@@ -55,6 +55,43 @@ describe('the HTTP API', () => {
     assert.deepEqual(me.json(), { error: { code: 'unauthorized', message: 'log in first' } });
   });
 
+  it('says a token that does not work is not valid, and a login that ended has ended, not "log in first"', async () => {
+    const wrong = await inject({ method: 'GET', url: api('/me'), headers: { authorization: 'Bearer jkc_wrong' } });
+    assert.deepEqual(
+      [wrong.statusCode, wrong.json().error],
+      [401, { code: 'unauthorized', message: 'that token is not valid (revoked, or made for another jukecord)' }],
+    );
+    // A browser's login that was ended (logged out elsewhere, or timed out): its cookie names nothing now.
+    const ended = await inject({ method: 'GET', url: api('/me'), headers: { cookie: `${SESSION_COOKIE}=gone` } });
+    assert.deepEqual(
+      [ended.statusCode, ended.json().error],
+      [401, { code: 'unauthorized', message: 'the login has ended; log in again' }],
+    );
+    // The same words for the audio and the covers, which check the login themselves.
+    const cover = await inject({
+      method: 'GET',
+      url: api(`/guilds/${GUILD}/tracks/1/cover`),
+      headers: { authorization: 'Bearer jkc_wrong' },
+    });
+    assert.equal(cover.json().error.message, 'that token is not valid (revoked, or made for another jukecord)');
+  });
+
+  it("says what a host's token of a smaller scope lacks, where /me says it is the host's", async () => {
+    const made = await inject({
+      method: 'POST',
+      url: api('/tokens'),
+      headers: asHost,
+      payload: { name: 'script', scope: 'control' },
+    });
+    const headers = { authorization: `Bearer ${made.json().token}` };
+    const me = await inject({ method: 'GET', url: api('/me'), headers });
+    assert.deepEqual([me.json().kind, me.json().scope], ['host', 'control']);
+    // The host's log: what is missing is the admin scope, not being the host ("this needs the host" said the opposite
+    // of /me).
+    const logs = await inject({ method: 'GET', url: api('/logs'), headers });
+    assert.deepEqual([logs.statusCode, logs.json().error.message], [403, 'this needs an admin token']);
+  });
+
   it('adds, lists and plays with the host token, naming who added what', async () => {
     const added = await inject({
       method: 'POST',

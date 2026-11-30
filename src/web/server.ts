@@ -49,6 +49,7 @@ import {
   entryFailures,
   memberKey,
   nameFailures,
+  notLoggedIn,
   parseCookies,
   SESSION_COOKIE,
   safeNext,
@@ -270,7 +271,9 @@ function plain<T>(schema: T | undefined): T | undefined {
 // What a refusal by permission says: the host for what only it may do; what a friend's login may not do, as a friend
 // logs in with a link and has no token to change; otherwise the token it takes ("an admin token", "a control token").
 function forbiddenFor(access: Permission, caller: Caller): string {
-  if (access === 'host') return 'this needs the host';
+  // The host's own: a login of the host's (its token of a smaller scope, which /me calls the host's) lacks the admin
+  // scope, and is told so; anyone else is not the host.
+  if (access === 'host') return hostLike(caller.principal) ? 'this needs an admin token' : 'this needs the host';
   if (caller.principal.kind === 'friend') {
     return access === 'admin'
       ? "a friend cannot change the server's settings or tokens"
@@ -679,7 +682,8 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
         const { caller, blocked } = await identify(request, reply);
         if (blocked) return failure(reply, 'too-many', 'too many failed logins; wait ten minutes');
         const verdict = permission(spec.access, caller);
-        if (verdict === 'unauthorized') return failure(reply, 'unauthorized', 'log in first');
+        // No login, or one that names nobody now: each said as what it is (a token not valid was "log in first").
+        if (verdict === 'unauthorized') return failure(reply, 'unauthorized', notLoggedIn(request.headers));
         if (caller?.principal.kind === 'guest' && !GUEST_MAY.has(name)) return failure(reply, 'forbidden', GUEST_ONLY);
         if (verdict === 'forbidden' && caller) return failure(reply, 'forbidden', forbiddenFor(spec.access, caller));
         // A panel change must carry the session's CSRF token (see src/web/auth.ts).
@@ -780,7 +784,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       // An address that failed too often is refused here too, for a credential that does not work.
       const { caller, blocked } = await identify(request, reply);
       if (blocked) return failure(reply, 'too-many', 'too many failed logins; wait ten minutes');
-      if (!caller) return failure(reply, 'unauthorized', 'log in first');
+      if (!caller) return failure(reply, 'unauthorized', notLoggedIn(request.headers));
       const context = await deps.access.context(caller.principal, request.params.guild);
       // From this process's media cache, or the core's (files.ts): the same checks, files and refusals.
       return files.audio(request, reply, context.guildId, Number(request.params.track), request.query.format === 'mp3');
@@ -799,7 +803,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     async (request, reply) => {
       const { caller, blocked } = await identify(request, reply);
       if (blocked) return failure(reply, 'too-many', 'too many failed logins; wait ten minutes');
-      if (!caller) return failure(reply, 'unauthorized', 'log in first');
+      if (!caller) return failure(reply, 'unauthorized', notLoggedIn(request.headers));
       const context = await deps.access.context(caller.principal, request.params.guild);
       const guest = caller.principal.kind === 'guest';
       return files.cover(request, reply, context, guest, Number(request.params.track), coverKeys(request, caller));
@@ -816,7 +820,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       if (blocked) return failure(reply, 'too-many', 'too many failed logins; wait ten minutes');
       // Held to what the search itself needs, as the operations are: whoever cannot search has no result to see.
       const verdict = permission(API.search.access, caller);
-      if (!caller || verdict === 'unauthorized') return failure(reply, 'unauthorized', 'log in first');
+      if (!caller || verdict === 'unauthorized') return failure(reply, 'unauthorized', notLoggedIn(request.headers));
       // A guest cannot search (the operations hold guests to GUEST_MAY, and the search is not one of them).
       if (caller.principal.kind === 'guest') return failure(reply, 'forbidden', GUEST_ONLY);
       if (verdict === 'forbidden') return failure(reply, 'forbidden', forbiddenFor(API.search.access, caller));
@@ -845,7 +849,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
         return;
       }
       if (!caller) {
-        socket.close(4401, 'log in first');
+        socket.close(4401, notLoggedIn(request.headers));
         return;
       }
       if (caller.via === 'session' && !sameOrigin(request, options.publicUrl)) {

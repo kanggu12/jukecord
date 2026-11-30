@@ -117,6 +117,11 @@ All notable changes to jukecord are documented here. The format is based on
   refused, as the command line and the API refuse it, with how many tracks the queue has.
 - The card `/stop after-track` answers with was not kept current: paused or skipped elsewhere, it still showed the track
   playing, with a key that did nothing. It is kept current as every now-playing card is.
+- A token that does not work was told "log in first", as a request with no login is. The API says the token is not valid
+  (revoked, or made for another jukecord), a browser whose login ended that it has ended, and a guest whose listening
+  link ended that it has; only a request with no login at all is told to log in.
+- A control token the host made is the host's (`GET /api/v1/me` says `kind: "host"`), and the host's operations refused
+  it with "this needs the host". They say what it lacks: "this needs an admin token".
 
 ## [0.4.0] - 2026-11-26
 

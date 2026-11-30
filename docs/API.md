@@ -31,7 +31,9 @@ lost token cannot be shown again; revoke it and make another.
 
 **The host** is the machine jukecord runs on. Its token is in the data directory (`host-token`, readable by jukecord's
 user only), which is how `./jukecord <command>` works without logging in. The host may do everything, including the
-operations marked "the host" below, which span every server: the log, login links, backups and the self-check.
+operations marked "the host" below, which span every server: the log, login links, backups and the self-check. A token
+the host makes is the host's too (`GET /api/v1/me` says `kind: "host"`), with the scope it was made with: the
+operations of the host need the `admin` scope, and a smaller one is told so ("this needs an admin token").
 
 **The panel** logs in with a cookie: from Discord, the host's identity provider (SSO), a directory account, or a
 one-time link from `jukecord link` ([the browser's logins](#the-browsers-logins)). A cookie alone changes nothing: every

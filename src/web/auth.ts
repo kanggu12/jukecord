@@ -82,6 +82,24 @@ export function hashSecret(secret: string): string {
   return createHash('sha256').update(secret).digest('hex');
 }
 
+/** What a token that names no login is told: it was revoked, or is another jukecord's (it was told "log in first"). */
+export const TOKEN_NOT_VALID = 'that token is not valid (revoked, or made for another jukecord)';
+/** What a browser whose login cookie names no login any more is told (logged out elsewhere, ended, or timed out). */
+export const LOGIN_ENDED = 'the login has ended; log in again';
+
+/**
+ * What a request is told when it names no login that works (401), by what it carried, read as Auth.identify reads it:
+ * a token, a browser's login, a guest's, or nothing at all. Only nothing at all is "log in first".
+ */
+export function notLoggedIn(headers: { authorization?: string | undefined; cookie?: string | undefined }): string {
+  // A bearer header wins over a cookie, as it does when the login is read.
+  if (/^Bearer\s+\S+$/i.test(headers.authorization ?? '')) return TOKEN_NOT_VALID;
+  const secret = parseCookies(headers.cookie).get(SESSION_COOKIE);
+  // A guest's cookie is its listening link's: the link has ended (or was revoked), and a new link lets it in again.
+  if (secret) return secret.startsWith(GUEST_PREFIX) ? 'the listening link has ended' : LOGIN_ENDED;
+  return 'log in first';
+}
+
 /** Reads a Cookie header into a map. Malformed parts are skipped; the last of two equal names wins. */
 export function parseCookies(header: string | undefined): Map<string, string> {
   const cookies = new Map<string, string>();

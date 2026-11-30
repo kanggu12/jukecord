@@ -55,6 +55,12 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['you are not a member of that server', '그 서버의 멤버가 아님'],
   // The ones only the panel and the API give (the bot never meets them).
   ['log in first', '먼저 로그인하세요'],
+  // A token, or a browser's login, that names no login any more (src/web/auth.ts notLoggedIn).
+  [
+    'that token is not valid (revoked, or made for another jukecord)',
+    '쓸 수 없는 토큰: 폐기했거나 다른 jukecord에서 만든 토큰',
+  ],
+  ['the login has ended; log in again', '로그인이 끝남: 다시 로그인하세요'],
   ['only the host can use jukecord here', '여기서는 호스트만 jukecord를 쓸 수 있음'],
   ['there is no such server here', '여기에 없는 서버'],
   ['there is no such token of yours', '내 토큰 목록에 없는 토큰'],
