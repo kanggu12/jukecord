@@ -18,7 +18,14 @@ All notable changes to jukecord are documented here. The format is based on
   short for it.
 - Paragraphs fill their lines, so a short note no longer ends at half its box's width; headings and the names of
   tracks stay balanced.
+- The menu's head, who is logged in and the close key, stays at its top while the menu scrolls.
+- A server's settings in the menu are one group under the server's name; Vote to skip shows off while no DJ role is
+  chosen, as it then has nothing to vote on.
 - One column for every page: a page's title stands where the bar's mark and the cards start.
+
+### Fixed
+
+- The menu's close key covered what scrolled under it, the Motion switch on a phone.
 
 ## [0.4.0] - 2026-11-26
 

@@ -269,8 +269,13 @@ function refocus(previous: HTMLElement | null): void {
 // The one open sheet, closed when another opens.
 let closeSheet: (() => void) | null = null;
 
-/** Opens a sheet from under the bar; returns its body to fill and a way to close it. */
-export function sheet(options: { side?: 'left' | 'right'; label: string; onClose?: () => void }): {
+/**
+ * Opens a sheet from under the bar; returns its body to fill and a way to close it. With a `head` (the menu's who is
+ * logged in), the head and the close key are one band at the sheet's top that stays while the body scrolls under it:
+ * the close key alone over the body covered whatever scrolled under it (the menu's Motion switch on a phone). Without
+ * one (the lyrics, whose own head does not scroll), the key stands in the sheet's top corner.
+ */
+export function sheet(options: { side?: 'left' | 'right'; label: string; head?: Node; onClose?: () => void }): {
   body: HTMLElement;
   close: () => void;
 } {
@@ -285,11 +290,13 @@ export function sheet(options: { side?: 'left' | 'right'; label: string; onClose
     { class: 'key sm square quiet sheet-close', type: 'button', title: t().close, 'aria-label': t().close },
     icon('x'),
   );
+  // The head's band, outside the box that scrolls: its words and the close key on one line, on a face of its own.
+  const head = options.head ? h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, options.head), shut) : null;
   // A div: the dialog role is not allowed on an aside.
   const panel = h(
     'div',
     { class: `sheet ${options.side === 'left' ? 'left' : ''}`.trim(), role: 'dialog', 'aria-label': options.label },
-    shut,
+    head ?? shut,
     body,
   );
   const previous = document.activeElement as HTMLElement | null;

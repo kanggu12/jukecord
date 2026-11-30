@@ -3004,8 +3004,8 @@ img {
   min-height: 0;
   padding: 0 0 var(--pad);
 }
-/* The sheet's own close key, in its top corner (clear of a phone's rounded corner); the first section leaves it room:
-   the key and the card inset beside it. */
+/* The sheet's own close key, in its top corner (clear of a phone's rounded corner), over a head that does not scroll
+   (the lyrics'); the first part of the body leaves it room: the key and the card inset beside it. */
 .sheet-close {
   position: absolute;
   top: var(--s-12);
@@ -3026,18 +3026,42 @@ img {
     border-color: var(--line-2);
   }
 }
-.sheet .sheet-body > :first-child {
+.sheet:not(:has(> .sheet-head)) .sheet-body > :first-child {
   padding-right: calc(var(--s-12) + var(--control-sm) + var(--pad));
 }
-/* The first section is the sheet's head (the menu's who): as tall as the close key with 12 px above and below it, its
-   row in the middle, so the key stands on that row's centre at either key size (the row, 20 px down under a key 12 px
-   down, stood 12 px below the key's centre with a mouse's key and 4 px with a finger's). */
-.sheet .sheet-body > .section:first-child {
+/* A sheet's head (the menu's who is logged in) and its close key: one band at the sheet's top, on the sheet's own
+   solid face and over a line, that stays while the body scrolls under it (the close key alone, fixed over a body that
+   scrolled, covered the menu's Motion switch on a phone). As tall as the key with 12 px above and below it, the words
+   and the key on its middle, at the sections' inset; the key 12 px from the sheet's side, as before. */
+.sheet-head {
+  flex: none;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  align-items: center;
+  gap: var(--s-12);
   min-height: calc(2 * var(--s-12) + var(--control-sm));
-  padding-block: 0;
+  padding: 0 var(--s-12) 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-opaque);
+}
+/* Its face inside the sheet's rounded top corner (the sheet's corner less its 1 px edge), square where the sheet is
+   (a phone's covers the window). */
+.sheet:not(.left) > .sheet-head {
+  border-top-left-radius: calc(var(--r-lg) - 1px);
+}
+.sheet.left > .sheet-head {
+  border-top-right-radius: calc(var(--r-lg) - 1px);
+}
+@media (max-width: 900px) {
+  .sheet > .sheet-head {
+    border-radius: 0;
+  }
+}
+.sheet-head > .grow {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-head > .sheet-close {
+  position: static;
 }
 /* The menu's name of who is logged in: one line, cut short when long (its title has it whole), so the head keeps the
    close key's height. */
@@ -4040,15 +4064,39 @@ kbd {
 .section .line[data-id] + .line[data-id] {
   margin-top: var(--s-8);
 }
-/* The server's settings in the menu: one line each, apart. The limit's row of choices goes under its words when the
-   sheet is too narrow for both (a phone). */
-.section.settings .line + .line {
+/* The server's own settings in the menu: one group under the server's icon and name (its title in the words' size
+   and the text's ink, over the parts' small headings), its parts (the DJ role, how its people share the music, the
+   alerts channel) 16 px apart with no rule between them: they are one server's. */
+.server-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  min-width: 0;
+  margin-bottom: var(--s-12);
+}
+.server-title h3 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  font-weight: 650;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.server-group > .part + .part {
+  margin-top: var(--s-16);
+}
+/* The sharing switches: one line each, apart. The limit's row of choices goes under its words when the sheet is too
+   narrow for both (a phone). */
+.server-group .settings .line + .line {
   margin-top: var(--s-12);
 }
-.section.settings .limit {
+.server-group .settings .limit {
   flex-wrap: wrap;
 }
-.section.settings .limit .grow {
+.server-group .settings .limit .grow {
   min-width: 160px;
 }
 /* The voice channel's sound in its card, one row between the channels and who listens in browsers: the volume, which

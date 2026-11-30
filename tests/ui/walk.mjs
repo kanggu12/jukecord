@@ -1040,7 +1040,7 @@ await sweep(
 // the page stands in the middle (with the page's 16 px for its side, the sheet's edge cut across the column's cards).
 await sweep('menu', [...FEW, [2560, 1400]], async (page) => {
   await page.click('[data-act="menu"]');
-  await page.waitForSelector('.sheet .section');
+  await page.waitForSelector('.sheet .who-name');
   await page.waitForTimeout(400);
   // The page in use (in the menu on a phone) and the theme and language chosen, in the brand's blue.
   await choicesInBlue(page);
@@ -1067,7 +1067,7 @@ await sweep('member-menu', [[360, 780], ...FEW], async (page) => {
   await page.reload();
   await page.waitForSelector('.app .card', { timeout: 15000 });
   await page.click('[data-act="menu"]');
-  await page.waitForSelector('.sheet .section');
+  await page.waitForSelector('.sheet .who-name');
   await page.waitForTimeout(400);
   const head = await page.locator('.sheet .who-name').textContent();
   if (head !== 'Hana Seo') throw new Error(`the menu names ${head}`);
@@ -1267,7 +1267,7 @@ async function saidPlainly(page) {
 await sweep('menu-toast', [...NARROW, [1440, 900]], async (page) => {
   const raise = await refusal(page);
   await page.click('[data-act="menu"]');
-  await page.waitForSelector('.sheet .section');
+  await page.waitForSelector('.sheet .who-name');
   raise();
   await page.waitForSelector('.toast');
   await page.waitForTimeout(300);
@@ -1413,7 +1413,7 @@ await sweep(
   FEW,
   async (page) => {
     await page.click('[data-act="menu"]');
-    await page.waitForSelector('.sheet .section');
+    await page.waitForSelector('.sheet .who-name');
     await page.waitForTimeout(400);
   },
   { forced: true },
@@ -2391,12 +2391,19 @@ async function voteSwitch(page, role) {
     const hint = document.getElementById(toggle?.getAttribute('aria-describedby') ?? '');
     return {
       disabled: toggle?.disabled ?? null,
+      // Off while there is nothing to vote on (it showed the saved "on", dimmed, which read as a vote that works).
+      on: toggle?.getAttribute('aria-checked') === 'true',
       opacity: toggle ? Number(getComputedStyle(toggle).opacity) : null,
       why: hint?.textContent ?? '',
+      // The group's title: the server's name, so the settings read as that server's.
+      title: document.querySelector('.sheet .server-group .server-title h3')?.textContent ?? '',
     };
   });
-  const right = role ? vote.disabled === false : vote.disabled === true && vote.opacity < 0.6 && vote.why !== '';
-  if (!right) throw new Error(`the vote's switch ${role ? 'with' : 'without'} a DJ role: ${JSON.stringify(vote)}`);
+  const right = role
+    ? vote.disabled === false
+    : vote.disabled === true && !vote.on && vote.opacity < 0.6 && vote.why !== '';
+  if (!right || vote.title !== 'Night Owls')
+    throw new Error(`the vote's switch ${role ? 'with' : 'without'} a DJ role: ${JSON.stringify(vote)}`);
 }
 // The menu of someone who manages the server, in the made-up Discord: the DJ role and the alerts channel.
 await sweep(
@@ -3002,7 +3009,7 @@ await sweep(
   async (page) => {
     await asGuest(page);
     await page.click('[data-act="menu"]');
-    await page.waitForSelector('.sheet .section');
+    await page.waitForSelector('.sheet .who-name');
     await page.waitForTimeout(400);
   },
   { login: false },

@@ -70,9 +70,9 @@ search words. A link pasted anywhere on the page, or dropped on it, is added too
 - **Invite** (in the voice card and the menu) makes a listening link for guests and, for the host, a login link for
   a friend, each with a QR code ([friends and guests](#friends-and-guests)).
 - **The menu** (your name, top right) has the theme, language, motion, API tokens and keyboard shortcuts, and for people
-  who can manage the server, its settings. The host's menu also has **Logins**: every panel login that has not ended,
-  the most recently seen first, each with **End**, which logs that browser out at once (a member at the admin level sees
-  **Logins** too). A member's name says how they logged in: **SSO login** or **Directory account**.
+  who can manage the server, its settings, under its name. The host's menu also has **Logins**: every panel login that
+  has not ended, the most recently seen first, each with **End**, which logs that browser out at once (a member at the
+  admin level sees **Logins** too). A member's name says how they logged in: **SSO login** or **Directory account**.
 - **Log** (the host only) is jukecord's log, filtered by level and part.
 - **Settings** (the host itself only) is every setting of jukecord ([the settings page](#the-settings-page)): a page
   of the bar on a wide window, of the menu's pages on a narrow one.
@@ -126,7 +126,8 @@ Where a server has a DJ role and **Vote to skip** on, **Skip** from anyone else 
 - The listeners are the people in the bot's voice channel and the browsers listening along: the host counts once,
   each friend's browser once, and guests not at all.
 - Only listeners vote. A vote counts while its person listens, and the votes end with the track.
-- With **Vote to skip** off, Skip needs the role.
+- With **Vote to skip** off, Skip needs the role. With no DJ role there is nothing to vote on: the menu shows the
+  switch off until a role is chosen.
 
 ### Friends and guests
 

@@ -5,6 +5,7 @@
 import { api, logOut, type Session, type Settings, type Token } from '../api.ts';
 import { avatarUrl, face, fill, guildIconUrl, h, icon, keepingFocus } from '../dom.ts';
 import { pickLang } from '../i18n.ts';
+import { voteSwitch } from '../sharing.ts';
 import { hostLike, isPerson, keep, state, t, update } from '../state.ts';
 import { confirmDialog, menuDialog, problem, sheet, showDialog } from '../ui/layers.ts';
 import { copyText, inviteDialog, mayInvite, when } from './invite.ts';
@@ -97,8 +98,6 @@ export interface MenuHooks {
 
 export function menuSheet(navigate: (path: string) => void, hooks?: MenuHooks, focusLanguage = false): void {
   const words = t();
-  const { body, close } = sheet({ label: words.menu, ...(hooks ? { onClose: hooks.closed } : {}) });
-  hooks?.opened();
   const me = state.me;
   if (!me) return;
   // The host has no Discord name: one line, "Host" in the panel's language; a friend and a guest the same, a guest with
@@ -116,24 +115,23 @@ export function menuSheet(navigate: (path: string) => void, hooks?: MenuHooks, f
           : me.kind === 'guest' && me.guest
             ? words.guestCanListen(when(me.guest.expiresAt))
             : null;
+  // Who is logged in: the sheet's head, in one band with its close key that stays while the menu scrolls.
   const who = h(
     'div',
-    { class: 'section' },
+    { class: 'line' },
+    // A role (the host, a friend, a guest) has no account: a person in its face, as on the account key.
+    face(named, avatarUrl(me.id, me.avatar), '', !isPerson()),
     h(
       'div',
-      { class: 'line' },
-      // A role (the host, a friend, a guest) has no account: a person in its face, as on the account key.
-      face(named, avatarUrl(me.id, me.avatar), '', !isPerson()),
-      h(
-        'div',
-        { class: 'grow' },
-        // The name on one line, cut short when long (a Discord name can be 32 letters), whole in its title: the sheet's
-        // head is as tall as its close key, and a name of two lines would stand below the key.
-        h('b', { class: 'who-name', title: named, 'data-clip': 'ok' }, named),
-        how ? h('div', { class: 'faint' }, how) : null,
-      ),
+      { class: 'grow' },
+      // The name on one line, cut short when long (a Discord name can be 32 letters), whole in its title: the sheet's
+      // head is as tall as its close key, and a name of two lines would stand below the key.
+      h('b', { class: 'who-name', title: named, 'data-clip': 'ok' }, named),
+      how ? h('div', { class: 'faint' }, how) : null,
     ),
   );
+  const { body, close } = sheet({ label: words.menu, head: who, ...(hooks ? { onClose: hooks.closed } : {}) });
+  hooks?.opened();
   // The pages, for narrow windows where the bar has no room for them.
   const pages = h(
     'div',
@@ -220,11 +218,21 @@ export function menuSheet(navigate: (path: string) => void, hooks?: MenuHooks, f
       })(),
     ),
   );
-  const dj = h('div', { class: 'section', hidden: true });
-  // How the server's people share the music (its switches), under the DJ role they go with, for the same people.
-  const share = h('div', { class: 'section settings', hidden: true });
-  // The alerts channel, under the DJ role, for the same people.
-  const alerts = h('div', { class: 'section', hidden: true });
+  // The server's own settings, for people who can manage it: one group under the server's icon and name, so they read
+  // as that server's (under "Server settings", beside the panel's own theme and tokens, whose they were was not said):
+  // its DJ role, how its people share the music (the switches, under the role they go with), its alerts channel.
+  const dj = h('div', { class: 'part' });
+  const share = h('div', { class: 'part settings' });
+  const alerts = h('div', { class: 'part' });
+  const serverTitle = h('div', { class: 'server-title' });
+  const server = h(
+    'div',
+    { class: 'section server-group', role: 'group', 'aria-labelledby': 'menu-server-h', hidden: true },
+    serverTitle,
+    dj,
+    share,
+    alerts,
+  );
   const tokens = h('div', { class: 'section' });
   // Every browser logged in, for the host (and an admin member), who may end any of them.
   const logins = h('div', { class: 'section', hidden: true });
@@ -262,7 +270,7 @@ export function menuSheet(navigate: (path: string) => void, hooks?: MenuHooks, f
   pages.hidden = guest;
   shortcuts.hidden = guest;
   fill(end, mayInvite() ? invite : null, shortcuts, out);
-  fill(body, who, pages, look, dj, share, alerts, tokens, logins, end);
+  fill(body, pages, look, server, tokens, logins, end);
   // Opened again for a new language: the focus goes back to the language chosen (after the sheet's own first focus,
   // which runs in the same turn).
   if (focusLanguage) {
@@ -272,15 +280,19 @@ export function menuSheet(navigate: (path: string) => void, hooks?: MenuHooks, f
   // The DJ role, how the server's people share the music and the alerts channel, for people who can manage the server
   // (and only with Discord: browser-only has no roles, the host alone and no voice channel).
   const guild = state.guild;
-  if (guild?.mayManage && state.status?.mode === 'discord') void drawSettings(dj, share, alerts, guild.id);
+  if (guild?.mayManage && state.status?.mode === 'discord')
+    void drawSettings({ server, title: serverTitle, dj, share, alerts }, guild.id);
   void drawTokens(tokens);
   if (hostLike()) void drawLogins(logins);
 }
 
-// The server's settings, read once for all three of their sections (a failure is said once, not once per section),
-// and read again after a choice of the DJ role or the alerts channel. The switches keep their own state as they are
-// pressed (see switchLine), and are drawn again with the rest.
-async function drawSettings(dj: HTMLElement, share: HTMLElement, alerts: HTMLElement, guild: string): Promise<void> {
+// The server's settings, read once for all three of their parts (a failure is said once, not once per part), and read
+// again after a choice of the DJ role or the alerts channel. The switches keep their own state as they are pressed
+// (see switchLine), and are drawn again with the rest. The group shows once they are known, titled with the server.
+async function drawSettings(
+  parts: { server: HTMLElement; title: HTMLElement; dj: HTMLElement; share: HTMLElement; alerts: HTMLElement },
+  guild: string,
+): Promise<void> {
   let settings: Settings;
   try {
     settings = await api.settings(guild);
@@ -289,11 +301,20 @@ async function drawSettings(dj: HTMLElement, share: HTMLElement, alerts: HTMLEle
     return;
   }
   // Switched to another server meanwhile: its own sections are drawn by its own menu.
-  if (state.guild?.id !== guild) return;
-  const again = () => void drawSettings(dj, share, alerts, guild);
-  keepingChoice(dj, () => drawDj(dj, guild, settings, again));
-  drawShare(share, guild, settings);
-  keepingChoice(alerts, () => drawAlerts(alerts, guild, settings, again));
+  const shown = state.guild;
+  if (shown?.id !== guild) return;
+  const again = () => void drawSettings(parts, guild);
+  // The server's icon (its letter without one) and its name, whole in its title when cut short.
+  const iconUrl = guildIconUrl(shown.id, shown.icon);
+  fill(
+    parts.title,
+    h('span', { class: 'guild-icon' }, iconUrl ? h('img', { src: iconUrl, alt: '' }) : shown.name.slice(0, 1)),
+    h('h3', { id: 'menu-server-h', title: shown.name, 'data-clip': 'ok' }, shown.name),
+  );
+  parts.server.hidden = false;
+  keepingChoice(parts.dj, () => drawDj(parts.dj, guild, settings, again));
+  drawShare(parts.share, guild, settings);
+  keepingChoice(parts.alerts, () => drawAlerts(parts.alerts, guild, settings, again));
 }
 
 // Draws a section of choices again and gives the keyboard's focus back to the same choice (by its data-choice): the
@@ -394,7 +415,8 @@ let switchHints = 0;
 
 // A setting that is on or off: its name and what it does, and its switch, saved at each press. A refusal puts the
 // switch back and says why. One that can do nothing yet (`idle`: a vote to skip with no DJ role) is dimmed and takes no
-// presses, its hint saying why; it keeps its state, which works once the hint's condition is met.
+// presses, its hint saying why, and shows what is in effect (off: see sharing.ts); the saved state stays, and works
+// once the hint's condition is met.
 function switchLine(
   name: string,
   hint: string,
@@ -462,19 +484,19 @@ function limitLine(current: number, save: (tracks: number) => Promise<unknown>):
 // How the server's people share the music: each setting saved as it is changed, for people who can manage the server.
 function drawShare(box: HTMLElement, guild: string, settings: Settings): void {
   const words = t();
-  box.hidden = false;
+  // A vote needs a DJ role to stand against (the server counts none while everyone may skip): off, taking no presses,
+  // its hint saying so until one is set (sharing.ts).
+  const vote = voteSwitch(settings);
   fill(
     box,
-    h('h3', null, words.serverSettings),
-    // Votes first, under the DJ role they go with; the queue's two rules next; staying in voice last.
-    // A vote needs a DJ role to stand against (the server counts none while everyone may skip): said until one is set.
+    // Under the group's title and the DJ role they go with: votes first, the queue's two rules next, staying in voice
+    // last.
     switchLine(
       words.voteSkip,
-      settings.djRoleId === null ? words.voteSkipNoRole : words.voteSkipHint,
-      settings.voteSkip,
+      vote.idle ? words.voteSkipNoRole : words.voteSkipHint,
+      vote.on,
       (on) => api['vote-skip'](guild, on),
-      // Dimmed until a role is chosen: while everyone may skip, there is nothing to vote on.
-      settings.djRoleId === null,
+      vote.idle,
     ),
     switchLine(words.takeTurns, words.takeTurnsHint, settings.takeTurns, (on) => api['take-turns'](guild, on)),
     limitLine(settings.personLimit, (tracks) => api['person-limit'](guild, tracks)),
