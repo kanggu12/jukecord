@@ -9,6 +9,7 @@
  * at 42 %, a failed track, a lost connection) are made by standing between the page and its WebSocket.
  */
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { chromium } from 'playwright';
@@ -2407,7 +2408,8 @@ await sweep('notice', FEW, async (page) => {
   await page.waitForSelector('.now .player-note:not([hidden])');
   // Why it paused, without the state's word again: "Paused" over "Paused with nobody listening" said it twice.
   const state = ((await page.locator('#now-h').textContent()) ?? '').trim().toLowerCase();
-  const why = ((await page.locator('.now .player-note').textContent()) ?? '').toLowerCase();
+  // The note shown: the card has a second one, for a guest of a paused player, hidden here.
+  const why = ((await page.locator('.now .player-note:not([hidden])').textContent()) ?? '').toLowerCase();
   if (!state || why.includes(state)) throw new Error(`the notice "${why}" says the head's "${state}" again`);
 });
 // A track whose fetch waits for its turn among every server's fetches. Nothing plays yet, so there is nothing to press:
@@ -2992,6 +2994,70 @@ await sweep('invite-friend', FEW, async (page) => {
   await page.waitForSelector('.dialog [data-pane="friend"] .qr');
   await linkShown(page);
 });
+// The panel opened on the machine jukecord runs on, with no public address set: its links are made for this
+// machine's own address (localhost), which opens nowhere else. The Invite dialog shows no QR code a phone could not use
+// and says where the link opens and where the host sets a public address (it showed the code and "scan it with a
+// phone" for a localhost link). The browser reaches jukecord at localhost through a forwarder of the walk's own, and
+// jukecord's answers name localhost as one without a public address would.
+const HERE = 'http://localhost:8795';
+let forwarder = null;
+function forwardHere() {
+  if (forwarder) return;
+  const target = new URL(BASE);
+  forwarder = net
+    .createServer((socket) => {
+      const server = net.connect(Number(target.port || 80), target.hostname);
+      socket.pipe(server).pipe(socket);
+      socket.on('error', () => server.destroy());
+      server.on('error', () => socket.destroy());
+    })
+    .listen(8795, '127.0.0.1');
+  // It never holds the walk open: listening, it kept Node running after the report was written (closed at the end).
+  forwarder.unref();
+}
+async function atHere(page) {
+  forwardHere();
+  const link = await api('POST', '/login-links');
+  await page.goto(link.url.replace(new URL(link.url).origin, HERE));
+  await page.waitForSelector('.app .card', { timeout: 15000 });
+  // The links jukecord makes, at this machine's own address.
+  await page.route(/\/api\/v1\/(guilds\/[^/]+\/listen-links|login-links)(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, url: json.url.replace(new URL(json.url).origin, HERE) } });
+  });
+}
+async function opensHereOnly(page, pane) {
+  const shown = await page.evaluate((pane) => {
+    const made = document.querySelector(`.dialog [data-pane="${pane}"] .invite-made`);
+    return {
+      url: made?.querySelector('.invite-url')?.textContent ?? '',
+      qr: Boolean(made?.querySelector('.qr')),
+      // Its words as they read: a sentence's last words are kept together by no-break spaces (i18n.ts wholeEnd).
+      note: (made?.querySelector('.invite-here')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    };
+  }, pane);
+  const path = /Settings › Server and network › Public address|설정 › 서버와 네트워크 › 공개 주소/;
+  if (!shown.url.startsWith(HERE) || shown.qr || !path.test(shown.note))
+    throw new Error(`a link at this machine's own address: ${JSON.stringify(shown)}`);
+}
+await sweep('invite-here', FEW, async (page) => {
+  await atHere(page);
+  await invite(page);
+  await page.click('.dialog [data-act="invite-make"]');
+  await page.waitForSelector('.dialog .invite-here');
+  await opensHereOnly(page, 'guests');
+  await linkShown(page);
+});
+await sweep('invite-friend-here', [[390, 844]], async (page) => {
+  await atHere(page);
+  await invite(page);
+  await page.click('.dialog .invite-tabs button:nth-child(2)');
+  await page.click('.dialog [data-act="invite-friend"]');
+  await page.waitForSelector('.dialog [data-pane="friend"] .invite-here');
+  await opensHereOnly(page, 'friend');
+});
 // An API token made in the menu, shown once in its dialog and copied there (on plain http too). Revoked once seen, so
 // the menus after it list the seed's tokens alone.
 await sweep('token', FEW, async (page) => {
@@ -3091,6 +3157,67 @@ await sweep(
     await page.click('[data-act="menu"]');
     await page.waitForSelector('.sheet .who-name');
     await page.waitForTimeout(400);
+  },
+  { login: false },
+);
+// A guest of a paused player, listening along: the bar tells the truth, paused (it said "In sync" over no sound), and
+// the card says the music plays here again when it resumes (a guest has no key to resume it: it was told only
+// "Paused · Nobody was listening").
+if (!ONLY || ONLY.has('guest-paused')) {
+  await api('POST', '/guilds/local/player/pause');
+  await until('paused');
+  await sweep(
+    'guest-paused',
+    FEW,
+    async (page) => {
+      await asGuest(page);
+      await page.click('[data-act="listen"]');
+      const said = page.locator('.listen .what span');
+      await said.filter({ hasText: /^(Paused|일시정지)$/ }).waitFor({ timeout: 10000 });
+      const card = await page.evaluate(() => ({
+        resumes: [...document.querySelectorAll('.now .player-note')]
+          .filter((note) => !note.hidden)
+          .map((note) => note.textContent)
+          .join(' | '),
+        bar: document.querySelector('.listen .what span')?.textContent ?? '',
+      }));
+      if (!/resumes|다시 재생되면/.test(card.resumes))
+        throw new Error(`a guest of a paused player is told "${card.resumes}" (the bar: "${card.bar}")`);
+    },
+    { login: false },
+  );
+  await api('POST', '/guilds/local/player/resume');
+  await until('playing');
+}
+// A guest's first open of a listening link, in a browser that holds sound back until a tap (as a phone's does): nothing
+// plays by itself, the bar offers Listen here and says nothing has gone wrong, and that press is the tap the browser
+// waits for: the sound starts with it and keeps in time with the server.
+await sweep(
+  'guest-first',
+  FEW,
+  async (page) => {
+    // The browser's rule, as a phone's: an audio element plays only after a tap on the page.
+    await page.addInitScript(() => {
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        return navigator.userActivation?.hasBeenActive
+          ? play.call(this)
+          : Promise.reject(new DOMException('held back until a tap', 'NotAllowedError'));
+      };
+    });
+    await asGuest(page);
+    const before = await page.evaluate(() => ({
+      key: document.querySelector('[data-act="listen"]')?.textContent ?? '',
+      said: document.querySelector('.listen .what span')?.textContent ?? '',
+    }));
+    if (!/Listen here|여기서 듣기/.test(before.key) || before.said)
+      throw new Error(`a guest's first view: the key says "${before.key}", the bar "${before.said}"`);
+    await page.click('[data-act="listen"]');
+    await page
+      .locator('.listen .what span')
+      // Its words as shown: Korean keeps "재생 중" together with a no-break space (core/say.ts together()).
+      .filter({ hasText: /^(In\ssync|맞춰\s재생\s중)$/ })
+      .waitFor({ timeout: 20000 });
   },
   { login: false },
 );
@@ -3858,6 +3985,8 @@ await sweep(
 );
 
 await browser.close();
+// The localhost forwarder, if a state started one: nothing more comes through it.
+forwarder?.close();
 fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 2));
 
 // The summary: findings by kind, then each distinct finding once with where it happened.

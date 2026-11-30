@@ -36,10 +36,15 @@ All notable changes to jukecord are documented here. The format is based on
 
 ### Fixed
 
+- A guest of a paused player saw "In sync" with no sound: the listening bar says paused, and the card that the music
+  plays here again when it resumes.
+- With no public address, the Invite dialog showed a QR code and "scan it with a phone" for a link that opens on the
+  host's computer alone: it says so, and that the host sets a public address in Settings › Server and network.
 - The playing card could say a track was a second shorter than the lists did (3:51 beside 3:52).
 - The menu's close key covered what scrolled under it, the Motion switch on a phone.
 - On a phone the queue's search was cut ("Search the queu"); it says "Search" where its words have no room.
 - The Lyrics key looked held down after a lookup that found none; it is on only while the lyrics are open.
+- On a phone the Invite dialog's Copy stood at the QR code's foot, apart from the words over it.
 - A search result's focus ring ran 9 pixels from the card's edge on a phone; it lines up with the field.
 
 ## [0.4.0] - 2026-11-26

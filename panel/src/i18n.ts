@@ -121,6 +121,8 @@ const EN = {
   inSync: 'In sync',
   catchingUp: 'Catching up',
   waiting: 'Waiting for a track',
+  // A guest of a paused player, under the track: no key of theirs resumes it.
+  resumesHere: 'Plays here again when the music resumes',
   blocked: 'The browser held the sound back: press Listen here',
   listenFailed: 'This browser cannot play the track',
   volume: 'Volume',
@@ -469,6 +471,11 @@ const EN = {
   // The same key once a link is shown, quiet beside the link's Copy.
   inviteMakeAnother: 'Make another',
   inviteShownOnce: 'Shown once: copy it now, or scan it with a phone',
+  // A link at this machine's own address (no public address set): no QR code, and where it opens.
+  inviteShownOnceHere: 'Shown once: copy it now',
+  // The path's names are the settings page's own (tests/unit/panel-links.test.ts holds them to its table).
+  inviteHereOnly:
+    'This link opens on this computer only. For phones and other computers, the host sets a public address in Settings › Server and network › Public address.',
   inviteUntil: (date: string) => `Works until ${date}`,
   inviteOnce: (time: string) => `Works once, until ${time}`,
   inviteLinks: 'Active links',
@@ -878,6 +885,7 @@ const KO: Strings = {
   inSync: '맞춰 재생 중',
   catchingUp: '위치 맞추는 중',
   waiting: '곡을 기다리는 중',
+  resumesHere: '음악이 다시 재생되면 여기서도 이어서 들림',
   blocked: '브라우저가 자동 재생을 막음: "여기서 듣기"를 누르세요',
   listenFailed: '이 브라우저는 이 곡을 틀 수 없음',
   volume: '음량',
@@ -1148,6 +1156,9 @@ const KO: Strings = {
   inviteMake: '링크 만들기',
   inviteMakeAnother: '하나 더 만들기',
   inviteShownOnce: '한 번만 보임: 지금 복사하거나 휴대폰으로 스캔하세요',
+  inviteShownOnceHere: '한 번만 보임: 지금 복사하세요',
+  inviteHereOnly:
+    '이 링크는 이 컴퓨터에서만 열림. 휴대폰이나 다른 컴퓨터에서는 호스트가 설정 › 서버와 네트워크 › 공개 주소를 정해야 열림.',
   inviteUntil: (date: string) => `${date}까지 쓸 수 있음`,
   inviteOnce: (time: string) => `${time}까지 한 번 쓸 수 있음`,
   inviteLinks: '유효한 링크',

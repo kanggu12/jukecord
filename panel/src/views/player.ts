@@ -24,6 +24,7 @@ import {
 import { ONE_COLUMN } from '../columns.ts';
 import { avatarUrl, cssUrl, face, fill, h, icon, keepingFocus, refill, setOff, subLine } from '../dom.ts';
 import type { IconName } from '../icons.ts';
+import { resumesForGuest } from '../listening.ts';
 import type { Live } from '../live.ts';
 import {
   isLiked,
@@ -272,6 +273,9 @@ export function nowCard(live: Live): HTMLElement {
   const error = h('div', { class: 'error', role: 'status' });
   // What the player did by itself (paused with nobody listening, a track taken out of the loop), until a person acts.
   const notice = h('div', { class: 'player-note', role: 'status' });
+  // A guest of a paused player, who has no key to resume it: that it plays here again when the music resumes (the
+  // guest was told only "Paused · Nobody was listening", over a bar that said "In sync").
+  const resumes = h('div', { class: 'player-note', role: 'status', hidden: true }, icon('play'), h('span'));
   // While the player is to stop when this track ends: said under the track, with the key that undoes it beside the
   // words (in the card's head beside the state, the words pushed the head's keys onto a second line on a phone, and
   // undoing it meant finding More).
@@ -320,6 +324,7 @@ export function nowCard(live: Live): HTMLElement {
     meta,
     error,
     notice,
+    resumes,
     stopNote,
     liveNote,
     progress,
@@ -481,6 +486,8 @@ export function nowCard(live: Live): HTMLElement {
       refill(meta, `idle|${hint}`, h('span', null, hint));
     }
     notice.hidden = !player?.notice;
+    resumes.hidden = !resumesForGuest(state.me, player);
+    (resumes.lastElementChild as HTMLElement).textContent = words.resumesHere;
     // Signed with the language too: switched, the line is said again in the new one.
     refill(
       notice,
