@@ -40,6 +40,8 @@ All notable changes to jukecord are documented here. The format is based on
   plays here again when it resumes.
 - With no public address, the Invite dialog showed a QR code and "scan it with a phone" for a link that opens on the
   host's computer alone: it says so, and that the host sets a public address in Settings › Server and network.
+- A directory login's refusal stood at the top of the login page, over the other ways in: the form says it, over its
+  key.
 - The playing card could say a track was a second shorter than the lists did (3:51 beside 3:52).
 - The menu's close key covered what scrolled under it, the Motion switch on a phone.
 - On a phone the queue's search was cut ("Search the queu"); it says "Search" where its words have no room.

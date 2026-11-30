@@ -590,7 +590,8 @@ export function waitingPage(status: Status | null, text: string): HTMLElement {
  * The login page: the mark and the name over one plate of the ways in that are set up here, each a key that says
  * what it does (through the host's identity provider, with Discord), then the directory account's form, then the
  * host's own way (a link from its machine). A refusal is one sentence at the top of the plate, in the panel's words;
- * the directory form's refusals come there without leaving the page.
+ * the directory form says its own refusals inside it, over its key, without leaving the page (at the plate's top, a
+ * wrong password was said over the SSO and Discord keys, far from the form it was about).
  */
 export function loginPage(status: Status | null, methods: AuthMethods | null, error: string | null): HTMLElement {
   const words = t();
@@ -628,7 +629,8 @@ export function loginPage(status: Status | null, methods: AuthMethods | null, er
         )
       : null,
   ].filter((key): key is HTMLAnchorElement => key !== null);
-  const form = directory ? directoryForm(directory.label, next, say) : null;
+  // The form's own refusal takes the place of the page's (one sentence at a time).
+  const form = directory ? directoryForm(directory.label, next, () => say(null)) : null;
   const main = keys[0] ?? form?.querySelector<HTMLButtonElement>('button[type="submit"]');
   main?.classList.add('primary');
   // The host's own way: a link from the machine jukecord runs on (`jukecord open`), by how it was installed; a guest
@@ -684,10 +686,18 @@ export function loginPage(status: Status | null, methods: AuthMethods | null, er
 }
 
 // The directory account's form: the name and the password, and the key that sends them. It stays on the page: a
-// refusal is said at the top of the plate (`say`, with the answer's code), the password is cleared and the cursor put
-// where to type again; a login that goes through goes where the person wanted to go.
-function directoryForm(label: string | null, next: string, say: (code: string | null) => void): HTMLFormElement {
+// refusal is said in the form, over its key (the page's own line at the plate's top is cleared: `quiet`), the
+// password is cleared and the cursor put where to type again; a login that goes through goes where the person wanted
+// to go.
+function directoryForm(label: string | null, next: string, quiet: () => void): HTMLFormElement {
   const words = t();
+  // The form's refusal, in the panel's words for the answer's code, over the key that sent it.
+  const notice = h('div', { class: 'notice tone-bad form-notice', role: 'alert', hidden: true });
+  const say = (code: string) => {
+    quiet();
+    notice.hidden = false;
+    fill(notice, icon('circle-alert'), words.loginErrors[code] ?? words.loginFailed);
+  };
   const name = h('input', {
     id: 'login-user',
     name: 'username',
@@ -719,6 +729,7 @@ function directoryForm(label: string | null, next: string, say: (code: string | 
     h('div', { class: 'field' }, icon('user'), name),
     h('label', { class: 'login-label', for: 'login-password' }, words.loginPassword),
     h('div', { class: 'field' }, icon('lock'), password),
+    notice,
     send,
   );
   // A press while one is under way sends nothing more.

@@ -1367,8 +1367,9 @@ await sweep(
   },
   { methods: ALL_WAYS },
 );
-// A refusal: the directory's answer to a wrong password, said at the top of the plate without leaving the page, the
-// password cleared and the cursor in it.
+// A refusal: the directory's answer to a wrong password, said in the form over its key without leaving the page (at
+// the plate's top it stood over the SSO and Discord keys, far from the form), the password cleared and the cursor in
+// it, and the page's own line at the top saying nothing more.
 await sweep(
   'login-refused',
   LOGIN_SIZES,
@@ -1380,10 +1381,19 @@ await sweep(
     await page.fill('#login-user', 'mina');
     await page.fill('#login-password', 'not-it');
     await page.click('.login-form button[type="submit"]');
-    await page.waitForSelector('.login-plate .notice:not([hidden])');
+    await page.waitForSelector('.login-form .notice:not([hidden])');
     if ((await page.inputValue('#login-password')) !== '') throw new Error('the password stays after a refusal');
     const focused = await page.evaluate(() => document.activeElement?.id);
     if (focused !== 'login-password') throw new Error(`the cursor is in ${focused}`);
+    const off = await page.evaluate(() => {
+      const said = document.querySelector('.login-form .notice').getBoundingClientRect();
+      const field = document.getElementById('login-password').getBoundingClientRect();
+      const key = document.querySelector('.login-form button[type="submit"]').getBoundingClientRect();
+      const top = [...document.querySelectorAll('.login-plate > .notice')].filter((notice) => !notice.hidden);
+      if (top.length > 0) return 'the plate says it at its top too';
+      return said.top >= field.bottom && said.bottom <= key.top ? null : 'it stands outside the form, over its key';
+    });
+    if (off) throw new Error(`the refusal: ${off}`);
   },
   { methods: ALL_WAYS },
 );
