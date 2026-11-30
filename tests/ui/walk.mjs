@@ -2031,6 +2031,36 @@ await sweep('loading', FEW, async (page) => {
   await page.waitForTimeout(200);
   await gettingReady(page);
 });
+// A track at its end, as the bar shows it then: its place and its length one figure, each rounded to the nearest second
+// as every length the panel writes is. The file jukecord made measures 136.6 s, which the site gave as 137 s and the
+// lists show as 2:17; cut down to the second, the bar read 2:16 / 2:16 under them.
+await sweep('track-end', FEW, async (page) => {
+  const inject = await intercept(page);
+  await page.reload();
+  await page.waitForSelector('.app .card');
+  await page.waitForTimeout(300);
+  const player = await api('GET', '/guilds/local/player');
+  // Paused at its last moment: the place the server says is the length of the file (the player's durationMs), and the
+  // track's own length is the site's figure.
+  inject({
+    type: 'player',
+    player: {
+      ...player,
+      status: 'paused',
+      positionMs: 136_600,
+      durationMs: 136_600,
+      track: { ...player.track, durationMs: 137_000 },
+      version: player.version + 1000,
+    },
+  });
+  await page.waitForFunction(() => document.querySelector('.now .progress .times .num')?.textContent === '2:17');
+  const read = await page.evaluate(() => ({
+    shown: [...document.querySelectorAll('.now .progress .times .num')].map((time) => time.textContent).join(' / '),
+    said: document.querySelector('.now .progress [role="slider"]')?.getAttribute('aria-valuetext') ?? '',
+  }));
+  if (read.shown !== '2:17 / 2:17' || read.said !== '2:17 / 2:17')
+    throw new Error(`the bar at the track's end reads "${read.shown}", says "${read.said}"`);
+});
 await sweep('failed', FEW, async (page) => {
   const inject = await intercept(page);
   await page.reload();

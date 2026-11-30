@@ -141,18 +141,9 @@ export function icon(name: IconName, extra = ''): SVGSVGElement {
   return svg;
 }
 
-/** m:ss, or h:mm:ss from an hour up. */
 /** An address as a CSS url(): quotes, backslashes and line breaks escaped, so it cannot end the string early. */
 export function cssUrl(address: string): string {
   return `url("${address.replace(/["\\\n]/g, (c) => encodeURIComponent(c))}")`;
-}
-
-export function clock(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = String(total % 60).padStart(2, '0');
-  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 }
 
 /** The picture of a Discord user, or null for the default (the panel draws initials instead). */

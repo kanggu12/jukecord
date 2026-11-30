@@ -22,7 +22,7 @@ import {
   type Track,
 } from '../api.ts';
 import { ONE_COLUMN } from '../columns.ts';
-import { avatarUrl, clock, cssUrl, face, fill, h, icon, keepingFocus, refill, setOff, subLine } from '../dom.ts';
+import { avatarUrl, cssUrl, face, fill, h, icon, keepingFocus, refill, setOff, subLine } from '../dom.ts';
 import type { IconName } from '../icons.ts';
 import type { Live } from '../live.ts';
 import {
@@ -40,7 +40,7 @@ import {
   update,
   watch,
 } from '../state.ts';
-import { lengthText, rounded } from '../time.ts';
+import { clock, lengthText, rounded } from '../time.ts';
 import { fadeEdges } from '../ui/fade.ts';
 import { askDialog, confirmDialog, menuDialog, messageOf, problem, showDialog, toast } from '../ui/layers.ts';
 import { inviteDialog, mayInvite } from './invite.ts';

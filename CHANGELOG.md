@@ -30,10 +30,13 @@ All notable changes to jukecord are documented here. The format is based on
   gone), and the queue's key says autoplay is on, on a phone too (the add card said it again).
 - The voice card says how many listen in browsers ("3 people"), beside their faces; where its words would leave a face
   out, the row says "In browsers".
+- A track's length and a place in it are rounded to the nearest second, so the bar at a track's end reads its length
+  as the lists write it (2:17 / 2:17 for a file of 136.6 s).
 - One column for every page: a page's title stands where the bar's mark and the cards start.
 
 ### Fixed
 
+- The playing card could say a track was a second shorter than the lists did (3:51 beside 3:52).
 - The menu's close key covered what scrolled under it, the Motion switch on a phone.
 - On a phone the queue's search was cut ("Search the queu"); it says "Search" where its words have no room.
 - The Lyrics key looked held down after a lookup that found none; it is on only while the lyrics are open.
