@@ -25,11 +25,15 @@ All notable changes to jukecord are documented here. The format is based on
   main key is Play, turned off, with its loader.
 - While the panel connects, the playing card and the queue say "Connecting to jukecord…", and the add field waits for
   the connection.
+- On a phone a search's results keep their Add key alone, and a tap on a result chooses it for Play next and Play now
+  above. The add field's keys are in its keys' tooltips and in the shortcuts (the line about them under the results is
+  gone), and the queue's key says autoplay is on, on a phone too (the add card said it again).
 - One column for every page: a page's title stands where the bar's mark and the cards start.
 
 ### Fixed
 
 - The menu's close key covered what scrolled under it, the Motion switch on a phone.
+- A search result's focus ring ran 9 pixels from the card's edge on a phone; it lines up with the field.
 
 ## [0.4.0] - 2026-11-26
 

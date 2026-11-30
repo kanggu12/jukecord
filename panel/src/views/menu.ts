@@ -750,6 +750,11 @@ export function shortcutsDialog(): void {
     [['N'], words.keyNext],
     [['Alt', '↑', '↓'], words.keyMove],
     [['/'], words.keySearch],
+    // The add field's keys, after "/" (said on the card's keys too, in their titles): the line of them under a search's
+    // results told everyone how to use the card.
+    [['Enter'], words.keyAddEnd],
+    [['Shift', 'Enter'], words.keyAddNext],
+    [['Ctrl', 'Enter'], words.keyAddNow],
     [['?'], words.keyHelp],
   ];
   showDialog(

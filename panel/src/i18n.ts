@@ -195,6 +195,10 @@ const EN = {
   keySeek: 'Back or forward 10 seconds',
   keyNext: 'Next track',
   keySearch: 'Add a track',
+  // In the add field, after "/" took the keyboard there: what is typed or chosen, as the card's three keys do.
+  keyAddEnd: 'Add it to the queue',
+  keyAddNext: 'Play it next',
+  keyAddNow: 'Play it now',
   keyMove: 'Move the queue row in focus',
   keyHelp: 'This list',
   // Statistics.
@@ -545,7 +549,6 @@ const EN = {
   searching: 'Searching YouTube',
   foundNone: 'Nothing found for these words',
   foundCount: (n: number) => (n === 1 ? '1 found' : `${n} found`),
-  foundKeys: 'Enter: add · Shift+Enter: play next · Ctrl+Enter: play now',
   dropHere: 'Drop the link here to add it',
   // Likes.
   like: 'Like',
@@ -569,11 +572,6 @@ const EN = {
   autoplayRelated: 'Related to the last track',
   autoplayRelatedHint: "Picks from YouTube's mix of the last track, or from past plays when there is no mix",
   autoplayRepeat: 'While a repeat is on, the queue does not run out',
-  // Shown while the queue is empty, also with nothing playing: what follows the last track, not "when it runs out".
-  autoplayNote: {
-    history: 'Autoplay is on: after the last track, one from past plays follows',
-    related: 'Autoplay is on: after the last track, a related one follows',
-  } as Record<string, string>,
   byAutoplay: 'added by Autoplay',
   // Playlists in and out.
   exportKey: 'Export',
@@ -946,6 +944,9 @@ const KO: Strings = {
   keySeek: '10초 뒤로 또는 앞으로',
   keyNext: '다음 곡',
   keySearch: '곡 추가',
+  keyAddEnd: '대기열에 추가',
+  keyAddNext: '다음에 재생',
+  keyAddNow: '바로 재생',
   keyMove: '선택한 대기열 곡 옮기기',
   keyHelp: '단축키 목록',
   statsEmpty: '이 기간에 들은 곡 없음',
@@ -1211,7 +1212,6 @@ const KO: Strings = {
   searching: 'YouTube에서 찾는 중',
   foundNone: '이 검색어로 찾은 곡 없음',
   foundCount: (n: number) => `${n}곡 찾음`,
-  foundKeys: 'Enter: 추가 · Shift+Enter: 다음에 재생 · Ctrl+Enter: 바로 재생',
   dropHere: '링크를 여기에 놓으면 대기열에 들어감',
   like: '좋아요',
   unlike: '좋아요 취소',
@@ -1229,10 +1229,6 @@ const KO: Strings = {
   autoplayRelated: '마지막 곡과 비슷한 곡',
   autoplayRelatedHint: '마지막 곡의 YouTube 믹스에서 고르고, 믹스가 없으면 들은 곡에서 고름',
   autoplayRepeat: '반복이 켜져 있으면 대기열이 비지 않음',
-  autoplayNote: {
-    history: '자동 재생 켜짐: 마지막 곡 뒤에 들은 곡 중 하나가 이어짐',
-    related: '자동 재생 켜짐: 마지막 곡 뒤에 그 곡과 비슷한 곡이 이어짐',
-  },
   byAutoplay: '자동 재생이 추가',
   exportKey: '내보내기',
   exportTitle: (name: string) => `"${name}" 내보내기`,

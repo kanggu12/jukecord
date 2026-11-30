@@ -3484,8 +3484,9 @@ await sweep('history-keys', DISCOVERY, async (page) => {
   await rowsWhole(page);
   await oneOrder(page);
 });
-// Autoplay from the server's plays (the seeded history: nothing to fetch). Nothing playing and nothing queued: the add
-// card says autoplay is on, and the queue's key shows it.
+// Autoplay from the server's plays (the seeded history: nothing to fetch). Nothing playing and nothing queued: the
+// queue's key says autoplay is on, with its mode, at every width (a phone's too: the head has room with nothing queued),
+// and the add card says nothing of it (its line said it a second time).
 await api('DELETE', '/guilds/local/queue');
 await api('POST', '/guilds/local/player/stop').catch(() => {});
 await api('PUT', '/guilds/local/player/autoplay', { mode: 'history' });
@@ -3498,7 +3499,8 @@ await sweep(
     [1440, 900],
   ],
   async (page) => {
-    await page.waitForSelector('.auto-note:not([hidden])');
+    await page.waitForSelector('.queue-head .autoplay-key.on:visible');
+    if (await page.locator('.add-card .auto-note').count()) throw new Error('the add card says autoplay is on');
     // Autoplay's key and Playlists stay; nothing else in the empty queue's head (above).
     await queueAtRest(page);
   },

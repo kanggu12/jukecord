@@ -49,6 +49,7 @@ search words. A link pasted anywhere on the page, or dropped on it, is added too
 
 - **Add** puts it at the end, **Play next** after the track playing, **Play now** plays it at once. In the search
   results, the arrows choose and <kbd>Enter</kbd> adds; with <kbd>Shift</kbd> it plays next, with <kbd>Ctrl</kbd> now.
+  On a phone each result has its add key, and a tap on a result chooses it for **Play next** and **Play now**.
 - A Deezer track, album or playlist, a Spotify track or an Apple Music track is read for its titles, artists and
   lengths, and each track is found on YouTube: a recording within a few seconds of its length, an official audio
   upload first. A link brings at most 100 tracks; the first plays while the rest are found. Spotify albums and
@@ -81,8 +82,9 @@ search words. A link pasted anywhere on the page, or dropped on it, is added too
   among the apps a video can be shared to, and the shared address opens a page that queues it.
 
 Keyboard: <kbd>Space</kbd> play or pause, <kbd>←</kbd> <kbd>→</kbd> 10 seconds back or forward, <kbd>N</kbd> next
-track, <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> move the queue row in focus, <kbd>/</kbd> add a track, <kbd>?</kbd>
-the list of shortcuts.
+track, <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> move the queue row in focus, <kbd>/</kbd> add a track (then
+<kbd>Enter</kbd> adds it, <kbd>Shift</kbd> <kbd>Enter</kbd> plays it next, <kbd>Ctrl</kbd> <kbd>Enter</kbd> now),
+<kbd>?</kbd> the list of shortcuts.
 
 ## Who may do what
 

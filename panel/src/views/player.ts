@@ -1804,7 +1804,6 @@ export function addCard(): HTMLElement {
     'aria-autocomplete': 'list',
     'aria-expanded': 'false',
     'aria-controls': 'add-found',
-    'aria-describedby': 'add-found-keys',
   });
   const field = h('label', { class: 'field' }, icon('link'), input);
   // Add is the main key, as it is what Enter does: in a shared queue, the key that draws the eye must not be Play now,
@@ -1818,8 +1817,9 @@ export function addCard(): HTMLElement {
   // The results fade out at an edge with more beyond it, as every list that scrolls.
   fadeEdges(list);
   const searchState = h('p', { class: 'found-state' });
-  const keysHint = h('p', { class: 'found-keys', id: 'add-found-keys' });
-  const found = h('div', { class: 'found', hidden: true }, searchState, list, keysHint);
+  // The keys that pick from the keyboard are each key's own (its title and aria-keyshortcuts below, and the shortcuts'
+  // list): a line of them under the results told everyone how to use the card.
+  const found = h('div', { class: 'found', hidden: true }, searchState, list);
   // How many were found, said to screen readers as the list changes.
   const said = h('p', { class: 'sr', role: 'status' });
   // What someone who may only look may do, in place of the field and its keys (a field that looked usable and three
@@ -1828,21 +1828,10 @@ export function addCard(): HTMLElement {
   // Why the last add from the field did not go through, under the field (the bar is far from it on a desktop). It is
   // said here alone, out loud too: a toast saying the same in the bar showed the reason twice.
   const failed = h('p', { class: 'add-failed', role: 'alert', hidden: true });
-  // While a link brought in from outside is held over the page: where it goes.
+  // While a link brought in from outside is held over the page: where it goes. (What autoplay does when the queue
+  // runs out is the queue's to say, on its autoplay key: a line here said it again.)
   const dropNote = h('p', { class: 'drop-note', hidden: true }, icon('list-plus'), h('span'));
-  // With autoplay on and nothing waiting: what happens when the queue runs out.
-  const autoNote = h('p', { class: 'auto-note', hidden: true }, icon('infinity'), h('span'));
-  const card = h(
-    'section',
-    { class: 'card add-card', 'aria-label': 'add' },
-    form,
-    failed,
-    found,
-    said,
-    why,
-    autoNote,
-    dropNote,
-  );
+  const card = h('section', { class: 'card add-card', 'aria-label': 'add' }, form, failed, found, said, why, dropNote);
 
   // The key whose add is running: its words and its busy state stay while the card redraws for other reasons.
   let busy: HTMLButtonElement | null = null;
@@ -1861,6 +1850,15 @@ export function addCard(): HTMLElement {
     if (busy !== add) fill(add, icon('list-plus'), words.add);
     if (busy !== next) fill(next, icon('arrow-up-to-line'), words.playNext);
     if (busy !== now) fill(now, icon('play'), words.playNow);
+    // Each key's key in the field (Enter, Shift+Enter, Ctrl+Enter or Cmd+Enter), in its title and for screen readers.
+    for (const [key, name, keys, aria] of [
+      [add, words.add, 'Enter', 'Enter'],
+      [next, words.playNext, 'Shift+Enter', 'Shift+Enter'],
+      [now, words.playNow, 'Ctrl+Enter', 'Control+Enter Meta+Enter'],
+    ] as const) {
+      key.title = `${name} (${keys})`;
+      key.setAttribute('aria-keyshortcuts', aria);
+    }
     const control = mayControl();
     // Before the first state (connecting) there is nothing to add to yet: the field and its keys are off until the
     // player's state comes (they looked ready beside a card saying it was connecting).
@@ -1880,11 +1878,6 @@ export function addCard(): HTMLElement {
     why.hidden = !lookOnly;
     (why.lastElementChild as HTMLElement).textContent = lookOnlyWhy();
     list.setAttribute('aria-label', words.foundLabel);
-    keysHint.textContent = words.foundKeys;
-    // Autoplay on and the queue empty: the card says what happens when it runs out.
-    const mode = state.player?.autoplay ?? 'off';
-    autoNote.hidden = mode === 'off' || (state.queue?.items.length ?? 0) > 0;
-    (autoNote.lastElementChild as HTMLElement).textContent = words.autoplayNote[mode] ?? '';
   };
 
   // ---- what a search found -----------------------------------------------------------------------------------
@@ -1965,8 +1958,10 @@ export function addCard(): HTMLElement {
     fitFound();
   };
 
-  // One result as an option: its cover, title, channel and length, and the three picks a pointer can press (the
-  // keyboard picks with Enter, Shift+Enter and Ctrl+Enter, which the line under the list says).
+  // One result as an option: its cover, title, channel and length, and the picks a pointer can press (the keyboard picks
+  // with Enter, Shift+Enter and Ctrl+Enter, which the card's keys say in their titles). A phone's narrow card shows the
+  // Add pick alone (three icons a row squeezed the titles onto two lines): there a tap on the row chooses it, and Play
+  // next and Play now are the keys above, in words, which act on the result chosen.
   const option = (result: SearchResult, index: number): HTMLElement => {
     const words = t();
     // From jukecord, as every cover is (api.ts), never from the image host.
@@ -2009,6 +2004,12 @@ export function addCard(): HTMLElement {
     element.onpointerdown = (event) => event.preventDefault();
     element.onclick = (event) => {
       const where = (event.target as Element).closest<HTMLElement>('[data-pick]')?.dataset.pick as Where | undefined;
+      // A narrow card, where Play next's pick is not shown: a tap beside the Add pick chooses the row, for the keys above.
+      const narrow = element.querySelector('[data-pick="next"]')?.getClientRects().length === 0;
+      if (!where && narrow) {
+        setActive(index);
+        return;
+      }
       void submit(where ?? 'end', result.url);
     };
     return element;

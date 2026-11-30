@@ -2124,7 +2124,8 @@ img {
 
 /* ---- add -------------------------------------------------------------------------------------------------------- */
 /* The add card: the field and its keys, and under them a line when there is something to say (why the keys are off,
-   why the last add did not go through, what autoplay does), each at the card's inset and 8 px under the one above. */
+   why the last add did not go through, where a link held over the page goes), each at the card's inset and 8 px under
+   the one above. */
 .add-card {
   gap: var(--s-8);
   padding-block: var(--pad);
@@ -2198,8 +2199,8 @@ img {
 
 /* ---- what a search found -------------------------------------------------------------------------------------- */
 /* Under the add field, in the card itself (no box of its own inside the card): the results run under a rule across the
-   card, 16 px under the field as the field is under the card's top, their rows at the queue's inset, down to the
-   card's foot. While they show, the card's glass is solid, so titles read the same over any light behind it. The form
+   card, 16 px under the field as the field is under the card's top, their rows' panes as wide as the field over them,
+   down to the card's foot. While they show, the card's glass is solid, so titles read the same over any light behind it. The form
    keeps its height; in a column that does not scroll (found-fit, two columns) the list shares the column with the
    queue under the card (below). */
 .add-card > .add {
@@ -2208,10 +2209,6 @@ img {
 .add-card:has(> .found:not([hidden])) {
   padding-bottom: 0;
   background: var(--panel-solid);
-}
-/* What autoplay does, and where a dropped link goes: not while the results show (they are what is being read). */
-.add-card:has(> .found:not([hidden])) > :is(.auto-note, .drop-note) {
-  display: none;
 }
 .add-card .found {
   display: flex;
@@ -2222,7 +2219,9 @@ img {
 .found-list {
   list-style: none;
   margin: 0;
-  padding: var(--s-8);
+  /* The rows' panes at the card's inset, the field's edges (at the queue's 8 px, the chosen row's focus ring ran 9 px
+     from the card's edge on a phone). */
+  padding: var(--s-8) var(--pad);
   max-height: calc(5.5 * 56px + 16px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -2264,8 +2263,7 @@ img {
   }
   /* Any result: the queue keeps its head with its count and gives the room of its rows to the results, which sit
      against the field (beside them, what was left of the rows was one row or a sliver of one). The results' part of
-     the card takes the room, the line of keys at its foot: a list that shows whole rows only (see fitFound) ends
-     above it with the room it leaves. */
+     the card takes the room: a list that shows whole rows only (see fitFound) ends with the room it leaves under it. */
   .col:has(> .add-card.found-fit .result) > .card.fill {
     flex: none;
     min-height: 0;
@@ -2287,9 +2285,6 @@ img {
   .add-card.found-fit:has(.result) .found-list {
     flex: 0 1 auto;
     max-height: none;
-  }
-  .add-card.found-fit:has(.result) .found-keys {
-    margin-top: auto;
   }
 }
 .found-list:empty {
@@ -2388,6 +2383,13 @@ img {
     color: var(--ink);
   }
 }
+/* A narrow card (a phone's): each result keeps its Add pick alone (three icons a row squeezed its title onto two lines,
+   at 390 px); a tap on the row chooses it for the keys above, Play next and Play now in words (player.ts). */
+@container card (max-width: 560px) {
+  .result .pick:not([data-pick="end"]) {
+    display: none;
+  }
+}
 /* Looking, nothing found, a search that failed: one line at the rows' inset. */
 .found-state {
   display: flex;
@@ -2396,23 +2398,6 @@ img {
   margin: 0;
   padding: var(--s-12) var(--pad);
   color: var(--ink-2);
-}
-/* The keys that pick, for a keyboard; a touch screen has none, and nothing found has nothing to pick. */
-.found-keys {
-  margin: 0;
-  padding: var(--s-8) var(--pad);
-  border-top: 1px solid var(--line);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-  color: var(--ink-3);
-}
-@media (hover: none) and (pointer: coarse) {
-  .found-keys {
-    display: none;
-  }
-}
-.found-list:empty + .found-keys {
-  display: none;
 }
 /* A link from outside held over the page: the card it goes to is ringed in the focus colour and says so. */
 .card.add-card.drop-target::after {
@@ -2433,6 +2418,10 @@ img {
   padding: 0 var(--pad);
   color: var(--ink-2);
 }
+/* Where a dropped link goes: not while the results show (they are what is being read). */
+.add-card:has(> .found:not([hidden])) > .drop-note {
+  display: none;
+}
 
 /* ---- autoplay --------------------------------------------------------------------------------------------------- */
 /* The queue's autoplay key: on, it takes the tint of a key that is on (a contrast theme fills it, below). */
@@ -2443,9 +2432,10 @@ img {
 /* The key says what it is in words, as the head's tools do. A card of 640 px or less (a phone's, a narrow window's)
    lists autoplay, named with its mode, with the tools behind the queue's tools key (see toolsMore), at the width the
    rule for the tools uses: an infinity sign alone did not say what it opens, and beside the title, Shuffle and that
-   key, its key with its words took the head onto a second line. */
+   key, its key with its words took the head onto a second line. With nothing queued the head has room for it (no
+   search, no Shuffle), and it stays: it is where the panel says autoplay is on (the add card said it again). */
 @container (max-width: 640px) {
-  .card-head .autoplay-key {
+  .card:not(.nothing-queued) > .card-head .autoplay-key {
     display: none;
   }
 }
@@ -2481,17 +2471,6 @@ img {
   gap: var(--s-6);
   align-items: flex-start;
   margin: var(--s-8) var(--s-12) 0;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-  color: var(--ink-2);
-}
-/* The add card's line while autoplay is on and nothing waits. */
-.auto-note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-6);
-  margin: 0;
-  padding: 0 var(--pad);
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
   color: var(--ink-2);
@@ -4388,7 +4367,7 @@ kbd {
   /* Autoplay waits behind the tools key too where the line has no room for its longest words beside the longest count
      and the tools (633 px of them in English: a card under 665 px, a window under 1021 px). */
   @container card (max-width: 664.5px) {
-    .card-head .autoplay-key {
+    .card:not(.nothing-queued) > .card-head .autoplay-key {
       display: none;
     }
   }
