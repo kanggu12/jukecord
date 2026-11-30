@@ -122,6 +122,12 @@ All notable changes to jukecord are documented here. The format is based on
   link ended that it has; only a request with no login at all is told to log in.
 - A control token the host made is the host's (`GET /api/v1/me` says `kind: "host"`), and the host's operations refused
   it with "this needs the host". They say what it lacks: "this needs an admin token".
+- The command line said "Sound: off" for the track as it is, which the panel calls Original: it says "original", and
+  `jukecord sound original` takes the word (`off` still works). The bot says it in Korean as the panel does now: 음향, and
+  원음 for the track as it is (`/음향`, where the command was `/음향효과`).
+- `jukecord settings` (a server's settings) and `jukecord settings list` (jukecord's own) read alike in the help and in
+  what they print. Each says whose settings it shows, in its line of the help and at the top of its output. A group's
+  help named a choice once for each of its commands ("ca|ca|ca"): once now.
 
 ## [0.4.0] - 2026-11-26
 

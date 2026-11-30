@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import type { SettingsView } from '../../src/app/actions.ts';
 import type { PlayerSnapshot } from '../../src/core/player.ts';
 import type { Playlist, QueueItem } from '../../src/core/types.ts';
-import { addedCard, djCard, nowCard, playlistsCard, queueCard, statsCard } from '../../src/discord/cards.ts';
+import { addedCard, djCard, nowCard, playlistsCard, queueCard, soundCard, statsCard } from '../../src/discord/cards.ts';
 import { COMMUNITY_DEFAULTS } from '../../src/store/store.ts';
 
 // A track playing, as the player says it.
@@ -98,7 +98,14 @@ describe('the DJ card', () => {
     assert.match(text, /Voice volume: 80%\nSound: night mode$/);
     const korean = djCard({ ...settings, personLimit: 0 }, 'ko').toJSON().description ?? '';
     assert.match(korean, /한 사람당 곡 수: 제한 없음/);
-    assert.match(korean, /음향 효과: 밤 모드$/);
+    // The panel's words: 음향, and 원음 for the track as it is (음향 효과 and 효과 없음 before).
+    assert.match(korean, /음향: 밤 모드$/);
+    const original = djCard({ ...settings, sound: 'off' }, 'ko').toJSON().description ?? '';
+    assert.match(original, /음향: 원음$/);
+    assert.equal(
+      soundCard({ volume: 100, preset: 'off' }, 'ko').toJSON().description,
+      '음성 채널 음량 100%, 음향: 원음',
+    );
   });
 });
 

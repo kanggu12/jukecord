@@ -101,12 +101,12 @@ const TEXT = {
   noLimit: { en: 'no limit', ko: '제한 없음' },
   stay: { en: 'Stay in voice', ko: '음성 채널에 머물기' },
   volume: { en: 'Voice volume', ko: '음성 채널 음량' },
-  // The panel's words: the presets are effects on the sound, and the plain one is the track as it is ("off" read as
-  // the sound being off).
-  sound: { en: 'Sound', ko: '음향 효과' },
+  // The panel's words: the sound, and the plain one is the track as it is ("off" read as the sound being off; Korean
+  // 원음, where 효과 없음 read as a lack).
+  sound: { en: 'Sound', ko: '음향' },
   presets: {
     en: { off: 'original', bass: 'more bass', voices: 'clearer voices', bright: 'brighter', night: 'night mode' },
-    ko: { off: '효과 없음', bass: '저음 강조', voices: '목소리 또렷하게', bright: '밝게', night: '밤 모드' },
+    ko: { off: '원음', bass: '저음 강조', voices: '목소리 또렷하게', bright: '밝게', night: '밤 모드' },
   },
   // The Skip button while a vote is under way: what the count is of, as a count ("1/2표" read as a half).
   skipVotes: {
@@ -468,7 +468,7 @@ export function soundCard(sound: Sound, lang: Lang): EmbedBuilder {
   return note(
     lang,
     `Voice volume ${sound.volume}%, sound: ${TEXT.presets.en[sound.preset]}`,
-    `음성 채널 음량 ${sound.volume}%, 음향 효과: ${TEXT.presets.ko[sound.preset]}`,
+    `음성 채널 음량 ${sound.volume}%, ${TEXT.sound.ko}: ${TEXT.presets.ko[sound.preset]}`,
   );
 }
 

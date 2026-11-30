@@ -129,6 +129,53 @@ describe('the jukecord command shows', () => {
     );
   });
 
+  it('the plain sound as the panel says it, "original", and takes that word for it', async () => {
+    // "Sound: off" read as the sound turned off; the panel says Original.
+    assert.equal(COMMANDS.sound.show({ volume: 100, preset: 'off' }), 'Voice volume 100%, sound: original');
+    const settings = {
+      djRoleId: null,
+      roles: [],
+      alertsChannelId: null,
+      channels: [],
+      voteSkip: false,
+      takeTurns: false,
+      personLimit: 0,
+      stay: false,
+      volume: 100,
+      sound: 'off',
+    };
+    assert.match(COMMANDS.settings.show(settings), /^Sound: original$/m);
+    // What it shows is what it takes; off still works.
+    const typed = (word: string) => ({ args: [word], flags: new Map<string, string | true>() });
+    assert.deepEqual(await COMMANDS.sound.request(typed('original'), {} as never), { body: { preset: 'off' } });
+    assert.deepEqual(await COMMANDS.sound.request(typed('off'), {} as never), { body: { preset: 'off' } });
+  });
+
+  it("a server's settings and jukecord's own apart, in the help and in what they print", () => {
+    // `settings` (the server's) and `settings list` (jukecord's, the host's) read alike.
+    assert.match(COMMANDS.settings.summary, /^This server's settings/);
+    assert.match(COMMANDS['host-settings'].summary, /^jukecord's own settings/);
+    const server = {
+      djRoleId: null,
+      roles: [],
+      alertsChannelId: null,
+      channels: [],
+      voteSkip: false,
+      takeTurns: false,
+      personLimit: 0,
+      stay: false,
+      volume: 100,
+      sound: 'off',
+    };
+    assert.equal(COMMANDS.settings.show(server).split('\n')[0], "This server's settings");
+    const host = {
+      groups: [{ id: 'media', label: { en: 'Playback' } }],
+      settings: [],
+      restart: { pending: [], supervisor: 'docker', refusal: null },
+    };
+    assert.equal(COMMANDS['host-settings'].show(host).split('\n')[0], "jukecord's own settings");
+  });
+
   it('the rows of a database one by one, one of a kind as one', () => {
     assert.equal(
       rowsLine({ tracks: 1, history: 1, queue_items: 0, playlists: 1 }),

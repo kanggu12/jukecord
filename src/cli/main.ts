@@ -158,8 +158,9 @@ export function groupOf(typed: readonly string[]): OperationName[] {
 
 /** A group's help: how its commands are typed, then each with its arguments and what it does. */
 export function groupHelp(typed: readonly string[], operations: readonly OperationName[]): string {
-  // The words after the group's name, as the choice to make: "playlist <save|load|...> ...".
-  const choices = operations.map((operation) => COMMANDS[operation].name.split(' ')[typed.length]);
+  // The words after the group's name, as the choice to make: "playlist <save|load|...> ...", each once ("ca",
+  // "ca import" and "ca remove" made "ca|ca|ca").
+  const choices = [...new Set(operations.map((operation) => COMMANDS[operation].name.split(' ')[typed.length]))];
   return [`Usage: jukecord ${typed.join(' ')} <${choices.join('|')}> ...`, ...listing(operations)].join('\n');
 }
 

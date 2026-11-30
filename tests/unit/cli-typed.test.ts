@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { COMMANDS, UsageError } from '../../src/cli/commands.ts';
+import { groupHelp, groupOf } from '../../src/cli/main.ts';
 
 // The words after a command, with its options, as the command line hands them over.
 const words = (args: string[], flags: [string, string | true][] = []) => ({ args, flags: new Map(flags) });
@@ -56,5 +57,15 @@ describe('the jukecord command takes', () => {
       (error: unknown) =>
         error instanceof UsageError && /one value can come from the standard input/.test(error.message),
     );
+  });
+});
+
+describe("a group's help", () => {
+  it('names each choice once', () => {
+    // "settings ca", "settings ca import" and "settings ca remove" made "ca|ca|ca" in the group's usage line.
+    const first = groupHelp(['settings'], groupOf(['settings'])).split('\n')[0] ?? '';
+    const choices = /<([^>]+)>/.exec(first)?.[1]?.split('|') ?? [];
+    assert.ok(choices.includes('ca') && choices.includes('list'), first);
+    assert.equal(new Set(choices).size, choices.length, first);
   });
 });

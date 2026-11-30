@@ -459,7 +459,8 @@ describe('the host’s settings in the jukecord command', () => {
         'Waiting for a restart: JUKECORD_FETCH_TIMEOUT (jukecord restart)',
       ].join('\n'),
     );
-    assert.deepEqual(COMMANDS['host-settings'].show(view).split('\n').slice(1, 4), [
+    // Under the title and its group's name.
+    assert.deepEqual(COMMANDS['host-settings'].show(view).split('\n').slice(3, 6), [
       '  JUKECORD_CACHE_MAX      3 GiB  [saved]',
       '  JUKECORD_VOICE_IDLE     off  [saved]',
       '  JUKECORD_FETCH_TIMEOUT  5 min  [saved, after a restart (now 1 min)]',
@@ -574,6 +575,8 @@ describe('the host’s settings in the jukecord command', () => {
     assert.equal(
       shown,
       [
+        "jukecord's own settings",
+        '',
         'Server and network',
         '  JUKECORD_PORT           8796  [saved, after a restart (now 8795)]',
         '',
@@ -612,6 +615,8 @@ describe('the host’s settings in the jukecord command', () => {
     assert.equal(
       shown,
       [
+        "jukecord's own settings",
+        '',
         'Server and network',
         "  JUKECORD_PUBLISHED_PORT  28797  [this edge's environment (JUKECORD_PUBLISHED_PORT)]",
         "  JUKECORD_HOST            127.0.0.1  [default (this edge's own)]",

@@ -259,9 +259,10 @@ function showVoice(answer: unknown): string {
   return lines.join('\n');
 }
 
-// The sound presets as the CLI names them.
+// The sound presets as the CLI names them. The plain sound is the track as it is: "original", as the panel says it
+// ("off" read as the sound turned off).
 const PRESET_NAMES: Readonly<Record<string, string>> = {
-  off: 'off',
+  off: 'original',
   bass: 'more bass',
   voices: 'clearer voices',
   bright: 'brighter',
@@ -290,6 +291,8 @@ function showSettings(answer: unknown): string {
   const role = settings.roles.find((entry) => entry.id === settings.djRoleId);
   const onOff = (on: boolean) => (on ? 'on' : 'off');
   const lines = [
+    // Whose settings these are: the server's own, apart from jukecord's (`settings list`), whose command reads alike.
+    "This server's settings",
     settings.djRoleId === null
       ? 'DJ role: none (everyone may change the music)'
       : `DJ role: ${role?.name ?? settings.djRoleId}`,
@@ -505,11 +508,12 @@ function settingSource(setting: SettingJson): string {
 function showHostSettings(answer: unknown): string {
   const view = answer as SettingsJson;
   const width = Math.min(40, Math.max(...view.settings.map((setting) => setting.name.length)));
-  const lines: string[] = [];
+  // Whose settings these are: jukecord's own (the host's), apart from a server's (`jukecord settings`).
+  const lines: string[] = ["jukecord's own settings"];
   for (const group of view.groups) {
     const settings = view.settings.filter((setting) => setting.group === group.id);
     if (settings.length === 0) continue;
-    if (lines.length > 0) lines.push('');
+    lines.push('');
     lines.push(group.label.en);
     for (const setting of settings) {
       lines.push(`  ${setting.name.padEnd(width)}  ${settingValue(setting)}  [${settingSource(setting)}]`);
@@ -912,7 +916,8 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   settings: {
     name: 'settings',
     usage: '',
-    summary: "The server's DJ role, roles and settings",
+    // Named apart from jukecord's own settings (settings list, get, set ...), which read alike in the help.
+    summary: "This server's settings: the DJ role, votes, turns, the voice channel's sound, alerts",
     request: () => ({}),
     show: showSettings,
   },
@@ -1368,12 +1373,13 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   },
   sound: {
     name: 'sound',
-    usage: '<off|bass|voices|bright|night>',
+    usage: '<original|bass|voices|bright|night>',
     summary: "The voice channel's sound, in browsers too",
     request: (words) => {
-      const preset = words.args[0];
-      if (!preset || !(preset in PRESET_NAMES)) throw new UsageError('sound off, bass, voices, bright or night');
-      return { body: { preset } };
+      // "original" is how the plain sound is shown, and the API's "off" is still taken.
+      const typed = words.args[0] === 'original' ? 'off' : words.args[0];
+      if (!typed || !(typed in PRESET_NAMES)) throw new UsageError('sound original, bass, voices, bright or night');
+      return { body: { preset: typed } };
     },
     show: showSound,
   },
@@ -1459,7 +1465,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'host-settings': {
     name: 'settings list',
     usage: '',
-    summary: 'Every jukecord setting by group, its value and where it is from',
+    summary: "jukecord's own settings (the host's), by group: each value and where it is from",
     request: () => ({}),
     show: showHostSettings,
   },
