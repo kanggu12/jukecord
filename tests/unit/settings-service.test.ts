@@ -199,6 +199,19 @@ describe('the settings service', () => {
     assert.equal(fs.existsSync(path.join(dataDir, SETTINGS_FILE)), false);
   });
 
+  it('takes "off" for a duration that is shown as off, as it takes 0', async () => {
+    const { settings } = await setup();
+    // `jukecord settings set voice-idle off`: the page and the command show 0 as "off", and "off" was refused.
+    const { changed } = await settings.change({ JUKECORD_VOICE_IDLE: 'off', JUKECORD_REST_AFTER: 'off' });
+    assert.deepEqual(
+      changed.map((entry) => [entry.name, entry.to]),
+      [
+        ['JUKECORD_VOICE_IDLE', '0'],
+        ['JUKECORD_REST_AFTER', '0'],
+      ],
+    );
+  });
+
   it('checks settings together: one half of a pair is refused, both at once are taken', async () => {
     const { settings } = await setup();
     const half = await refusal(settings.change({ JUKECORD_SPOTIFY_CLIENT_ID: SPOTIFY_ID }));

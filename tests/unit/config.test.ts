@@ -127,6 +127,19 @@ describe('describeConfig', () => {
     assert.throws(() => loadConfig({ ...base, JUKECORD_REST_AFTER: '5s' }, '/'), /JUKECORD_REST_AFTER: 5s is outside/);
   });
 
+  it('reads how long the bot stays alone in a voice channel, 0 or off for always, as the page and the command say it', () => {
+    const base = { JUKECORD_DATA_DIR: '/data' };
+    assert.equal(loadConfig(base, '/').voice.idleMs, 300_000);
+    assert.equal(loadConfig({ ...base, JUKECORD_VOICE_IDLE: '0' }, '/').voice.idleMs, 0);
+    // Shown as "off" (settings/words.ts), and refused when typed so: "off" was not taken, where REST_AFTER took it.
+    assert.equal(loadConfig({ ...base, JUKECORD_VOICE_IDLE: 'off' }, '/').voice.idleMs, 0);
+    assert.equal(loadConfig({ ...base, JUKECORD_VOICE_IDLE: 'Off' }, '/').voice.idleMs, 0);
+    assert.throws(
+      () => loadConfig({ ...base, JUKECORD_VOICE_IDLE: '5s' }, '/'),
+      /JUKECORD_VOICE_IDLE: 5s is outside 10s-24h \(or 0 to never leave\)/,
+    );
+  });
+
   it('reads the time of day of a daily backup, off by default, and how many backups stay', () => {
     const base = { JUKECORD_DATA_DIR: '/data' };
     assert.deepEqual(loadConfig(base, '/').backups, { at: null, keep: 7 });

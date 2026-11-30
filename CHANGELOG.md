@@ -88,6 +88,8 @@ All notable changes to jukecord are documented here. The format is based on
 - `jukecord settings move-cancel` said "The database move was stopped" when no move was under way, and the log said a
   move was cancelled. `DELETE /api/v1/settings/database-move` answers whether it stopped one (`stopped`), and the
   command says "There was no database move to stop".
+- `jukecord settings set voice-idle off` was refused, though the page and the command show the setting turned off as
+  "off": `JUKECORD_VOICE_IDLE` takes `off` as it takes `0`, as `JUKECORD_REST_AFTER` does.
 
 ## [0.4.0] - 2026-11-26
 
