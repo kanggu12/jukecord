@@ -38,11 +38,12 @@ function folderSays(error: unknown, dir: string, step: 'made' | 'written'): stri
     case 'EROFS':
       return `the data folder ${dir} is on a disk mounted read-only; set JUKECORD_DATA_DIR to a folder on one jukecord can write`;
     case 'EEXIST':
-      // A file where the folder would be.
-      return `the data folder ${dir} is a file, not a folder; set JUKECORD_DATA_DIR to a folder, or move the file away`;
     case 'ENOTDIR':
-      // A file where a folder on the way to it would be.
-      return `the data folder ${dir} cannot be made: a file is in the way (${lastThere(dir)}); set JUKECORD_DATA_DIR to a folder, or move the file away`;
+      // A file where the folder would be, or where a folder on the way to it would be (each system says one of the
+      // two codes for either).
+      return fs.existsSync(dir)
+        ? `the data folder ${dir} is a file, not a folder; set JUKECORD_DATA_DIR to a folder, or move the file away`
+        : `the data folder ${dir} cannot be made: a file is in the way (${lastThere(dir)}); set JUKECORD_DATA_DIR to a folder, or move the file away`;
     case 'ENOSPC':
       return `the disk of the data folder ${dir} is full; free some space and start jukecord again`;
     default:
