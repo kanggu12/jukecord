@@ -105,6 +105,10 @@ All notable changes to jukecord are documented here. The format is based on
 - `./jukecord up` waited a full minute on a start that could never succeed (a setting refused, a database that refuses
   jukecord) and then said only to read the log. It now stops as soon as the container ends, with jukecord's own reason,
   and while it waits it shows each warning once, such as a database that does not answer yet.
+- With `JUKECORD_DATABASE_URL = postgres://...` in `.env` (spaces around the `=`, which Compose reads), `./jukecord
+  restore` swapped the volume's unused SQLite file, said "restored" and ended with 0: nothing was restored. The restore
+  now asks a container of the image which database jukecord uses, with the settings Compose gives it, and stops when it
+  cannot tell.
 
 ## [0.4.0] - 2026-11-26
 

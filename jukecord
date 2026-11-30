@@ -183,18 +183,28 @@ database_command() {
   fi
 }
 
-# Whether jukecord's database is named somewhere: in .env (JUKECORD_DATABASE_URL, or its _FILE), or saved from the
-# panel's Settings in the volume's settings.json (a database moved to from there). Either is a server, or a SQLite file
-# of its own: a restore then copies the backup into it (jukecord db copy); without either the database is the volume's
-# jukecord.db file, and the file is swapped.
-configured_database() {
-  [ -n "$(setting JUKECORD_DATABASE_URL)" ] || [ -n "$(setting JUKECORD_DATABASE_URL_FILE)" ] && return 0
-  # Read in a container of the image, as jukecord's user (the volume is not this machine's to read).
-  # shellcheck disable=SC2016
-  compose run --rm --no-deps -T --entrypoint node "$service" -e 'const fs = require("node:fs");
+# Whether jukecord's database is named somewhere: in its environment (JUKECORD_DATABASE_URL, or its _FILE, from .env),
+# or saved from the panel's Settings in the volume's settings.json (a database moved to from there). Either is a
+# server, or a SQLite file of its own: a restore then copies the backup into it (jukecord db copy); without either the
+# database is the volume's jukecord.db file, and the file is swapped. Asked of a container of the image, as jukecord's
+# user (the volume is not this machine's to read), with the environment Compose gives jukecord: .env as Compose reads
+# it, so the answer is the database jukecord really uses, however the line is written. Its answer is one word on its
+# own line, "configured" or "volume"; anything else (Docker's words, say) is a failure, said, and nothing is changed.
+which_database='const fs = require("node:fs");
+const path = require("node:path");
+const given = (name) => (process.env[name] ?? "").trim() !== "";
 let saved = null;
-try { saved = JSON.parse(fs.readFileSync("/data/settings.json", "utf8")).settings?.JUKECORD_DATABASE_URL?.value; } catch {}
-process.exit(saved ? 0 : 1);' >/dev/null 2>&1
+try { saved = JSON.parse(fs.readFileSync(path.join(process.argv[1], "settings.json"), "utf8")).settings?.JUKECORD_DATABASE_URL?.value; } catch {}
+console.log(given("JUKECORD_DATABASE_URL") || given("JUKECORD_DATABASE_URL_FILE") || saved ? "configured" : "volume");'
+configured_database() {
+  local answer
+  answer=$(compose run --rm --no-deps -T --entrypoint node "$service" -e "$which_database" /data 2>&1) || true
+  # The word on a line of its own, among what Compose says about the container it makes and removes.
+  if [[ $'\n'$answer$'\n' == *$'\n'configured$'\n'* ]]; then return 0; fi
+  if [[ $'\n'$answer$'\n' == *$'\n'volume$'\n'* ]]; then return 1; fi
+  printf '%s\n' "$answer" >&2
+  say "which database jukecord uses could not be read (the lines above say why); nothing was changed"
+  exit 1
 }
 
 # Runs the jukecord command inside with these words, and a file of this machine's with them: a playlist's to import

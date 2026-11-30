@@ -1024,6 +1024,91 @@ describe('the front door checks a backup before a restore', () => {
   });
 });
 
+// The front door's question of which database jukecord uses, as bash hands it to node in a container of the image: the
+// `which_database='...'` assignment of ./jukecord, evaluated by bash itself (its quoting included).
+function whichDatabase(): string {
+  const text = read('jukecord');
+  const start = text.indexOf("which_database='");
+  const end = text.indexOf('");\'\n', start) + 4;
+  assert.ok(start >= 0 && end > start + 4, 'the question is not in ./jukecord');
+  return execFileSync('bash', ['-c', `${text.slice(start, end)}\nprintf '%s' "$which_database"`], { encoding: 'utf8' });
+}
+
+describe('the front door restores into the database jukecord uses', () => {
+  it('asks a container, given the environment Compose gives jukecord, and the data folder', () => {
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-data-'));
+    const ask = (env: Record<string, string>) =>
+      execFileSync(process.execPath, ['-e', whichDatabase(), data], { encoding: 'utf8', env: { PATH: '', ...env } });
+    try {
+      assert.equal(ask({}), 'volume\n');
+      // Spaces alone are no value, as for jukecord.
+      assert.equal(ask({ JUKECORD_DATABASE_URL: '  ' }), 'volume\n');
+      assert.equal(ask({ JUKECORD_DATABASE_URL: 'postgres://jukecord:pw@database:5432/jukecord' }), 'configured\n');
+      assert.equal(ask({ JUKECORD_DATABASE_URL_FILE: '/run/secrets/database-url' }), 'configured\n');
+      // Moved to from the panel: saved in the data folder.
+      fs.writeFileSync(
+        path.join(data, 'settings.json'),
+        JSON.stringify({ settings: { JUKECORD_DATABASE_URL: { value: 'mysql://jukecord@database/jukecord' } } }),
+      );
+      assert.equal(ask({}), 'configured\n');
+    } finally {
+      fs.rmSync(data, { recursive: true, force: true });
+    }
+  });
+
+  it('copies a backup into a database that .env names with spaces around the =, as Compose reads it', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // .env as Compose reads it, and as the front door once did not: it gave the container this address, and the
+    // restore swapped the volume's file, which jukecord does not use, said "restored" and ended with 0.
+    fs.writeFileSync(
+      path.join(folder, '.env'),
+      'JUKECORD_DATABASE_URL = postgres://jukecord:pw@database:5432/jukecord\n',
+    );
+    const backup = path.join(folder, 'jukecord-2026-11-13T04-31-39-453Z.db');
+    fs.writeFileSync(backup, Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(100)]));
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-data-'));
+    // A container run: the backup's check passes; a node script (the question) runs here with the environment Compose
+    // would give jukecord; the steps that take a file on their standard input read it; each run is written down.
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && echo ghcr.io/example/jukecord:9.9.9 ;;',
+        '      ps) echo 0123456789ab ;;',
+        '      run)',
+        '        case " $* " in',
+        '          *" --input-type=module "*) cat >/dev/null ;;',
+        '          *" --entrypoint node "*)',
+        '            while [ "$1" != jukecord ]; do shift; done',
+        '            JUKECORD_DATABASE_URL=$GIVEN "$NODE" -e "$3" "$DATA"',
+        '            exit ;;',
+        '          *" --entrypoint sh "*) cat >/dev/null ;;',
+        '        esac ;;',
+        '      stop | up | exec | port) ;;',
+      ].join('\n'),
+    );
+    try {
+      const restored = door('bash', bin, ['restore', backup], {
+        folder,
+        env: { GIVEN: 'postgres://jukecord:pw@database:5432/jukecord', NODE: process.execPath, DATA: data },
+      });
+      assert.equal(restored.status, 0, restored.stderr);
+      assert.match(restored.stdout, /^restored .*jukecord-2026-11-13T04-31-39-453Z\.db into the database/m);
+      const calls = fs.readFileSync(path.join(bin, 'calls'), 'utf8');
+      assert.match(
+        calls,
+        /^compose run --rm --no-deps -T jukecord jukecord db copy sqlite:\/data\/restore-\S+\.db --replace$/m,
+      );
+      // The volume's file was left alone.
+      assert.doesNotMatch(calls, /-e STAMP=/);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(data, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the Helm chart', () => {
   it('has a schema that refuses unknown values', () => {
     const schema = JSON.parse(read('deploy/helm/jukecord/values.schema.json')) as { additionalProperties: boolean };
