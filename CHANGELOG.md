@@ -86,6 +86,17 @@ All notable changes to jukecord are documented here. The format is based on
   found.
 - A `jukecord` command piped into `head` or a pager that stopped reading ended on twenty lines of Node's trace (EPIPE).
   It ends quietly, with its own exit code; jukecord itself goes on writing its log file when its console goes so.
+- The first start gave no word of how to log in, the only way in for a browser-only jukecord. The start says it in one
+  line for the way jukecord runs: `./jukecord open` for the release's programs, `node src/cli/main.ts link` from
+  source, `jukecord link` in a container, `kubectl exec <pod> -- jukecord link` in a cluster.
+- With `JUKECORD_HOST=0.0.0.0` (or `::`) and no public address, the start's line and `open` gave only a localhost link,
+  which another machine cannot open. The start's line names the addresses other machines reach the panel at
+  (`network=`), and `jukecord link` and `open` give the login link at each of them too, on stderr (the link on stdout
+  stays the one for this machine; the API's answer has them as `others`).
+- In a cluster with no public address (the chart's Ingress without a host, no `publicUrl`), `jukecord link` gave a
+  localhost link that nothing served, with no word of it. It says the link opens through `kubectl port-forward <pod>
+  8795`, and that through an Ingress its path goes after the Ingress's address; the start says the same.
+- An IPv6 address is written in brackets where jukecord says where it listens: `listen=[::]:8795`, not `:::8795`.
 
 ## [0.4.0] - 2026-11-26
 

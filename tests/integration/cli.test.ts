@@ -313,6 +313,43 @@ describe('the jukecord command', () => {
   });
 });
 
+describe('a login link that another machine cannot open as it is', () => {
+  it('gives the link at the addresses other machines reach too, and says where a cluster’s localhost opens', async () => {
+    // A jukecord on every address of a machine on 192.0.2.20, with no public address: its links carry localhost.
+    const server = await testServer({ listen: true, elsewhere: ['http://192.0.2.20:8795'] });
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-link-'));
+    try {
+      fs.writeFileSync(path.join(dataDir, 'host-token'), `${HOST_TOKEN}\n`);
+      const link = async (extra: NodeJS.ProcessEnv) => {
+        const out: string[] = [];
+        const err: string[] = [];
+        const code = await run(
+          ['link'],
+          { JUKECORD_URL: server.url, JUKECORD_DATA_DIR: dataDir, ...extra },
+          (text, error) => (error ? err : out).push(text),
+        );
+        return { code, out, err };
+      };
+      // The link alone on stdout (the launcher's and the front door's `open` take it from there), the others beside it.
+      const here = await link({});
+      assert.equal(here.code, 0);
+      assert.equal(here.out.length, 1);
+      const code = /\/auth\/link\/(\S+)$/.exec(here.out[0] ?? '')?.[1];
+      assert.match(here.out[0] ?? '', /^http:\/\/localhost:8795\/auth\/link\/\S+$/);
+      assert.deepEqual(here.err, [`From another machine: http://192.0.2.20:8795/auth/link/${code}`]);
+      // In a cluster's pod: where the localhost of the link opens, and what to do through an Ingress.
+      const pod = await link({ KUBERNETES_SERVICE_HOST: '10.96.0.1' });
+      assert.match(
+        pod.err.at(-1) ?? '',
+        /^jukecord: no public address is set \(publicUrl\): this link opens through kubectl port-forward \S+ 8795; through an Ingress, open \/auth\/link\/\S+ at its address$/,
+      );
+    } finally {
+      await server.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the jukecord command without a Discord bot', () => {
   it("says jukecord's own refusals once, without its name twice", async () => {
     const server = await testServer({ listen: true, browserOnly: true });

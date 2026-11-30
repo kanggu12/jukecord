@@ -199,6 +199,8 @@ export interface TestServerOptions {
   };
   readonly behind?: () => boolean;
   readonly trustProxy?: boolean;
+  /** The panel's addresses for other machines, which login links are given at too (main.ts's networkUrls). */
+  readonly elsewhere?: readonly string[];
   /** Shorter request and idle timeouts and lower connection caps (to test them): the server's own option, as it is. */
   readonly timeouts?: WebServerOptions['timeouts'];
   /** How the MP3 copy for browsers without Opus is made (by default there is never one). */
@@ -502,6 +504,7 @@ export async function testServer(options: TestServerOptions = {}): Promise<TestS
       presenter: new Presenter(store.users),
       directory: () => (options.browserOnly ? null : directory),
       publicUrl: 'http://localhost:8795',
+      ...(options.elsewhere ? { elsewhere: options.elsewhere } : {}),
       logDir: path.join(dataDir, 'logs'),
       logFiles: 5,
       backupDir: path.join(dataDir, 'backups'),

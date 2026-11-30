@@ -207,9 +207,11 @@ cd jukecord-0.4.0-windows-x64; .\jukecord start
 `./jukecord add <address or words>`.
 
 - **Settings**: copy `.env.example` to `.env` in the folder. It takes the settings of Compose's `.env`
-  (`JUKECORD_DISCORD_TOKEN` for the bot); `JUKECORD_HOST=0.0.0.0` opens the panel to the network. The panel's
-  **Settings** page changes the others while jukecord runs, and `jukecord start` starts it again when it restarts
-  ([settings and restarts](#settings-and-restarts)).
+  (`JUKECORD_DISCORD_TOKEN` for the bot); `JUKECORD_HOST=0.0.0.0` opens the panel to the network, and
+  `JUKECORD_PUBLIC_URL=http://<this machine's address>:8795` puts that address in every link. Without it the start's
+  line names this machine's addresses (`network=`) and `./jukecord open` gives the login link at each of them besides
+  localhost. The panel's **Settings** page changes the others while jukecord runs, and `jukecord start` starts it
+  again when it restarts ([settings and restarts](#settings-and-restarts)).
 - **Data**: the database, the saved settings, the cache, the logs and the backups are in `~/.local/share/jukecord` on
   Linux, `~/Library/Application Support/jukecord` on macOS and `%LOCALAPPDATA%\jukecord` on Windows.
   `JUKECORD_DATA_DIR` puts them elsewhere, and `JUKECORD_DATABASE_URL` puts the database on a server

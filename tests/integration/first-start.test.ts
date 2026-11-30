@@ -135,3 +135,22 @@ describe('the command whose reader goes away', () => {
     assert.doesNotMatch(run.output(), /EPIPE|Unhandled 'error' event|node:events/);
   });
 });
+
+describe('the first start', () => {
+  it('says where it listens and how to log in from this computer', { timeout: LIMIT }, async () => {
+    const dataDir = folder();
+    const port = await freePort();
+    // On IPv6 too where the machine has it: [::]:port, as people write it (it was :::port).
+    const ipv6 = await haveIpv6();
+    const run = jukecord(dataDir, port, ipv6 ? { JUKECORD_HOST: '::' } : {});
+    await said(run, 'running browser-only');
+    assert.match(run.output(), new RegExp(`listen=${ipv6 ? `\\[::\\]:${port}` : `127\\.0\\.0\\.1:${port}`} `));
+    assert.match(
+      run.output(),
+      new RegExp(
+        `log in to the panel from this computer: node ${path.join('src', 'cli', 'main.ts').replace(/\\/g, '\\\\')} link, in another terminal`,
+      ),
+    );
+    assert.equal(await stop(run), 0);
+  });
+});

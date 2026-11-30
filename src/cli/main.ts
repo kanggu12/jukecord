@@ -19,6 +19,7 @@ import '../node-version.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readAuthorities, trustAuthorities, withAuthorityHint } from '../authorities.ts';
+import { clusterLinkNote } from '../reach.ts';
 import { quietWhenReaderGoes } from '../util/pipes.ts';
 import { VERSION } from '../version.ts';
 import { API, API_PREFIX, OPERATIONS, type OperationName, type OperationSpec } from '../web/api.ts';
@@ -465,6 +466,21 @@ export async function run(
       params: { ...(guild ? { guild } : {}), ...(request.params ?? {}) },
     });
     print(json ? JSON.stringify(answer, null, 2) : command.show(answer, { args: rest, flags: words.flags }));
+    // A login link to localhost, which opens on this machine only, from a jukecord open to the network: the same link at
+    // the addresses other machines reach, beside it (on stderr: the link alone stays on stdout, for `open` to take).
+    const others = operation === 'login-link' ? ((answer as { others?: string[] }).others ?? []) : [];
+    if (!json) for (const other of others) print(`From another machine: ${other}`, true);
+    // In a cluster's pod, a link to localhost is the one jukecord makes without a public address: where it opens.
+    const link = operation === 'login-link' ? (answer as { url?: string }).url : undefined;
+    if (!json && link !== undefined && /^http:\/\/localhost[:/]/.test(link)) {
+      const url = new URL(link);
+      const note = clusterLinkNote({
+        supervisor: env.KUBERNETES_SERVICE_HOST ? 'kubernetes' : 'none',
+        port: Number(url.port || 80),
+        path: url.pathname,
+      });
+      if (note) print(`jukecord: ${note}`, true);
+    }
     // The self-check and the login settings' tests fail the command when a check failed, so scripts and monitors can
     // tell.
     if (

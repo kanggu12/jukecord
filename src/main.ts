@@ -64,6 +64,7 @@ import { MetricsRegistry } from './metrics/registry.ts';
 import { diskMetrics, EventLoop, runtimeMetrics } from './metrics/runtime.ts';
 import { describeService, discordMetrics, playerMetrics } from './metrics/service.ts';
 import { sharedCacheReport } from './metrics/services.ts';
+import { clusterLinkNote, hostAndPort, loginLine, networkUrls } from './reach.ts';
 import { type CoreServices, startCoreServices } from './roles/core.ts';
 import { startEdge } from './roles/edge.ts';
 import { transportPart } from './roles/health.ts';
@@ -598,6 +599,9 @@ async function main(): Promise<number> {
       // Asked when doctor runs, long after the schedule below is made.
       backupFailure: () => schedule?.lastFailure() ?? null,
     });
+  // Listening on every address with no public address, and not in a container: the panel's addresses on this machine's
+  // networks, which the start's line and each login link name besides localhost (another machine cannot open that).
+  const network = networkUrls({ ...config, supervisor: supervisorOf(config.supervisor, env) });
   // One process: the panel, the API and the live updates here. A core: what its edges need of it instead.
   let web: WebServer | null = null;
   let services: CoreServices | null = null;
@@ -769,6 +773,7 @@ async function main(): Promise<number> {
         presenter: new Presenter(store.users),
         directory,
         publicUrl,
+        elsewhere: network,
         logDir: path.join(config.dataDir, 'logs'),
         // How many log files there are, as the settings say now (JUKECORD_LOG_FILES applies at once).
         get logFiles() {
@@ -894,7 +899,21 @@ async function main(): Promise<number> {
 
   if (web) {
     await web.listen();
-    log.info('the panel and the API are up', { listen: `${config.host}:${config.port}`, open: publicUrl });
+    // Where it listens ("[::]:8795" for IPv6), the address of its links, and, listening on every address with no public
+    // address, the ones other machines reach it at (a link to localhost opens on this machine only).
+    log.info('the panel and the API are up', {
+      listen: hostAndPort(config.host, config.port),
+      open: publicUrl,
+      ...(network.length > 0 ? { network: network.join(' ') } : {}),
+    });
+    // How the host logs in, for the way jukecord runs: the first start's only way in, browser-only.
+    log.info(loginLine({ supervisor: supervisorOf(config.supervisor, env) }));
+    // In a cluster with no public address, where the links' localhost leads (the Ingress's address is not known here).
+    const cluster =
+      config.publicUrl === null
+        ? clusterLinkNote({ supervisor: supervisorOf(config.supervisor, env), port: config.port, path: null })
+        : null;
+    if (cluster) log.info(cluster);
   }
   // A main thread that stops answering for half a minute ends the process, so the restart policy starts it again
   // (Docker restarts what exits, not what hangs).
@@ -1121,10 +1140,12 @@ async function runEdge(start: {
   process.on('SIGINT', () => stop('SIGINT'));
   await edge.web.listen();
   log.info('the panel and the API are up (an edge)', {
-    listen: `${config.host}:${config.port}`,
+    listen: hostAndPort(config.host, config.port),
     open: publicUrl,
     core: config.internal.coreUrl,
   });
+  // How the host logs in through this edge, for the way it runs.
+  log.info(loginLine({ supervisor: supervisorOf(config.supervisor, env), edge: true }));
   // A main thread that stops answering for half a minute ends this edge too, so its restart policy starts it again.
   startWatchdog(30_000, path.join(config.dataDir, 'watchdog.json'));
   return 0;

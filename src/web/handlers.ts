@@ -36,6 +36,11 @@ export interface HandlerDeps {
   readonly directory: () => BotAccount | null;
   /** The address people open the panel at, for login links. */
   readonly publicUrl: string;
+  /**
+   * The panel's addresses for other machines, when jukecord listens on every address and no public address is set (its
+   * links then carry localhost, which opens on this machine only): a login link is given at each of them too.
+   */
+  readonly elsewhere?: readonly string[];
   readonly logDir: string;
   readonly logFiles: number;
   readonly backupDir: string;
@@ -299,7 +304,14 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
     if (caller?.principal.kind !== 'host') throw new ActionError('forbidden', 'only the host can make login links');
     const scope = query.scope ?? 'admin';
     const link = await deps.auth.createLink(scope);
-    return { url: `${deps.publicUrl}/auth/link/${link.code}`, expiresAt: link.expiresAt, scope };
+    // The same link at the addresses other machines reach, when its own address is this machine's alone.
+    const others = (deps.elsewhere ?? []).map((base) => `${base}/auth/link/${link.code}`);
+    return {
+      url: `${deps.publicUrl}/auth/link/${link.code}`,
+      expiresAt: link.expiresAt,
+      scope,
+      ...(others.length > 0 ? { others } : {}),
+    };
   },
   backup: async ({ deps }) => {
     // Named by the time, so backups sort and none replaces another; the newest JUKECORD_BACKUP_KEEP stay. Written

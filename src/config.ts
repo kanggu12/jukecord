@@ -9,6 +9,7 @@ import path from 'node:path';
 import { AUTH_VARIABLES, type AuthSettings, describeAuth, readAuthSettings } from './auth/settings.ts';
 import { type Authorities, describeAuthorities, readAuthorities } from './authorities.ts';
 import { LINK_SERVICES, type LinkService } from './media/links.ts';
+import { hostAndPort } from './reach.ts';
 import { definition, KNOWN_VARIABLES } from './settings/definitions.ts';
 import { durationWords, sizeWords } from './settings/words.ts';
 import { type DatabaseAddress, defaultSqliteFile, describeAddress, parseDatabaseAddress } from './store/address.ts';
@@ -692,7 +693,7 @@ export function describeConfig(config: Config): Record<string, string> {
     database: describeAddress(config.database.address),
     'database connections':
       config.database.address.kind === 'sqlite' ? 'one (a file)' : `up to ${config.database.pool}`,
-    listen: `${config.host}:${config.port}`,
+    listen: hostAndPort(config.host, config.port),
     'public address': config.publicUrl ?? 'not set',
     'trust proxy headers': String(config.trustProxy),
     'discord token': secret(config.discord.token),
