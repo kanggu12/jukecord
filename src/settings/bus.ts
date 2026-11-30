@@ -141,7 +141,8 @@ export function remoteSettings(client: CommandClient): HostSettingsPort {
       client.call<MoveState>('settings.move-start', [url, replace, password ?? null]),
     moveState: () =>
       client.call<{ state: MoveState | null; lastFailure: MoveFailure | null }>('settings.move-state', []),
-    cancelMove: () => client.call<undefined>('settings.move-cancel', []),
+    // Whether there was a move to stop, as the core's service says.
+    cancelMove: () => client.call<{ stopped: boolean }>('settings.move-cancel', []),
     switchMove: () =>
       client.call<{ where: string; restarts: boolean; supervisor: Supervisor }>('settings.move-switch', []),
   };

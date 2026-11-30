@@ -395,8 +395,9 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
     return { supervisor, restarts };
   },
   'database-move-cancel': async ({ caller, deps }) => {
-    await hostSettings(deps, caller).cancelMove();
-    return OK;
+    // Whether a move was stopped: a cancel of none answers so, where it read like one stopped.
+    const { stopped } = await hostSettings(deps, caller).cancelMove();
+    return { ...OK, stopped };
   },
   restart: async ({ caller, deps }) => ({ ...(await hostSettings(deps, caller).restartNow()), restarts: true }),
 

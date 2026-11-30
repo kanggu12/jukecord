@@ -852,10 +852,15 @@ export class HostSettings {
     return { state: move.current, lastFailure: move.lastFailure() };
   }
 
-  /** Stops a move's copy under way (the target keeps what it held) and forgets the move. */
-  async cancelMove(): Promise<void> {
-    await this.mover().cancel();
-    this.options.log.info('the database move was cancelled');
+  /**
+   * Stops a move's copy under way (the target keeps what it held) and forgets the move; `stopped` says whether there
+   * was one, which the command line and the page say (a cancel of none was said as a move stopped).
+   */
+  async cancelMove(): Promise<{ readonly stopped: boolean }> {
+    const stopped = await this.mover().cancel();
+    // Said in the log only for a move there was.
+    if (stopped) this.options.log.info('the database move was cancelled');
+    return { stopped };
   }
 
   /**

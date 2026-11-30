@@ -85,6 +85,9 @@ All notable changes to jukecord are documented here. The format is based on
   one named it, the usage did not.
 - `jukecord settings set a - b -` read the standard input for the first value and saved the second as empty, the
   setting's default, with nothing said. A second `-` is refused (exit 2) before anything is read.
+- `jukecord settings move-cancel` said "The database move was stopped" when no move was under way, and the log said a
+  move was cancelled. `DELETE /api/v1/settings/database-move` answers whether it stopped one (`stopped`), and the
+  command says "There was no database move to stop".
 
 ## [0.4.0] - 2026-11-26
 

@@ -1574,7 +1574,11 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     usage: '',
     summary: 'Stop the database move (the target keeps what it held)',
     request: () => ({}),
-    show: () => 'The database move was stopped',
+    // A cancel with no move under way stops nothing, and says so (a jukecord before 0.5 does not say: as stopped).
+    show: (answer) =>
+      (answer as { stopped?: boolean }).stopped === false
+        ? 'There was no database move to stop'
+        : 'The database move was stopped',
   },
   restart: {
     name: 'restart',

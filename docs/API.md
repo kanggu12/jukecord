@@ -345,7 +345,8 @@ milliseconds, a size in bytes (`300000`, `2147483648`). The page and `jukecord s
   of the data folder and used after a restart; `DELETE` puts them away.
 - A database move: `POST /api/v1/settings/database-move` with `{"url", "password", "replace"}` starts the copy, which
   `GET /api/v1/settings/database-move` follows (rows copied, the table, the total); `POST .../switch` stops jukecord,
-  copies what changed since, saves the address and starts again on it; `DELETE` stops the copy and forgets the move.
+  copies what changed since, saves the address and starts again on it; `DELETE` stops the copy and forgets the move,
+  and answers `{"ok": true, "stopped"}`: `false` when no move was under way.
 - `POST /api/v1/restart` and the switch answer `{"supervisor", "restarts"}`, and refuse with `409` where nothing would
   start jukecord again, and while the other is under way (a restart asked drops no switch, a switch no restart).
 

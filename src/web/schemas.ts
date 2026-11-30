@@ -754,6 +754,17 @@ export const MoveStateSchema = Type.Object(
   { title: 'DatabaseMoveState' },
 );
 
+/** A database move's cancel: done, and whether there was a move to stop (a cancel of none changes nothing). */
+export const MoveCancelledSchema = Type.Object(
+  {
+    ok: Type.Literal(true),
+    stopped: Type.Boolean({
+      description: 'Whether a move was under way (copying, copied or failed) and is now stopped',
+    }),
+  },
+  { title: 'DatabaseMoveCancelled' },
+);
+
 /** Every host setting, the restart that waits, and the database move. */
 /** The host's certificate authorities: where they come from and what their file holds. */
 export const AuthoritiesSchema = Type.Object(

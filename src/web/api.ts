@@ -28,6 +28,7 @@ import {
   LogRecordSchema,
   LyricsSchema,
   MeSchema,
+  MoveCancelledSchema,
   MovedSchema,
   MoveSchema,
   MoveStateSchema,
@@ -783,7 +784,7 @@ export const API = {
     summary: 'Stop a database move’s copy (the target keeps what it held) and forget the move',
     tag: 'host',
     access: 'host',
-    response: OkSchema,
+    response: MoveCancelledSchema,
   }),
   restart: op({
     method: 'POST',

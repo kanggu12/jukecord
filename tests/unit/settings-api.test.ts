@@ -363,6 +363,31 @@ describe('the host’s settings in the API', () => {
     }
   });
 
+  it('says whether a cancel stopped a move, and the command line says which', async () => {
+    const server = await testServer({ hostSettings: { supervisor: 'docker', restart: () => {} } });
+    try {
+      // Nothing under way: nothing stopped, which the answer says (the command line said "was stopped" all the same).
+      const none = await asked(server, { method: 'DELETE', url: api('/settings/database-move') });
+      assert.deepEqual([none.status, none.json], [200, { ok: true, stopped: false }]);
+      assert.equal(COMMANDS['database-move-cancel'].show(none.json), 'There was no database move to stop');
+      // A move into a file of the data folder, then stopped.
+      const started = await asked(server, {
+        method: 'POST',
+        url: api('/settings/database-move'),
+        payload: { url: 'sqlite:moved.db' },
+      });
+      assert.equal(started.status, 200);
+      const stopped = await asked(server, { method: 'DELETE', url: api('/settings/database-move') });
+      assert.deepEqual([stopped.status, stopped.json], [200, { ok: true, stopped: true }]);
+      assert.equal(COMMANDS['database-move-cancel'].show(stopped.json), 'The database move was stopped');
+      // The log says a move was cancelled for the one that was, not for the cancel of none.
+      const said = server.logs.records.filter((record) => record.msg === 'the database move was cancelled');
+      assert.equal(said.length, 1);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('refuses the settings where jukecord keeps none (a server made without them)', async () => {
     const server = await testServer();
     try {
