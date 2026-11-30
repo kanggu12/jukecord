@@ -242,6 +242,13 @@
   /* The widest the pages' content grows (the cards, between the bars), standing in the middle past it: on a 2560 px
      screen the queue's rows were 1,950 px wide, their keys 1,700 px from the titles, and the add field 1,650. */
   --page-max: 1680px;
+  /* The page's column, one for every page and both bars: its sides at the room steps' gap from the window's edges (16 px
+     at least, clear of the screen's insets), and past --page-max half of what is left on each side, so the column
+     stands in the middle. A page's title stands at its left edge, where the player's cards and the bar's mark start
+     (Statistics and Log had theirs there, Settings in a narrower column of its own, 156 px further in). The 100 % is
+     the width of what it pads (the bar, a page), resolved where it is used. */
+  --page-side-left: max(var(--gap), 16px, var(--safe-left), (100% - var(--page-max)) / 2);
+  --page-side-right: max(var(--gap), 16px, var(--safe-right), (100% - var(--page-max)) / 2);
   /* The glass's top edge: a hairline of light along it, as glass catches it. */
   --glass-top: rgba(255, 255, 255, 0.06);
 }
@@ -526,8 +533,7 @@ img {
   /* Its parts below the notch and clear of the corners, and in the page's column (as .main's sides, past --page-max
      half of what is left on each side); its glass reaches the edges. Against the window's sides, on a 2560 px
      screen the logo and the account stood 420 px outside the cards on each side. */
-  padding: var(--safe-top) max(var(--gap), 16px, var(--safe-right), (100% - var(--page-max)) / 2) 0
-    max(var(--gap), 16px, var(--safe-left), (100% - var(--page-max)) / 2);
+  padding: var(--safe-top) var(--page-side-right) 0 var(--page-side-left);
   height: var(--bar-h);
   /* Mostly solid: the bar carries words, and through thinner glass the words passing under it showed among them. */
   background: color-mix(in srgb, var(--bg) 90%, transparent);
@@ -689,6 +695,29 @@ img {
   min-width: 0;
   display: flex;
   justify-content: flex-end;
+}
+/* Where the bar is short of room (a phone with a server's name), the mark and the version beside it keep theirs: the
+   server's name gives way, cut short (its letter stays, and its whole name is the key's title), and the connection's
+   word stays whole, a state read at a glance ("Connec…" beside "The Late Ni…" said neither). Its word is cut short
+   only where nothing else is left to give (no phone is that narrow: 360 px holds the longest of them). */
+.bar .server {
+  flex-shrink: 4;
+}
+.bar .pill {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+.bar .pill-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The narrowest phones: the server key's arrow gives its room to the name (the key still opens the servers, and its
+   title says so). */
+@media (max-width: 400px) {
+  .bar .server > .icon:last-child {
+    display: none;
+  }
 }
 .nav {
   display: flex;
@@ -870,8 +899,7 @@ img {
   gap: var(--gap);
   /* At the window's sides the room steps' gap, and past the widest the content grows (--page-max) half of what is
      left on each side, so the columns stand in the middle (a percentage of padding is of the window's width here). */
-  padding: var(--gap) max(var(--gap), 16px, var(--safe-right), (100% - var(--page-max)) / 2) var(--gap)
-    max(var(--gap), 16px, var(--safe-left), (100% - var(--page-max)) / 2);
+  padding: var(--gap) var(--page-side-right) var(--gap) var(--page-side-left);
   min-height: 0;
   height: calc(100dvh - var(--bar-h) - var(--listen-h));
 }
@@ -2694,8 +2722,7 @@ img {
   height: var(--listen-h);
   /* Its parts above the home bar and clear of the corners, and in the page's column as the top bar's are; its glass
      reaches the edges. */
-  padding: 0 max(var(--gap), 16px, var(--safe-right), (100% - var(--page-max)) / 2) var(--safe-bottom)
-    max(var(--gap), 16px, var(--safe-left), (100% - var(--page-max)) / 2);
+  padding: 0 var(--page-side-right) var(--safe-bottom) var(--page-side-left);
   /* Mostly solid: the bar carries words, and through thinner glass the words passing under it showed among them. */
   background: color-mix(in srgb, var(--bg) 90%, transparent);
   backdrop-filter: var(--glass);
@@ -3263,8 +3290,7 @@ kbd {
 /* ---- statistics ----------------------------------------------------------------------------------------------- */
 .page {
   /* As the player's (.main): its content no wider than --page-max, in the middle. */
-  padding: var(--gap) max(var(--gap), 16px, var(--safe-right), (100% - var(--page-max)) / 2) var(--gap)
-    max(var(--gap), 16px, var(--safe-left), (100% - var(--page-max)) / 2);
+  padding: var(--gap) var(--page-side-right) var(--gap) var(--page-side-left);
   display: flex;
   flex-direction: column;
   gap: var(--gap);
@@ -4543,16 +4569,10 @@ kbd {
     flex: 1;
   }
 }
-@media (max-width: 400px) {
-  /* The narrowest phones give the version's place to the server's name (/version and the status still say it): the
-     mark stands alone, its name hidden already (below). The empty group kept the mark's 8 px gap after it, a 29 px hole
-     between the mark and the connection's lamp. */
-  .bar .wordmark {
-    display: none;
-  }
-}
 @media (max-width: 560px) {
-  /* On a phone the bar keeps the mark and the version; the login page keeps the name too. */
+  /* On a phone the bar keeps the mark and the version beside it at every width (the version is read beside the mark,
+     where people look for it), and the login page keeps the name too: the server's name and the connection's word give
+     way to them, cut short (above). */
   .bar .brand b {
     display: none;
   }
@@ -4900,9 +4920,9 @@ kbd {
   .volume input {
     height: 44px;
   }
-  /* The bar's logo is a link home: a finger's size too, even where only the mark shows. The mark stays at the bar's
-     edge (over the cards' edges), the extra width reaching to its right. (The login card's name row is not a link,
-     and stays where the card's words start.) */
+  /* The bar's logo is a link home: a finger's size too (the mark and the version beside it are wider than that at every
+     width). The mark stays at the bar's edge, over the cards' edges. (The login card's name row is not a link, and
+     stays where the card's words start.) */
   .bar .brand {
     min-height: 44px;
     min-width: 44px;
@@ -4917,17 +4937,6 @@ kbd {
   .nav a {
     min-width: 44px;
     justify-content: center;
-  }
-}
-@media (pointer: coarse) and (max-width: 400px) {
-  /* The mark alone (the narrowest phones hide the version): its link's finger's width reaches into the bar's side,
-     left of the mark, which stays over the cards' edge (16 px in, its box 0 to 44 with 2 px after the mark), so what
-     follows stands the bar's 8 px after it. The width past the mark read as a 29 px hole before the connection's
-     lamp. */
-  .bar .brand {
-    justify-content: flex-end;
-    margin-left: calc(-1 * var(--s-16));
-    padding-right: var(--s-2);
   }
 }
 /* Keyboard shortcuts mean nothing on a touch screen without a keyboard. */

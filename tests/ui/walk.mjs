@@ -697,6 +697,36 @@ async function listenersEnd(page) {
   if (apart > 0.5) throw new Error(`who listens in browsers stands ${apart.toFixed(1)} px short of the row's end`);
 }
 
+// Every key that shows an icon alone (the transport's bare icons, a row's ⋯, a close key) has a tooltip, its title,
+// which is its name for screen readers too where it has no other: a bare icon says nothing to someone who cannot see
+// it, nor what it does to someone who can. (axe holds every key to a name; this holds the bare ones to a tooltip.)
+async function iconKeysNamed(page) {
+  const bare = await page.evaluate(() => {
+    // The words a key shows: its text that is drawn (not in a face hidden in place, not in an icon's drawing).
+    const shownWords = (key) => {
+      const walker = document.createTreeWalker(key, NodeFilter.SHOW_TEXT);
+      let words = '';
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const holder = node.parentElement;
+        if (!holder || holder.closest('svg') || !holder.getClientRects().length) continue;
+        if (getComputedStyle(holder).visibility === 'hidden') continue;
+        words += node.textContent;
+      }
+      return words.trim();
+    };
+    return (
+      [...document.querySelectorAll('button, a.key, [role="button"]')]
+        .filter((key) => key.getClientRects().length > 0 && !key.closest('[aria-hidden="true"]'))
+        .filter((key) => key.querySelector('svg') && !shownWords(key))
+        // A tooltip (its title, which names it to screen readers too where nothing else does).
+        .filter((key) => !key.title.trim())
+        .map((key) => `${key.className} ${key.dataset.act ?? key.dataset.key ?? ''}`.trim())
+    );
+  });
+  if (bare.length > 0)
+    throw new Error(`icon keys with no name or tooltip: ${[...new Set(bare)].slice(0, 6).join(' | ')}`);
+}
+
 // ---- the walk ---------------------------------------------------------------------------------------------------
 await api('POST', '/guilds/local/player/stop').catch(() => {});
 // Nothing playing: past the widest the page grows, its content in the middle.
@@ -718,19 +748,53 @@ await sweep('playing', SIZES, async (page) => {
   await heartAfterTitle(page);
   // The history's list shown, in its head.
   await choicesInBlue(page);
+  await iconKeysNamed(page);
 });
-await sweep('discord', SIZES, null, { discord: true });
+// The app's version beside the mark at every width, read where people look for it (the narrowest phones hid it for the
+// server's name), the mark at the page's side as the cards' edges are (the version's room is the server's name's to
+// give, cut short, then the connection's word's).
+async function versionBesideMark(page) {
+  const off = await page.evaluate(() => {
+    const mark = document.querySelector('.bar .brand .mark')?.getBoundingClientRect();
+    const version = document.querySelector('.bar .version');
+    // What stands right before the version: the name where it shows (a wide window), else the mark itself.
+    const name = document.querySelector('.bar .brand b');
+    const before = name?.getClientRects().length ? name.getBoundingClientRect() : mark;
+    const card = document.querySelector('.main .card')?.getBoundingClientRect();
+    const found = [];
+    if (!version?.getClientRects().length || !/^v\d/.test(version.textContent ?? ''))
+      found.push('no version beside the mark');
+    else if (version.getBoundingClientRect().left - before.right > 12.5)
+      found.push('the version stands apart from the mark');
+    if (mark && card && Math.abs(mark.left - card.left) > 0.5)
+      found.push(`the mark at ${mark.left}, the cards at ${card.left}`);
+    return found.join('; ');
+  });
+  if (off) throw new Error(`the bar: ${off}`);
+}
+await sweep(
+  'discord',
+  SIZES,
+  async (page) => {
+    await versionBesideMark(page);
+    await iconKeysNamed(page);
+  },
+  { discord: true },
+);
 // The longest names Discord allows its people (32 letters) and a long server name, where the bar shows both: the
-// bar holds them on one line without the page growing wider than the screen.
+// bar holds them on one line without the page growing wider than the screen, the mark with the version beside it at
+// every width (the server's name and the connection's word give way, cut short: on the narrowest phones the version
+// was hidden for them), photographed on a phone.
 await sweep(
   'long-names',
   [
     [360, 780],
+    [390, 844],
     [561, 900],
     [600, 900],
     [1024, 768],
   ],
-  null,
+  versionBesideMark,
   { discord: { name: 'Maximilian Alexander von Hohenau', guild: 'The Late Night Listening Society' } },
 );
 // A phone with a notch and a home bar, held upright and sideways (its safe-area insets, emulated by the browser): the
@@ -1413,6 +1477,25 @@ async function noLostHue(page) {
   });
   if (lost.length > 0) throw new Error(`colours drawn with a lost hue: ${lost.slice(0, 3).join(' | ')}`);
 }
+// A page's title at the page column's left edge, where the bar's mark and the page's cards start: one column for every
+// page (Statistics and Log had their titles there, Settings in a narrower column of its own, 156 px further in).
+async function titleInColumn(page) {
+  const off = await page.evaluate(() => {
+    const main = document.querySelector('main:not([hidden])');
+    const title = [...(main?.querySelectorAll('h1') ?? [])].find(
+      (heading) => heading.getClientRects().length > 0 && !heading.classList.contains('sr'),
+    );
+    const mark = document.querySelector('.bar .brand .mark')?.getBoundingClientRect();
+    const card = main?.querySelector('.card')?.getBoundingClientRect();
+    if (!title || !mark) return 'not found';
+    const left = title.getBoundingClientRect().left;
+    const found = [];
+    if (Math.abs(left - mark.left) > 0.5) found.push(`it stands at ${left}, the mark at ${mark.left}`);
+    if (card && Math.abs(card.left - left) > 0.5) found.push(`the cards at ${card.left}`);
+    return found.length > 0 ? found.join(', ') : null;
+  });
+  if (off) throw new Error(`the page's title: ${off}`);
+}
 await sweep('stats', SIZES, async (page) => {
   // The link in the bar on a wide window; on a narrow one the links are in the menu, so the address itself (waiting
   // for a hidden link to become pressable would take half a minute a page).
@@ -1431,6 +1514,7 @@ await sweep('stats', SIZES, async (page) => {
   if (bare > 0) problems.push(`${bare} counts in the ranks with no unit`);
   problems.push(...(await placesShared(page)));
   await noLostHue(page).catch((error) => problems.push(error.message));
+  await titleInColumn(page).catch((error) => problems.push(error.message));
   // Wrapped stands on the title's line, at every width (on a phone it stood alone on a third line of the head).
   const apart = await page.evaluate(() => {
     const title = document.querySelector('.stats-head h1')?.getBoundingClientRect();
@@ -1504,6 +1588,7 @@ await sweep('logs', FEW, async (page) => {
   // and the look of the list and its head.
   const problems = [];
   await oneStyle(page, '.log > :last-child').catch((error) => problems.push(error.message));
+  await titleInColumn(page).catch((error) => problems.push(error.message));
   const look = await page.evaluate(() => ({
     // Colour on a record's level only for a warning or an error (an "Info" chip on every row said nothing).
     tinted: [...document.querySelectorAll('.log .badge')].filter(

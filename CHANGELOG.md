@@ -14,8 +14,11 @@ All notable changes to jukecord are documented here. The format is based on
   stood before Close).
 - On a narrow window a toast is itself a strip of the bars' glass above the listening bar, with no box inside it, over
   the page, a sheet or a list; said in a dialog, it is the dialog's own words, with no frame.
+- The version stays beside the mark at every width; on a phone the server's name and the connection's word are cut
+  short for it.
 - Paragraphs fill their lines, so a short note no longer ends at half its box's width; headings and the names of
   tracks stay balanced.
+- One column for every page: a page's title stands where the bar's mark and the cards start.
 
 ## [0.4.0] - 2026-11-26
 
