@@ -525,6 +525,42 @@ async function edgesFade(page) {
   if (problems.length > 0) throw new Error(`the scrolling boxes' edges: ${problems.join('; ')}`);
 }
 
+// A list of choices a key opens (a row's ⋯, the tools, the timer, the sound, the periods): on a phone a sheet docked at
+// the window's foot, as wide as the window, its top corners rounded and its foot square, never higher than the top
+// bar's foot, over a shade; on a wider window a dialog in the middle. Seen and pressable: the middle of its last choice
+// is that choice (no shade or bar over it). As a box in the middle of a phone's screen, its edge cut across the playing
+// card, the periods ran down over the listening bar, and a short list stood with a hole under it. Pressable: the middle
+// of its first choice and of its close key is that key (no shade or bar over them).
+async function listDocked(page) {
+  const off = await page.evaluate(() => {
+    const dialogs = [...document.querySelectorAll('.dialog')].filter((element) => !element.hidden);
+    const dialog = dialogs.at(-1);
+    if (!dialog?.matches('.menu')) return 'the list is not a menu dialog';
+    const box = dialog.getBoundingClientRect();
+    const look = getComputedStyle(dialog);
+    const width = document.documentElement.clientWidth;
+    const found = [];
+    if (width <= 560) {
+      if (box.left > 0.5 || box.right < width - 0.5) found.push(`it spans ${box.left} to ${box.right} px`);
+      if (Math.abs(box.bottom - window.innerHeight) > 0.5) found.push(`its foot is at ${box.bottom} px`);
+      if (look.borderTopLeftRadius === '0px' || look.borderBottomLeftRadius !== '0px')
+        found.push(`its corners are ${look.borderRadius}`);
+      const bar = document.querySelector('.bar').getBoundingClientRect();
+      if (box.top < bar.bottom - 0.5) found.push(`its top is at ${box.top} px, over the top bar`);
+    } else if (Math.abs(box.left + box.width / 2 - width / 2) > 1) {
+      found.push(`it stands ${box.left} to ${box.right} px, not in the middle`);
+    }
+    for (const key of [dialog.querySelector('.choice'), dialog.querySelector('.dialog-keys [data-act="close"]')]) {
+      if (!key?.getClientRects().length) continue;
+      const at = key.getBoundingClientRect();
+      const hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+      if (!key.contains(hit)) found.push(`${key.textContent.trim()} is under ${hit?.className}`);
+    }
+    return found.length > 0 ? `the list: ${found.join(', ')}` : null;
+  });
+  if (off) throw new Error(off);
+}
+
 // Every choice made is marked in the brand's blue, as a chosen segment is (its soft blue): a choice in a list (the
 // menu's page in use was a grey row beside the blue segments) and the history's two lists in its head (by weight alone,
 // "Recently played | Liked" read as a heading and a stray word).
@@ -1031,6 +1067,7 @@ await sweep('playlist-menu', FEW, async (page) => {
   await tool(page, 'load');
   await page.locator('.dialog .channel [data-key="more"]').first().click();
   await page.waitForSelector('.dialog .choice[data-choice="delete"]');
+  await listDocked(page);
 });
 await sweep('shortcuts', FEW, async (page) => {
   await page.keyboard.press('?');
@@ -1215,6 +1252,14 @@ await sweep(
   async (page) => {
     await page.locator('.row .more-key:visible').first().click();
     await page.waitForSelector('.dialog .menu-list .choice');
+    await listDocked(page);
+    // Pressed for real: its close key closes it (nothing of the shade or a bar takes the press), and the row's key
+    // opens it again for the picture.
+    await page.click('.dialog [data-act="close"]');
+    await page.waitForSelector('.dialog', { state: 'detached' });
+    await page.locator('.row .more-key:visible').first().click();
+    await page.waitForSelector('.dialog .menu-list .choice');
+    await page.waitForTimeout(300);
   },
 );
 // A contrast theme: the menu over the player (its choices, the switch; the seek bar under it) and the statistics (the
@@ -2055,6 +2100,7 @@ await sweep('wrapped-periods', FEW, async (page) => {
   await page.waitForSelector('.dialog .choice');
   // On a phone the periods' list ended on a whole row, January and February hidden under it with nothing to say so.
   await edgesFade(page);
+  await listDocked(page);
 });
 await sweep(
   'wrapped-picture',
@@ -2456,6 +2502,7 @@ await sweep('now-more', FEW, async (page) => {
   const choices = await page.$$eval('.dialog .menu-list > .choice', (found) => found.map((c) => c.dataset.choice));
   if (choices.join() !== 'stop-after,drop') throw new Error(`the playing track's More holds ${choices.join(', ')}`);
   await choicesInLine(page);
+  await listDocked(page);
 });
 // From the top of the track, so it does not end (and stop) while these pages are looked at.
 await api('POST', '/guilds/local/player/seek', { positionMs: 0 });
@@ -2501,6 +2548,7 @@ await sweep('sleep-menu', FEW, async (page) => {
     throw new Error('the timer does not say what stops');
   const icons = await page.locator('.dialog .choice > svg:not(.check)').count();
   if (icons > 0) throw new Error(`the timer's choices carry ${icons} icons`);
+  await listDocked(page);
 });
 // The listening bar while this browser listens, as a person sees it: what its Stop and timer keys say, what the timer's
 // key looks like, and how far its parts reach.
@@ -3024,6 +3072,7 @@ await sweep(
     await page.click('[data-act="sound"]');
     await page.waitForSelector('.dialog [data-preset]');
     await page.waitForTimeout(300);
+    await listDocked(page);
   },
   { discord: true },
 );
@@ -3229,6 +3278,7 @@ await sweep('liked-menu', [[360, 780]], async (page) => {
   // In the add card's order, as every list of the keys that add a track.
   await oneOrder(page);
   await choicesInLine(page);
+  await listDocked(page);
 });
 await sweep('history-keys', DISCOVERY, async (page) => {
   await page.click('.library-seg [data-view="history"]');
@@ -3268,6 +3318,7 @@ await sweep(
     // Its own key on a wide card, the tools list on a narrow one (phones), as the queue's tools.
     await tool(page, 'autoplay');
     await page.waitForSelector('.dialog .choice[data-mode="history"]');
+    await listDocked(page);
   },
 );
 // One track added with nothing after it: when it starts, autoplay queues the next, which says who added it.
@@ -3298,6 +3349,7 @@ await sweep(
     await page.locator('.dialog .channel [data-key="more"]').first().click();
     await page.click('.dialog .choice[data-choice="export"]');
     await page.waitForSelector('.dialog .choice[data-format="m3u"]');
+    await listDocked(page);
   },
 );
 await sweep(
@@ -3319,7 +3371,8 @@ await sweep(
         ['https://media.example/demo001', 'https://media.example/demo002', 'Quiet Atlas - Velvet Hours'].join('\n'),
       );
     // Filled, each field still shows its name (a placeholder alone went with the first letter), and Import is the
-    // dialog's own key beside Close (it stood in the body, Close alone on a row under it).
+    // dialog's own key after Close, the main key last as in every dialog (it stood in the body, Close alone on a row
+    // under it; then left of Close, where every question has Cancel first).
     const named = await page.$$eval('.dialog .import-form .field-label', (labels) =>
       labels
         .filter((label) => label.getClientRects().length > 0 && label.textContent.trim())
@@ -3330,7 +3383,7 @@ await sweep(
     const keys = await page.$$eval('.dialog', (dialogs) =>
       [...dialogs.at(-1).querySelectorAll('.dialog-keys .key')].map((key) => key.dataset.act ?? ''),
     );
-    if (keys.join() !== 'import-go,') throw new Error(`the dialog's keys: ${keys.join()}`);
+    if (keys.join() !== 'close,import-go') throw new Error(`the dialog's keys: ${keys.join()}`);
   },
 );
 // The queue's tools behind their key on a phone, autoplay among them with its mode.
@@ -3345,6 +3398,7 @@ await sweep(
   async (page) => {
     await page.click('[data-act="queue-tools"]');
     await page.waitForSelector('.dialog [data-tool="autoplay"]');
+    await listDocked(page);
   },
 );
 await api('PUT', '/guilds/local/player/autoplay', { mode: 'off' });

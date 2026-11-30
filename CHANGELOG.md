@@ -8,6 +8,10 @@ All notable changes to jukecord are documented here. The format is based on
 
 ### Changed
 
+- On a phone, the lists a key opens (a row's ⋯, the queue's tools, the sleep timer, the sound, autoplay, Wrapped's
+  times, a playlist's ⋯) are sheets at the foot of the screen, as wide as it, their close key across the bottom.
+- Every dialog's keys stand in one order: Cancel, Close or Back first, the main key last (Import and Save as picture
+  stood before Close).
 - Paragraphs fill their lines, so a short note no longer ends at half its box's width; headings and the names of
   tracks stay balanced.
 

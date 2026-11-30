@@ -3144,6 +3144,35 @@ img {
     transform: translateY(6px);
   }
 }
+/* On a phone a list of choices a key opens (a row's ⋯, the queue's tools, the sleep timer, the sound, the periods) is a
+   sheet at the window's foot: as wide as the window, its top corners rounded, over the same shade, its last choice and
+   its close key within a thumb's reach. As a box in the middle of the screen its top edge cut across the playing card,
+   the periods' list ran down over the listening bar, and a short list stood with a hole under it. It never reaches
+   higher than the top bar's foot, and stays clear of a home bar and the screen's rounded corners. */
+@media (max-width: 560px) {
+  .dialog.menu {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    translate: none;
+    width: 100%;
+    max-height: calc(100dvh - var(--bar-h));
+    padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+    border-width: 1px 0 0;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    animation-name: sheet-up;
+  }
+  /* Its close key across the foot, under the list, as the choices above it are. */
+  .dialog.menu .dialog-keys .key {
+    flex: 1;
+  }
+}
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
 /* A dialog: its title, what it says, what it holds and its keys, all at the card inset, the title 16 px under its top
    and the keys 16 px over its foot. */
 .dialog h2 {

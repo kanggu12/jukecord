@@ -42,7 +42,7 @@ import {
 } from '../state.ts';
 import { lengthText, rounded } from '../time.ts';
 import { fadeEdges } from '../ui/fade.ts';
-import { askDialog, confirmDialog, messageOf, problem, showDialog, toast } from '../ui/layers.ts';
+import { askDialog, confirmDialog, menuDialog, messageOf, problem, showDialog, toast } from '../ui/layers.ts';
 import { inviteDialog, mayInvite } from './invite.ts';
 import { lightGlow } from './light.ts';
 import { lyricsOpen, toggleLyrics, whenLyricsChange } from './lyrics.ts';
@@ -1242,7 +1242,7 @@ export function queueCard(): HTMLElement {
   toolsMore.onclick = () => {
     const words = t();
     const box = h('div', { class: 'menu-list' });
-    const dialog = showDialog(words.queue, box);
+    const dialog = menuDialog(words.queue, box);
     const choice = (source: HTMLButtonElement, name: IconName, text: string, bad = false) => {
       if (source.hidden || source.getClientRects().length > 0) return null;
       const button = h(
@@ -1328,7 +1328,7 @@ function nowMenu(): void {
   const track = state.player?.track;
   if (!track) return;
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(track.title, box);
+  const dialog = menuDialog(track.title, box);
   // Whether the list's track is still the one playing.
   const still = () => state.player?.track?.id === track.id;
   const stopAfter = h(
@@ -1379,7 +1379,7 @@ function autoplayDialog(): void {
   const words = t();
   const mode = state.player?.autoplay ?? 'off';
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(words.autoplay, box);
+  const dialog = menuDialog(words.autoplay, box);
   const option = (value: Player['autoplay'], label: string, hint: string) => {
     const button = h(
       'button',
@@ -1419,7 +1419,7 @@ function trackMenu(id: number): void {
   if (!item) return;
   const length = state.queue?.items.length ?? 0;
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(item.track.title, box);
+  const dialog = menuDialog(item.track.title, box);
   const choice = (name: IconName, text: string, run: (position: number) => Promise<unknown>, bad = false) => {
     const button = h(
       'button',
@@ -1471,7 +1471,7 @@ async function playlistsDialog(): Promise<void> {
   const box = h('ul', { class: 'list' });
   // For someone who may only look: why the list has no keys.
   const why = mayControl() ? null : h('p', { class: 'look-only' }, words.playlistsLookOnly);
-  // A playlist from a file or a pasted list, beside the Close key (for those who may change the music).
+  // A playlist from a file or a pasted list, after the Close key (for those who may change the music).
   const importKey = h(
     'button',
     { class: 'key', type: 'button', 'data-act': 'import' },
@@ -1481,9 +1481,8 @@ async function playlistsDialog(): Promise<void> {
   importKey.hidden = !mayControl();
   importKey.onclick = () => importDialog(() => void draw());
   const dialog = showDialog(words.playlists, why ? h('div', null, why, box) : box, [importKey]);
-  // The dialog's Close key (the last of its keys): where the keyboard goes when no playlist is left to stand on.
-  const closeKey = () =>
-    [...(box.closest('.dialog')?.querySelectorAll<HTMLElement>('.dialog-keys .key') ?? [])].at(-1) ?? null;
+  // The dialog's Close key: where the keyboard goes when no playlist is left to stand on.
+  const closeKey = () => box.closest('.dialog')?.querySelector<HTMLElement>('.dialog-keys [data-act="close"]') ?? null;
   const draw = async () => {
     let playlists: Awaited<ReturnType<typeof api.playlists>>;
     try {
@@ -1569,7 +1568,7 @@ async function playlistsDialog(): Promise<void> {
 function playlistMenu(name: string, changed: () => void): void {
   const words = t();
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(name, box);
+  const dialog = menuDialog(name, box);
   const choice = (key: string, glyph: IconName, text: string, run: () => void, bad = false) => {
     const button = h(
       'button',
@@ -1612,7 +1611,7 @@ function playlistMenu(name: string, changed: () => void): void {
 function exportDialog(name: string): void {
   const words = t();
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(words.exportTitle(name), box);
+  const dialog = menuDialog(words.exportTitle(name), box);
   const kind = (format: PlaylistFile['format'], label: string, hint: string) => {
     const button = h(
       'button',
@@ -2497,7 +2496,7 @@ export function voiceCard(): HTMLElement {
 function soundDialog(): void {
   const words = t();
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(
+  const dialog = menuDialog(
     words.soundName,
     h('div', null, h('p', { class: 'faint dialog-note' }, words.soundHint), box),
   );
@@ -2587,7 +2586,7 @@ function libraryRow(track: Track, id: string, sub: (HTMLElement | null)[]): HTML
 function libraryMenu(track: Track): void {
   const words = t();
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(track.title, box);
+  const dialog = menuDialog(track.title, box);
   // Each named for what it does (data-choice), as the row's keys were, so their order can be told.
   const choice = (key: string, name: IconName, text: string, run: () => Promise<unknown>) => {
     const button = h(

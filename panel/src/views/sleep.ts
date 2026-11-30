@@ -11,7 +11,7 @@ import type { Player } from '../api.ts';
 import { fill, h, icon } from '../dom.ts';
 import { playEnded } from '../plays.ts';
 import { state, t, watch } from '../state.ts';
-import { showDialog, toast } from '../ui/layers.ts';
+import { menuDialog, toast } from '../ui/layers.ts';
 
 // How long the sound takes to fade out before it stops.
 const FADE_MS = 8000;
@@ -108,7 +108,7 @@ export function sleepKey(hooks: SleepHooks): HTMLButtonElement {
     const words = t();
     const box = h('div', { class: 'menu-list' });
     // What stops: this browser's listening alone, the music going on for everyone else (in the voice channel too).
-    const dialog = showDialog(
+    const dialog = menuDialog(
       words.sleep,
       h('div', null, h('p', { class: 'faint dialog-note' }, words.sleepHint), box),
     );

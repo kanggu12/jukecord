@@ -13,7 +13,7 @@ import { api, coverUrl, type Guild, type Wrapped } from '../api.ts';
 import { avatarUrl, face, fill, guildIconUrl, h, icon, subLine } from '../dom.ts';
 import { state, t, watch } from '../state.ts';
 import { dayRangeText, dayText, hourSpanText, lengthParts, lengthText, momentText, withLongest } from '../time.ts';
-import { goTo, problem, showDialog } from '../ui/layers.ts';
+import { goTo, menuDialog, problem, showDialog } from '../ui/layers.ts';
 import { drawPicture, type PictureContent, type Shape } from './picture.ts';
 import { album } from './player.ts';
 
@@ -392,7 +392,7 @@ export function wrappedPage(): HTMLElement {
       }),
     ];
     const list = h('div', { class: 'menu-list' });
-    const dialog = showDialog(words.wrappedPeriods, list);
+    const dialog = menuDialog(words.wrappedPeriods, list);
     const current = shown.period.key;
     fill(
       list,

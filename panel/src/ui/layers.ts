@@ -1,7 +1,7 @@
 /**
  * The layers above the page: toasts (inside the top bar), sheets (from under the bar to the window's end) and
- * dialogs (centred, over a dark scrim). Each is drawn by the panel, never by the browser (no alert, confirm or
- * prompt), and each closes with Escape.
+ * dialogs (centred, over a dark scrim; a list of choices on a phone is a sheet at the window's foot instead). Each is
+ * drawn by the panel, never by the browser (no alert, confirm or prompt), and each closes with Escape.
  *
  * Toasts never float over the cards: they take the free space in the bar, one at a time, so they cannot cut across
  * another box's edge (on a narrow window, a strip of the bars' glass right above the listening bar); while a dialog
@@ -303,10 +303,15 @@ export function closeSheets(): void {
   closeSheet?.();
 }
 
-// Opens a dialog; resolves with what `content` decides when it closes.
+// Opens a dialog; resolves with what `content` decides when it closes. A `menu` (a list of choices a key opens) is a
+// sheet at the window's foot on a phone (style.css, .dialog.menu): as a box in the middle of the screen its edges cut
+// across the cards under the shade, and a long list ran down over the listening bar.
+// `focusMain`: a dialog that shows something gives its main key the focus first (see below); a question its first.
 function dialog<T>(
   build: (finish: (value: T) => void) => { title: string; text?: string; content?: Node; keys: Node[] },
   cancel: T,
+  menu = false,
+  focusMain = false,
 ): Promise<T> {
   return new Promise((resolve) => {
     const previous = document.activeElement as HTMLElement | null;
@@ -346,7 +351,7 @@ function dialog<T>(
     }
     const box = h(
       'div',
-      { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': parts.title },
+      { class: menu ? 'dialog menu' : 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': parts.title },
       h('div', { class: 'dialog-head' }, h('h2', null, parts.title)),
       parts.text ? h('p', { class: 'dialog-text' }, parts.text) : null,
       content,
@@ -363,7 +368,11 @@ function dialog<T>(
     // stayed on the key under the shade, and Enter opened the dialog again.
     queueMicrotask(() =>
       (
-        box.querySelector('input:not(:disabled), .choice:not(:disabled), .key:not(:disabled)') as HTMLElement | null
+        (box.querySelector(
+          'input:not(:disabled), .choice:not(:disabled), .dialog-content .key:not(:disabled)',
+        ) as HTMLElement | null) ??
+        (focusMain ? box.querySelector<HTMLElement>('.dialog-keys .key.primary:not(:disabled)') : null) ??
+        box.querySelector<HTMLElement>('.dialog-keys .key:not(:disabled)')
       )?.focus(),
     );
   });
@@ -482,20 +491,41 @@ export function pagedDialog(
   return { keys, close: () => closeIt(), done };
 }
 
-/** Shows something with a close key (the shortcuts, the playlists). */
+/**
+ * Shows something with a close key (the shortcuts, the playlists): Close first, the dialog's own keys after it, the
+ * main one last (Import stood left of Close, and Save as picture too, where every question has Cancel first).
+ */
 export function showDialog(
   title: string,
   content: Node,
   keys: Node[] = [],
+  { menu = false }: { menu?: boolean } = {},
 ): { close: () => void; done: Promise<void> } {
   let closeIt: () => void = () => {};
-  const done = dialog<void>((finish) => {
-    closeIt = () => finish();
-    return {
-      title,
-      content,
-      keys: [...keys, h('button', { class: 'key', type: 'button', onclick: () => finish() }, t().close)],
-    };
-  }, undefined);
+  const done = dialog<void>(
+    (finish) => {
+      closeIt = () => finish();
+      return {
+        title,
+        content,
+        keys: [
+          // Named by what it does, as the dialogs' other keys are (data-act), so tests can tell it from them.
+          h('button', { class: 'key', type: 'button', 'data-act': 'close', onclick: () => finish() }, t().close),
+          ...keys,
+        ],
+      };
+    },
+    undefined,
+    menu,
+    true,
+  );
   return { close: () => closeIt(), done };
+}
+
+/**
+ * A list of choices a key opens (a row's ⋯, the queue's tools, the sleep timer, the periods): a dialog with a close
+ * key on a wide window, a sheet at the window's foot on a phone, its edges at the window's.
+ */
+export function menuDialog(title: string, content: Node): { close: () => void; done: Promise<void> } {
+  return showDialog(title, content, [], { menu: true });
 }

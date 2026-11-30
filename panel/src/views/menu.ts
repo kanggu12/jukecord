@@ -6,7 +6,7 @@ import { api, logOut, type Session, type Settings, type Token } from '../api.ts'
 import { avatarUrl, face, fill, guildIconUrl, h, icon, keepingFocus } from '../dom.ts';
 import { pickLang } from '../i18n.ts';
 import { hostLike, isPerson, keep, state, t, update } from '../state.ts';
-import { confirmDialog, problem, sheet, showDialog } from '../ui/layers.ts';
+import { confirmDialog, menuDialog, problem, sheet, showDialog } from '../ui/layers.ts';
 import { copyText, inviteDialog, mayInvite, when } from './invite.ts';
 import { act, ago } from './player.ts';
 
@@ -15,7 +15,7 @@ export function serversSheet(choose: (id: string) => void): void {
   const words = t();
   // A list of keys, the current server marked: arrow keys are not promised, so no menu role either.
   const list = h('div', { class: 'menu-list' });
-  const dialog = showDialog(words.servers, list);
+  const dialog = menuDialog(words.servers, list);
   fill(
     list,
     ...state.guilds.map((guild) => {
