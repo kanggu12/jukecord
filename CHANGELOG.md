@@ -92,6 +92,9 @@ All notable changes to jukecord are documented here. The format is based on
 - A user whom Docker's socket refuses (not in the docker group, as right after installing Docker on Linux) was told
   that Docker is not answering and to start it. The front door and `./jukecord doctor` now say that this user may not
   use Docker, and how to add it to the group.
+- With a database beside jukecord in `compose.override.yaml`, as the guide sets it, the front door took the database's
+  image for jukecord's: the first `./jukecord up` left the build to Compose, which first printed that `jukecord:local`
+  cannot be pulled, and `./jukecord update` stopped on that refusal and never built the newer image.
 
 ## [0.4.0] - 2026-11-26
 

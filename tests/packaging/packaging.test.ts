@@ -355,7 +355,9 @@ function bashes(): string[] {
 }
 
 // A folder with a docker that answers as given, for the front door: never a real Docker. `compose` is a shell case on
-// what follows "compose" ($1 is its first word), and `other` one on docker's own first word.
+// what follows "compose" ($1 is its first word), and `other` one on docker's own first word; each comes before the
+// answers every test needs (a Compose of a version that reads the settings, a Docker that answers), so it may replace
+// them.
 function stubDocker(compose: string, other = ''): string {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-docker-'));
   fs.writeFileSync(
@@ -366,9 +368,9 @@ function stubDocker(compose: string, other = ''): string {
       '  compose)',
       '    shift',
       '    case "$1" in',
+      compose,
       '      version) echo v2.30.0 ;;',
       '      config) ;;',
-      compose,
       '    esac ;;',
       other,
       '  info) echo 27.0.0 ;;',
@@ -381,16 +383,27 @@ function stubDocker(compose: string, other = ''): string {
   return bin;
 }
 
+// A checkout's front door in a folder of its own, with what it reads beside it (compose.yaml, .env.example, the
+// command's list), so that what it makes there (.env, backups) is not made in this checkout.
+function checkout(): string {
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-checkout-')));
+  for (const file of ['jukecord', 'compose.yaml', '.env.example']) fs.copyFileSync(file, path.join(folder, file));
+  fs.mkdirSync(path.join(folder, 'src', 'cli'), { recursive: true });
+  fs.copyFileSync('src/cli/commands.ts', path.join(folder, 'src', 'cli', 'commands.ts'));
+  return folder;
+}
+
 // The front door run by a bash, with that docker first on the PATH, in a terminal of its own when asked (script(1)
-// gives one: util-linux's on Linux, the BSD one on macOS), with UTC as the time zone.
+// gives one: util-linux's on Linux, the BSD one on macOS), with UTC as the time zone: this checkout's, or the one in
+// the folder given.
 function door(
   shell: string,
   bin: string,
   words: readonly string[],
-  options: { terminal?: boolean; cwd?: string; env?: Record<string, string> } = {},
+  options: { terminal?: boolean; cwd?: string; env?: Record<string, string>; folder?: string } = {},
 ) {
   const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, TZ: 'UTC', ...options.env };
-  const command = [shell, path.resolve('jukecord'), ...words];
+  const command = [shell, path.join(options.folder ?? path.resolve('.'), 'jukecord'), ...words];
   if (!options.terminal)
     return spawnSync(command[0] ?? 'bash', command.slice(1), { encoding: 'utf8', env, cwd: options.cwd });
   const quoted = command.map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(' ');
@@ -419,7 +432,7 @@ describe('the front door under each bash', () => {
     skip: process.platform === 'win32',
   }, () => {
     // Stopped: nothing runs, and what Compose is asked to run is said.
-    const bin = stubDocker('      ps) ;;\n      *) echo "compose $*" ;;');
+    const bin = stubDocker('      ps) ;;\n      run) echo "compose $*" ;;');
     try {
       for (const shell of bashes()) {
         for (const terminal of [true, false]) {
@@ -480,6 +493,37 @@ describe('the front door and Docker', () => {
     } finally {
       fs.rmSync(denied, { recursive: true, force: true });
       fs.rmSync(stopped, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the front door and the image', () => {
+  it("builds the checkout's image before the first start and at an update, with a database beside jukecord too", {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // No image yet. Compose lists the project's images by their services' names: the database's (compose.override.yaml,
+    // as the guide sets it) comes first. What is built, started or pulled is said.
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && printf "postgres:18-alpine\\njukecord:local\\n" ;;',
+        '      build | up | pull) echo "compose $*" ;;',
+        '      ps) echo 0123456789ab ;;',
+        '      exec | port) ;;',
+      ].join('\n'),
+      '  image) exit 1 ;;',
+    );
+    try {
+      const up = door('bash', bin, ['up'], { folder });
+      assert.equal(up.status, 0, up.stderr);
+      // The database's image was taken for jukecord's, and Compose went to pull jukecord:local, which no registry has.
+      assert.match(up.stdout, /^compose build\ncompose up -d$/m);
+      const update = door('bash', bin, ['update'], { folder });
+      assert.equal(update.status, 0, update.stderr);
+      assert.match(update.stdout, /^compose build --pull\ncompose up -d$/m);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
     }
   });
 });

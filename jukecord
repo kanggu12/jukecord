@@ -262,14 +262,14 @@ setting() {
   esac
 }
 
-# The image Compose runs: jukecord:local, built from this checkout, unless JUKECORD_IMAGE names a released one.
-image_name() {
-  compose config --images | head -n 1
-}
-
-# Whether that image is the one built from this checkout (jukecord:local), rather than one to pull.
-built_here() {
-  case "$1" in *jukecord:local) return 0 ;; *) return 1 ;; esac
+# The image of this checkout that Compose runs jukecord with (jukecord:local), or nothing when JUKECORD_IMAGE names a
+# released one to pull. Found by its name among the project's images: a database beside jukecord (compose.override.yaml)
+# adds its own, and Compose lists them by their services' names, "database" first.
+local_image() {
+  local images
+  images=$(compose config --images)
+  images=$(sed -n '/jukecord:local$/p' <<<"$images")
+  printf '%s' "${images%%$'\n'*}"
 }
 
 # The address the panel is reached at from this machine: the public one when set, else where Compose really published
@@ -352,8 +352,8 @@ case "$command" in
     fi
     # The image of this checkout is built before the first start: Compose would otherwise try to pull jukecord:local
     # from Docker Hub first and print the refusal, which reads like a failure.
-    image=$(image_name)
-    if built_here "$image" && ! docker image inspect "$image" >/dev/null 2>&1; then
+    image=$(local_image)
+    if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
       say "building the image first (FFmpeg is compiled for audio: a few minutes, longer on a small machine)"
       compose build
     fi
@@ -443,7 +443,7 @@ case "$command" in
     exit "$failed"
     ;;
   update)
-    if built_here "$(image_name)"; then compose build --pull; else compose pull; fi
+    if [ -n "$(local_image)" ]; then compose build --pull; else compose pull; fi
     compose up -d
     wait_ready
     inside status
