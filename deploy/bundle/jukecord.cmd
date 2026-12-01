@@ -73,9 +73,15 @@ exit /b 0
 
 :version
 rem Its status, which names the version, with the words after it: up to eight, since cmd's list of every word given
-rem keeps the first one.
+rem keeps the first one. When jukecord does not answer (before its first start, say), the version of the programs in
+rem this folder after the status's own words, since it needs no running jukecord (not in JSON, which a script reads
+rem whole); the status's exit code stays.
 "%node%" %envfile% %preload% %quiet% "%app%\src\cli\main.js" status %2 %3 %4 %5 %6 %7 %8 %9
-exit /b %errorlevel%
+set "code=%errorlevel%"
+if "%code%"=="0" exit /b 0
+for %%w in (%*) do if /i "%%~w"=="--json" exit /b %code%
+"%node%" %envfile% %preload% %quiet% "%app%\src\cli\main.js" --version
+exit /b %code%
 
 :down
 rem Windows has no signal another window can send to stop it as Ctrl+C does (saving where every server was).
@@ -83,6 +89,13 @@ rem Windows has no signal another window can send to stop it as Ctrl+C does (sav
 exit /b 1
 
 :help
+rem help with a command after it: that command's help, from the command itself (.\jukecord help db, as its list says
+rem to type it). The launcher's own words and help alone: its lines, then the command's whole list.
+if "%~2"=="" goto helpall
+for %%w in (start up down open version help) do if /i "%~2"=="%%w" goto helpall
+"%node%" %envfile% %preload% %quiet% "%app%\src\cli\main.js" help %2 %3 %4 %5 %6 %7 %8 %9
+exit /b %errorlevel%
+:helpall
 echo   start, up              run jukecord here, until Ctrl+C
 echo   open                   a login link, opened in the default browser
 echo.

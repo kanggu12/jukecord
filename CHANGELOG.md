@@ -10,9 +10,9 @@ All notable changes to jukecord are documented here. The format is based on
 
 - The release's programs take the front door's words for the same things: `./jukecord up` starts jukecord as `start`
   does, `./jukecord down` stops the jukecord started from that folder from another terminal, as Ctrl+C does (it was no
-  command; `stop` stops the music, as before), and `./jukecord version` is its status. The install guide's everyday
-  table has a column for the programs. On Windows `.\jukecord up` and `version` do the same, and `down` says that
-  Ctrl+C in jukecord's window stops it.
+  command; `stop` stops the music, as before), and `./jukecord version` is its status, or before jukecord runs the
+  version of the programs in the folder. The install guide's everyday table has a column for the programs. On Windows
+  `.\jukecord up` and `version` do the same, and `down` says that Ctrl+C in jukecord's window stops it.
 
 ### Changed
 
@@ -192,6 +192,9 @@ All notable changes to jukecord are documented here. The format is based on
   `jukecord sound original` takes the word (`off` still works). The bot says the panel's Korean words now: 음향, 원음 for
   the track as it is, and 정지 and 정지됨 for the player's stop (멈춤 before); the names people type in Discord stay as they
   were.
+- With the release's programs, `./jukecord help db` (and `help` with any command after it, as the command's list says
+  to type it) printed the whole list: the launcher dropped the words after `help`. It is that command's help now, on
+  Windows too.
 - `jukecord settings` (a server's settings) and `jukecord settings list` (jukecord's own) read alike in the help and in
   what they print. Each says whose settings it shows, in its line of the help and at the top of its output. A group's
   help named a choice once for each of its commands ("ca|ca|ca"): once now.

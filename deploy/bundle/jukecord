@@ -358,12 +358,13 @@ case ${1:-} in
     # which it hands to jukecord, which saves where every server was and leaves voice; then both are waited for.
     pids=$(started_here)
     if [ -z "$pids" ]; then
-      say "jukecord is not running from this folder"
+      # The prefix names jukecord ("jukecord: jukecord is not running" said it twice).
+      say "not running from this folder"
       exit 0
     fi
     for pid in $pids; do
       if ! kill -TERM "$pid" 2>/dev/null; then
-        say "jukecord runs as another user here (process $pid): stop it as that user"
+        say "it runs as another user here (process $pid): stop it as that user"
         exit 1
       fi
     done
@@ -376,7 +377,7 @@ case ${1:-} in
       [ -n "$alive" ] || break
       # jukecord stops within 10 s of the signal; past 30, something holds it.
       if [ "$waited" -ge 30 ]; then
-        say "jukecord did not stop within 30 s (process$alive)"
+        say "it did not stop within 30 s (process$alive)"
         exit 1
       fi
       sleep 1
@@ -385,11 +386,30 @@ case ${1:-} in
     printf 'jukecord stopped\n'
     ;;
   version)
-    # Its status, which names the version, as ./jukecord version of a checkout's front door says it.
+    # Its status, which names the version, as ./jukecord version of a checkout's front door says it. When jukecord does
+    # not answer (before its first start, say), the version of the programs in this folder after the status's own
+    # words, since it needs no running jukecord (not in JSON, which a script reads whole); the status's exit code stays.
     shift
-    run "$app/src/cli/main.js" status "$@"
+    code=0
+    nodejs "$app/src/cli/main.js" status "$@" || code=$?
+    if [ "$code" != 0 ]; then
+      case " $* " in
+        *" --json "*) ;;
+        *) nodejs "$app/src/cli/main.js" --version ;;
+      esac
+    fi
+    exit "$code"
     ;;
   "" | help | -h | --help)
+    # help with a command after it: that command's help, from the command itself (./jukecord help db, as its list says
+    # to type it). The launcher's own words and help alone: its lines, then the command's whole list.
+    case ${2:-} in
+      "" | start | up | down | open | version | help) ;;
+      *)
+        shift
+        run "$app/src/cli/main.js" help "$@"
+        ;;
+    esac
     printf '%s\n' \
       "  start, up              run jukecord here, until Ctrl+C" \
       "  down                   stop the jukecord started from this folder" \
