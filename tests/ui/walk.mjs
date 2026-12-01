@@ -2757,6 +2757,19 @@ await sweep('settings-split', SET_SIZES, async (page) => {
   splitView(page);
   await settingsPage(page);
   await page.waitForSelector('.set-area[data-area="services"] .set-service');
+  // Every tile's details are its quiet key at the end, alike (they were the raised key at the left in a split's tiles
+  // where nothing can be changed here, the quiet one at the right in the others), and a raised key only changes.
+  const off = await page.evaluate(() =>
+    [...document.querySelectorAll('.set-area')]
+      .filter((tile) => {
+        const keys = tile.querySelector('.set-area-keys');
+        const last = keys?.lastElementChild;
+        const raised = [...(keys?.querySelectorAll('.key:not(.quiet)') ?? [])];
+        return !last?.matches('.key.quiet.set-more') || raised.some((key) => key.dataset.key?.startsWith('details-'));
+      })
+      .map((tile) => tile.dataset.area),
+  );
+  if (off.length > 0) throw new Error(`tiles whose details stand apart: ${off.join(', ')}`);
 });
 // The edge's own values in the details, locked: the port links use is the edge's (the core's said its default and
 // took a change), and the core's address is the one the edge uses (the core's said none).

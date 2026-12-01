@@ -204,27 +204,32 @@ export function settingsPage(): HTMLElement {
       !named('JUKECORD_DISCORD_TOKEN')?.set &&
       summary.key?.opens === 'change' &&
       shown.restart.pending.length === 0;
-    const key = summary.key
-      ? h(
-          'button',
-          { class: first ? 'key primary set-key' : 'key set-key', type: 'button', dataset: { key: `open-${area}` } },
-          summary.key.words,
-        )
-      : null;
-    if (key && summary.key) {
-      const opens = summary.key.opens;
-      key.onclick = () => openArea(area, opens === 'details' ? 'details' : 'change');
-    }
-    // Details, beside a key that changes; a key that shows them already is the tile's only one.
-    const details =
-      summary.key?.opens === 'change'
+    // The key that changes the area, raised, where something can be changed here.
+    const changes = summary.key?.opens === 'change';
+    const key =
+      summary.key && changes
         ? h(
             'button',
-            { class: 'key quiet set-more', type: 'button', dataset: { key: `details-${area}` } },
-            words.setDetails,
-            icon('chevron-right', 'set-more-icon'),
+            { class: first ? 'key primary set-key' : 'key set-key', type: 'button', dataset: { key: `open-${area}` } },
+            summary.key.words,
           )
         : null;
+    if (key) key.onclick = () => openArea(area, 'change');
+    // The details, quiet at the tile's end in every tile alike: beside the key that changes, or alone where nothing
+    // can be changed here, with the words that say what it shows ("See each service"). A split's tiles had them as the
+    // raised key on the left in some tiles and the quiet one on the right in others.
+    const details = summary.key
+      ? h(
+          'button',
+          {
+            class: 'key quiet set-more',
+            type: 'button',
+            dataset: { key: changes ? `details-${area}` : `open-${area}` },
+          },
+          changes ? words.setDetails : summary.key.words,
+          icon('chevron-right', 'set-more-icon'),
+        )
+      : null;
     if (details) details.onclick = () => openArea(area, 'details');
     return h(
       'section',
