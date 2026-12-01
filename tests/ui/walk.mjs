@@ -140,8 +140,8 @@ async function open({
   return { context, page, errors };
 }
 
-// Measures the page as it is now, and photographs it at some widths.
-async function measure(page, name, setting, errors) {
+// Measures the page as it is now, and photographs it at some widths (SHOOT's, or the state's own `shoot`).
+async function measure(page, name, setting, errors, shoot = SHOOT) {
   // Fonts, pictures and the first requests settle first; a measurement mid-load reports nonsense.
   await page.waitForLoadState('networkidle').catch(() => {});
   await page.evaluate(() => document.fonts.ready);
@@ -159,7 +159,7 @@ async function measure(page, name, setting, errors) {
     distinct: result.distinct,
     errors: [...errors],
   });
-  if (SHOOT.has(setting.width)) {
+  if (shoot.has(setting.width)) {
     await page.screenshot({ path: path.join(OUT, `${name}-${setting.theme}-${setting.lang}-${setting.width}.png`) });
     // The accessibility rules, on the same pages (each rule once per page, with where it failed first).
     await page.evaluate(AXE);
@@ -178,9 +178,16 @@ async function measure(page, name, setting, errors) {
   if (count > 0) process.stdout.write(`  ${label}: ${count}\n`);
 }
 
-// A state of the server, swept over every size, theme and language; `act` sets up the page (open a menu ...).
-async function sweep(name, sizes, act, { discord = false, touch, forced = false, login, methods = null } = {}) {
+// A state of the server, swept over every size, theme and language; `act` sets up the page (open a menu ...). `shoot`:
+// widths photographed besides SHOOT's, for a state whose look changes there (a tablet held upright, a laptop's 1024).
+async function sweep(
+  name,
+  sizes,
+  act,
+  { discord = false, touch, forced = false, login, methods = null, shoot = [] } = {},
+) {
   if (ONLY && !ONLY.has(name)) return;
+  const photographed = new Set([...SHOOT, ...shoot]);
   process.stdout.write(`${name}\n`);
   for (const theme of ['dark', 'light']) {
     for (const lang of ['ko', 'en']) {
@@ -200,7 +207,7 @@ async function sweep(name, sizes, act, { discord = false, touch, forced = false,
             ...(touch === undefined ? {} : { touch }),
           });
           if (act) await act(opened.page);
-          await measure(opened.page, name, setting, opened.errors);
+          await measure(opened.page, name, setting, opened.errors, photographed);
         } catch (error) {
           report.push({
             state: name,
@@ -3658,24 +3665,67 @@ async function openLyrics(page) {
   await page.waitForSelector('.lyrics .lyric.lit, .lyrics .empty, .lyrics-plain');
   await page.waitForTimeout(400);
 }
-await sweep('lyrics', SIZES, async (page) => {
-  await openLyrics(page);
-  // The lines fade out at the box's edges rather than being cut there, over a line at least: letters' stubs under the
-  // head's rule, and over 24 and 32 px half lines still showed at both edges.
-  await edgesFade(page);
-  // In a sheet (one column): the sheet's close key on the centre of the lyrics' head and inside it. A head shorter
-  // than a finger's key left the key hanging across the line under it.
-  const off = await page.evaluate(() => {
-    const key = document.querySelector('.sheet .sheet-close')?.getBoundingClientRect();
-    const head = document.querySelector('.sheet .lyrics .card-head');
-    if (!key || !head) return null;
-    const title = head.firstElementChild.getBoundingClientRect();
-    const apart = Math.abs((key.top + key.bottom) / 2 - (title.top + title.bottom) / 2);
-    const below = key.bottom - head.getBoundingClientRect().bottom;
-    return apart > 0.5 || below > 0 ? `the close key ${apart.toFixed(1)} px off the head's centre` : null;
+// In a sheet (one column), the lines and the credit under the lyrics' head run to the sheet's edge: held back with the
+// head (a rule for every sheet's first part), they stopped 56 to 72 px short of the window's edge.
+async function lyricsToEdge(page) {
+  const short = await page.evaluate(() => {
+    const body = document.querySelector('.sheet .sheet-body.lyrics-sheet');
+    if (!body) return null;
+    const edge = body.getBoundingClientRect().right;
+    const gaps = [...body.querySelectorAll('.lyrics-body, .lyrics-credit')]
+      .filter((part) => part.getClientRects().length > 0)
+      .map((part) => edge - part.getBoundingClientRect().right);
+    return gaps.find((gap) => gap > 0.5) ?? null;
   });
-  if (off) throw new Error(off);
-});
+  if (short !== null) throw new Error(`the lyrics stop ${short.toFixed(1)} px short of the sheet's edge`);
+}
+// A line of the lyrics that takes two or more shares its words among them: in the 320 px column beside the player at
+// 1024, "Nothing's lost while you / are here" left a word or two alone on the last (less than half the longest).
+async function lyricsBalanced(page) {
+  const lone = await page.evaluate(() => {
+    for (const line of document.querySelectorAll('.lyrics .lyric')) {
+      if (!line.getClientRects().length) continue;
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      // Each line of its words: the boxes of the range by where they stand, the widest at each height.
+      const widths = new Map();
+      for (const box of range.getClientRects()) {
+        const at = Math.round(box.top);
+        widths.set(at, Math.max(widths.get(at) ?? 0, box.width));
+      }
+      if (widths.size < 2) continue;
+      const lines = [...widths.entries()].sort((a, b) => a[0] - b[0]).map((entry) => entry[1]);
+      if ((lines.at(-1) ?? 0) < Math.max(...lines) / 2) return line.textContent;
+    }
+    return null;
+  });
+  if (lone) throw new Error(`a lyric leaves its last words alone: "${lone}"`);
+}
+await sweep(
+  'lyrics',
+  [...SIZES, [768, 1024]],
+  async (page) => {
+    await openLyrics(page);
+    // The lines fade out at the box's edges rather than being cut there, over a line at least: letters' stubs under the
+    // head's rule, and over 24 and 32 px half lines still showed at both edges.
+    await edgesFade(page);
+    await lyricsToEdge(page);
+    await lyricsBalanced(page);
+    // In a sheet (one column): the sheet's close key on the centre of the lyrics' head and inside it. A head shorter
+    // than a finger's key left the key hanging across the line under it.
+    const off = await page.evaluate(() => {
+      const key = document.querySelector('.sheet .sheet-close')?.getBoundingClientRect();
+      const head = document.querySelector('.sheet .lyrics .card-head');
+      if (!key || !head) return null;
+      const title = head.firstElementChild.getBoundingClientRect();
+      const apart = Math.abs((key.top + key.bottom) / 2 - (title.top + title.bottom) / 2);
+      const below = key.bottom - head.getBoundingClientRect().bottom;
+      return apart > 0.5 || below > 0 ? `the close key ${apart.toFixed(1)} px off the head's centre` : null;
+    });
+    if (off) throw new Error(off);
+  },
+  { shoot: [768, 1024] },
+);
 // A wide window short of height, with a mouse: two columns (the shorter playing card), so the lyrics open in the right
 // column as on any window with two columns, not as a sheet over both (the lyrics' rule for one column once lacked the
 // layout's "up to 1100 px wide", and opened a sheet here).
@@ -3706,6 +3756,7 @@ await sweep(
 await sweep('lyrics-plain', FEW, async (page) => {
   page.lyricsKind = 'plain';
   await openLyrics(page);
+  await lyricsToEdge(page);
 });
 // No lyrics found: the Lyrics key opens nothing (a card the column's height, or a whole sheet on a phone, held one
 // line), and a toast says so.

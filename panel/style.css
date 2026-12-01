@@ -3020,7 +3020,10 @@ img {
     border-color: var(--line-2);
   }
 }
-.sheet:not(:has(> .sheet-head)) .sheet-body > :first-child {
+/* Not the lyrics' sheet: its head leaves the key its room (.lyrics-sheet .card-head), and the lines and the credit
+   under it run to the sheet's edge (held back with the head, they stopped 56 to 72 px short of the window's edge, the
+   key floating in the empty strip). */
+.sheet:not(:has(> .sheet-head)) .sheet-body:not(.lyrics-sheet) > :first-child {
   padding-right: calc(var(--s-12) + var(--control-sm) + var(--pad));
 }
 /* A sheet's head (the menu's who is logged in) and its close key: one band at the sheet's top, on the sheet's own
@@ -5095,6 +5098,9 @@ kbd {
   text-align: left;
   font: 700 var(--fs-xl) / var(--lh-xl) var(--font);
   letter-spacing: -0.01em;
+  /* A line that takes two shares its words between them: in a narrow column (the 320 px one beside the player at
+     1024) "Nothing's lost while you / are here" left a word alone on the second. */
+  text-wrap: balance;
   color: color-mix(in srgb, var(--ink) 52%, transparent);
   transition:
     color 0.35s ease,
@@ -5153,9 +5159,6 @@ button.lyric {
   flex-direction: column;
   overflow: hidden;
   padding: 0;
-}
-.sheet-body.lyrics-sheet > .lyrics {
-  padding-right: 0;
 }
 .lyrics-sheet .card-head {
   padding-right: calc(var(--s-12) + var(--control-sm) + var(--pad));
