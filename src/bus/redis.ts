@@ -337,10 +337,10 @@ export async function runScript(
   return client.sendCommand(['EVAL', script.text, ...tail]);
 }
 
-// Takes the lease when it is free, renews it when the owner holds it already. The lease is the owner and the moment it
-// was taken, "owner#milliseconds", by the server's own clock (TIME), which every core that asks shares: the answer is
-// that moment while the owner holds it (the same through every renewal), and nil while another does. A lease written
-// as the owner alone (a jukecord before the moment was kept) is someone else's, as it always was to anyone else.
+// Takes the lease when it is free, renews it when the owner holds it already. The lease holds who has it and the moment
+// it was taken, "core-...#milliseconds", by the server's own clock (TIME), which every core that asks shares: the
+// answer is that moment while the one asking has it (the same through every renewal), and nil while another does. A
+// lease that names its holder alone (a jukecord before the moment was kept) is someone else's, as it always was.
 const HOLD: Script = {
   text: `local held = redis.call('GET', KEYS[1])
 if held then

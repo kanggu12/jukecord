@@ -1021,8 +1021,8 @@ async function main(): Promise<number> {
       log.error(`stopping took longer than ${Math.round(withinMs / 1000)} s; exiting anyway`);
       process.exit(1);
     }, withinMs).unref();
-    // Every player stops where it is, first: its clock, its timers, the fetch of a track getting ready. Nothing moves on
-    // from here (a track ending, a fetch answering, a seek waiting), so the save below is the last write of the
+    // Every player stops where it is, first: its clock, its timers, the fetch of a track getting ready. Nothing moves
+    // on from here (a track ending, a fetch answering, a seek waiting), so the save below is the last write of the
     // players, a database move's last copy sees everything they wrote, and no track ends on a database closed under it.
     players.halt();
     // What would change the players or the queues by itself stops with them: autoplay's picks, the rest of an unheard
@@ -1057,9 +1057,9 @@ async function main(): Promise<number> {
           // The last of a database move, with nothing writing any more (its failure is its own to say).
           .then(() => after.last?.())
           .finally(() => {
-            // Closed once no transaction holds it, with the shared cache, and once every program ended above has exited.
-            // A core gives its lease back last, once it has left Discord and its database: a core waiting for the lease
-            // never meets this one there. Then out.
+            // Closed once no transaction holds it, with the shared cache, and once every program ended above has
+            // exited. A core gives its lease back last, once it has left Discord and its database: a core waiting for
+            // the lease never meets this one there. Then out.
             void Promise.allSettled([store.close(), sharedCache.close(), programs])
               .then(() => Promise.all([acting.release(), hold.release()]))
               .then(() => folderHold.release())

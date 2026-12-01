@@ -24,10 +24,11 @@
  *
  * A hold whose connection is lost (the database restarted, the connection cut) is taken again at once, and again a
  * little later each time while it cannot be, said in the log; it was taken again only ten seconds later, and a copy
- * started meanwhile was not refused. One found taken meanwhile is said to the service, which stops. The kept connections
- * say something every few seconds, so a server's idle timeout never closes them; and the acting one asks the server to
- * end it once it has heard nothing for a minute, so a jukecord that vanished without closing it (its machine gone, the
- * network cut, its process frozen) lets the next one act within a minute, where the server would keep it for hours.
+ * started meanwhile was not refused. One found taken meanwhile is said to the service, which stops. The kept
+ * connections say something every few seconds, so a server's idle timeout never closes them; and the acting one asks
+ * the server to end it once it has heard nothing for a minute, so a jukecord that vanished without closing it (its
+ * machine gone, the network cut, its process frozen) lets the next one act within a minute, where the server would keep
+ * it for hours.
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -87,8 +88,8 @@ function held(address: DatabaseAddress): StoreError {
 
 /**
  * Another jukecord acts on the database (it holds the acting hold): a second one process is refused with it, in words
- * that name the database and say what to do. A SQLite file is one process's; a server's database also takes the edges of
- * a split beside the jukecord that acts.
+ * that name the database and say what to do. A SQLite file is one process's; a server's database also takes the edges
+ * of a split beside the jukecord that acts.
  */
 export class ActingElsewhere extends Error {
   override name = 'ActingElsewhere';

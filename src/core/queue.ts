@@ -156,9 +156,9 @@ export class QueueService {
     });
   }
 
-  // A change of a server's queue, in the server's turn (see core/lanes.ts; a caller holding it goes on in it), made only
-  // while this jukecord may still act (core/fence.ts): a core that lost its lease takes nothing out of a queue, nor puts
-  // anything in, over the next core's.
+  // A change of a server's queue, in the server's turn (see core/lanes.ts; a caller holding it goes on in it), made
+  // only while this jukecord may still act (core/fence.ts): a core that lost its lease takes nothing out of a queue,
+  // nor puts anything in, over the next core's.
   private change<T>(guildId: string, task: () => Promise<T>): Promise<T> {
     return this.lanes.run(guildId, () => {
       this.fence.check();

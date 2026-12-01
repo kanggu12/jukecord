@@ -6,11 +6,11 @@
  * The source is read as one moment's view (a snapshot transaction: what it held when the copy began, whatever jukecord
  * writes there meanwhile), table by table in the order of their foreign keys, a page of rows at a time by the table's
  * key. The target is written in one transaction, in batches of rows: a copy that fails leaves the target as it was. A
- * target that holds data is refused unless it is to be replaced, and then emptied first, in that same transaction.
- * Ids are copied as they are, and each table's next id in the target comes after every id the source ever gave, the
- * removed rows' included (a queue item's id is never given again, see schema.ts): the source's counter (SQLite's
- * sqlite_sequence, PostgreSQL's identity, MySQL's AUTO_INCREMENT) is carried over, and the target's set past it and past
- * every id copied. Set only past the ids copied, the next queue item after a move took the id of one played just
+ * target that holds data is refused unless it is to be replaced, and then emptied first, in that same transaction. Ids
+ * are copied as they are, and each table's next id in the target comes after every id the source ever gave, the removed
+ * rows' included (a queue item's id is never given again, see schema.ts): the source's counter (SQLite's
+ * sqlite_sequence, PostgreSQL's identity, MySQL's AUTO_INCREMENT) is carried over, and the target's set past it and
+ * past every id copied. Set only past the ids copied, the next queue item after a move took the id of one played just
  * before, and a panel or a script holding that id acted on another track. The rows of each table are counted in the
  * target before the commit, against those read.
  */
@@ -263,9 +263,9 @@ async function countersPast(to: Store, given: ReadonlyMap<string, number>): Prom
   }
 }
 
-// MySQL's and MariaDB's AUTO_INCREMENT past every id the source gave: the rows written moved it past the ids copied, and
-// a counter set lower than that is taken as the highest id there is and one more. Its statement ends a transaction by
-// itself, so it runs after the copy's.
+// MySQL's and MariaDB's AUTO_INCREMENT past every id the source gave: the rows written moved it past the ids copied,
+// and a counter set lower than that is taken as the highest id there is and one more. Its statement ends a transaction
+// by itself, so it runs after the copy's.
 async function mysqlCountersPast(to: Store, given: ReadonlyMap<string, number>): Promise<void> {
   if (to.sql.dialect !== 'mysql') return;
   for (const table of TABLES) {

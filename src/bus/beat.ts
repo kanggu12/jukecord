@@ -196,8 +196,8 @@ export class CoreBeat {
     await this.release();
   }
 
-  // Every second: a step down first when the lease has gone unrenewed for most of its time (a core frozen past it
-  // wakes up here, and must not say it runs once more), then a heartbeat once announced, and the lease renewed every few
+  // Every second: a step down first when the lease has gone unrenewed for most of its time (a core frozen past it wakes
+  // up here, and must not say it runs once more), then a heartbeat once announced, and the lease renewed every few
   // seconds well within its time.
   private tick(): void {
     if (this.stopped) return;
