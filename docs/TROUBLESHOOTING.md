@@ -115,6 +115,9 @@ again. The reason names the database without its user or password:
 - **nothing answers at** the host and port: the server is down, or that is not its port. A database beside jukecord in
   `compose.override.yaml` starts with `./jukecord up`.
 - **the host name ... is not known**: a typo, or a name only another network knows.
+- **did not answer in time**: a firewall, or the wrong address. In Kubernetes, the chart's NetworkPolicy lets jukecord
+  out only to what `networkPolicy.egressTo` names: add the database there
+  ([the NetworkPolicy](KUBERNETES.md#the-networkpolicy)).
 - **the user name or password was refused**: a password with `@ : / ? # %` in it must be percent-encoded in the
   address ([the address](INSTALL.md#the-address)).
 - **has no database** or **is in LATIN1, not UTF8**: make the database as [installing](INSTALL.md#the-database) says.
@@ -124,7 +127,9 @@ again. The reason names the database without its user or password:
   ([your own certificate authorities](INSTALL.md#your-own-certificate-authorities)), or name it for the database alone
   with `sslrootcert` in the address.
 
-`./jukecord db status <address>` tries an address and says the same, without starting jukecord.
+`./jukecord db status <address>` tries an address and says the same, without starting jukecord. A `jukecord` command
+asked while jukecord waits for its database waits a little for it too, then says it is still starting, with the reason
+from its log.
 
 ## "impossible to write to binary log"
 

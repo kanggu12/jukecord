@@ -3,12 +3,15 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { LoginChecks } from '../../src/auth/check.ts';
 import { COMMANDS } from '../../src/cli/commands.ts';
 import { parseLine, run, SWITCHES, VALUED } from '../../src/cli/main.ts';
+import { holdDataFolder } from '../../src/folder-hold.ts';
 import { testLog } from '../support/bus.ts';
 import { exampleTrack, GUILD, HOST_TOKEN, type TestServer, testServer } from '../support/web.ts';
 
@@ -346,6 +349,112 @@ describe('a login link that another machine cannot open as it is', () => {
     } finally {
       await server.close();
       fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a jukecord that is starting here', () => {
+  // A port nothing listens on yet, for a server to open a moment later.
+  async function freePort(): Promise<number> {
+    const server = net.createServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const port = (server.address() as net.AddressInfo).port;
+    await new Promise((resolve) => server.close(resolve));
+    return port;
+  }
+
+  it('is waited for, and the command runs once it answers', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
+    // This test's process holds the data folder, as a jukecord does from its start, before its port is open.
+    const hold = await holdDataFolder(dataDir, { what: 'jukecord', listen: '127.0.0.1:0' });
+    const port = await freePort();
+    // The port opens a moment later, answering the command as jukecord would.
+    const asked: string[] = [];
+    const server = http.createServer((request, response) => {
+      asked.push(request.url ?? '');
+      response.setHeader('content-type', 'application/json');
+      response.end('[]');
+    });
+    const opening = setTimeout(() => server.listen(port, '127.0.0.1'), 1500);
+    try {
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await run(
+        ['servers'],
+        {
+          JUKECORD_URL: `http://127.0.0.1:${port}`,
+          JUKECORD_DATA_DIR: dataDir,
+          JUKECORD_TOKEN: 'jkc_not-a-real-token',
+        },
+        (text, error) => (error ? err : out).push(text),
+        20_000,
+      );
+      assert.equal(code, 0, err.join('\n'));
+      assert.deepEqual(out, ['No servers']);
+      // Said once, however many tries it took.
+      assert.deepEqual(err, [`jukecord is starting (pid ${process.pid}); waiting for it to answer`]);
+      assert.deepEqual(asked, ['/api/v1/guilds']);
+    } finally {
+      clearTimeout(opening);
+      server.close();
+      hold.release();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('is said to be starting, with what its log said last, when it does not answer within the wait', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
+    const hold = await holdDataFolder(dataDir, { what: 'jukecord', listen: '127.0.0.1:0' });
+    try {
+      // What a jukecord waiting for its database writes in its log.
+      fs.mkdirSync(path.join(dataDir, 'logs'));
+      const record = {
+        time: new Date().toISOString(),
+        level: 'warn',
+        component: 'database',
+        msg: 'the database does not answer yet; trying again',
+        fields: { reason: 'db.example.internal:5432 did not answer in time (a firewall, or the wrong address)' },
+      };
+      fs.writeFileSync(path.join(dataDir, 'logs', 'jukecord.log'), `${JSON.stringify(record)}\n`);
+      const port = await freePort();
+      const err: string[] = [];
+      const code = await run(
+        ['servers'],
+        {
+          JUKECORD_URL: `http://127.0.0.1:${port}`,
+          JUKECORD_DATA_DIR: dataDir,
+          JUKECORD_TOKEN: 'jkc_not-a-real-token',
+        },
+        (text, error) => {
+          if (error) err.push(text);
+        },
+        1500,
+      );
+      assert.equal(code, 3);
+      assert.equal(
+        err.at(-1),
+        `jukecord is still starting and does not answer at http://127.0.0.1:${port} yet: the database does not answer yet; trying again (db.example.internal:5432 did not answer in time (a firewall, or the wrong address)); try again in a moment (its log: ${path.join(dataDir, 'logs', 'jukecord.log')})`,
+      );
+    } finally {
+      hold.release();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+    // Nothing holds the folder: nothing is starting there, and nothing is waited for.
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
+    try {
+      const err: string[] = [];
+      const code = await run(
+        ['servers'],
+        { JUKECORD_URL: `http://127.0.0.1:${await freePort()}`, JUKECORD_DATA_DIR: empty, JUKECORD_TOKEN: 'jkc_x' },
+        (text, error) => {
+          if (error) err.push(text);
+        },
+        20_000,
+      );
+      assert.equal(code, 3);
+      assert.match(err.join('\n'), /^jukecord is not answering at http:\/\/127\.0\.0\.1:\d+ \(.*ECONNREFUSED/);
+    } finally {
+      fs.rmSync(empty, { recursive: true, force: true });
     }
   });
 });

@@ -29,7 +29,14 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   // Only seek gives it: a time in the track, not a place in the queue.
   ['the position must be 0 or more', '재생 위치는 0초 이상이어야 함'],
   ['there is nothing to save: the queue is empty', '저장할 곡 없음: 대기열이 비어 있음'],
-  [/^longer than the (\d+) minute limit$/, '$1분 제한보다 긴 곡'],
+  [
+    /^"(.+)" is longer than the (\d+) minute limit \(Settings › Longest track, JUKECORD_TRACK_MAX\)$/s,
+    '"$1": $2분 제한보다 긴 곡(설정 › 가장 긴 곡, JUKECORD_TRACK_MAX)',
+  ],
+  [
+    /^all (\d+) tracks are longer than the (\d+) minute limit \(Settings › Longest track, JUKECORD_TRACK_MAX\)$/,
+    '$1곡 모두 $2분 제한보다 긴 곡(설정 › 가장 긴 곡, JUKECORD_TRACK_MAX)',
+  ],
   ['that role is not in this server', '이 서버에 없는 역할'],
   ['that track is no longer in the queue', '대기열에 없는 곡'],
   ['the bot is not in that server', '봇이 그 서버에 없음'],
@@ -153,7 +160,10 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['too many failed logins; wait ten minutes', '로그인 실패가 너무 많음: 10분 뒤 다시 시도하세요'],
   // The reasons a track could not be got (core/reasons.ts).
   [REASONS.botCheck, '지금은 YouTube가 이 jukecord를 막고 있음'],
-  [REASONS.privateNetwork, '사설망 주소라 가져오지 않음'],
+  [
+    REASONS.privateNetwork,
+    '사설망 주소라 가져오지 않음(호스트가 설정 › 사설망 주소에서 허용할 수 있음, JUKECORD_ALLOW_PRIVATE_ADDRESSES)',
+  ],
   [REASONS.unavailable, '볼 수 없는 영상'],
   [REASONS.notYet, '아직 시작하지 않음'],
   [REASONS.nothingToPlay, '그 주소에는 재생할 수 있는 것이 없음'],
@@ -733,7 +743,13 @@ const CAUSES: ReadonlyMap<string, { readonly en: string; readonly ko: string }> 
     REASONS.botCheck,
     { en: 'YouTube is refusing this jukecord for now', ko: '지금은 YouTube가 이 jukecord를 막고 있어' },
   ],
-  [REASONS.privateNetwork, { en: 'its address is on a private network', ko: '사설망 주소라' }],
+  [
+    REASONS.privateNetwork,
+    {
+      en: 'its address is on a private network (Settings › Private network addresses allows those)',
+      ko: '사설망 주소라(설정 › 사설망 주소에서 허용)',
+    },
+  ],
   [REASONS.unavailable, { en: 'the video is unavailable', ko: '볼 수 없는 영상이라' }],
   [REASONS.notYet, { en: 'it has not started yet', ko: '아직 시작 전이라' }],
   // Not "재생할 수 있는 것이 없는": the sentence ends in 재생하지 못함.

@@ -118,6 +118,16 @@ All notable changes to jukecord are documented here. The format is based on
 - `doctor` said a newer yt-dlp was out "(a newer jukecord image brings it)", though no such image existed. It says only
   what the host can act on: a yt-dlp of the host's own and how to update it; jukecord's own (the image's, the release's
   folder's), which changes with jukecord, is no warning.
+- An address on a private network was refused with only "that address is on a private network", and a track over the
+  length limit with "longer than the 180 minute limit". The first names the setting that allows such addresses
+  (Settings › Private network addresses, `JUKECORD_ALLOW_PRIVATE_ADDRESSES`), the second the track (or how many) and
+  its setting (Settings › Longest track, `JUKECORD_TRACK_MAX`).
+- A `jukecord` command asked of a jukecord that was starting on this machine (a split's edge just after `up -d`, one
+  waiting for its database) said only "not answering ... ECONNREFUSED". It waits up to half a minute for it, saying so
+  once, and runs once it answers; one still starting is said to be, with what its log said last (the database that
+  does not answer yet, and why).
+- In Kubernetes, a database that never answered was said to be behind "a firewall, or the wrong address". It names the
+  chart's NetworkPolicy first, which lets jukecord out only to what `networkPolicy.egressTo` names.
 
 ## [0.4.0] - 2026-11-26
 

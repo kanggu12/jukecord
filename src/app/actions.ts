@@ -415,6 +415,15 @@ export function likesOwner(context: ActionContext): string {
 /** The repeat modes, for checking input from the panel, the API and the CLI. */
 export const REPEAT_MODES: readonly RepeatMode[] = ['off', 'track', 'queue'];
 
+/**
+ * Why an add left out every track as too long: which track (or how many), the limit, and the setting that sets it,
+ * which the host may change (it said only "longer than the 180 minute limit", with no track and no setting).
+ */
+function tooLongWords(tracks: readonly { readonly title: string }[] | number, limitMs: number): string {
+  const limit = `the ${Math.round(limitMs / 60_000)} minute limit (Settings › Longest track, JUKECORD_TRACK_MAX)`;
+  if (typeof tracks !== 'number' && tracks.length === 1) return `"${tracks[0]?.title ?? ''}" is longer than ${limit}`;
+  return `all ${typeof tracks === 'number' ? tracks : tracks.length} tracks are longer than ${limit}`;
+}
 /** The autoplay modes, for checking input the same way. */
 export const AUTOPLAY_MODES: readonly AutoplayMode[] = ['off', 'history', 'related'];
 
@@ -537,7 +546,7 @@ export class Actions {
       if (skippedFull > 0 && roomy.length === 0)
         throw new ActionError('conflict', `the queue is full (${queueMax} tracks)`);
       if (skippedLimit > 0) throw new ActionError('conflict', `each person may have ${limit} tracks in the queue here`);
-      throw new ActionError('invalid', `longer than the ${Math.round(trackMax / 60_000)} minute limit`);
+      throw new ActionError('invalid', tooLongWords(tracks, trackMax));
     }
     const ids = fitting.map((track) => track.id);
     let items: QueueItem[];
@@ -644,8 +653,7 @@ export class Actions {
         const limit = (await this.options.store.settings.community(context.guildId)).personLimit;
         throw new ActionError('conflict', `each person may have ${limit} tracks in the queue here`);
       }
-      if (skippedTooLong > 0)
-        throw new ActionError('invalid', `longer than the ${Math.round(this.trackMaxMs / 60_000)} minute limit`);
+      if (skippedTooLong > 0) throw new ActionError('invalid', tooLongWords(skippedTooLong, this.trackMaxMs));
       throw new ActionError('not-found', 'none of its tracks was found on YouTube');
     }
     return { items, skippedTooLong, skippedFull, skippedLimit, skippedNotFound: notFound };

@@ -212,6 +212,29 @@ describe('the drivers’ errors', () => {
     for (const fields of [{ code: 'ECONNREFUSED' }, { code: '28P01' }, { errno: 1049 }]) {
       assert.doesNotMatch(said(fields)?.message ?? '', /secret/);
     }
+    // A server that never answers: a firewall or the wrong address; in a cluster, a NetworkPolicy first, the chart's
+    // own when its egressTo has no rule for the database (a pod in another namespace waited a minute on "a firewall").
+    assert.equal(
+      said({ code: 'ETIMEDOUT' })?.message,
+      'db.example.com:5432 did not answer in time (a firewall, or the wrong address)',
+    );
+    const before = process.env.KUBERNETES_SERVICE_HOST;
+    process.env.KUBERNETES_SERVICE_HOST = '10.96.0.1';
+    try {
+      assert.equal(
+        said({}, 'timeout exceeded when trying to connect')?.message,
+        "db.example.com:5432 did not answer in time (a NetworkPolicy such as the chart's, which networkPolicy.egressTo opens to it; a firewall; or the wrong address)",
+      );
+    } finally {
+      if (before === undefined) delete process.env.KUBERNETES_SERVICE_HOST;
+      else process.env.KUBERNETES_SERVICE_HOST = before;
+    }
+    // An IPv6 address in brackets, as people write it with a port.
+    assert.match(
+      connectionFailure(Object.assign(new Error('x'), { code: 'ECONNREFUSED' }), { ...address, host: '2001:db8::5' })
+        ?.message ?? '',
+      /nothing answers at \[2001:db8::5\]:5432/,
+    );
   });
 
   it('count each statement under the kind of its first word', () => {

@@ -84,6 +84,28 @@ describe('sayError', () => {
     }
   });
 
+  it('says a track over the length limit and a private address with the settings to change, in both languages', () => {
+    assert.equal(
+      sayError('"Long Mix" is longer than the 180 minute limit (Settings › Longest track, JUKECORD_TRACK_MAX)', 'ko'),
+      '"Long Mix": 180분 제한보다 긴 곡(설정 › 가장 긴 곡, JUKECORD_TRACK_MAX)',
+    );
+    assert.equal(
+      sayError(
+        'all 12 tracks are longer than the 180 minute limit (Settings › Longest track, JUKECORD_TRACK_MAX)',
+        'ko',
+      ),
+      '12곡 모두 180분 제한보다 긴 곡(설정 › 가장 긴 곡, JUKECORD_TRACK_MAX)',
+    );
+    assert.match(sayError(REASONS.privateNetwork, 'ko'), /설정 › 사설망 주소.*JUKECORD_ALLOW_PRIVATE_ADDRESSES/);
+    // A player's failure on such a track keeps its title whole (no ": " in the reason to split it at).
+    assert.equal(
+      sayFailure(`Neon Rain: ${REASONS.privateNetwork}`, 'en'),
+      kept(
+        'Could not play Neon Rain because its address is on a⍽private network (Settings › Private network addresses allows those)',
+      ),
+    );
+  });
+
   it('translates the messages with values, and every short reason', () => {
     assert.equal(sayError('the queue is full (1000 tracks)', 'ko'), '대기열이 가득 참(1000곡)');
     assert.equal(sayError('there is no playlist named "Road trip"', 'ko'), '"Road trip" 플레이리스트 없음');

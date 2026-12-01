@@ -22,6 +22,8 @@ export interface Holder {
   readonly what: 'jukecord' | 'restore';
   /** Where that jukecord listens ("127.0.0.1:8795"), or null. */
   readonly listen: string | null;
+  /** When it took the folder (milliseconds since the epoch), or null when its row does not say. */
+  readonly since: number | null;
 }
 
 /** A data folder held by this process, until release (or until the process ends). */
@@ -72,18 +74,40 @@ function busy(error: unknown): boolean {
 // The row the holder wrote, read while it holds the file (a reserved lock lets others read).
 function readHolder(db: DatabaseSync): Holder | null {
   try {
-    const row = db.prepare('SELECT pid, what, listen FROM holder LIMIT 1').get() as
-      | { pid?: unknown; what?: unknown; listen?: unknown }
+    const row = db.prepare('SELECT * FROM holder LIMIT 1').get() as
+      | { pid?: unknown; what?: unknown; listen?: unknown; since?: unknown }
       | undefined;
     if (!row || typeof row.pid !== 'number') return null;
     return {
       pid: row.pid,
       what: row.what === 'restore' ? 'restore' : 'jukecord',
       listen: typeof row.listen === 'string' && row.listen ? row.listen : null,
+      since: typeof row.since === 'number' ? row.since : null,
     };
   } catch {
     // No row yet (the holder is between taking the file and writing it), or no table: nothing known of it.
     return null;
+  }
+}
+
+/**
+ * Who holds a data folder now, without taking or waiting for anything (a read, which the holder's lock lets through):
+ * the process that holds it while it runs, or null when none does (no file, no row, or the process named has ended).
+ * What the command asks to tell a jukecord that is starting from one that is not running.
+ */
+export function holderOf(folder: string): Holder | null {
+  const file = path.join(folder, HOLD_FILE);
+  if (!fs.existsSync(file)) return null;
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(file, { readOnly: true, timeout: 0 });
+    const holder = readHolder(db);
+    return holder && running(holder.pid) ? holder : null;
+  } catch {
+    // Not readable now (a holder writing its row this very moment, a file of another user): not known.
+    return null;
+  } finally {
+    db?.close();
   }
 }
 
@@ -121,12 +145,14 @@ export async function holdDataFolder(
       // Taken: nobody else holds it. Then this process's row, written and committed for others to read, and the hold
       // begun again for good. Another that took it in between holds it: this one is refused (or waits) as below.
       db.exec('BEGIN IMMEDIATE');
-      db.exec('CREATE TABLE IF NOT EXISTS holder (pid INTEGER NOT NULL, what TEXT NOT NULL, listen TEXT)');
-      db.exec('DELETE FROM holder');
-      db.prepare('INSERT INTO holder (pid, what, listen) VALUES (?, ?, ?)').run(
+      // Made anew each time: the row's shape is this jukecord's, whatever an older one left in the file.
+      db.exec('DROP TABLE IF EXISTS holder');
+      db.exec('CREATE TABLE holder (pid INTEGER NOT NULL, what TEXT NOT NULL, listen TEXT, since INTEGER)');
+      db.prepare('INSERT INTO holder (pid, what, listen, since) VALUES (?, ?, ?, ?)').run(
         process.pid,
         me.what,
         me.listen ?? null,
+        Date.now(),
       );
       // The commit waits a moment for a reader of the row (one being refused) to let go.
       db.exec('PRAGMA busy_timeout = 2000');

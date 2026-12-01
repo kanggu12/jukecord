@@ -19,6 +19,7 @@
  * checked (and tested) on their own.
  */
 import path from 'node:path';
+import { hostAndPort } from '../reach.ts';
 
 /** How a connection to a database server is encrypted and what of the server is checked (libpq's sslmode). */
 export type TlsMode = 'disable' | 'require' | 'verify-ca' | 'verify-full';
@@ -239,7 +240,8 @@ function sqliteFile(rest: string, dataDir: string): string {
 /** The address in words for logs, the status and the doctor: the kind and where, never the user or the password. */
 export function describeAddress(address: DatabaseAddress): string {
   if (address.kind === 'sqlite') return `SQLite (${address.file})`;
-  const where = address.socket !== null && address.host === '' ? address.socket : `${address.host}:${address.port}`;
+  const where =
+    address.socket !== null && address.host === '' ? address.socket : hostAndPort(address.host, address.port);
   const schema = address.schema === null ? '' : `, schema ${address.schema}`;
   const tls = address.tls === 'disable' ? 'without TLS' : `TLS ${address.tls}`;
   return `${address.product} (${where}, database ${address.database}${schema}, ${tls})`;
