@@ -1,12 +1,18 @@
 /**
- * What the store's busiest reads cost in statements, on each database: the names of many people, read in one
- * statement (they were read one person at a time: 8 of the 9 statements of a queue's read, and of every live queue
- * message).
+ * What two of the store's busiest reads and writes cost in statements, on each database:
+ * - the names of many people, read in one statement (they were read one person at a time: 8 of the 9 statements of a
+ *   queue's read, and of every live queue message);
+ * - a move of one queue item, three statements whatever the queue's length (it read the whole queue and rewrote every
+ *   row between the two places, a hundred to a statement), the order it leaves the same as before.
  */
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import type { ExecutorReport, StatementKind } from '../../src/store/sql.ts';
 import { eachDatabase } from '../support/databases.ts';
+import { addTracks } from '../support/store.ts';
+
+const GUILD = '100000000000000001';
+const OTHER = '100000000000000002';
 
 // Counts the statements a store sends, by kind, from the last reset on (a transaction's own report aside).
 function counter() {
@@ -27,7 +33,7 @@ function counter() {
 // A Discord-like ID for the nth made-up person.
 const personId = (n: number) => `30000000000000${String(n).padStart(4, '0')}`;
 
-eachDatabase('statements of the names', (db) => {
+eachDatabase('statements of the names and of a move', (db) => {
   it('reads the names of many people in one statement, a hundred to a statement past that', async () => {
     const count = counter();
     const store = await db.open({ report: count.report });
@@ -66,5 +72,62 @@ eachDatabase('statements of the names', (db) => {
     count.reset();
     assert.equal((await store.users.many([])).size, 0);
     assert.equal(count.of('select'), 0);
+  });
+
+  it('moves one item in three statements whatever the queue’s length, leaving the order a move gives', async () => {
+    const count = counter();
+    const store = await db.open({ report: count.report });
+    const tracks = await addTracks(store, 250);
+    const items = await store.queue.insert(
+      GUILD,
+      tracks.map((track) => track.id),
+      0,
+      null,
+    );
+    // Another server's queue beside it, which no move here may touch.
+    await store.queue.insert(
+      OTHER,
+      tracks.slice(0, 5).map((track) => track.id),
+      0,
+      null,
+    );
+    // The order a move gives, worked out on a list: the item taken out, then put back at the index.
+    const model = items.map((item) => item.id);
+    const move = async (from: number, to: number) => {
+      const id = model[from] as number;
+      model.splice(from, 1);
+      model.splice(to, 0, id);
+      count.reset();
+      await store.queue.move(GUILD, id, to);
+      return { selects: count.of('select'), updates: count.of('update') };
+    };
+    // From the end to the start, from the start to the end, and a few between, each in three statements.
+    for (const [from, to] of [
+      [249, 0],
+      [0, 249],
+      [10, 200],
+      [200, 10],
+      [124, 125],
+      [125, 124],
+    ] as const) {
+      assert.deepEqual(await move(from, to), { selects: 1, updates: 2 }, `${from} -> ${to}`);
+      const now = await store.queue.list(GUILD);
+      assert.deepEqual(
+        now.map((item) => item.id),
+        model,
+        `${from} -> ${to}`,
+      );
+      assert.deepEqual(
+        now.map((item) => item.position),
+        model.map((_, index) => index),
+      );
+    }
+    // To where it is already: read, nothing written.
+    assert.deepEqual(await move(7, 7), { selects: 1, updates: 0 });
+    // Another server's queue as it was.
+    assert.deepEqual(
+      (await store.queue.list(OTHER)).map((item) => item.position),
+      [0, 1, 2, 3, 4],
+    );
   });
 });
