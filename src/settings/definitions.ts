@@ -1198,6 +1198,12 @@ export const SETTINGS: readonly SettingDefinition[] = [
  */
 export const DEPLOYMENT_VARIABLES: readonly string[] = ['JUKECORD_BIND', 'JUKECORD_IMAGE'];
 
+/**
+ * The jukecord command's own settings (src/cli/main.ts): where it connects, its token and its server. The same .env
+ * holds them beside jukecord's, so jukecord knows them, and reads none of them.
+ */
+export const COMMAND_VARIABLES: readonly string[] = ['JUKECORD_URL', 'JUKECORD_TOKEN', 'JUKECORD_GUILD'];
+
 // The table by name, for the lookups below.
 const BY_NAME: ReadonlyMap<string, SettingDefinition> = new Map(SETTINGS.map((setting) => [setting.name, setting]));
 

@@ -196,7 +196,8 @@ describe('the card of what was added', () => {
   });
 
   it('numbers the rest of a list by their places once the first plays', () => {
-    const card = addedCard({ items: [item(1, 0), item(2, 1), item(3, 2)], started: true, ...none }, 'en').toJSON();
+    // The places the answer gives, after the start took the first off the queue: the others at 0 and 1.
+    const card = addedCard({ items: [item(1, 0), item(2, 0), item(3, 1)], started: true, ...none }, 'en').toJSON();
     const lines = (card.description ?? '').split('\n');
     // The first is playing; the others are 1 and 2 in the queue now, not 2 and 3.
     assert.match(lines[0] ?? '', /^Playing now: \[Track 1\]/);

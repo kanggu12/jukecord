@@ -115,8 +115,19 @@ describe('how the host logs in, for the way jukecord runs', () => {
       'log in to the panel: jukecord link in this container',
     );
     assert.equal(
-      loginLine({ supervisor: 'kubernetes', hostname: 'jukecord-7d9f8-abcde', exists: () => false }),
+      loginLine({ supervisor: 'kubernetes', hostname: 'jukecord-7d9f8-abcde', exists: () => false, env: {} }),
       'log in to the panel: kubectl exec jukecord-7d9f8-abcde -- jukecord link',
+    );
+    // The chart gives the pod its namespace (POD_NAMESPACE): the service account's file is not mounted there, and the
+    // line named the pod without it.
+    assert.equal(
+      loginLine({
+        supervisor: 'kubernetes',
+        hostname: 'jukecord-7d9f8-abcde',
+        exists: () => false,
+        env: { POD_NAMESPACE: 'music' },
+      }),
+      'log in to the panel: kubectl -n music exec jukecord-7d9f8-abcde -- jukecord link',
     );
   });
 });
@@ -124,12 +135,37 @@ describe('how the host logs in, for the way jukecord runs', () => {
 describe('a link to localhost in a cluster', () => {
   it('says it opens through kubectl port-forward, and where its path goes through an Ingress', () => {
     assert.equal(
-      clusterLinkNote({ supervisor: 'kubernetes', port: 8795, path: '/auth/link/abc', hostname: 'jukecord-0' }),
+      clusterLinkNote({
+        supervisor: 'kubernetes',
+        port: 8795,
+        path: '/auth/link/abc',
+        hostname: 'jukecord-0',
+        env: {},
+        exists: () => false,
+      }),
       'no public address is set (publicUrl): this link opens through kubectl port-forward jukecord-0 8795; through an Ingress, open /auth/link/abc at its address',
     );
     assert.match(
-      clusterLinkNote({ supervisor: 'kubernetes', port: 8795, path: null, hostname: 'jukecord-0' }) ?? '',
+      clusterLinkNote({
+        supervisor: 'kubernetes',
+        port: 8795,
+        path: null,
+        hostname: 'jukecord-0',
+        env: {},
+        exists: () => false,
+      }) ?? '',
       /^no public address is set \(publicUrl\): its links carry localhost, which opens through kubectl port-forward jukecord-0 8795$/,
+    );
+    // In its namespace, as every line that names kubectl: the port-forward named the pod alone.
+    assert.equal(
+      clusterLinkNote({
+        supervisor: 'kubernetes',
+        port: 8795,
+        path: '/auth/link/abc',
+        hostname: 'jukecord-0',
+        env: { POD_NAMESPACE: 'music' },
+      }),
+      'no public address is set (publicUrl): this link opens through kubectl -n music port-forward jukecord-0 8795; through an Ingress, open /auth/link/abc at its address',
     );
     // Outside a cluster, localhost is this machine: nothing to say.
     assert.equal(clusterLinkNote({ supervisor: 'launcher', port: 8795, path: '/auth/link/abc' }), null);

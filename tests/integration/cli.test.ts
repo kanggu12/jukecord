@@ -349,6 +349,46 @@ describe('the jukecord command', () => {
   });
 });
 
+describe('the command with no token that works', () => {
+  it('names the data folder it looked in, and says to give it the one jukecord runs with', async () => {
+    // jukecord with its data folder given to it alone (a systemd unit's Environment=, a variable given to start only):
+    // the command, typed in a shell, looks in another folder, where no host token is, or another jukecord's.
+    const server = await testServer({ listen: true });
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-elsewhere-'));
+    try {
+      const ask = async () => {
+        const err: string[] = [];
+        const code = await run(
+          ['servers'],
+          { JUKECORD_URL: server.url, JUKECORD_DATA_DIR: elsewhere },
+          (text, error) => {
+            if (error) err.push(text);
+          },
+        );
+        return { code, err: err.join('\n') };
+      };
+      // No host token there: it said to make a token with token create, which needs a token itself.
+      const none = await ask();
+      assert.equal(none.code, 1);
+      assert.equal(
+        none.err,
+        `jukecord: needs a token, and the data folder this command looked in, ${elsewhere}, holds no host token: give it the JUKECORD_DATA_DIR jukecord runs with (.env is read by both), or a token with --token or JUKECORD_TOKEN`,
+      );
+      // Another jukecord's host token there (another user's own folder, say): it said only that the token was refused.
+      fs.writeFileSync(path.join(elsewhere, 'host-token'), 'jkc_not-this-jukecords-host-token-0000\n');
+      const other = await ask();
+      assert.equal(other.code, 1);
+      assert.equal(
+        other.err,
+        `jukecord: the host token of the data folder ${elsewhere} was refused: it is not the folder of this jukecord; give the command the JUKECORD_DATA_DIR jukecord runs with (.env is read by both)`,
+      );
+    } finally {
+      await server.close();
+      fs.rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('a login link that another machine cannot open as it is', () => {
   it('gives the link at the addresses other machines reach too, and says where a cluster’s localhost opens', async () => {
     // A jukecord on every address of a machine on 192.0.2.20, with no public address: its links carry localhost.
@@ -444,6 +484,48 @@ describe('a jukecord that is starting here', () => {
       clearTimeout(opening);
       server.close();
       hold.release();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('is waited for when its start has not taken its data folder yet, the instant it was started', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
+    const port = await freePort();
+    // A start a moment old: its Node still loading, its data folder not held yet. It holds it 300 ms later, and its
+    // port opens a second after that.
+    let hold: { release(): void } | null = null;
+    const holding = setTimeout(() => {
+      void holdDataFolder(dataDir, { what: 'jukecord', listen: '127.0.0.1:0' }).then((held) => {
+        hold = held;
+      });
+    }, 300);
+    const server = http.createServer((_request, response) => {
+      response.setHeader('content-type', 'application/json');
+      response.end('[]');
+    });
+    const opening = setTimeout(() => server.listen(port, '127.0.0.1'), 1300);
+    try {
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await run(
+        ['servers'],
+        {
+          JUKECORD_URL: `http://127.0.0.1:${port}`,
+          JUKECORD_DATA_DIR: dataDir,
+          JUKECORD_TOKEN: 'jkc_not-a-real-token',
+        },
+        (text, error) => (error ? err : out).push(text),
+        20_000,
+      );
+      // It said at once that jukecord was not running here (and how to start it, which was under way).
+      assert.equal(code, 0, err.join('\n'));
+      assert.deepEqual(out, ['No servers']);
+      assert.deepEqual(err, [`jukecord is starting (pid ${process.pid}); waiting for it to answer`]);
+    } finally {
+      clearTimeout(holding);
+      clearTimeout(opening);
+      server.close();
+      (hold as { release(): void } | null)?.release();
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });

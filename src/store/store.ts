@@ -294,12 +294,23 @@ export class Store {
     }
   }
 
+  /**
+   * Whether this store made its database's schema from nothing (a new database), where every other open found one: a
+   * start says so when its data folder shows that jukecord ran there before (its data may be gone).
+   */
+  get schemaMade(): boolean {
+    return this.made;
+  }
+  private made = false;
+
   // Applies every migration newer than the database, each in its own transaction with its version.
   private async migrate(): Promise<void> {
     if (this.sql.dialect !== 'sqlite') return this.migrateServer();
     const current = await this.schemaVersion();
     const latest = MIGRATIONS.at(-1)?.version ?? 0;
     refuseNewer(current, latest);
+    // No schema at all: this store makes it.
+    this.made = current === 0;
     for (const migration of MIGRATIONS) {
       if (migration.version <= current) continue;
       await this.transaction(async () => {
@@ -337,6 +348,8 @@ export class Store {
           // Read again under the lock: another jukecord may have done it while this one waited.
           const current = await this.schemaVersion();
           refuseNewer(current, latest);
+          // No schema at all: this store makes it (not one that found another's made while it waited).
+          this.made = current === 0;
           if (current < SERVER_BASELINE_VERSION) await this.baseline(dialect, current);
           for (const migration of MIGRATIONS) {
             if (migration.version <= Math.max(current, SERVER_BASELINE_VERSION)) continue;

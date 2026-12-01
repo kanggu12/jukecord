@@ -95,6 +95,31 @@ export interface Here {
   readonly exists?: (file: string) => boolean;
   /** An edge of a split, which the one process's front door does not run. */
   readonly edge?: boolean;
+  /** The environment (POD_NAMESPACE, the pod's namespace, which the chart gives it); this process's by default. */
+  readonly env?: NodeJS.ProcessEnv;
+}
+
+// Where a pod's service account keeps its namespace: mounted only with the account's token, which the chart does not
+// mount (nothing in jukecord talks to the Kubernetes API).
+const NAMESPACE_FILE = '/var/run/secrets/kubernetes.io/serviceaccount/namespace';
+
+/**
+ * The namespace of the pod jukecord runs in, for every kubectl command it names (kubectl's own default is the one its
+ * context is set to, which need not be the pod's): POD_NAMESPACE, which the chart sets from the pod itself, or the
+ * service account's file where one is mounted; null when neither says (a command without it, as before).
+ */
+export function namespaceHere(
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (file: string) => boolean = fs.existsSync,
+): string | null {
+  const given = env.POD_NAMESPACE?.trim();
+  if (given) return given;
+  try {
+    return exists(NAMESPACE_FILE) ? fs.readFileSync(NAMESPACE_FILE, 'utf8').trim() || null : null;
+  } catch {
+    // Not readable: none to name.
+    return null;
+  }
 }
 
 /** The jukecord command as the host types it here, and whether it has the launcher's and front door's word `open`. */
@@ -127,14 +152,9 @@ export function commandHere(here: Here): Typed {
   // The image has the command on its PATH.
   if (here.supervisor === 'docker') return { command: 'jukecord', open: false };
   if (here.supervisor === 'kubernetes') {
-    // The pod's namespace, where the cluster mounts it; without it, the one kubectl is set to.
-    const file = '/var/run/secrets/kubernetes.io/serviceaccount/namespace';
-    let namespace = '';
-    try {
-      namespace = exists(file) ? fs.readFileSync(file, 'utf8').trim() : '';
-    } catch {
-      // Not readable: the command goes without it.
-    }
+    // The pod's namespace (see namespaceHere); without one, the one kubectl is set to. It was read from the service
+    // account's file alone, which the chart's pods do not have, so every line named the pod without it.
+    const namespace = namespaceHere(here.env, exists);
     const pod = here.hostname ?? os.hostname();
     return { command: `kubectl${namespace ? ` -n ${namespace}` : ''} exec ${pod} -- jukecord`, open: false };
   }
@@ -186,10 +206,15 @@ export function clusterLinkNote(options: {
   /** The link's path ("/auth/link/<code>"), or null for the panel itself. */
   readonly path: string | null;
   readonly hostname?: string;
+  /** Where the pod's namespace is read from (see namespaceHere); this process's by default. */
+  readonly env?: NodeJS.ProcessEnv;
+  readonly exists?: (file: string) => boolean;
 }): string | null {
   if (options.supervisor !== 'kubernetes') return null;
   const pod = options.hostname ?? os.hostname();
-  const through = `kubectl port-forward ${pod} ${options.port}`;
+  // In the pod's namespace, as the other kubectl lines: it named the pod alone.
+  const namespace = namespaceHere(options.env, options.exists);
+  const through = `kubectl${namespace ? ` -n ${namespace}` : ''} port-forward ${pod} ${options.port}`;
   return options.path === null
     ? `no public address is set (publicUrl): its links carry localhost, which opens through ${through}`
     : `no public address is set (publicUrl): this link opens through ${through}; through an Ingress, open ${options.path} at its address`;
@@ -245,6 +270,21 @@ export function startCommand(
   // A checkout: npm's script, in its folder (named when the command was typed from another).
   const root = path.resolve(path.dirname(here.cli ?? CLI), '..', '..');
   return path.resolve(here.cwd ?? process.cwd()) === root ? 'npm start' : `npm start in ${root}`;
+}
+
+/**
+ * How the host puts a backup of the data folder back where jukecord runs (`file`, as jukecord sees it): with Compose
+ * copied out of the volume and given to the front door's restore, in a cluster as its guide says, elsewhere through
+ * the command's restore once jukecord is stopped.
+ */
+export function restoreWords(here: Here & { readonly role?: string }, file: string): string {
+  // Compose's one process: its service is jukecord; the split's core is put back as the guide's split says.
+  if (here.supervisor === 'docker')
+    return here.role === 'core'
+      ? 'copy it out of the volume and put it back as docs/INSTALL.md says for a split'
+      : `docker compose cp jukecord:${file} ., then ./jukecord restore ${path.basename(file)}`;
+  if (here.supervisor === 'kubernetes') return 'as docs/KUBERNETES.md says (Backup and restore)';
+  return `stop jukecord, then ${commandHere(here).command} restore ${file}`;
 }
 
 // What starts jukecord here, as JUKECORD_SUPERVISOR says (the front door, the launcher and a unit set it for the

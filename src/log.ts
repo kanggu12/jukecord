@@ -84,6 +84,11 @@ function clean(fields: LogFields): Record<string, unknown> {
 export interface RootLogger extends Logger {
   /** The least a record must be to be written, for this logger and every child of it from now on. */
   setLevel(level: LogLevel): void;
+  /**
+   * An info line written whatever the level: what a host needs to use jukecord at all (where it listens, how to log
+   * in), which a level of warn left out with the rest.
+   */
+  always(msg: string, fields?: LogFields): void;
 }
 
 /** Builds a logger that passes records at `level` and above to every sink. */
@@ -95,8 +100,8 @@ export function createLogger(options: { level: LogLevel; sinks: readonly LogSink
 // A logger of one part (component) over the shared level and sinks.
 function loggerWith(shared: { level: LogLevel }, sinks: readonly LogSink[], component: string): RootLogger {
   // One function writes for every level, so the redaction and the level check cannot differ between them.
-  const write = (level: LogLevel, msg: string, fields: LogFields = {}): void => {
-    if (RANK[level] < RANK[shared.level]) return;
+  const write = (level: LogLevel, msg: string, fields: LogFields = {}, whatever = false): void => {
+    if (!whatever && RANK[level] < RANK[shared.level]) return;
     const record: LogRecord = {
       time: new Date().toISOString(),
       level,
@@ -111,6 +116,7 @@ function loggerWith(shared: { level: LogLevel }, sinks: readonly LogSink[], comp
     info: (msg, fields) => write('info', msg, fields),
     warn: (msg, fields) => write('warn', msg, fields),
     error: (msg, fields) => write('error', msg, fields),
+    always: (msg, fields) => write('info', msg, fields, true),
     // A child shares the sinks and the level; only the component name changes.
     child: (name) => loggerWith(shared, sinks, name),
     setLevel: (level) => {

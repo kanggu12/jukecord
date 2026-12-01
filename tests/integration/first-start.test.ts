@@ -217,6 +217,19 @@ describe('the first start', () => {
     assert.equal(await stop(run), 0);
   });
 
+  it('says where it listens and how to log in whatever the log level, warn among them', {
+    timeout: LIMIT,
+  }, async () => {
+    // A log level of warn (the environment's here; one saved from the settings page alike) left the start's first line
+    // alone: the lines a host needs to use jukecord at all were dropped with the other info lines.
+    const run = jukecord(folder(), await freePort(), { JUKECORD_LOG_LEVEL: 'warn' });
+    await said(run, 'the panel and the API are up');
+    await said(run, 'log in to the panel from this computer');
+    // The rest of the info lines stay out, as the level says.
+    assert.doesNotMatch(run.output(), /running browser-only/);
+    assert.equal(await stop(run), 0);
+  });
+
   it('refuses a second jukecord on the same data folder, naming the folder and the first one', {
     timeout: LIMIT,
   }, async () => {
@@ -433,6 +446,46 @@ describe('a port another program holds', () => {
     } finally {
       internal.close();
     }
+  });
+});
+
+describe('a new database on a data folder used before', () => {
+  it('is said at the start, with the newest backup and how to put it back', { timeout: LIMIT }, async () => {
+    // A data folder jukecord ran on (its host token from an earlier start, its daily backups), whose database is gone:
+    // a database volume removed beside a kept data volume, a jukecord.db deleted.
+    const dataDir = folder();
+    const token = path.join(dataDir, 'host-token');
+    fs.writeFileSync(token, 'jkc_made-up-host-token-of-an-earlier-start\n');
+    const earlier = new Date(Date.now() - 86_400_000);
+    fs.utimesSync(token, earlier, earlier);
+    fs.mkdirSync(path.join(dataDir, 'backups'));
+    for (const name of ['jukecord-2026-11-29T04-30-00-000Z.db', 'jukecord-2026-11-30T04-30-00-000Z.db'])
+      fs.writeFileSync(path.join(dataDir, 'backups', name), 'a backup');
+    const run = jukecord(dataDir, await freePort());
+    await said(run, 'the panel and the API are up');
+    // It started on the empty database without a word. A warning: it starts all the same.
+    const newest = path.join(dataDir, 'backups', 'jukecord-2026-11-30T04-30-00-000Z.db');
+    assert.ok(
+      run
+        .output()
+        .includes(
+          `the database is new, though this data folder was used before: if its data was lost, put back the newest backup, jukecord-2026-11-30T04-30-00-000Z.db (stop jukecord, then node ${path.join('src', 'cli', 'main.ts')} restore ${newest})`,
+        ),
+      run.output(),
+    );
+    assert.equal(await stop(run), 0);
+    // Started again on it, the database is not new: nothing said.
+    const again = jukecord(dataDir, await freePort());
+    await said(again, 'the panel and the API are up');
+    assert.doesNotMatch(again.output(), /the database is new/);
+    assert.equal(await stop(again), 0);
+  });
+
+  it('is not said on a first start', { timeout: LIMIT }, async () => {
+    const run = jukecord(path.join(folder(), 'first'), await freePort());
+    await said(run, 'the panel and the API are up');
+    assert.doesNotMatch(run.output(), /the database is new/);
+    assert.equal(await stop(run), 0);
   });
 });
 

@@ -88,6 +88,22 @@ describe('a failed start, in a sentence', () => {
     assert.match(startFailure(listenError('EACCES', '0.0.0.0', 80), context) ?? '', /^port 80 .+ 1024 or above$/);
   });
 
+  it('names a JUKECORD_HOST that nothing can look up, where it ended on a stack trace', () => {
+    // As Node's listen says a name it could not look up (no such name, or no name server answering).
+    for (const code of ['ENOTFOUND', 'EAI_AGAIN']) {
+      const error = Object.assign(new Error(`getaddrinfo ${code} no-such-host.invalid`), {
+        code,
+        syscall: 'getaddrinfo',
+        hostname: 'no-such-host.invalid',
+      });
+      assert.equal(
+        startFailure(error, context),
+        'JUKECORD_HOST no-such-host.invalid names nothing this machine can look up; write one of its addresses (0.0.0.0 listens on all of them, 127.0.0.1 on this machine alone)',
+        code,
+      );
+    }
+  });
+
   it('says a full disk and a file this user may not use, and leaves anything else to its trace', () => {
     const full = Object.assign(new Error('ENOSPC: no space left on device, write'), {
       code: 'ENOSPC',

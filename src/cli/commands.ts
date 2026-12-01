@@ -595,8 +595,9 @@ function inUse(setting: SettingJson | undefined, raw: string | null): string {
   return (setting ? inUseWords(setting, raw) : raw) ?? raw;
 }
 
-// What a change did: each setting it touched, and what waits for a restart.
-function showChanged(answer: unknown): string {
+// What a change did: each setting it touched, and what waits for a restart. `reset`: the change was a reset, which
+// only takes saved values away.
+function showChanged(answer: unknown, reset = false): string {
   const result = answer as {
     changed: { name: string; from: string | null; to: string | null; applies: string }[];
     view: SettingsJson;
@@ -605,8 +606,22 @@ function showChanged(answer: unknown): string {
   const lines = result.changed.map((entry) => {
     const setting = result.view.settings.find((each) => each.name === entry.name);
     const when = entry.applies === 'now' ? ', applied' : ', after a restart';
-    // A secret is never shown, either side: whether it is set now (it read as the setting's name alone).
-    if (setting?.secret) return `${entry.name}: ${setting.set ? 'set' : 'not set'}${when}`;
+    // A secret is never shown, either side: whether it is set now (it read as the setting's name alone). Put back
+    // where nothing of it waits (saved and reset before a restart), as the other settings say it: it said "after a
+    // restart" beside their "nothing waits".
+    if (setting?.secret) {
+      const set = setting.set ? 'set' : 'not set';
+      if (entry.applies === 'restart' && !setting.pending)
+        return `${entry.name}: ${set}, as in use; nothing waits for a restart`;
+      return `${entry.name}: ${set}${when}`;
+    }
+    // A reset that left the value in use as it was took a saved value away (a reset changes nothing else): one under
+    // the environment's, or one equal to the default. Said so, with where the value in use is from, the setting's
+    // name once: it said "debug [environment (JUKECORD_LOG_LEVEL)]; in use as before", and nothing of what it removed.
+    if (reset && entry.from === entry.to && setting) {
+      const source = settingSource(setting).replace(` (${setting.name})`, '');
+      return `${entry.name}: the value saved here is removed; ${settingValue(setting)} [${source}] stays in use`;
+    }
     // The value in use is what it was (the same value saved, a default put back that equals it, a setting of a part
     // that is off): saved all the same, and said as such, where "false -> false, applied" read as a change.
     if (entry.from === entry.to && setting)
@@ -1557,7 +1572,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       }
       return { body: { values } };
     },
-    show: showChanged,
+    show: (answer) => showChanged(answer),
   },
   'host-setting-reset': {
     name: 'settings reset',
@@ -1570,7 +1585,8 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       if (words.args.length <= 1) return { params: { name: settingName(words.args[0]) } };
       return { body: { values: Object.fromEntries(words.args.map((word) => [settingName(word), null])) } };
     },
-    show: showChanged,
+    // A reset only takes saved values away: said as such where the value in use stays.
+    show: (answer) => showChanged(answer, true),
   },
   'settings-test-database': {
     name: 'settings test-database',
@@ -1641,14 +1657,14 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     usage: '<file>',
     summary: 'Save certificate authorities from a PEM file (- reads the standard input); a restart applies them',
     request: (words) => ({ body: { pem: readFilled(rest(words, 'a PEM file of certificate authorities')) } }),
-    show: showChanged,
+    show: (answer) => showChanged(answer),
   },
   'settings-authorities-remove': {
     name: 'settings ca remove',
     usage: '',
     summary: 'Put the certificate authorities away (Node’s own only, after a restart)',
     request: () => ({}),
-    show: showChanged,
+    show: (answer) => showChanged(answer),
   },
   'database-move': {
     name: 'settings move-database',

@@ -213,11 +213,12 @@ export function addedCard(result: AddResult, lang: Lang): EmbedBuilder {
     embed.setDescription(started ? shown : `${first.position + 1}. ${shown}`);
     if (first.track.thumbnail) embed.setThumbnail(first.track.thumbnail);
   } else {
-    // A playlist: the first five, then how many more; the one playing first, the rest by their places now.
+    // A playlist: the first five, then how many more; the one playing first, the rest by their places now (the answer
+    // gives them as they are after the start, which took the first off the queue).
     const shown = items.slice(0, 5).map((item, index) => {
       const text = line(item.track.title, item.track.url, item.track.durationMs, null, lang);
       if (started && index === 0) return `${TEXT.playingNow[lang]}: ${text}`;
-      return `${item.position + (started ? 0 : 1)}. ${text}`;
+      return `${item.position + 1}. ${text}`;
     });
     if (items.length > 5) shown.push(`+${items.length - 5}`);
     embed.setDescription(shown.join('\n'));

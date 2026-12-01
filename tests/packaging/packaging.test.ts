@@ -884,6 +884,36 @@ describe('the front door waiting for jukecord to answer', () => {
       fs.rmSync(bin, { recursive: true, force: true });
     }
   });
+
+  it('says a warning jukecord gave just before it was up, when it answers at the first ask', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // A start that warns and is up within a second (a new database on a data folder used before): the wait returned
+    // at the first answer without reading the console, and the warning was never said.
+    const bin = starting(
+      [
+        '2026-12-01T04:00:00.000Z info  jukecord: starting jukecord 9.9.9',
+        '2026-12-01T04:00:00.300Z warn  jukecord: the database is new, though this data folder was used before: if its data was lost, put back the newest backup, jukecord-2026-11-30T04-30-00-000Z.db',
+        '2026-12-01T04:00:00.600Z info  jukecord: the panel and the API are up listen=0.0.0.0:8795',
+        '',
+      ].join('\n'),
+    );
+    try {
+      const up = door('bash', bin, ['up'], { folder, env: { FAILS: '0', STATE: 'running 0' } });
+      assert.equal(up.status, 0, up.stderr);
+      assert.ok(
+        up.stderr.endsWith(
+          'jukecord: the database is new, though this data folder was used before: if its data was lost, put back the newest backup, jukecord-2026-11-30T04-30-00-000Z.db\n',
+        ),
+        up.stderr,
+      );
+      assert.equal(tries(bin), 1);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the front door when its port is taken', () => {

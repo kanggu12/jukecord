@@ -55,6 +55,26 @@ function object(rendered: string, kind: string, name: string): string {
   return found;
 }
 
+describe("the chart's pods", () => {
+  it('know their namespace, for the kubectl commands jukecord names, in one process and in each role of a split', () => {
+    // The service account's file that holds it is not mounted (automountServiceAccountToken: false): the start's line
+    // and the link's named the pod without -n.
+    const one = object(render(), 'Deployment', 't-jukecord');
+    const parts = render(...SPLIT);
+    for (const [where, rendered] of [
+      ['one process', one],
+      ['the core', object(parts, 'Deployment', 't-jukecord-core')],
+      ['the edges', object(parts, 'Deployment', 't-jukecord-edge')],
+    ] as const) {
+      assert.match(
+        rendered,
+        / {12}- name: POD_NAMESPACE\n {14}valueFrom:\n {16}fieldRef:\n {18}fieldPath: metadata\.namespace\n/,
+        where,
+      );
+    }
+  });
+});
+
 describe('the Compose split', () => {
   it('is in files Compose and Dependabot find by their names, and Dependabot watches them', () => {
     // dependabot-core's docker_compose file fetcher reads a folder's files whose names match this (Ruby's atomic group

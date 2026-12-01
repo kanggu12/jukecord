@@ -276,8 +276,9 @@ playlist) so a program does not need to ask again.
 
 What adds tracks (`add`, `play-now`, `playlist-load`, `likes-add`) answers the queue `items` it made, what it left out
 and why (`skippedTooLong`, `skippedFull`, `skippedLimit`, `skippedNotFound`), and `started`: whether the first item
-began playing at once. That one is the current track then, out of the queue, and the others stand one place nearer the
-front than their `position` says.
+began playing at once. That one is the current track then, out of the queue. Each other `position` is the item's place
+once the player has started, which takes the queue's first track off it (the first item added, or the one at the front
+of a queue a stopped player left).
 
 `auth-test-oidc`, `auth-test-ldap` and `auth-test-discord` check the logins' settings and log nobody in.
 `{"settings": {...}}` tests values not saved yet, by their environment names (`JUKECORD_OIDC_ISSUER`,

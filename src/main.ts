@@ -22,7 +22,7 @@ import { Access } from './app/access.ts';
 import { Actions, type Directory } from './app/actions.ts';
 import { type AlertSink, Alerts, leftLoopAlert, restartedAlert, turnedAwayAlert } from './app/alerts.ts';
 import { Autoplay } from './app/autoplay.ts';
-import { BackupSchedule, makeBackup } from './app/backups.ts';
+import { BackupSchedule, listBackups, makeBackup } from './app/backups.ts';
 import { latestYtDlpRelease, runDoctor } from './app/doctor.ts';
 import { busPart, cachePart, databasePart, discordPart, Health, toolPart } from './app/health.ts';
 import { Rest } from './app/rest.ts';
@@ -68,7 +68,7 @@ import { MetricsRegistry } from './metrics/registry.ts';
 import { diskMetrics, EventLoop, runtimeMetrics } from './metrics/runtime.ts';
 import { describeService, discordMetrics, playerMetrics } from './metrics/service.ts';
 import { sharedCacheReport } from './metrics/services.ts';
-import { clusterLinkNote, commandHere, hostAndPort, loginLine, networkUrls } from './reach.ts';
+import { clusterLinkNote, commandHere, hostAndPort, loginLine, networkUrls, restoreWords } from './reach.ts';
 import { type CoreServices, startCoreServices } from './roles/core.ts';
 import { startEdge } from './roles/edge.ts';
 import { transportPart } from './roles/health.ts';
@@ -368,6 +368,15 @@ async function main(): Promise<number> {
   }
   if (boot.database.address.kind !== 'sqlite') {
     log.info('the database is open', { server: `${store.sql.server.product} ${store.sql.server.version}` });
+  }
+  // A new database (its schema made by this start) on a data folder jukecord ran on before: its data may be gone (a
+  // database volume lost beside a kept data volume, a jukecord.db removed), and it started empty without a word. Said
+  // once, with the newest backup and how to put it back; jukecord starts all the same.
+  if (store.schemaMade) {
+    const lost = usedBefore(boot.dataDir, (file) =>
+      restoreWords({ supervisor: supervisorOf(boot.supervisor, env), role: boot.role }, file),
+    );
+    if (lost) log.warn(lost);
   }
   // Every setting now, with the values saved in the database too. A saved value the rules refuse now is left out and
   // said (the page shows it); a problem of the environment's own keeps jukecord from starting, as before.
@@ -1026,20 +1035,21 @@ async function main(): Promise<number> {
   if (web) {
     await web.listen();
     // Where it listens ("[::]:8795" for IPv6), the address of its links, and, listening on every address with no public
-    // address, the ones other machines reach it at (a link to localhost opens on this machine only).
-    log.info('the panel and the API are up', {
+    // address, the ones other machines reach it at (a link to localhost opens on this machine only). These lines and
+    // the two below whatever the log level: a host needs them to use jukecord at all.
+    log.always('the panel and the API are up', {
       listen: hostAndPort(config.host, config.port),
       open: publicUrl,
       ...(network.length > 0 ? { network: network.join(' ') } : {}),
     });
     // How the host logs in, for the way jukecord runs: the first start's only way in, browser-only.
-    log.info(loginLine({ supervisor: supervisorOf(config.supervisor, env) }));
+    log.always(loginLine({ supervisor: supervisorOf(config.supervisor, env) }));
     // In a cluster with no public address, where the links' localhost leads (the Ingress's address is not known here).
     const cluster =
       config.publicUrl === null
         ? clusterLinkNote({ supervisor: supervisorOf(config.supervisor, env), port: config.port, path: null })
         : null;
-    if (cluster) log.info(cluster);
+    if (cluster) log.always(cluster);
   }
   // A main thread that stops answering for half a minute ends the process, so the restart policy starts it again
   // (Docker restarts what exits, not what hangs).
@@ -1272,13 +1282,14 @@ async function runEdge(start: {
   process.on('SIGTERM', () => stop('SIGTERM'));
   process.on('SIGINT', () => stop('SIGINT'));
   await edge.web.listen();
-  log.info('the panel and the API are up (an edge)', {
+  // Whatever the log level, as one process says them: a host needs them to use jukecord at all.
+  log.always('the panel and the API are up (an edge)', {
     listen: hostAndPort(config.host, config.port),
     open: publicUrl,
     core: config.internal.coreUrl,
   });
   // How the host logs in through this edge, for the way it runs.
-  log.info(loginLine({ supervisor: supervisorOf(config.supervisor, env), edge: true }));
+  log.always(loginLine({ supervisor: supervisorOf(config.supervisor, env), edge: true }));
   // A main thread that stops answering for half a minute ends this edge too, so its restart policy starts it again.
   startWatchdog(30_000, path.join(config.dataDir, 'watchdog.json'));
   return 0;
@@ -1351,6 +1362,22 @@ async function dropMisplaced(store: Store, rows: readonly SavedSetting[], log: R
   } catch (error) {
     log.warn('the database holds settings it never keeps; they stay unread', { settings: names, error });
   }
+}
+
+// What a new database on a data folder jukecord ran on before is said with (see main), or null when the folder shows no
+// earlier run: its daily backups (the newest named, with how to put it back), or a host token older than this start.
+function usedBefore(dataDir: string, restore: (file: string) => string): string | null {
+  const newest = listBackups(path.join(dataDir, 'backups'))[0];
+  if (newest)
+    return `the database is new, though this data folder was used before: if its data was lost, put back the newest backup, ${path.basename(newest.file)} (${restore(newest.file)})`;
+  try {
+    // Made by an earlier start: this one makes it after the database is open.
+    if (fs.statSync(path.join(dataDir, 'host-token')).mtimeMs < performance.timeOrigin)
+      return 'the database is new, though this data folder was used before (its host token is from an earlier start); it holds no backup to put back';
+  } catch {
+    // No token: a first start.
+  }
+  return null;
 }
 
 // Takes away the data folder a first start made, when the start is refused before it ran: its log, then the hold's

@@ -101,6 +101,16 @@ describe('loadConfig', () => {
     const config = loadConfig({ JUKECORD_PROT: '9000' }, '/srv');
     assert.deepEqual(config.warnings, ['JUKECORD_PROT is not a jukecord setting']);
   });
+
+  it('knows the command’s own settings, which the same .env holds, and does not warn about them', () => {
+    // The jukecord command's address, token and server (its help lists them), set or left empty as .env.example has
+    // them: each was said to be "not a jukecord setting" at every start.
+    const config = loadConfig(
+      { JUKECORD_URL: '', JUKECORD_TOKEN: 'jkc_made-up-token', JUKECORD_GUILD: '', JUKECORD_PROT: '9000' },
+      '/srv',
+    );
+    assert.deepEqual(config.warnings, ['JUKECORD_PROT is not a jukecord setting']);
+  });
 });
 
 describe('describeConfig', () => {

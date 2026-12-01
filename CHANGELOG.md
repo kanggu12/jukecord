@@ -72,7 +72,8 @@ All notable changes to jukecord are documented here. The format is based on
 
 - The command line reaches jukecord when `.env` was copied from `.env.example`, as the guides say to: an empty
   `JUKECORD_PORT=` (or URL, token or data folder) counts as unset. It sent every command to port 80, so `open` and
-  `link` could not log the host in.
+  `link` could not log the host in. jukecord's start no longer warns that the command's own settings in the same `.env`
+  (`JUKECORD_URL`, `JUKECORD_TOKEN`, `JUKECORD_GUILD`) are "not a jukecord setting", empty or not.
 - A MariaDB 11 beside jukecord, set up as the guide said ("as `deploy/split/compose.mysql.yaml` has them"), never
   became healthy: its health check asked `mysqladmin`, which MariaDB 11 no longer has, and `./jukecord up` waited
   three minutes and ended on Compose's "is unhealthy". The check asks whichever of `mariadb-admin` and `mysqladmin`
@@ -174,7 +175,9 @@ All notable changes to jukecord are documented here. The format is based on
   though it played at once and was in no queue; the rest of a list added so were numbered one place too far. An add's
   answer says `started` (the first item began playing at once): the command says "Playing now", the card "Playing now"
   with no number, and the other tracks by their places in the queue. The panel's toast said "Added 1 track" for it,
-  in the player and on the share page: it says "Playing now", and how many more went into the queue.
+  in the player and on the share page: it says "Playing now", and how many more went into the queue. After a stop with
+  a queue left, an add started the queue's first track and said the place before it ("Added at 3" for a track then at
+  2): every place in the answer is the one after the start.
 - `/playlist load` had no choice of where, and always added at the end; it takes `where` (at the end, or next), as
   `/add` and `/likes add` do and as the panel, the API and the command line can.
 - `/move` to a number past the end of the queue moved the track to the end and said so with the end's number. It is
@@ -186,6 +189,11 @@ All notable changes to jukecord are documented here. The format is based on
   link ended that it has; only a request with no login at all is told to log in. The panel, sent to the login page when its
   login ended (the host ended it, or every other login), showed the page with no word of why: the page says the login
   has ended (and nothing after the panel's own Log out).
+- A command that found no token where jukecord had its data folder given to it alone (a systemd unit's
+  `Environment=`, a variable given to `start` only) said to make one with `token create`, which needs a token itself;
+  with another jukecord's host token in its folder (another user's own) it said only that the token was refused. Both
+  name the data folder the command looked in, and say to give it the `JUKECORD_DATA_DIR` jukecord runs with (`.env` is
+  read by both).
 - A control token the host made is the host's (`GET /api/v1/me` says `kind: "host"`), and the host's operations refused
   it with "this needs the host". They say what it lacks: "this needs an admin token".
 - The command line said "Sound: off" for the track as it is, which the panel calls Original: it says "original", and
@@ -226,7 +234,9 @@ All notable changes to jukecord are documented here. The format is based on
 - A change refused because the environment sets the setting said "JUKECORD_LOG_LEVEL is set by the environment
   (JUKECORD_LOG_LEVEL)", the name twice: it says where it is set and what to do. A reset of a change that waited for a
   restart said "true -> false, after a restart" though nothing waited: the command says it is back to the value in use,
-  with nothing waiting.
+  with nothing waiting, a secret's too (it said "not set, after a restart"). A reset that takes away a value saved
+  under the environment's says so ("the value saved here is removed; debug [environment] stays in use"), where it said
+  only "in use as before", with the name twice.
 - Ending every panel login took one `session end` per login. `DELETE /api/v1/sessions` ends every one but the one
   asking, and `jukecord session end --all`, which asks with a token, every one. A login through SSO or a directory that
   has since been turned off was refused but listed for its eight hours as any other, and its browser's first request
@@ -334,19 +344,24 @@ All notable changes to jukecord are documented here. The format is based on
   line for the way jukecord runs: `./jukecord open` for the release's programs, `node src/cli/main.ts link` from
   source, `jukecord link` in a container, `kubectl exec <pod> -- jukecord link` in a cluster. The command takes `open`,
   the guides' word, as `link` from source and in a container too (it was no command), and says to open the link.
+- With a log level of warn (saved from the settings page, or the environment's), the start said only its first line:
+  where the panel listens and how to log in went with the other info lines. They are said whatever the level, by one
+  process and by an edge.
 - With `JUKECORD_HOST=0.0.0.0` (or `::`) and no public address, the start's line and `open` gave only a localhost link,
   which another machine cannot open. The start's line names the addresses other machines reach the panel at
   (`network=`), and `jukecord link` and `open` give the login link at each of them too, on stderr (the link on stdout
   stays the one for this machine; the API's answer has them as `others`).
 - In a cluster with no public address (the chart's Ingress without a host, no `publicUrl`), `jukecord link` gave a
   localhost link that nothing served, with no word of it. It says the link opens through `kubectl port-forward <pod>
-  8795`, and that through an Ingress its path goes after the Ingress's address; the start says the same.
+  8795`, and that through an Ingress its path goes after the Ingress's address; the start says the same. These lines
+  and the start's `kubectl exec` name the pod's namespace (`kubectl -n <namespace> ...`), which the chart now gives the
+  pod (`POD_NAMESPACE`): they named the pod alone, as the service account's file that holds it is not mounted.
 - An IPv6 address is written in brackets where jukecord says where it listens: `listen=[::]:8795`, not `:::8795`.
 - The commonest failed first starts end on a sentence that says what to do, where they ended on Node's stack trace: a
   data folder this user may not make, open or write (a volume another user made, say), or a file in its place (said as
   the data folder, not as settings.json that cannot be read), a full disk, a `jukecord.db` that is no SQLite database
-  or is damaged, a port another program holds, a `JUKECORD_HOST` this machine does not have, a port below 1024.
-  `JUKECORD_LOG_LEVEL=debug` adds the trace.
+  or is damaged, a port another program holds, a `JUKECORD_HOST` this machine does not have or a name it cannot look
+  up, a port below 1024. `JUKECORD_LOG_LEVEL=debug` adds the trace.
 - A start whose port was taken (by another program, or a jukecord still running) found it so only once it had opened
   its database and brought it up to date: this release, started on the port of a 0.4.0 still running on the same
   data folder, made SQLite's queue table again under it, then stopped. Each role tries its ports first now (a split's
@@ -358,6 +373,11 @@ All notable changes to jukecord are documented here. The format is based on
 - A database user that may not make tables (on PostgreSQL 15 and newer, one that does not own the database may not use
   `public`) stopped the start on a stack trace. It is refused as the database's other refusals are, naming the user and
   the statement that gives the right; `jukecord db copy` into such a database says the same.
+- A new database on a data folder jukecord ran on before (a database's volume lost beside a kept data volume, a
+  `jukecord.db` removed) started empty without a word. The start says so, naming the newest backup and how to put it
+  back (with Compose, `docker compose cp jukecord:/data/backups/<file> .` and `./jukecord restore <file>`), and starts
+  all the same; `./jukecord up` says it too, as it says every warning of the start now, also one given just before
+  jukecord answered (a start up within a second was never read for them).
 - A second jukecord on the data folder of a running one (a newer release unpacked beside it, started on another port to
   dodge the clash) ran beside it: both drove the same queues, removed each other's cached tracks and made the daily
   backup twice. It is refused now, naming the folder and the one that runs there (its process and address), through a
@@ -388,7 +408,8 @@ All notable changes to jukecord are documented here. The format is based on
   once, and runs once it answers; one still starting is said to be, with what its log said last (the database that
   does not answer yet, and why). Asked where none runs, before the first start too, it said the same: it says that
   jukecord is not running here and how to start it where the command runs (`./jukecord start` for the release's
-  programs, `./jukecord up` with Compose, `npm start` from source).
+  programs, `./jukecord up` with Compose, `npm start` from source). Typed at the same instant as `start`, before
+  jukecord held its data folder, a command was told the same: a start is given a second to take its folder first.
 - In Kubernetes, a database that never answered was said to be behind "a firewall, or the wrong address". It names the
   chart's NetworkPolicy first, which lets jukecord out only to what `networkPolicy.egressTo` names.
 - `JUKECORD_CA_FILE` naming a file that is not there was said as one that "cannot be read", and in Compose's

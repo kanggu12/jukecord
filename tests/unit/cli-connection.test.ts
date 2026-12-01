@@ -42,6 +42,7 @@ describe('the command line’s connection', () => {
       ['token', 'from-the-option'],
     ]);
     const got = connection(flags, { JUKECORD_URL: 'http://music.example.net', JUKECORD_TOKEN: 'from-the-environment' });
-    assert.deepEqual(got, { url: 'http://127.0.0.1:7000', token: 'from-the-option' });
+    // A token given: no data folder looked in for the host's.
+    assert.deepEqual(got, { url: 'http://127.0.0.1:7000', token: 'from-the-option', folder: null });
   });
 });
