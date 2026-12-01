@@ -649,6 +649,11 @@ function sqliteKind(file: string): Kind {
   const attempt = (begin: (db: DatabaseSync) => void): Try => {
     const db = open();
     try {
+      // The rollback journal in memory: a hold never writes to the file, but a write begun on it (the acting hold's,
+      // a copy's) sets up the empty file's first page, for which SQLite made <file>.lock-journal beside the database,
+      // kept as long as the hold and left behind by a process that died holding it. The locks are the file's either
+      // way. Asked here, where a busy answer is the other kind of hold held: setting it waits for a copy's lock too.
+      db.exec('PRAGMA journal_mode = MEMORY');
       begin(db);
     } catch (error) {
       db.close();

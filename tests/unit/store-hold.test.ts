@@ -181,6 +181,24 @@ eachDatabase('a running jukecord’s hold on its database', (db) => {
       await hold.release();
     }
   });
+  it('leaves no journal file beside a SQLite database while a service, the acting jukecord or a copy holds it', {
+    skip: db.kind !== 'sqlite',
+  }, async () => {
+    const address = await db.address();
+    if (address.kind !== 'sqlite') return;
+    const { log } = testLog();
+    const journal = `${lockFileOf(address.file)}-journal`;
+    const running = await holdDatabase(address, log);
+    const acting = await holdActing(address, log, { wait: false });
+    // Beside the database: its lock file, and nothing SQLite made for it (it made the journal of a write begun).
+    assert.equal(fs.existsSync(journal), false);
+    await acting.release();
+    await running.release();
+    const copy = await takeDatabase(address);
+    assert.equal(fs.existsSync(journal), false);
+    await copy.release();
+  });
+
   it('lets one jukecord at a time act on a database: another is refused with it and what to do, then acts', async () => {
     await db.open();
     const address = await db.address();
