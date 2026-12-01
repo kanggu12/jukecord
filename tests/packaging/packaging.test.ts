@@ -846,6 +846,37 @@ describe('the front door with jukecord running', () => {
     }
   });
 
+  it('reads .env as Compose does: spaces around the =, a quoted value, a comment', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // Running: the command inside says the time zone it was given (exec -T -e TZ=... jukecord jukecord WORDS), and
+    // makes its login link from the public address its environment has (Compose gave it the one in .env).
+    const bin = stubDocker(
+      [
+        '      ps) echo 0123456789ab ;;',
+        '      exec) zone=$4; shift 6; case "$1" in link) echo "https://music.example.com/auth/link/abc" ;; *) echo "$zone" ;; esac ;;',
+        '      port) echo 127.0.0.1:8795 ;;',
+      ].join('\n'),
+    );
+    try {
+      fs.writeFileSync(
+        path.join(folder, '.env'),
+        'TZ = Pacific/Chatham\nexport JUKECORD_PUBLIC_URL="https://music.example.com" # the proxy\n',
+      );
+      // The public address read: the container's link is kept, not made again on this machine's address.
+      assert.equal(door('bash', bin, ['open'], { folder }).stdout, 'https://music.example.com/auth/link/abc\n');
+      // The time zone of .env, with none in the shell (this machine's took its place).
+      assert.equal(
+        door('bash', bin, ['status'], { folder, env: { TZ: '' } }).stdout,
+        '0123456789ab\nTZ=Pacific/Chatham\n',
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it("reads the options that take a value as the jukecord command does, to find an import's file", () => {
     // The front door's list and the command's own (src/cli/main.ts VALUED) must be the same words.
     const door = /valued=' ([^']*) '/.exec(read('jukecord'))?.[1]?.split(' ') ?? [];

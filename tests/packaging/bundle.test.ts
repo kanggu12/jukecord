@@ -11,6 +11,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
+import util from 'node:util';
 import { archiveName, folderName, LOADER, readPins, TARGETS, YTDLP_PROGRAM } from '../../scripts/bundle.ts';
 import { VERSION } from '../../src/version.ts';
 
@@ -325,6 +326,39 @@ describe('the launcher for Linux and macOS', () => {
     }
   });
 
+  it('reads .env as Node.js does, and stops on a line Node.js would read otherwise than written', {
+    skip: process.platform !== 'linux',
+  }, () => {
+    const outcome = (text: string, args: readonly string[] = ['status']) => {
+      fs.writeFileSync(settings, text);
+      return spawnSync(launcher, args, { env: { PATH: process.env.PATH ?? '', HOME: home }, encoding: 'utf8' });
+    };
+    try {
+      // Spaces around the =, which Node.js takes: the launcher took the folder for not given and set its own over it.
+      assert.equal(json(outcome('JUKECORD_DATA_DIR = /srv/spaced\n').stdout).data, '/srv/spaced');
+      assert.equal(json(outcome("export JUKECORD_DATA_DIR='/srv/quoted' # here\n").stdout).data, '/srv/quoted');
+      // Quotes with nothing in them are no value, and the system's folder is the one.
+      assert.equal(json(outcome('JUKECORD_DATA_DIR=""\n').stdout).data, path.join(home, '.local', 'share', 'jukecord'));
+      // A folder named ~ under the release's folder, and the first setting lost to a byte-order mark: said, and
+      // nothing runs (start no more than a command).
+      for (const args of [['start'], ['status']]) {
+        const stopped = outcome('﻿JUKECORD_PORT=8801\n# data\nJUKECORD_DATA_DIR=~/jukecord\n', args);
+        assert.equal(stopped.status, 2);
+        assert.equal(stopped.stdout, '');
+        assert.equal(
+          stopped.stderr,
+          `jukecord: some lines of ${settings} would not be read as written:\n` +
+            '- line 1: the file starts with a byte-order mark, which hides JUKECORD_PORT from jukecord: save it as UTF-8 without one\n' +
+            '- line 3: ~ is not expanded in JUKECORD_DATA_DIR: write the whole path, or put the value in single quotes when the ~ is part of it\n',
+        );
+      }
+      // The help still helps.
+      assert.equal(outcome('JUKECORD_DATA_DIR=~/jukecord\n', ['help']).status, 0);
+    } finally {
+      fs.rmSync(settings, { force: true });
+    }
+  });
+
   it('needs no HOME when the data folder is given, and says what to set when nothing gives one', {
     skip: process.platform !== 'linux',
   }, () => {
@@ -390,5 +424,165 @@ describe('the launcher for Linux and macOS', () => {
     assert.match(help, /^ {2}start {18}run jukecord here, until Ctrl\+C$/m);
     assert.match(help, /^ {2}open /m);
     assert.deepEqual(json(help).args, ['--help']);
+  });
+});
+
+// The .env reader both scripts carry (envfile in ./jukecord and deploy/bundle/jukecord): its comment and its function.
+function envfileOf(file: string): string {
+  const text = read(file);
+  const start = text.indexOf('# .env read as the guide writes it');
+  const end = text.indexOf('\n}\n', text.indexOf('envfile() {', start)) + 3;
+  assert.ok(start >= 0 && end > start, `${file} has no envfile`);
+  return text.slice(start, end);
+}
+
+describe('.env as the guide writes it', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-envfile-'));
+  const reader = path.join(folder, 'envfile.sh');
+  fs.writeFileSync(reader, envfileOf('deploy/bundle/jukecord'));
+  after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  // The reader run by sh on a file of this text: NAME's value, or the lines it says, as that program reads them.
+  let count = 0;
+  function envfile(text: string | Buffer, mode: 'node' | 'compose', name?: string): string {
+    count += 1;
+    const file = path.join(folder, `case-${count}.env`);
+    fs.writeFileSync(file, text);
+    const ran = spawnSync('sh', ['-c', '. "$0"; envfile "$@"', reader, mode, file, ...(name ? [name] : [])], {
+      encoding: 'utf8',
+    });
+    assert.equal(ran.status, 0, ran.stderr);
+    return ran.stdout;
+  }
+  // Each name a text sets, as either program would name it (a leading export or a byte-order mark aside).
+  const namesIn = (text: string) =>
+    new Set([...text.matchAll(/^[\s\ufeff]*(?:export\s+)?([A-Za-z_][\w.-]*)/gm)].map((match) => match[1] ?? ''));
+
+  it('is the same in the front door and in the launcher', () => {
+    assert.equal(envfileOf('jukecord'), envfileOf('deploy/bundle/jukecord'));
+  });
+
+  it("reads every line it does not stop on as Node.js's --env-file does", {
+    skip: process.platform === 'win32',
+  }, () => {
+    // The forms the guide gives, and the ones both programs take alike.
+    const fine = [
+      'JUKECORD_PORT=8801\n',
+      'JUKECORD_PORT = 8801\n',
+      'export JUKECORD_PORT=8801\n',
+      '  JUKECORD_PORT=8801\n',
+      'JUKECORD_PORT=8801 # the panel\n',
+      'JUKECORD_PORT=8801\r\nJUKECORD_HOST=0.0.0.0\r\n',
+      "JUKECORD_LDAP_BIND_PASSWORD='pa#ss$word'\n",
+      'JUKECORD_OIDC_LABEL="Team #1 login" # the key\n',
+      'JUKECORD_OIDC_LABEL=Log in with SSO\n',
+      'JUKECORD_DATABASE_URL=postgres://jukecord:pa%23ss@db.example.net:5432/jukecord?sslmode=verify-full&schema=music\n',
+      'JUKECORD_PORT=\nJUKECORD_HOST=\n',
+      "JUKECORD_PORT=''\n",
+      '# a comment\n\nJUKECORD_DATA_DIR=/srv/jukecord\n',
+      '\ufeff# a comment first, which the mark does no harm to\nJUKECORD_PORT=8801\n',
+      'JUKECORD_PORT=1\nJUKECORD_PORT=2\n',
+      'JUKECORD_LDAP_BIND_PASSWORD=pa$word\n',
+    ];
+    for (const text of fine) {
+      assert.equal(envfile(text, 'node'), '', `${JSON.stringify(text)} was stopped on`);
+      const node = util.parseEnv(text);
+      for (const name of namesIn(text)) {
+        assert.equal(envfile(text, 'node', name), node[name] ?? '', `${JSON.stringify(text)}: ${name}`);
+      }
+    }
+  });
+
+  it('says each line Node.js would read otherwise than written, by its number', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const said = (text: string | Buffer) => envfile(text, 'node').trim().split('\n');
+    const misread: [string | Buffer, RegExp][] = [
+      // The data put under the release's folder in folders named ~ and $HOME.
+      ['JUKECORD_DATA_DIR=~/jukecord\n', /^line 1: ~ is not expanded in JUKECORD_DATA_DIR: write the whole path/],
+      [
+        '# data\nJUKECORD_DATA_DIR=$HOME/jukecord\n',
+        /^line 2: \$ is not expanded in JUKECORD_DATA_DIR: write the whole path/,
+      ],
+      ['JUKECORD_DATA_DIR=/home/$USER/jukecord\n', /^line 1: \$ is not expanded in JUKECORD_DATA_DIR/],
+      ['JUKECORD_DATABASE_URL=sqlite:~/music.db\n', /^line 1: ~ is not expanded in JUKECORD_DATABASE_URL/],
+      // Its first setting hidden by a byte-order mark (an editor's), the rest read.
+      [
+        '\ufeffJUKECORD_DATA_DIR=/srv/jukecord\n',
+        /^line 1: the file starts with a byte-order mark, which hides JUKECORD_DATA_DIR/,
+      ],
+      // As Windows PowerShell 5 writes a file with >.
+      [
+        Buffer.from('\ufeffJUKECORD_PORT=8801\r\n', 'utf16le'),
+        /^line 1: the file is saved as UTF-16: save it as UTF-8$/,
+      ],
+      // A value cut at a # that was part of it (a secret, a label).
+      ['JUKECORD_OIDC_LABEL=Team#1 login\n', /^line 1: jukecord would end the value of JUKECORD_OIDC_LABEL at the #/],
+      // Spaces alone after the =: Node.js takes the next line for the value, and the next setting is lost.
+      [
+        'JUKECORD_DISCORD_CLIENT_ID= \nJUKECORD_DISCORD_CLIENT_SECRET=\n',
+        /^line 1: JUKECORD_DISCORD_CLIENT_ID= has only spaces after it/,
+      ],
+      [
+        'JUKECORD_PORT: 8801\n',
+        /^line 1: jukecord reads NAME=value only: write JUKECORD_PORT= in place of JUKECORD_PORT:$/,
+      ],
+      ['JUKECORD_PORT 8801\n', /^line 1: it is not NAME=value$/],
+      ['JUKECORD_OIDC_LABEL="Team\n', /^line 1: the quote that opens the value of JUKECORD_OIDC_LABEL is not closed$/],
+      [
+        'JUKECORD_OIDC_LABEL=`Team`\n',
+        /^line 1: jukecord would read the value of JUKECORD_OIDC_LABEL without its backticks/,
+      ],
+    ];
+    for (const [text, expected] of misread) assert.match(said(text)[0] ?? '', expected, JSON.stringify(text));
+  });
+
+  it('reads a value as Compose does, for the front door', { skip: process.platform === 'win32' }, () => {
+    // Compose leaves the mark out, ends a value at a # after a space only, takes NAME: value and \" in double quotes.
+    assert.equal(envfile('\ufeffTZ=Asia/Seoul\n', 'compose', 'TZ'), 'Asia/Seoul');
+    assert.equal(
+      envfile('JUKECORD_OIDC_LABEL=Team#1 login # the key\n', 'compose', 'JUKECORD_OIDC_LABEL'),
+      'Team#1 login',
+    );
+    assert.equal(
+      envfile('JUKECORD_PUBLIC_URL : https://music.example.com\n', 'compose', 'JUKECORD_PUBLIC_URL'),
+      'https://music.example.com',
+    );
+    assert.equal(envfile('JUKECORD_OIDC_LABEL="a \\"b\\" c"\n', 'compose', 'JUKECORD_OIDC_LABEL'), 'a "b" c');
+    assert.equal(envfile('TZ = UTC\nTZ= Europe/Berlin \n', 'compose', 'TZ'), 'Europe/Berlin');
+  });
+
+  it("reads every value as this machine's Compose does, when there is one", (context) => {
+    if (spawnSync('docker', ['compose', 'version']).status !== 0) return context.skip('no Docker Compose here');
+    const texts = [
+      'JUKECORD_A = two\n',
+      'export JUKECORD_A=seven\n',
+      'JUKECORD_A=Team#1 login # c\n',
+      'JUKECORD_A=a\t#tab\n',
+      'JUKECORD_A=  #c\n',
+      '\ufeffJUKECORD_A=bom\n',
+      "JUKECORD_A='x' trailing\n",
+      'JUKECORD_A="quoted # kept" # comment\n',
+      'JUKECORD_A: colon\n',
+      'JUKECORD_A="a \\"b\\" c"\n',
+      'JUKECORD_A="multi\nline"\n',
+      'JUKECORD_A= \nJUKECORD_B=next\n',
+      'JUKECORD_A=\r\nJUKECORD_B=crlf\r\n',
+    ];
+    for (const text of texts) {
+      const project = fs.mkdtempSync(path.join(folder, 'compose-'));
+      fs.writeFileSync(path.join(project, '.env'), text);
+      fs.writeFileSync(
+        path.join(project, 'compose.yaml'),
+        'services:\n  s:\n    image: busybox\n    env_file:\n      - path: .env\n        required: false\n',
+      );
+      const config = spawnSync('docker', ['compose', 'config', '--format', 'json'], { cwd: project, encoding: 'utf8' });
+      assert.equal(config.status, 0, config.stderr);
+      const environment =
+        (JSON.parse(config.stdout) as { services: { s: { environment?: Record<string, string> } } }).services.s
+          .environment ?? {};
+      for (const name of namesIn(text)) {
+        assert.equal(envfile(text, 'compose', name), environment[name] ?? '', `${JSON.stringify(text)}: ${name}`);
+      }
+    }
   });
 });

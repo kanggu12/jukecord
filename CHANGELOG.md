@@ -115,6 +115,13 @@ All notable changes to jukecord are documented here. The format is based on
 - On Alpine and other Linux systems built on musl, the release's programs failed with "node: not found" next to a
   Node.js that is there. They now say that they need a Linux with glibc, and that jukecord runs there with Docker or
   from source; the install guide says so too.
+- Four forms of a `.env` line put the release's programs' data somewhere other than the line said, or lost a setting,
+  without a word: spaces around the `=` (the launcher set its own data folder over the file's), a byte-order mark
+  before the first line, `~` or `$HOME` in a path (a folder of that name under the release's folder), and a `#` inside
+  a value (Node.js ends the value there). The guide and `.env.example` now say how a line is written, and the launcher
+  stops at a line Node.js would read otherwise than written, saying its number and what to change. The front door
+  reads `.env` as Compose does (spaces, `export`, quotes, comments), so `open` keeps a public address written with
+  spaces, and the time zone of `.env` reaches the container.
 
 ## [0.4.0] - 2026-11-26
 

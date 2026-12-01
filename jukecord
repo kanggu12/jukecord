@@ -34,6 +34,163 @@ service=jukecord
 # Says something on stderr, prefixed so it is clear where it came from.
 say() { printf 'jukecord: %s\n' "$*" >&2; }
 
+# .env read as the guide writes it (docs/INSTALL.md, Settings and restarts): one NAME=value a line, spaces around the =
+# allowed, a comment after # at the start of a line or after a space, a value with # or $ in it in single quotes, and
+# paths written whole. The front door (./jukecord) and the release's launcher (deploy/bundle/jukecord) carry the same
+# copy of this function, which a test keeps alike: they read every line the same way, each as the program behind it
+# does (Compose for the front door, Node.js's --env-file for the launcher).
+#
+#   envfile compose|node FILE NAME   NAME's value in FILE, from the last line that sets it, as that program reads it
+#   envfile node FILE                each line Node.js would read otherwise than written, as "line N: why"
+envfile() {
+  # Bytes, not characters: a byte-order mark and UTF-16 are found by their bytes whatever the locale.
+  LC_ALL=C awk -v mode="$1" -v want="${3:-}" '
+    # A line that would not be read as written, said only when the lines are asked for (no NAME given).
+    function problem(at, text) {
+      if (want == "") print "line " at ": " text
+    }
+    # A value found: kept when it is the one asked for (a later line wins, as in both programs).
+    function found(key, text) {
+      if (key == want) {
+        result = text
+        has = 1
+      }
+    }
+    # Spaces and tabs off both ends.
+    function trim(text) {
+      sub(/^[ \t]+/, "", text)
+      sub(/[ \t]+$/, "", text)
+      return text
+    }
+    # What Node.js does not expand in a path (a value that starts with ~, $, / or ., also after sqlite: in a database
+    # address): ~ for the home folder, and $NAME or ${NAME}. jukecord would make folders of those names instead.
+    function unexpanded(key, text) {
+      sub(/^sqlite:/, "", text)
+      if (text ~ /^~/) problem(NR, "~ is not expanded in " key ": write the whole path, or put the value in single quotes when the ~ is part of it")
+      else if (text ~ /^(\$|\/|\.)/ && text ~ /\$[{A-Za-z_]/) problem(NR, "$ is not expanded in " key ": write the whole path, or put the value in single quotes when the $ is part of it")
+    }
+    {
+      line = $0
+      # A carriage return before the line break (a file saved on Windows) is not part of the line.
+      sub(/\r$/, "", line)
+      # The rest of a value in double quotes that runs over several lines, up to the closing quote.
+      if (opened) {
+        end = index(line, "\"")
+        if (end == 0) {
+          value = value "\n" line
+          next
+        }
+        value = value "\n" substr(line, 1, end - 1)
+        opened = 0
+        found(name, value)
+        next
+      }
+      if (NR == 1) {
+        # UTF-16, as Windows PowerShell 5 writes a file with >: neither program reads it.
+        if (substr(line, 1, 2) == "\377\376" || substr(line, 1, 2) == "\376\377") {
+          problem(NR, "the file is saved as UTF-16: save it as UTF-8")
+          exit
+        }
+        # A byte-order mark (an editor saving UTF-8 with one): Compose leaves it out, Node.js reads it as part of the
+        # first name, which then names nothing.
+        if (substr(line, 1, 3) == "\357\273\277") {
+          line = substr(line, 4)
+          marked = 1
+        }
+      }
+      # Blank lines and comments.
+      if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*#/) next
+      rest = line
+      sub(/^[ \t]+/, "", rest)
+      # export before the name, as a shell script has it.
+      if (rest ~ /^export[ \t]+[A-Za-z_]/) sub(/^export[ \t]+/, "", rest)
+      if (!match(rest, /^[A-Za-z_][A-Za-z0-9_.-]*/)) {
+        problem(NR, "it is not NAME=value")
+        next
+      }
+      name = substr(rest, 1, RLENGTH)
+      rest = substr(rest, RLENGTH + 1)
+      sub(/^[ \t]+/, "", rest)
+      # NAME=value; Compose also takes NAME: value, which Node.js leaves out.
+      sign = substr(rest, 1, 1)
+      if (sign == ":" && mode == "node") {
+        problem(NR, "jukecord reads NAME=value only: write " name "= in place of " name ":")
+        next
+      }
+      if (sign != "=" && sign != ":") {
+        problem(NR, "it is not NAME=value")
+        next
+      }
+      if (marked && NR == 1 && mode == "node") problem(NR, "the file starts with a byte-order mark, which hides " name " from jukecord: save it as UTF-8 without one")
+      raw = substr(rest, 2)
+      text = raw
+      sub(/^[ \t]+/, "", text)
+      # Nothing after the =: empty, which counts as unset. Spaces alone: Node.js reads the next line as the value.
+      if (text == "") {
+        if (raw != "" && mode == "node") problem(NR, name "= has only spaces after it, which makes jukecord read the next line as its value: remove them")
+        found(name, "")
+        next
+      }
+      first = substr(text, 1, 1)
+      # In single quotes: as written, in both programs.
+      if (first == "\047") {
+        end = index(substr(text, 2), "\047")
+        if (end == 0) {
+          problem(NR, "the quote that opens the value of " name " is not closed")
+          next
+        }
+        found(name, substr(text, 2, end - 1))
+        next
+      }
+      # In double quotes, perhaps over several lines. Compose reads \" as a quote in the value; Node.js ends it there.
+      if (first == "\"") {
+        body = substr(text, 2)
+        end = index(body, "\"")
+        if (mode == "compose") {
+          while (end > 1 && substr(body, end - 1, 1) == "\\") {
+            later = index(substr(body, end + 1), "\"")
+            end = later == 0 ? 0 : end + later
+          }
+        }
+        if (end == 0) {
+          opened = NR
+          value = body
+          next
+        }
+        value = substr(body, 1, end - 1)
+        if (mode == "node") {
+          if (value ~ /\\$/) problem(NR, "jukecord would end the value of " name " at the \\\": put the value in single quotes")
+          unexpanded(name, value)
+        } else gsub(/\\"/, "\"", value)
+        # \n is a line break in both programs.
+        gsub(/\\n/, "\n", value)
+        found(name, value)
+        next
+      }
+      # In backticks: Node.js reads them as quotes, Compose as part of the value.
+      if (first == "`" && mode == "node") {
+        problem(NR, "jukecord would read the value of " name " without its backticks: put it in single quotes")
+        next
+      }
+      # Not quoted. Compose ends the value at a # after a space, Node.js at any #.
+      cut = index(text, " #")
+      composed = trim(cut ? substr(text, 1, cut - 1) : text)
+      cut = index(text, "#")
+      noded = trim(cut ? substr(text, 1, cut - 1) : text)
+      if (mode == "node") {
+        if (noded != composed) problem(NR, "jukecord would end the value of " name " at the #: put a space before a comment, or the value in single quotes when the # is part of it")
+        unexpanded(name, noded)
+        found(name, noded)
+      } else found(name, composed)
+    }
+    END {
+      # A double quote never closed: Node.js takes it as written, from the quote on.
+      if (opened && mode == "node") problem(opened, "the quote that opens the value of " name " is not closed")
+      if (want != "" && has) printf "%s", result
+    }
+  ' "$2"
+}
+
 # Whether Docker's error is its socket refusing this user: Docker runs, and this user is not in the docker group (as
 # right after installing Docker on Linux). Starting Docker would not help.
 refused() {
@@ -306,15 +463,10 @@ pass_on() {
   head -c 1048577 -- "$file" | inside "${words[@]}"
 }
 
-# A setting from .env as Compose reads it: the last line that sets it, without quotes around the value, and without
-# the comment after it (a space and #) when the value has no quotes.
+# A setting from .env as Compose reads it (envfile, above): the last line that sets it, with spaces around the =, an
+# export before it, quotes around the value or a comment after it, as Compose takes them.
 setting() {
-  local value
-  value=$(sed -n "s/^$1=//p" .env 2>/dev/null | tail -n 1)
-  case "$value" in
-    \"* | \'*) printf '%s\n' "$value" | sed -e 's/^"\(.*\)"[[:space:]]*\(#.*\)\{0,1\}$/\1/' -e "s/^'\(.*\)'[[:space:]]*\(#.*\)\{0,1\}\$/\\1/" ;;
-    *) printf '%s\n' "$value" | sed -e 's/[[:space:]]\{1,\}#.*$//' -e 's/[[:space:]]*$//' ;;
-  esac
+  if [ -f .env ]; then envfile compose .env "$1"; fi
 }
 
 # The image of this checkout that Compose runs jukecord with (jukecord:local), or nothing when JUKECORD_IMAGE names a
