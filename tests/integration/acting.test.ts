@@ -177,7 +177,12 @@ eachDatabase('a split jukecord whose core froze past its lease', (db) => {
     // The first core wakes up: it steps down at once, as a core whose lease went unrenewed.
     first.child.kill('SIGCONT');
     assert.equal(await first.exited, 1, first.output());
-    assert.match(first.output(), /could not renew its lease on the bus in time; it steps down/);
+    // As its heartbeat finds its lease gone, or its connection to the database (cut while it was frozen) taken by the
+    // next core: whichever it meets first.
+    assert.match(
+      first.output(),
+      /could not renew its lease on the bus in time; it steps down|another jukecord acts on the database: it took it/,
+    );
     // It wrote nothing on its way out: neither its own old state over the next core's, nor what the commands held for
     // it would have made of it (the state is the next core's, to the millisecond it was saved).
     assert.deepEqual(await saved(), theirs);
