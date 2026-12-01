@@ -2182,6 +2182,29 @@ await sweep('settings-sheet-logins', SET_SIZES, async (page) => {
   );
   if (fields > 10) throw new Error(`${fields} fields on one page`);
 });
+// A way of logging in turned off by its own key (the Discord login, made up as on and saved here): the key names the
+// login, not Discord (the bot, on this page), and its turning off can be saved: the check asks for nothing the key has
+// just cleared (it asked for the application's ID and secret again, and Save never came on).
+await sweep('settings-turn-off', SET_SIZES, async (page) => {
+  editView(page, (view) => {
+    const id = view.settings.find((setting) => setting.name === 'JUKECORD_DISCORD_CLIENT_ID');
+    Object.assign(id, { value: '100000000000000009', source: 'saved', revision: 1 });
+    const secret = view.settings.find((setting) => setting.name === 'JUKECORD_DISCORD_CLIENT_SECRET');
+    Object.assign(secret, { set: true, source: 'saved', revision: 1 });
+  });
+  await settingsPage(page);
+  await openArea(page, 'logins');
+  await choose(page, 'discord-login');
+  await sheetNext(page);
+  const key = await page.textContent('.set-sheet .set-turn-off');
+  if (!/Turn\soff\sDiscord\slogin|디스코드\s로그인\s끄기/.test(key ?? '')) throw new Error(`the key: ${key}`);
+  await page.click('.set-sheet .set-turn-off');
+  await page.waitForSelector('.set-sheet .set-changes');
+  if (!(await page.isEnabled('.set-sheet [data-key="save"]'))) {
+    const checks = await page.textContent('.set-sheet .set-checks');
+    throw new Error(`Save is off on turning the Discord login off: ${checks}`);
+  }
+});
 await sweep('settings-sheet-cache', SET_SIZES, async (page) => {
   await settingsPage(page);
   await openArea(page, 'cache');

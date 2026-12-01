@@ -42,18 +42,21 @@ import {
   draftText,
   type FieldsPage,
   flowOf,
+  holdsValue,
   inviteAddress,
   itemsOf,
   lockWords,
   type Named,
   nowWords,
   oneSetting,
+  requiredChecks,
   ruleChecks,
   runningWords,
   savedUnderWords,
   setDraft,
   settingsOfArea,
   summaryOf,
+  turnsOff,
   valueWords,
 } from './settings-model.ts';
 import { type AreaSheet, addressField, areaSheet, footKey } from './settings-sheet.ts';
@@ -1008,7 +1011,8 @@ export function settingsPage(): HTMLElement {
     // A way of logging in that is on: its key to turn it off, which goes straight to the check.
     const off = change.chosen?.offSets;
     if (off && change.chosen) {
-      const name = change.chosen.name;
+      // The way's own name where the card's alone would read as something else (the Discord login, not the bot).
+      const name = change.chosen.offName ?? change.chosen.name;
       const turn = h(
         'button',
         { class: 'key quiet set-turn-off', type: 'button' },
@@ -1144,10 +1148,6 @@ export function settingsPage(): HTMLElement {
   };
 
   // ---- the controls ----
-
-  // Whether a secret holds a value of its own (the shared cache's "memory" is a word, not a server's address).
-  const holdsValue = (setting: HostSetting): boolean =>
-    setting.set && !(setting.name === 'JUKECORD_CACHE_URL' && (setting.shown ?? 'memory') === 'memory');
 
   /** A setting's control: its element, whether a label names it, whether it stands on its name's line, and a reset. */
   interface Control {
@@ -1572,14 +1572,8 @@ export function settingsPage(): HTMLElement {
     const rules: Check[] = ruleChecks(settings, change.draft, words, lang, named).filter(
       (check) => !(check.setting === 'JUKECORD_DISCORD_TOKEN' && check.status === 'ok'),
     );
-    for (const name of change.chosen?.required ?? []) {
-      const setting = named(name);
-      if (!setting || setting.locked) continue;
-      const has = setting.secret
-        ? (change.draft.get(name) ?? null) !== null || (holdsValue(setting) && !change.draft.has(name))
-        : Boolean(draftText(setting, change.draft));
-      if (!has) rules.push({ name: setting.label[lang], status: 'fail', detail: words.flowTypeIt, setting: name });
-    }
+    // What the choice needs to hold a value (none of a way being turned off: settings-model.ts requiredChecks).
+    rules.push(...requiredChecks(change.chosen, change.draft, words, lang, named));
     // The bot's token read: whether it is written as one, and the bot it names.
     const token = change.draft.get('JUKECORD_DISCORD_TOKEN');
     if (change.area === 'discord' && typeof token === 'string') {
@@ -1636,8 +1630,9 @@ export function settingsPage(): HTMLElement {
         save.disabled = failed || testing;
       }
     };
-    // The real test of the area, with what is typed (and an authority given to it).
-    const test = change.chosen?.test ?? null;
+    // The real test of the area, with what is typed (and an authority given to it); none of a way being turned off,
+    // which there is nothing left to test of.
+    const test = turnsOff(change.chosen, change.draft, named) ? null : (change.chosen?.test ?? null);
     const runTest = async () => {
       if (!test) return;
       testing = true;

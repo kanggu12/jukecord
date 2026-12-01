@@ -387,6 +387,10 @@ All notable changes to jukecord are documented here. The format is based on
   environment"), with **Remove the saved value**, and **Back to every default** takes such values away too.
 - Settings: putting back an identity provider's address alone was refused, with no way on from the page. The sheet
   names the settings that go back to their defaults together and puts all of them back in the same change.
+- Settings: a way of logging in could not be turned off by its own key. The check asked for the application's ID or
+  the provider's address the key had just cleared, and Save never came on. The key puts back every value of that way
+  saved here (jukecord takes them back only together), and on the Discord login it says **Turn off Discord login**, not
+  **Turn off Discord**, which read as stopping the bot.
 - Settings: only text and number rows could go back to their default. A switch or a choice set back by hand was saved
   as a copy of the default ("false", saved), which then stayed whatever the default became, and a switch's row did not
   say its default. Every kind of setting now goes back to its default as `jukecord settings reset` does: by its key

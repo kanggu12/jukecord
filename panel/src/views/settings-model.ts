@@ -252,6 +252,54 @@ export function secretsToRetype(named: Named, draft: ReadonlyMap<string, string 
   }).map(({ secret }) => secret);
 }
 
+/** Whether a secret holds a value of its own (the shared cache's "memory" is a word, not a server's address). */
+export function holdsValue(setting: HostSetting): boolean {
+  return setting.set && !(setting.name === 'JUKECORD_CACHE_URL' && (setting.shown ?? 'memory') === 'memory');
+}
+
+/**
+ * Whether a change turns its chosen way off (a way of logging in, by its key): something in the draft does it, and
+ * each value its key clears is cleared, by the draft or already (a secret that holds none, a setting with no
+ * value).
+ */
+export function turnsOff(chosen: Choice | null, draft: ReadonlyMap<string, string | null>, named: Named): boolean {
+  const off = Object.entries(chosen?.offSets ?? {});
+  if (off.length === 0 || !off.some(([name]) => draft.has(name))) return false;
+  return off.every(([name, value]) => {
+    if (draft.has(name)) return (draft.get(name) ?? null) === value;
+    const setting = named(name);
+    if (!setting || value !== null) return false;
+    return setting.secret ? !holdsValue(setting) : !(setting.value ?? setting.default);
+  });
+}
+
+/**
+ * What a choice needs to hold a value once it is chosen (a bot's token, a server's address): a failed check for each
+ * that holds none, typed or kept. Nothing while the change turns that way off: a way being turned off needs nothing
+ * typed (the check refused its own turning off, which emptied what it asks for).
+ */
+export function requiredChecks(
+  chosen: Choice | null,
+  draft: ReadonlyMap<string, string | null>,
+  words: Words,
+  lang: Lang,
+  named: Named,
+): Check[] {
+  if (!chosen || turnsOff(chosen, draft, named)) return [];
+  const checks: Check[] = [];
+  for (const name of chosen.required) {
+    const setting = named(name);
+    // The environment's value is the environment's: nothing to type here.
+    if (!setting || setting.locked) continue;
+    // A secret holds one typed now, or one kept; anything else, its text as the page holds it now.
+    const has = setting.secret
+      ? (draft.get(name) ?? null) !== null || (holdsValue(setting) && !draft.has(name))
+      : Boolean(draftText(setting, draft));
+    if (!has) checks.push({ name: setting.label[lang], status: 'fail', detail: words.flowTypeIt, setting: name });
+  }
+  return checks;
+}
+
 /**
  * The checks a draft's values pass before they are saved, one per change, by the rules the start holds them to: a
  * whole number in its limits, a duration or a size in its unit and limits, a time of day, an address of the kind the
@@ -818,6 +866,8 @@ export interface Choice {
   readonly test: 'cache' | 'discord-login' | 'sso' | 'directory' | null;
   /** What turns it off, for a way of logging in that is on (its key on its page). */
   readonly offSets: Readonly<Record<string, string | null>> | null;
+  /** The way's own name on that key, where the card's name alone would read as something else (null: the card's). */
+  readonly offName: string | null;
   /** Settings that must hold a value once it is chosen (a bot's token, a server's address). */
   readonly required: readonly string[];
   /** Whether it is what is in use now (chosen already when the page opens). */
@@ -841,6 +891,7 @@ function choice(fields: Partial<Choice> & Pick<Choice, 'id' | 'name' | 'hint' | 
     sets: {},
     test: null,
     offSets: null,
+    offName: null,
     required: [],
     current: false,
     locked: null,
@@ -962,6 +1013,21 @@ export function flowOf(view: HostSettingsView, area: AreaId, words: Words, lang:
     }
     case 'logins': {
       const on = (name: string) => Boolean(textOf(named, name));
+      // What turns a way that is on off: every value of its part saved here, put back to its default. jukecord takes a
+      // way's settings back only together (an identity provider's address alone, its client left, is refused), and
+      // nothing turns off here a way whose address the environment sets (that is changed in the environment).
+      const offOf = (part: string, key: string): Record<string, null> | null => {
+        if (!on(key) || named(key)?.locked) return null;
+        const saved = view.settings.filter(
+          (setting) =>
+            setting.part === part &&
+            setting.locked === null &&
+            setting.source === 'saved' &&
+            (!setting.secret || setting.set),
+        );
+        // Nothing of it saved here: nothing here turns it off.
+        return saved.length > 0 ? Object.fromEntries(saved.map((setting) => [setting.name, null])) : null;
+      };
       return {
         area,
         step: words.stepWay,
@@ -980,9 +1046,9 @@ export function flowOf(view: HostSettingsView, area: AreaId, words: Words, lang:
               },
             ],
             test: 'discord-login',
-            offSets: on('JUKECORD_DISCORD_CLIENT_ID')
-              ? { JUKECORD_DISCORD_CLIENT_ID: null, JUKECORD_DISCORD_CLIENT_SECRET: null }
-              : null,
+            offSets: offOf('discord-login', 'JUKECORD_DISCORD_CLIENT_ID'),
+            // "Turn off Discord" read as stopping the bot, on a page whose Discord tile is the bot.
+            offName: words.discordLogin,
             required: ['JUKECORD_DISCORD_CLIENT_ID', 'JUKECORD_DISCORD_CLIENT_SECRET'],
           }),
           choice({
@@ -1010,7 +1076,7 @@ export function flowOf(view: HostSettingsView, area: AreaId, words: Words, lang:
               },
             ],
             test: 'sso',
-            offSets: on('JUKECORD_OIDC_ISSUER') ? { JUKECORD_OIDC_ISSUER: null } : null,
+            offSets: offOf('sso', 'JUKECORD_OIDC_ISSUER'),
             required: ['JUKECORD_OIDC_ISSUER', 'JUKECORD_OIDC_CLIENT_ID'],
           }),
           choice({
@@ -1046,7 +1112,7 @@ export function flowOf(view: HostSettingsView, area: AreaId, words: Words, lang:
               },
             ],
             test: 'directory',
-            offSets: on('JUKECORD_LDAP_URL') ? { JUKECORD_LDAP_URL: null } : null,
+            offSets: offOf('directory', 'JUKECORD_LDAP_URL'),
             required: ['JUKECORD_LDAP_URL', 'JUKECORD_LDAP_BASE_DN'],
           }),
         ],
