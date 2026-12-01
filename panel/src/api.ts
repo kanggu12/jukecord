@@ -496,6 +496,8 @@ export interface HostSettingsView {
    * there, and the database in use as `db copy` takes it. Null where the page can move it.
    */
   byHand?: { command: string; database: string } | null;
+  /** Where the Discord login sends people back to (`<public address>/auth/callback`): its application must list it. */
+  discordRedirect?: string;
 }
 /** One certificate of the host's authorities. */
 export interface Certificate {
