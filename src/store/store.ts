@@ -902,21 +902,52 @@ export class QueueRepository {
     }, READ_COMMITTED);
   }
 
-  /** Moves one item to `index` (counted in the queue as it is before the move). */
+  /**
+   * Moves one item to `index` (counted in the queue as it is before the move).
+   *
+   * Three statements whatever the queue's length: the item's place with the queue's length, the items between its
+   * place and the new one shifted by one place, and the item itself. It read the whole queue and wrote every row
+   * between the two places in batches of a hundred: 103 statements and most of a tenth of a second for a move from the
+   * end of a 10,000-track queue to its start.
+   */
   async move(guildId: string, itemId: number, index: number): Promise<void> {
     await this.store.transaction(async () => {
-      const { ids, at } = await this.order(guildId);
-      const from = ids.indexOf(itemId);
-      if (from === -1) throw new NotInQueue(itemId);
+      // Where the item is, and how long the queue is, in one statement (the count from the server's index).
+      const row = await this.store.sql.get(
+        `SELECT position, (SELECT COUNT(*) FROM queue_items WHERE guild_id = ?) AS n
+           FROM queue_items WHERE id = ? AND guild_id = ?`,
+        [guildId, itemId, guildId],
+      );
+      if (!row) throw new NotInQueue(itemId);
+      const length = int(row, 'n');
       // Past the end: said with the queue's length, by the field the API names (it said "position", with a range).
-      if (index < 0 || index >= ids.length)
+      if (index < 0 || index >= length)
         throw new StoreError(
-          `the queue has ${ids.length} ${ids.length === 1 ? 'track' : 'tracks'}: index ${index} is past its end (0 to ${ids.length - 1})`,
+          `the queue has ${length} ${length === 1 ? 'track' : 'tracks'}: index ${index} is past its end (0 to ${length - 1})`,
         );
-      // Take it out and put it back at the target place.
-      ids.splice(from, 1);
-      ids.splice(index, 0, itemId);
-      await this.writeOrder(guildId, ids, at);
+      // Positions are 0..n-1 (every change keeps them so), so the item's place is its index in the queue.
+      const from = int(row, 'position');
+      // Already there: nothing to write.
+      if (from === index) return;
+      // The items between the two places move one place towards the one it leaves, in one statement through the
+      // server's own index, as closeGap's (no other server's row is read or locked); the index is not unique, so the
+      // positions it passes through on the way are allowed.
+      const through = this.store.dialect.throughIndex('queue_items', QUEUE_INDEX);
+      if (from < index) {
+        // Moving later: the ones after it, up to the new place, come one place forward.
+        await this.store.sql.run(
+          `UPDATE ${through} SET position = position - 1 WHERE guild_id = ? AND position > ? AND position <= ?`,
+          [guildId, from, index],
+        );
+      } else {
+        // Moving earlier: the ones from the new place up to it go one place back.
+        await this.store.sql.run(
+          `UPDATE ${through} SET position = position + 1 WHERE guild_id = ? AND position >= ? AND position < ?`,
+          [guildId, index, from],
+        );
+      }
+      // Then the item itself, by its key, into the place made for it.
+      await this.store.sql.run('UPDATE queue_items SET position = ? WHERE id = ?', [index, itemId]);
     }, READ_COMMITTED);
   }
 
