@@ -508,11 +508,32 @@ async function twoFrames(page) {
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 
+// Waits for the queue as the live connection's first state draws it, in the panel's own font. Until that state the
+// queue's head leaves out its tools and its search (nothing is known to act on) and its list says it is connecting:
+// measured then, under load, the parts left out read 0 and "stood off the title's line" (the walk opens a state as
+// soon as a card shows, which can be before the live connection has said anything).
+async function queueDrawn(page) {
+  await page.waitForFunction(
+    () => {
+      const list = document.querySelector('.queue-list');
+      // Rows, the empty queue's words or a search's "no match": anything but the connecting line.
+      return list !== null && list.children.length > 0 && list.querySelector(':scope > .connecting') === null;
+    },
+    null,
+    { timeout: 15000 },
+  );
+  // The words fit by the font they are drawn in: the one standing in for it measures otherwise.
+  await page.evaluate(() => document.fonts.ready);
+  await twoFrames(page);
+}
+
 // The queue's head is laid out by the card's width alone: with the longest count and autoplay words it may show, it is
 // as tall, and its search, tools and autoplay key stand where they stood (a count of "총 1시간 9분" where "총 39분"
 // had been sent the tools onto a second line, moved the search 486 px and dropped the list 33 px; on a phone,
 // Shuffle and the tools key took a line of their own). The search may give way: its right edge stays.
 async function headSteady(page) {
+  // Measured before the first state, every part left out stands nowhere both times: a pass that looked at nothing.
+  await queueDrawn(page);
   const moved = await page.evaluate(() => {
     const head = document.querySelector('.queue-head');
     if (!head?.getClientRects().length) return [];
@@ -2712,6 +2733,8 @@ await sweep(
 // with theirs: as six bare icons on a short window, Take turns and Remove duplicates could not be told), on the line of
 // the queue's title, so the queue under it keeps its rows (and on a wide window short of height, the search too).
 async function toolsInWords(page) {
+  // The head as the queue's first state draws it (before it, the tools and the search are left out and measure 0).
+  await queueDrawn(page);
   const problems = await page.evaluate(() => {
     const tools = document.querySelector('.card-head .tools:has(> .tools-more)');
     const found = [...tools.querySelectorAll(':scope > .key:not(.tools-more)')]
