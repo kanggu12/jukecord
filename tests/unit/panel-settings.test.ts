@@ -17,12 +17,16 @@ import {
   flowOf,
   inviteAddress,
   leaveAnswer,
+  partsLine,
+  requiredChecks,
   ruleChecks,
   runningWords,
   savedUnderWords,
   setDraft,
+  staleConflict,
   submitsOnEnter,
   summaryOf,
+  turnsOff,
   valueWords,
 } from '../../panel/src/views/settings-model.ts';
 import { GROUPS, SETTINGS } from '../../src/settings/definitions.ts';
@@ -411,6 +415,137 @@ describe('the checks before a save', () => {
     moved.set('JUKECORD_LDAP_BIND_PASSWORD', 'a-made-up-password');
     const again = ruleChecks(view.settings, moved, words('en'), 'en', named);
     assert.ok(!again.some((check) => check.status === 'fail'));
+  });
+});
+
+describe('a line of parts', () => {
+  it('keeps a short last part whole and a long one breakable at its spaces but its last two words', () => {
+    const space = String.fromCharCode(0xa0);
+    // Short: whole, so a word or two never stand alone on a wrapped line's end.
+    assert.equal(
+      partsLine(['Saved here', 'default Off', 'in use until then: Off']),
+      `Saved here${space}· default Off${space}· in${space}use${space}until${space}then:${space}Off`,
+    );
+    // Long (a list in use): wraps at its spaces, its last two words kept together; made whole it broke inside a word.
+    const line = partsLine(['Saved here', 'in use until then: Deezer, Spotify, Apple Music']);
+    assert.equal(line, `Saved here${space}· in use until then: Deezer, Spotify, Apple${space}Music`);
+    assert.equal(
+      partsLine(['Set by the environment (JUKECORD_LOG_LEVEL)']),
+      'Set by the environment (JUKECORD_LOG_LEVEL)',
+    );
+  });
+});
+
+describe("a save's conflict", () => {
+  it("reads the page again only for a value changed elsewhere, and says jukecord's other reasons", () => {
+    // What jukecord answers with conflict (src/settings/service.ts): one stale revision, and reasons of their own.
+    assert.equal(staleConflict('changed by someone else meanwhile: JUKECORD_QUEUE_MAX; read them again'), true);
+    for (const reason of [
+      'JUKECORD_QUEUE_MAX is set in the environment jukecord starts with; change it there, then start jukecord again',
+      'JUKECORD_DATA_DIR is set where jukecord starts, not here',
+      "JUKECORD_CORE_URL comes from each service's environment in a split jukecord",
+      'jukecord is switching to another database; it starts again on it',
+    ])
+      assert.equal(staleConflict(reason), false, reason);
+  });
+});
+
+describe("the database's tile during a move", () => {
+  it('says a failed copy in the colour of a problem, and a copy under way in the waiting one', () => {
+    const view = freshView();
+    const move = (phase: 'copying' | 'copied' | 'failed') => ({
+      phase,
+      where: 'PostgreSQL (database:5432, database jukecord, without TLS)',
+      kind: 'postgres',
+      replace: false,
+      startedAt: 0,
+      finishedAt: phase === 'copying' ? null : 1,
+      rows: 10,
+      total: 20,
+      table: phase === 'copying' ? 'history' : null,
+      ms: null,
+      error: phase === 'failed' ? 'the server closed the connection' : null,
+    });
+    const tile = (phase: 'copying' | 'copied' | 'failed', lang: 'en' | 'ko' = 'en') => {
+      view.move = { state: move(phase), lastFailure: null };
+      const summary = summaryOf(view, 'database', STATUS, words(lang), lang);
+      return { lamp: summary.lamp, sentence: plain(summary.sentence) };
+    };
+    assert.deepEqual(tile('failed'), {
+      lamp: { tone: 'bad', word: 'Copy failed' },
+      sentence: 'The copy to PostgreSQL did not finish',
+    });
+    assert.deepEqual(tile('failed', 'ko'), {
+      lamp: { tone: 'bad', word: '복사 실패' },
+      sentence: 'PostgreSQL로 복사하다 멈춤',
+    });
+    // Under way and done (waiting for the switch): moving, in the waiting colour.
+    assert.deepEqual(tile('copying').lamp, { tone: 'pause', word: 'Moving' });
+    assert.deepEqual(tile('copied').lamp, { tone: 'pause', word: 'Moving' });
+  });
+});
+
+describe('turning a way of logging in off', () => {
+  it('puts back every value of the way saved here, and asks nothing typed of a way turned off', () => {
+    const view = freshView();
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    // An identity provider, a directory and the Discord login, each on and saved here.
+    const saved: Record<string, string> = {
+      JUKECORD_OIDC_ISSUER: 'https://sso.example.com/realms/home',
+      JUKECORD_OIDC_CLIENT_ID: 'jukecord',
+      JUKECORD_OIDC_ADMIN_GROUPS: 'jukecord-admins',
+      JUKECORD_LDAP_URL: 'ldaps://directory.example.com',
+      JUKECORD_LDAP_BASE_DN: 'dc=example,dc=com',
+      JUKECORD_DISCORD_CLIENT_ID: '100000000000000009',
+    };
+    for (const [name, value] of Object.entries(saved)) Object.assign(setting(view, name), { value, source: 'saved' });
+    Object.assign(setting(view, 'JUKECORD_DISCORD_CLIENT_SECRET'), { set: true, source: 'saved' });
+    const choices = flowOf(view, 'logins', words('en'), 'en')?.choices ?? [];
+    // Each way's key puts back all of it that is saved here (jukecord takes a way's settings back only together).
+    assert.deepEqual(Object.fromEntries(choices.map((choice) => [choice.id, Object.keys(choice.offSets ?? {})])), {
+      'discord-login': ['JUKECORD_DISCORD_CLIENT_ID', 'JUKECORD_DISCORD_CLIENT_SECRET'],
+      sso: ['JUKECORD_OIDC_ISSUER', 'JUKECORD_OIDC_CLIENT_ID', 'JUKECORD_OIDC_ADMIN_GROUPS'],
+      directory: ['JUKECORD_LDAP_URL', 'JUKECORD_LDAP_BASE_DN'],
+    });
+    for (const chosen of choices) {
+      // The key pressed, as the page does it: its values put in the draft.
+      const draft = new Map<string, string | null>();
+      for (const [name, value] of Object.entries(chosen.offSets ?? {})) setDraft(draft, setting(view, name), value);
+      assert.ok(turnsOff(chosen, draft, named), `${chosen.id} is turned off`);
+      // Nothing it asks for once chosen is asked of it now: its turning off can be saved.
+      assert.deepEqual(requiredChecks(chosen, draft, words('en'), 'en', named), [], `${chosen.id} asks for nothing`);
+    }
+    // Its address emptied by hand, the rest kept: that is no turning off, and the address is asked for.
+    const sso = choices.find((choice) => choice.id === 'sso') ?? null;
+    const emptied = new Map<string, string | null>([['JUKECORD_OIDC_ISSUER', null]]);
+    assert.equal(turnsOff(sso, emptied, named), false);
+    assert.deepEqual(
+      requiredChecks(sso, emptied, words('en'), 'en', named).map((check) => [check.setting, check.status]),
+      [['JUKECORD_OIDC_ISSUER', 'fail']],
+    );
+  });
+
+  it('names the Discord login on its key, not Discord (which is the bot on this page)', () => {
+    const view = freshView();
+    Object.assign(setting(view, 'JUKECORD_DISCORD_CLIENT_ID'), { value: '100000000000000009', source: 'saved' });
+    for (const [lang, said] of [
+      ['en', 'Discord login'],
+      ['ko', '디스코드 로그인'],
+    ] as const) {
+      const discord = flowOf(view, 'logins', words(lang), lang)?.choices.find((each) => each.id === 'discord-login');
+      assert.equal(discord?.offName, said);
+    }
+  });
+
+  it('offers no turning off of a way whose address the environment sets', () => {
+    const view = freshView();
+    Object.assign(setting(view, 'JUKECORD_OIDC_ISSUER'), {
+      value: 'https://sso.example.com/realms/home',
+      source: 'environment',
+      locked: 'environment',
+    });
+    const sso = flowOf(view, 'logins', words('en'), 'en')?.choices.find((each) => each.id === 'sso');
+    assert.equal(sso?.offSets, null);
   });
 });
 

@@ -6178,6 +6178,9 @@ button.lyric {
   padding-top: var(--s-4);
   border-top: 1px solid var(--line);
 }
+.set-turn-row[hidden] {
+  display: none;
+}
 /* Where a value comes from, and a problem: small lines, a mark on the line of their words, in their tone. */
 .set-origin,
 .set-problem {

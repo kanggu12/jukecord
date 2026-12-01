@@ -2155,6 +2155,42 @@ await sweep('settings-reset-together-check', SET_SIZES, async (page) => {
   await page.click('.set-sheet [data-key="reset-together"]');
   await page.waitForFunction(() => document.querySelectorAll('.set-sheet .set-changes li').length === 3);
 });
+// A list saved here that waits for a restart, the list in use until then said at the end of its row's line (made up:
+// the link services, three in use, one saved): the line wraps between words, never inside one (its last part made one
+// run broke "Apple Mu / sic" on a phone).
+await sweep('settings-pending-list', SET_SIZES, async (page) => {
+  editView(page, (view) => {
+    const links = view.settings.find((setting) => setting.name === 'JUKECORD_LINK_SERVICES');
+    Object.assign(links, {
+      value: 'deezer',
+      source: 'saved',
+      revision: 1,
+      pending: true,
+      running: 'deezer, spotify, apple-music',
+    });
+    view.restart = { ...view.restart, pending: ['JUKECORD_LINK_SERVICES'] };
+  });
+  await settingsPage(page);
+  await openArea(page, 'media', 'details');
+  const broken = await page.evaluate(() => {
+    const line = document.querySelector(
+      '.set-sheet [data-name="JUKECORD_LINK_SERVICES"] .set-origin > span:last-child',
+    );
+    const node = line?.firstChild;
+    if (!node) return ['no line'];
+    // Each word's letters on one line: a word with letters on two lines was broken inside.
+    const split = [];
+    for (const word of node.textContent.matchAll(/[^\s\u00a0]+/g)) {
+      const range = document.createRange();
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      const lines = new Set([...range.getClientRects()].map((box) => Math.round(box.top)));
+      if (lines.size > 1) split.push(word[0]);
+    }
+    return split;
+  });
+  if (broken.length > 0) throw new Error(`words broken inside: ${broken.join(', ')}`);
+});
 // Each area's sheet at its first page, or the page of fields it leads to: the longest is the directory's.
 await sweep('settings-sheet-server', SET_TABLET, async (page) => {
   await settingsPage(page);
@@ -2181,6 +2217,29 @@ await sweep('settings-sheet-logins', SET_SIZES, async (page) => {
         .length,
   );
   if (fields > 10) throw new Error(`${fields} fields on one page`);
+});
+// A way of logging in turned off by its own key (the Discord login, made up as on and saved here): the key names the
+// login, not Discord (the bot, on this page), and its turning off can be saved: the check asks for nothing the key has
+// just cleared (it asked for the application's ID and secret again, and Save never came on).
+await sweep('settings-turn-off', SET_SIZES, async (page) => {
+  editView(page, (view) => {
+    const id = view.settings.find((setting) => setting.name === 'JUKECORD_DISCORD_CLIENT_ID');
+    Object.assign(id, { value: '100000000000000009', source: 'saved', revision: 1 });
+    const secret = view.settings.find((setting) => setting.name === 'JUKECORD_DISCORD_CLIENT_SECRET');
+    Object.assign(secret, { set: true, source: 'saved', revision: 1 });
+  });
+  await settingsPage(page);
+  await openArea(page, 'logins');
+  await choose(page, 'discord-login');
+  await sheetNext(page);
+  const key = await page.textContent('.set-sheet .set-turn-off');
+  if (!/Turn\soff\sDiscord\slogin|디스코드\s로그인\s끄기/.test(key ?? '')) throw new Error(`the key: ${key}`);
+  await page.click('.set-sheet .set-turn-off');
+  await page.waitForSelector('.set-sheet .set-changes');
+  if (!(await page.isEnabled('.set-sheet [data-key="save"]'))) {
+    const checks = await page.textContent('.set-sheet .set-checks');
+    throw new Error(`Save is off on turning the Discord login off: ${checks}`);
+  }
 });
 await sweep('settings-sheet-cache', SET_SIZES, async (page) => {
   await settingsPage(page);
@@ -2218,6 +2277,53 @@ await sweep('settings-save', SET_SIZES, async (page) => {
   const said = await page.evaluate(() => document.querySelector('.set-sheet .set-changes').textContent);
   if (!/1000 → 250/.test(said) || !/2\s?GiB → 512\s?MiB/.test(said) || /true|false|\d{6,}/.test(said))
     throw new Error(`the summary: ${said}`);
+});
+// A change that waits for a restart where nothing would start jukecord again: the walk's own server runs as one in a
+// terminal does, with nothing to restart it, and its refusal is its own (the other restart states make up Docker). The
+// save is the walk's own answer (nothing is saved): the time to get a track, a setting that applies after a restart,
+// as jukecord answers its save (the value typed; the one in use and the change's ends as its config holds them, in
+// milliseconds). The change's end page says that it waits and why nothing here restarts jukecord, with Done alone;
+// the page's line under its title says the same, with no Restart.
+await sweep('settings-restart-none', SET_SIZES, async (page) => {
+  page.saveAnswer = async () => {
+    const view = await api('GET', '/settings');
+    for (const edit of page.viewEdits ?? []) edit(view);
+    const fetch = view.settings.find((setting) => setting.name === 'JUKECORD_FETCH_TIMEOUT');
+    Object.assign(fetch, { value: '90s', set: true, source: 'saved', revision: 1, pending: true, running: '60000' });
+    view.restart = { ...view.restart, pending: ['JUKECORD_FETCH_TIMEOUT'] };
+    return {
+      json: { changed: [{ name: 'JUKECORD_FETCH_TIMEOUT', from: '60000', to: '90000', applies: 'restart' }], view },
+    };
+  };
+  await settingsPage(page);
+  await openArea(page, 'media');
+  await choose(page, 'limits');
+  await sheetNext(page);
+  // The time to get a track is among the step's further settings, behind its key.
+  await page.click('.set-sheet .set-toggle');
+  await page.waitForSelector('.set-sheet .set-fields-more:not([hidden])');
+  await page.fill('.set-sheet [data-name="JUKECORD_FETCH_TIMEOUT"] input', '90');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="done"]');
+  const end = await page.evaluate(() => ({
+    restart: Boolean(document.querySelector('.set-sheet [data-key="restart-now"]')),
+    why: document.querySelector('.set-sheet .set-sheet-page')?.textContent ?? '',
+    // When the change applies, as its line says it (each of the page's own words: after a restart, at once).
+    when: [...document.querySelectorAll('.set-sheet .set-changes .set-when')].map((when) => when.className),
+    line: Boolean(document.querySelector('.set-restart:not([hidden]) .set-restart-why')),
+    key: Boolean(document.querySelector('.set-restart [data-key="restart"]:not([hidden])')),
+  }));
+  const problems = [];
+  // The change saved waits for the restart, as the line under the title says one does (a change said "At once" there
+  // was made-up data no jukecord answers).
+  if (end.when.length !== 1 || !end.when[0].includes('tone-pause'))
+    problems.push(`the change's line does not say it applies after a restart: ${end.when.join(', ')}`);
+  if (end.restart) problems.push('the end page offers a restart');
+  if (!/(supervisor|terminal|감독|터미널)/.test(end.why)) problems.push(`the end page does not say why: ${end.why}`);
+  if (!end.line || end.key) problems.push("the page's line under its title offers a restart or says no reason");
+  if (problems.length > 0) throw new Error(problems.join('; '));
 });
 // A save taken: its end page, each change and when it applies; a switch said as On and Off (put back after).
 await sweep('settings-saved', SET_SIZES, async (page) => {
@@ -2270,6 +2376,37 @@ await sweep('settings-refused', SET_SIZES, async (page) => {
   await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
   await sheetNext(page);
   await page.waitForSelector('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] .set-problem:not([hidden])');
+});
+// A save jukecord refuses as a conflict of another kind than a value changed elsewhere (the walk's own answer, as
+// jukecord gives it when the environment sets the setting now): its own reason is said, by the setting's label, in the
+// page's language (every conflict was "Changed meanwhile elsewhere", and the reason was never said).
+await sweep('settings-conflict', SET_SIZES, async (page) => {
+  page.expectedErrors = [/status of 409/];
+  page.saveAnswer = async () => ({
+    status: 409,
+    json: {
+      error: {
+        code: 'conflict',
+        message:
+          'JUKECORD_QUEUE_MAX is set in the environment jukecord starts with; change it there, then start jukecord again',
+      },
+    },
+  });
+  await settingsPage(page);
+  await openArea(page, 'media');
+  await choose(page, 'limits');
+  await sheetNext(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input', '250');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-sheet-error');
+  const said = await page.textContent('.set-sheet .set-sheet-error');
+  if (
+    /Changed\smeanwhile\selsewhere|그사이\s다른\s곳에서\s바뀜/.test(said) ||
+    !/(Longest\squeue|대기열\s길이)/.test(said)
+  )
+    throw new Error(`the conflict said: ${said}`);
 });
 // The tests run by themselves: a cache whose certificate's authority is not trusted (the place for it opens), and a
 // login's provider, check by check.
@@ -2529,6 +2666,92 @@ await sweep('settings-move-stopped', SET_SIZES, async (page) => {
   await page.locator('.set-sheet .set-sheet-foot .key', { hasText: /Stop copying|복사 멈추기/ }).click();
   await page.locator('.set-sheet [data-key="copy-again"]').waitFor();
 });
+// A move whose copy failed, found when the page opens (made up, as the server answers it after a copy that stopped on
+// an error): the database's tile in the colour of a problem, and in the sheet the key that drops the move (there was no
+// way out of it but a restart). `drop` presses that key: the move is forgotten, and the sheet is back at its first step.
+async function failedMove(page, drop) {
+  const failed = {
+    phase: 'failed',
+    where: 'PostgreSQL (database:5432, database jukecord, without TLS)',
+    kind: 'postgres',
+    replace: false,
+    startedAt: Date.now() - 60_000,
+    finishedAt: Date.now() - 50_000,
+    rows: 1840,
+    total: 6120,
+    table: null,
+    ms: null,
+    error: 'the server closed the connection',
+  };
+  let dropped = false;
+  editView(page, (view) => {
+    view.move = { state: dropped ? null : failed, lastFailure: null };
+  });
+  await page.route(/\/api\/v1\/settings\/database-move$/, (route) => {
+    const method = route.request().method();
+    if (method === 'DELETE') {
+      dropped = true;
+      return route.fulfill({ json: { ok: true, stopped: true } });
+    }
+    // A copy asked for: refused with no address, as jukecord refuses it (the page reopened knew none to send).
+    if (method === 'POST') {
+      const asked = route.request().postDataJSON() ?? {};
+      if (!asked.url)
+        return route.fulfill({
+          status: 400,
+          json: { error: { code: 'invalid', message: 'name the database to move to', problems: [] } },
+        });
+      return route.fulfill({ json: { ...failed, phase: 'copying', error: null, finishedAt: null } });
+    }
+    return route.fulfill({ json: { state: dropped ? null : failed, lastFailure: null } });
+  });
+  await settingsPage(page);
+  const lamp = await page.evaluate(() => {
+    const pill = document.querySelector('.set-area[data-area="database"] .set-lamp');
+    return { bad: pill?.classList.contains('tone-bad'), said: pill?.textContent ?? '' };
+  });
+  if (!lamp.bad) throw new Error(`the failed copy's lamp: ${lamp.said}`);
+  await openArea(page, 'database');
+  await page.waitForSelector('.set-sheet [data-key="move-cancel"]');
+  if (!drop) return;
+  await page.click('.set-sheet [data-key="move-cancel"]');
+  await page.waitForSelector('.set-sheet .set-choice');
+  if (!dropped) throw new Error('the move was not dropped');
+  // The first step as a move never begun: no kind chosen (the dropped move's was), Next off until one is.
+  const fresh = await page.evaluate(() => ({
+    chosen: document.querySelectorAll('.set-sheet .set-choice[aria-checked="true"]').length,
+    next: document.querySelector('.set-sheet [data-key="next"]')?.disabled ?? false,
+  }));
+  if (fresh.chosen > 0 || !fresh.next) throw new Error(`the first step after the drop: ${JSON.stringify(fresh)}`);
+  // The tiles behind the sheet read the settings again: the database's no longer says the dropped move's copy failed
+  // (it did until the sheet was closed).
+  await page
+    .waitForFunction(() => !document.querySelector('.set-area[data-area="database"] .set-lamp.tone-bad'), null, {
+      timeout: 5000,
+    })
+    .catch(() => {
+      throw new Error("the database's tile still says the dropped move's copy failed");
+    });
+}
+await sweep('settings-move-failed', SET_SIZES, (page) => failedMove(page, false));
+// Copy again on a failed move come back to: the address step of its kind (its address and password are asked for
+// again: the page sent an empty address, which jukecord refused, and Back showed an address step of no kind).
+await sweep('settings-move-reopened', SET_SIZES, async (page) => {
+  page.expectedErrors = [/status of 400/];
+  await failedMove(page, false);
+  await page.click('.set-sheet [data-key="copy-again"]');
+  await page.waitForSelector('#move-address', { timeout: 5000 }).catch(async () => {
+    const said = await page.textContent('.set-sheet .set-sheet-page');
+    throw new Error(`Copy again did not ask for the address: ${said}`);
+  });
+  const step = await page.evaluate(() => ({
+    example: document.getElementById('move-address')?.getAttribute('placeholder') ?? '',
+    password: Boolean(document.getElementById('move-password')),
+  }));
+  if (!step.example.startsWith('postgres://') || !step.password)
+    throw new Error(`the address step of the move come back to: ${JSON.stringify(step)}`);
+});
+await sweep('settings-move-dropped', SET_SIZES, (page) => failedMove(page, true));
 // The host's certificate authorities: none yet (the place to add them), saved from the page, set by the environment
 // (made up over the walk's answer) and a paste with a private key in it, which the check refuses. The two
 // certificates were made for the walk with made-up names, a root and an issuing authority it signed, their keys thrown
@@ -2645,6 +2868,45 @@ await sweep('settings-ca-refused', SET_SIZES, async (page) => {
   await page.fill('#ca-paste', `${WALK_AUTHORITIES}-----BEGIN PRIVATE KEY-----\n${key}\n-----END PRIVATE KEY-----\n`);
   await sheetNext(page);
   await page.waitForSelector('.set-sheet .set-checks .tone-bad');
+});
+// Back to the details from a change opened there, with work typed: it asks first, as every way out of a change does,
+// and Keep editing keeps it (the authorities' certificates pasted and the move's address typed were dropped without a
+// word). Measured with the question in the sheet's foot.
+async function asksBeforeDetails(page, typed) {
+  await page.click('.set-sheet .set-sheet-foot .key:not(.primary)');
+  await page.waitForSelector('.set-sheet .set-ask', { timeout: 3000 }).catch(() => {
+    throw new Error('Back to the details left without asking');
+  });
+  await page.click('.set-sheet [data-key="keep-editing"]');
+  if (!(await typed())) throw new Error('what was typed is gone');
+  // Asked again, and left asking: the page measured with the question in its foot.
+  await page.click('.set-sheet .set-sheet-foot .key:not(.primary)');
+  await page.waitForSelector('.set-sheet .set-ask');
+}
+await sweep('settings-ca-back', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'authorities', 'details');
+  await page.click('.set-sheet [data-key="change-authorities"]');
+  await page.fill('#ca-paste', WALK_AUTHORITIES);
+  await asksBeforeDetails(page, async () => (await page.inputValue('#ca-paste')).includes('BEGIN CERTIFICATE'));
+});
+await sweep('settings-move-back', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'database', 'details');
+  await page.click('.set-sheet [data-key="change-database"]');
+  await page.click('.set-sheet .set-choice >> nth=1');
+  await sheetNext(page);
+  await page.fill('#move-address', 'postgres://jukecord@database.home.example:5432/jukecord');
+  // Back to the kinds keeps the address (it is the move's), then Back to the details asks.
+  await page.click('.set-sheet .set-sheet-foot .key:not(.primary)');
+  await page.waitForSelector('.set-sheet .set-choice');
+  await asksBeforeDetails(page, async () => {
+    await sheetNext(page);
+    const kept = (await page.inputValue('#move-address')).startsWith('postgres://');
+    await page.click('.set-sheet .set-sheet-foot .key:not(.primary)');
+    await page.waitForSelector('.set-sheet .set-choice');
+    return kept;
+  });
 });
 // While the track gets ready there is nothing to press, and the state is said once, in the playing card's head
 // ("Waiting to download", "Getting ready 42%"): the main key is Play turned off, its loader turning in place of its

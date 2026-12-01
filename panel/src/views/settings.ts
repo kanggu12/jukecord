@@ -42,18 +42,23 @@ import {
   draftText,
   type FieldsPage,
   flowOf,
+  holdsValue,
   inviteAddress,
   itemsOf,
   lockWords,
   type Named,
   nowWords,
   oneSetting,
+  partsLine,
+  requiredChecks,
   ruleChecks,
   runningWords,
   savedUnderWords,
   setDraft,
   settingsOfArea,
+  staleConflict,
   summaryOf,
+  turnsOff,
   valueWords,
 } from './settings-model.ts';
 import { type AreaSheet, addressField, areaSheet, footKey } from './settings-sheet.ts';
@@ -659,15 +664,6 @@ export function settingsPage(): HTMLElement {
     );
   };
 
-  // Parts said one after another ("Saved here · default 1000 · applies at once"), joined as every such line is (a dot
-  // never starts a line: it keeps to the part before it), and the last part whole, so the last line of a wrapped one
-  // is never a word or two alone.
-  const partsLine = (parts: readonly string[]): string => {
-    const space = String.fromCharCode(0xa0);
-    const last = (parts.at(-1) ?? '').replaceAll(' ', space);
-    return [...parts.slice(0, -1), last].join(`${space}· `);
-  };
-
   // The database's own rows: the database in use (or the move under way), and the last switch that did not finish.
   const databaseRows = (shown: HostSettingsView): Node[] => {
     const words = t();
@@ -1008,7 +1004,8 @@ export function settingsPage(): HTMLElement {
     // A way of logging in that is on: its key to turn it off, which goes straight to the check.
     const off = change.chosen?.offSets;
     if (off && change.chosen) {
-      const name = change.chosen.name;
+      // The way's own name where the card's alone would read as something else (the Discord login, not the bot).
+      const name = change.chosen.offName ?? change.chosen.name;
       const turn = h(
         'button',
         { class: 'key quiet set-turn-off', type: 'button' },
@@ -1144,10 +1141,6 @@ export function settingsPage(): HTMLElement {
   };
 
   // ---- the controls ----
-
-  // Whether a secret holds a value of its own (the shared cache's "memory" is a word, not a server's address).
-  const holdsValue = (setting: HostSetting): boolean =>
-    setting.set && !(setting.name === 'JUKECORD_CACHE_URL' && (setting.shown ?? 'memory') === 'memory');
 
   /** A setting's control: its element, whether a label names it, whether it stands on its name's line, and a reset. */
   interface Control {
@@ -1572,14 +1565,8 @@ export function settingsPage(): HTMLElement {
     const rules: Check[] = ruleChecks(settings, change.draft, words, lang, named).filter(
       (check) => !(check.setting === 'JUKECORD_DISCORD_TOKEN' && check.status === 'ok'),
     );
-    for (const name of change.chosen?.required ?? []) {
-      const setting = named(name);
-      if (!setting || setting.locked) continue;
-      const has = setting.secret
-        ? (change.draft.get(name) ?? null) !== null || (holdsValue(setting) && !change.draft.has(name))
-        : Boolean(draftText(setting, change.draft));
-      if (!has) rules.push({ name: setting.label[lang], status: 'fail', detail: words.flowTypeIt, setting: name });
-    }
+    // What the choice needs to hold a value (none of a way being turned off: settings-model.ts requiredChecks).
+    rules.push(...requiredChecks(change.chosen, change.draft, words, lang, named));
     // The bot's token read: whether it is written as one, and the bot it names.
     const token = change.draft.get('JUKECORD_DISCORD_TOKEN');
     if (change.area === 'discord' && typeof token === 'string') {
@@ -1636,8 +1623,9 @@ export function settingsPage(): HTMLElement {
         save.disabled = failed || testing;
       }
     };
-    // The real test of the area, with what is typed (and an authority given to it).
-    const test = change.chosen?.test ?? null;
+    // The real test of the area, with what is typed (and an authority given to it); none of a way being turned off,
+    // which there is nothing left to test of.
+    const test = turnsOff(change.chosen, change.draft, named) ? null : (change.chosen?.test ?? null);
     const runTest = async () => {
       if (!test) return;
       testing = true;
@@ -1916,12 +1904,19 @@ export function settingsPage(): HTMLElement {
       showStep(box, change);
     } catch (error) {
       key.disabled = false;
-      if (error instanceof ApiError && error.code === 'conflict') {
+      if (error instanceof ApiError && error.code === 'conflict' && staleConflict(error.message)) {
         // Changed meanwhile elsewhere: the page reads it again, and the change starts again from it.
         await load();
         change.problems.clear();
         fill(key, words.save);
         sayInSheet(box, words.setChangedElsewhere);
+        return;
+      }
+      if (error instanceof ApiError && error.code === 'conflict') {
+        // Any other conflict is said in jukecord's own words (in the page's language, settings by their labels): a
+        // setting the environment sets now was told as someone else's change, and its reason never said.
+        fill(key, words.save);
+        sayInSheet(box, labelled(messageOf(error)));
         return;
       }
       // Settings that go back to their defaults together or not at all (an identity provider's address and its
@@ -2177,7 +2172,13 @@ export function settingsPage(): HTMLElement {
         if (at > 0) {
           at -= 1;
           show();
-        } else if (from === 'details') showDetails(box, 'authorities');
+        } else if (from === 'details')
+          // Back to the details asks first, as every change does, when certificates are pasted (they were dropped
+          // without a word).
+          void (async () => {
+            if (box.changes() > 0 && !(await box.confirm())) return;
+            showDetails(box, 'authorities');
+          })();
         else void box.leave();
       };
       return key;

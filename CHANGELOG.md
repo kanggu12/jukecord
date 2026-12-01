@@ -399,6 +399,24 @@ All notable changes to jukecord are documented here. The format is based on
   environment"), with **Remove the saved value**, and **Back to every default** takes such values away too.
 - Settings: putting back an identity provider's address alone was refused, with no way on from the page. The sheet
   names the settings that go back to their defaults together and puts all of them back in the same change.
+- Settings: a value waiting for a restart whose value in use was a list ("in use until then: Deezer, Spotify, Apple
+  Music") broke inside a word on a phone. Its row's line wraps between words now.
+- Settings: every save jukecord refused as a conflict was said as "Changed meanwhile elsewhere", also when the
+  environment had come to set the setting, or a restart or a database's switch was under way. Only a value changed
+  elsewhere is said so now; any other is said in jukecord's own words.
+- Settings: Back to an area's details from its certificate authorities or from a database move dropped the
+  certificates pasted or the address typed without a word. It asks first, as every other way out of a change does.
+- Settings: a failed move continued with **Continue the move** sent jukecord an empty address on **Copy again**,
+  and Back showed an address step for no kind of database. It asks for the address and password again now, on the
+  step of the move's own kind.
+- Settings: a database move whose copy failed showed on its tile as "Moving", in the colour of a change waiting, and
+  neither a failed copy nor one waiting for its switch could be dropped but by restarting jukecord. The tile says the
+  copy did not finish, in the colour of a problem, and the move's sheet has **Cancel the move** while there is one to
+  drop.
+- Settings: a way of logging in could not be turned off by its own key. The check asked for the application's ID or
+  the provider's address the key had just cleared, and Save never came on. The key puts back every value of that way
+  saved here (jukecord takes them back only together), and on the Discord login it says **Turn off Discord login**, not
+  **Turn off Discord**, which read as stopping the bot.
 - Settings: only text and number rows could go back to their default. A switch or a choice set back by hand was saved
   as a copy of the default ("false", saved), which then stayed whatever the default became, and a switch's row did not
   say its default. Every kind of setting now goes back to its default as `jukecord settings reset` does: by its key
