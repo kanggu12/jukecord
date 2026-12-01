@@ -14,6 +14,7 @@ import { LoginChecks } from '../../src/auth/check.ts';
 import { COMMANDS } from '../../src/cli/commands.ts';
 import { parseLine, run, SWITCHES, VALUED } from '../../src/cli/main.ts';
 import { holdDataFolder } from '../../src/folder-hold.ts';
+import { commandWord } from '../../src/reach.ts';
 import { testLog } from '../support/bus.ts';
 import { exampleTrack, GUILD, HOST_TOKEN, type TestServer, testServer } from '../support/web.ts';
 
@@ -200,13 +201,14 @@ describe('the jukecord command', () => {
 
   it('shows one command when asked for its help', async () => {
     const help = await cli('help add');
+    // The command as a checkout types it, where these tests run (node src/cli/main.ts).
     assert.deepEqual(help, {
       code: 0,
-      out: 'Usage: jukecord add <address or words> [--next]\n  Add to the queue (plays if nothing is)',
+      out: `Usage: ${commandWord(env)} add <address or words> [--next]\n  Add to the queue (plays if nothing is)`,
     });
     assert.deepEqual(await cli('add --help'), help);
     const two = await cli('help playlist save');
-    assert.match(two.out, /^Usage: jukecord playlist save <name>$/m);
+    assert.ok(two.out.split('\n').includes(`Usage: ${commandWord(env)} playlist save <name>`), two.out);
     const none = await cli('help fly');
     assert.equal(none.code, 2);
     assert.match(none.out, /there is no command "fly"/);
@@ -292,15 +294,15 @@ describe('the jukecord command', () => {
     assert.equal(stop.code, 2);
     assert.match(
       stop.out,
-      /^jukecord stop: takes nothing after it \(to stop when this track ends: jukecord stop-after\)$/m,
+      /^jukecord stop: takes nothing after it \(to stop when this track ends: node .*main\.ts stop-after\)$/m,
     );
     const skip = await cli('skip 3', extra);
     assert.equal(skip.code, 2);
-    assert.match(skip.out, /^jukecord skip: takes nothing after it \(to play number 3 now: jukecord jump 3\)$/m);
+    assert.match(skip.out, /^jukecord skip: takes nothing after it \(to play number 3 now: node .*main\.ts jump 3\)$/m);
     const queue = await cli('queue everything', extra);
     assert.equal(queue.code, 2);
     assert.match(queue.out, /^jukecord queue: takes nothing after it$/m);
-    assert.match(queue.out, /^Usage: jukecord queue$/m);
+    assert.match(queue.out, /^Usage: node .*main\.ts queue$/m);
     const now = JSON.parse((await cli('np --json', extra)).out);
     assert.deepEqual([now.status, now.track?.id], [was.status, was.track?.id]);
   });
@@ -333,7 +335,7 @@ describe('the jukecord command', () => {
   it("lists a group's commands for the group's name alone", async () => {
     const help = await cli('help playlist');
     assert.equal(help.code, 0);
-    assert.match(help.out, /^Usage: jukecord playlist <save\|load\|rename\|delete\|export\|import> \.\.\.$/m);
+    assert.match(help.out, /^Usage: node .*main\.ts playlist <save\|load\|rename\|delete\|export\|import> \.\.\.$/m);
     assert.match(help.out, /^ {2}playlist save <name> +Save the current track and the queue$/m);
     assert.match(help.out, /^ {2}playlist import <name> <file>/m);
     // Typed as a command, the same list, as the typing mistake it is.
@@ -384,16 +386,16 @@ describe('a login link that another machine cannot open as it is', () => {
   });
 });
 
-describe('a jukecord that is starting here', () => {
-  // A port nothing listens on yet, for a server to open a moment later.
-  async function freePort(): Promise<number> {
-    const server = net.createServer();
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-    const port = (server.address() as net.AddressInfo).port;
-    await new Promise((resolve) => server.close(resolve));
-    return port;
-  }
+// A port nothing listens on yet, for a server to open a moment later (or for none to).
+async function freePort(): Promise<number> {
+  const server = net.createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const port = (server.address() as net.AddressInfo).port;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
 
+describe('a jukecord that is starting here', () => {
   it('is waited for, and the command runs once it answers', async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
     // This test's process holds the data folder, as a jukecord does from its start, before its port is open.
@@ -524,7 +526,8 @@ describe('a jukecord that is starting here', () => {
       hold.release();
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
-    // Nothing holds the folder: nothing is starting there, and nothing is waited for.
+    // Nothing holds the folder: nothing is starting there, and nothing is waited for (it is said not to run here, with
+    // how to start it: see the next describe).
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
     try {
       const err: string[] = [];
@@ -537,10 +540,99 @@ describe('a jukecord that is starting here', () => {
         20_000,
       );
       assert.equal(code, 3);
-      assert.match(err.join('\n'), /^jukecord is not answering at http:\/\/127\.0\.0\.1:\d+ \(.*ECONNREFUSED/);
+      assert.match(
+        err.join('\n'),
+        /^jukecord is not running here \(nothing answers at http:\/\/127\.0\.0\.1:\d+: .*ECONNREFUSED/,
+      );
     } finally {
       fs.rmSync(empty, { recursive: true, force: true });
     }
+  });
+});
+
+describe('a jukecord that is not running here', () => {
+  it('is said not to run, with how the host starts it where the command runs', async () => {
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-stopped-'));
+    // Each way jukecord runs, and what its host types to start it: none in a pod, which the cluster starts.
+    const ways: [string | undefined, string | null][] = [
+      ['launcher', process.platform === 'win32' ? '.\\jukecord start' : './jukecord start'],
+      ['docker', './jukecord up'],
+      // A checkout: these tests run in its folder, where npm's script starts it.
+      [undefined, 'npm start'],
+      ['kubernetes', null],
+    ];
+    try {
+      for (const [supervisor, start] of ways) {
+        const port = await freePort();
+        const err: string[] = [];
+        const code = await run(
+          ['servers'],
+          {
+            JUKECORD_URL: `http://127.0.0.1:${port}`,
+            JUKECORD_DATA_DIR: empty,
+            JUKECORD_TOKEN: 'jkc_not-a-real-token',
+            ...(supervisor ? { JUKECORD_SUPERVISOR: supervisor } : {}),
+          },
+          (text, error) => {
+            if (error) err.push(text);
+          },
+          20_000,
+        );
+        assert.equal(code, 3, supervisor);
+        // Nothing holds its data folder: no jukecord of this machine is starting, so none runs. It said only "not
+        // answering", before the first start too, with no word of how to start it.
+        assert.match(
+          err.join('\n'),
+          start === null
+            ? new RegExp(`^jukecord is not answering at http://127\\.0\\.0\\.1:${port} \\(.*ECONNREFUSED.*\\)$`)
+            : new RegExp(
+                `^jukecord is not running here \\(nothing answers at http://127\\.0\\.0\\.1:${port}: .*ECONNREFUSED.*\\); start it with ${start.replace(/[.\\]/g, '\\$&')}$`,
+              ),
+          supervisor,
+        );
+      }
+    } finally {
+      fs.rmSync(empty, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the jukecord command as its host types it', () => {
+  // A command line run as the release's launcher runs it (JUKECORD_SUPERVISOR=launcher): its usage lines and hints
+  // name ./jukecord, which the host types there, where they named a bare jukecord.
+  async function typed(line: string): Promise<{ code: number; out: string }> {
+    const out: string[] = [];
+    const code = await run(
+      line.split(' ').filter(Boolean),
+      { JUKECORD_SUPERVISOR: 'launcher', JUKECORD_DATA_DIR: os.tmpdir(), JUKECORD_URL: 'http://127.0.0.1:9' },
+      (text) => out.push(text),
+    );
+    return { code, out: out.join('\n') };
+  }
+  const word = process.platform === 'win32' ? '.\\jukecord' : './jukecord';
+
+  it('names the command in its usage lines and in its hints', async () => {
+    assert.equal((await typed('help add')).out.split('\n')[0], `Usage: ${word} add <address or words> [--next]`);
+    assert.match(
+      (await typed('help playlist')).out,
+      new RegExp(`^Usage: ${word.replace(/[.\\]/g, '\\$&')} playlist <`),
+    );
+    const help = (await typed('help')).out;
+    assert.ok(help.includes(`Usage: ${word} [--url URL] [--token TOKEN] [--guild ID] [--json] <command>`), help);
+    assert.ok(help.includes(`${word} help db says more`), help);
+    const after = await typed('stop after');
+    assert.equal(after.code, 2);
+    assert.ok(after.out.includes(`(to stop when this track ends: ${word} stop-after)`), after.out);
+    assert.ok(after.out.endsWith(`Usage: ${word} stop`), after.out);
+    assert.ok((await typed('skip 3')).out.includes(`(to play number 3 now: ${word} jump 3)`));
+    assert.ok(
+      (await typed('settings x')).out.includes(
+        `(${word} settings shows the server’s; the host’s are ${word} settings list`,
+      ),
+    );
+    assert.equal((await typed('db')).out.split('\n')[0], `Usage: ${word} db <status|copy> ...`);
+    assert.equal((await typed('help restore')).out.split('\n')[0], `Usage: ${word} restore <file>`);
+    assert.equal((await typed('restore')).out, `jukecord restore: which backup? ${word} restore <file>`);
   });
 });
 

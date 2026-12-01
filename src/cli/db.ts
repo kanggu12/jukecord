@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { trustAuthorities } from '../authorities.ts';
 import { type Config, ConfigError } from '../config.ts';
+import { commandWord } from '../reach.ts';
 import { readSettingsFile, SettingsFileError } from '../settings/file.ts';
 import { ONE_PROCESS } from '../settings/layers.ts';
 import { dataFolderOf, firstSettings } from '../settings/start.ts';
@@ -41,16 +42,18 @@ import { fileIdentity, healthOf, identityOf, LATEST_SCHEMA, Store, schemaVersion
 import { counted } from '../util/count.ts';
 import { formatSize } from '../util/units.ts';
 
-/** The help of the db commands, as `jukecord help db` prints it. */
-export const DB_HELP = [
-  'Usage: jukecord db <status|copy> ...',
-  '  db status [<address>]               the database: kind, version, schema, size, round trip',
-  '  db copy <from> [<to>] [--replace]   every row of one database into another (<to>: the one jukecord uses)',
-  '',
-  'An address: sqlite: (the data folder’s jukecord.db), sqlite:/path/file.db, postgres://user:password@host/db,',
-  'mysql://user:password@host/db, or configured (the database jukecord uses here). These run on the database itself,',
-  'so they work while jukecord is stopped; a copy into a database a running jukecord uses is refused: stop it first.',
-].join('\n');
+/** The help of the db commands, as `jukecord help db` prints it (`word`: the command as its host types it there). */
+export function dbHelp(word = commandWord()): string {
+  return [
+    `Usage: ${word} db <status|copy> ...`,
+    '  db status [<address>]               the database: kind, version, schema, size, round trip',
+    '  db copy <from> [<to>] [--replace]   every row of one database into another (<to>: the one jukecord uses)',
+    '',
+    'An address: sqlite: (the data folder’s jukecord.db), sqlite:/path/file.db, postgres://user:password@host/db,',
+    'mysql://user:password@host/db, or configured (the database jukecord uses here). These run on the database itself,',
+    'so they work while jukecord is stopped; a copy into a database a running jukecord uses is refused: stop it first.',
+  ].join('\n');
+}
 
 // How long a db command waits for a server that does not answer yet: a person waits at the terminal.
 const WAIT_MS = 15_000;
@@ -78,7 +81,7 @@ export async function runDatabaseCommand(
     }
     const [verb, ...rest] = args;
     if (verb === undefined || verb === 'help') {
-      print(DB_HELP);
+      print(dbHelp(commandWord(env)));
       return verb === undefined ? 2 : 0;
     }
     const config = hostConfig(env);

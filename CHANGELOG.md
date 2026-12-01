@@ -366,7 +366,9 @@ All notable changes to jukecord are documented here. The format is based on
 - A `jukecord` command asked of a jukecord that was starting on this machine (a split's edge just after `up -d`, one
   waiting for its database) said only "not answering ... ECONNREFUSED". It waits up to half a minute for it, saying so
   once, and runs once it answers; one still starting is said to be, with what its log said last (the database that
-  does not answer yet, and why).
+  does not answer yet, and why). Asked where none runs, before the first start too, it said the same: it says that
+  jukecord is not running here and how to start it where the command runs (`./jukecord start` for the release's
+  programs, `./jukecord up` with Compose, `npm start` from source).
 - In Kubernetes, a database that never answered was said to be behind "a firewall, or the wrong address". It names the
   chart's NetworkPolicy first, which lets jukecord out only to what `networkPolicy.egressTo` names.
 - `JUKECORD_CA_FILE` naming a file that is not there was said as one that "cannot be read", and in Compose's
@@ -401,9 +403,12 @@ All notable changes to jukecord are documented here. The format is based on
 - A word the jukecord command does not know pointed at `jukecord --help`, which neither the front door nor the release's
   programs take that way. It points at the help as it is typed where the command runs: `./jukecord help` there,
   `node src/cli/main.ts help` from source, `jukecord help` in a pod.
-- The command's hints that name another command (a server's ID: see servers; a channel's, a role's, a listening
-  link's) name it as the host types it there, `./jukecord` with the front door and the release programs, as its
-  unknown-command line now does; they named a bare `jukecord`.
+- The command's usage lines (`Usage: jukecord add ...`, the help's, a group's, `db`'s and `restore`'s) and its hints
+  that name another command (a server's ID: see servers; a channel's, a role's, a listening link's; `stop-after` for
+  `stop after`, `jump 3` for `skip 3`, `help db`, `token create` for a token, `session list` for a login's ID,
+  `settings list` for a setting's name, `restart` and `settings move-switch`) name it as the host types it there,
+  `./jukecord` with the front door and the release programs, as its unknown-command line now does; they named a bare
+  `jukecord`.
 - A guest of a paused player saw "In sync" with no sound: the listening bar says paused, and the card that the music
   plays here again when it resumes.
 - With no public address, the Invite dialog showed a QR code and "scan it with a phone" for a link that opens on the

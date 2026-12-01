@@ -507,7 +507,7 @@ interface SettingsJson {
  * prefix is added, the case and the dashes fixed).
  */
 export function settingName(text: string | undefined): string {
-  if (!text) throw new UsageError('say which setting (jukecord settings list shows them)');
+  if (!text) throw new UsageError(`say which setting (${commandWord()} settings list shows them)`);
   const upper = text.trim().toUpperCase().replaceAll('-', '_');
   const name = upper.startsWith('JUKECORD_') ? upper : `JUKECORD_${upper}`;
   if (!/^JUKECORD_[A-Z0-9_]+$/.test(name)) throw new UsageError(`"${text}" is not a setting's name`);
@@ -570,7 +570,7 @@ function showHostSettings(answer: unknown): string {
 // What waits for a restart, and how to restart (or why it cannot be asked for here).
 function restartLines(view: SettingsJson): string[] {
   if (view.restart.pending.length === 0) return [];
-  const how = view.restart.refusal ? view.restart.refusal : 'jukecord restart';
+  const how = view.restart.refusal ? view.restart.refusal : `${commandWord()} restart`;
   return ['', `Waiting for a restart: ${view.restart.pending.join(', ')} (${how})`];
 }
 
@@ -701,7 +701,7 @@ function showMove(answer: unknown): string {
     move.phase === 'copying'
       ? `copying, ${move.rows} of ${counted(move.total, 'row', 'rows')}`
       : move.phase === 'copied'
-        ? `copied ${counted(move.rows, 'row', 'rows')} in ${((move.ms ?? 0) / 1000).toFixed(1)} s (switch with: jukecord settings move-switch)`
+        ? `copied ${counted(move.rows, 'row', 'rows')} in ${((move.ms ?? 0) / 1000).toFixed(1)} s (switch with: ${commandWord()} settings move-switch)`
         : move.phase === 'failed'
           ? `failed: ${move.error}`
           : 'switching';
@@ -1101,7 +1101,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
         return {};
       }
       const id = words.args[0] ?? '';
-      if (!/^[0-9a-f]{16}$/.test(id)) throw new UsageError('say the login ID, from jukecord session list');
+      if (!/^[0-9a-f]{16}$/.test(id)) throw new UsageError(`say the login ID, from ${commandWord()} session list`);
       return { params: { id } };
     },
     show: (answer, words) => (words?.flags.has('all') ? showEnded(answer) : showOk()),
@@ -1462,7 +1462,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   unlike: {
     name: 'unlike',
     usage: '<number>',
-    summary: 'Take back a like (its number in jukecord likes)',
+    summary: 'Take back a like (its number in the likes list)',
     request: async (words, lookups) => ({
       params: { track: await lookups.likedTrackId(number(words.args[0], 'the number')) },
     }),

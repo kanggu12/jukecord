@@ -213,15 +213,46 @@ export function commandWord(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): string {
-  const said = env.JUKECORD_SUPERVISOR?.trim().toLowerCase();
-  const setting = SUPERVISORS.find((name) => name === said) ?? null;
-  const supervisor = supervisorOf(setting, env);
+  const supervisor = supervisorIn(env);
   // In Compose's container the command is reached through the front door beside compose.yaml.
   if (supervisor === 'docker') return './jukecord';
   // In a pod the image's own command is on the path.
   if (supervisor === 'kubernetes') return 'jukecord';
   // The release programs' launcher, systemd's unit and a checkout: the command for this machine.
   return commandHere({ supervisor, platform }).command;
+}
+
+/**
+ * How the host starts jukecord where its command runs, for a command that finds none running on this machine (it
+ * said only that jukecord was not answering, before the first start too): the release launcher's start, the front
+ * door's up for Compose, npm's script in a checkout. Null in a pod, which its cluster starts, under a systemd unit
+ * of the host's own (named as the host named it), and in the image run without Compose: nothing typed there starts it.
+ */
+export function startCommand(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  here: Pick<Here, 'cli' | 'cwd' | 'exists'> = {},
+): string | null {
+  const supervisor = supervisorIn(env);
+  // Compose's container: its front door, beside compose.yaml.
+  if (supervisor === 'docker') return './jukecord up';
+  if (supervisor === 'kubernetes' || supervisor === 'systemd') return null;
+  const typed = commandHere({ supervisor, platform, ...here });
+  // The release's programs, by their launcher (named as it is typed from here).
+  if (typed.open) return `${typed.command} start`;
+  // The image without Compose: nothing of the host's to type in it.
+  if (!typed.command.startsWith('node ')) return null;
+  // A checkout: npm's script, in its folder (named when the command was typed from another).
+  const root = path.resolve(path.dirname(here.cli ?? CLI), '..', '..');
+  return path.resolve(here.cwd ?? process.cwd()) === root ? 'npm start' : `npm start in ${root}`;
+}
+
+// What starts jukecord here, as JUKECORD_SUPERVISOR says (the front door, the launcher and a unit set it for the
+// command they run) or as found from where it runs; a word it does not know counts as none.
+function supervisorIn(env: NodeJS.ProcessEnv): Supervisor {
+  const said = env.JUKECORD_SUPERVISOR?.trim().toLowerCase();
+  const setting = SUPERVISORS.find((name) => name === said) ?? null;
+  return supervisorOf(setting, env);
 }
 
 // The supervisors JUKECORD_SUPERVISOR names (the settings' table checks it; a word it does not know counts as none).
