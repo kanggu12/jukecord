@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,7 +35,7 @@ async function freePort(): Promise<number> {
 }
 
 // jukecord started as `npm start` starts it, with only what is given here in its environment (no Discord token), until
-// it says it is up; then stopped as Ctrl+C stops it. What it said on both streams.
+// it says it is up (then stopped as Ctrl+C stops it) or ends by itself. What it said on both streams.
 async function startUp(env: Record<string, string>): Promise<string> {
   let output = '';
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', MAIN], {
@@ -57,8 +58,8 @@ async function startUp(env: Record<string, string>): Promise<string> {
   );
   // A minute at most: a slow machine's first start.
   const until = Date.now() + 60_000;
-  while (!output.includes('the panel and the API are up')) {
-    if (Date.now() > until || child.exitCode !== null) assert.fail(`never came up:\n${output}`);
+  while (!output.includes('the panel and the API are up') && child.exitCode === null) {
+    if (Date.now() > until) assert.fail(`never came up:\n${output}`);
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   child.kill('SIGTERM');
@@ -80,5 +81,30 @@ describe('the start, of a setting written wrong', () => {
       / warn {2}jukecord: TZ Asia\/Seol is not a time zone this machine's clock takes, so jukecord keeps its time in UTC \(the daily backup, "today" in the statistics\); write Asia\/Seoul\n/,
     );
     assert.match(output, / warn {2}jukecord: JUKECORD_LOGLEVEL is not a jukecord setting \(JUKECORD_LOG_LEVEL is\)\n/);
+  });
+
+  it('says a port a jukecord on another data folder holds, with a port of its own as the way out', async () => {
+    // A jukecord of this release on the port (its status says it), with a data folder of its own: a second release
+    // unpacked beside the first, with its own JUKECORD_DATA_DIR and the same port.
+    const other = http.createServer((request, response) => {
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        request.url === '/api/v1/status'
+          ? JSON.stringify({ version: '0.6.0', discord: false, mode: 'browser-only', uptimeMs: 1000 })
+          : '{}',
+      );
+    });
+    const port = await freePort();
+    await new Promise<void>((resolve) => other.listen(port, '127.0.0.1', () => resolve()));
+    try {
+      const output = await startUp({ JUKECORD_DATA_DIR: path.join(root, 'second'), JUKECORD_PORT: String(port) });
+      // It said only to stop the other: JUKECORD_PORT runs both, each on its own folder.
+      assert.equal(
+        output,
+        `jukecord could not start: jukecord 0.6.0 already runs at 127.0.0.1:${port} on another data folder: stop it, or give this one a port of its own (JUKECORD_PORT)\n`,
+      );
+    } finally {
+      other.close();
+    }
   });
 });

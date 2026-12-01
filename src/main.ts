@@ -203,7 +203,7 @@ async function main(): Promise<number> {
     try {
       await portsFree(boot.host, ports.keys());
     } catch (error) {
-      const there = await jukecordThere(error, boot.host);
+      const there = await jukecordThere(error, boot.host, boot.dataDir);
       if (there === null) throw error;
       process.stderr.write(`jukecord could not start: ${there}\n`);
       return 1;
@@ -357,7 +357,7 @@ async function main(): Promise<number> {
       await bus.close();
       // A first start leaves nothing it made: its log and the hold's file, then the folder itself.
       if (firstStart) unmakeDataFolder(boot.dataDir, folderHold);
-      const there = await jukecordThere(error, boot.host);
+      const there = await jukecordThere(error, boot.host, boot.dataDir);
       if (there === null) throw error;
       process.stderr.write(`jukecord could not start: ${there}\n`);
       return 1;
