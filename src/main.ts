@@ -77,6 +77,7 @@ import { clusterLinkNote, commandHere, hostAndPort, loginLine, networkUrls, rest
 import { type CoreServices, startCoreServices } from './roles/core.ts';
 import { startEdge } from './roles/edge.ts';
 import { transportPart } from './roles/health.ts';
+import { WaitingAnswers } from './roles/waiting.ts';
 import { applyLive, type LiveParts } from './settings/apply.ts';
 import { announceOnBus, announceRestart, edgeSettings, remoteSettings, takeInFromBus } from './settings/bus.ts';
 import { findDefinition } from './settings/definitions.ts';
@@ -367,10 +368,14 @@ async function main(): Promise<number> {
   // into it under way is waited for before anything is made or changed in it (the start migrated first, beside the
   // copy, and waited only after).
   let hold: DatabaseHold = { sure: () => true, release: async () => {} };
-  // And held alone, as the jukecord that plays on this database (store/hold.ts): one process is refused while another
-  // jukecord acts on it, before anything is made or changed in it; a core waits for the one before it, as it waits for
-  // its lease. Two jukecords on one database both played, each writing over the other's state, without a word.
+  // And held alone, as the jukecord that plays on this database (store/hold.ts): one process run by hand is refused
+  // while another jukecord acts on it, before anything is made or changed in it; a core waits for the one before it, as
+  // it waits for its lease, and so does one process a supervisor runs (refused, it was only started again, and again).
+  // Two jukecords on one database both played, each writing over the other's state, without a word.
   let acting: DatabaseHold = { sure: () => true, release: async () => {} };
+  // What the port answers while the start waits for the acting hold (roles/waiting.ts): nothing listened there, so a
+  // cluster took the start for one that hangs, and `jukecord status` could not say why it waited.
+  const waiting = new WaitingAnswers(boot.host, boot.port, log.child('database'));
   try {
     store = await openStore(boot.database.address, {
       pool: boot.database.pool,
@@ -381,21 +386,25 @@ async function main(): Promise<number> {
           taken: () => heldElsewhere('copy'),
         });
         acting = await holdActing(boot.database.address, log.child('database'), {
-          wait: core,
-          events: { taken: () => heldElsewhere('acting') },
+          wait: core || supervisor !== 'none',
+          core,
+          events: { taken: () => heldElsewhere('acting'), waiting: (why) => waiting.set(why) },
           // Which session of the server's holds it, kept in the data folder: a start soon after its connection was cut
           // on the way finds its own earlier session holding it, and waits for the server to end that one.
           record: path.join(boot.dataDir, ACTING_RECORD),
         });
+        // Had: the port is let go, for the panel and the API to take once the start is done.
+        await waiting.close();
       },
     });
   } catch (error) {
-    // Given back as the start ends here, for a copy or a core waiting for them.
+    // Given back as the start ends here, for a copy or a core waiting for them, with the port it waited on.
+    await waiting.close();
     await acting.release();
     await hold.release();
     if (error instanceof ActingElsewhere) {
-      // Another jukecord plays on this database: refused as a start that cannot be is, in a sentence of its own, with
-      // nothing made of a first start left behind. An exit the launcher does not take for a restart.
+      // Another jukecord plays on this database, and nothing would start this one again (run by hand): refused as a
+      // start that cannot be is, in a sentence of its own, with nothing made of a first start left behind.
       if (firstStart) unmakeDataFolder(boot.dataDir, folderHold);
       process.stderr.write(`jukecord could not start: ${error.message}\n`);
       return 1;

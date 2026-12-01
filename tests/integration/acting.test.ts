@@ -1,16 +1,17 @@
 /**
  * Which jukecord acts on a database, with jukecord itself (src/main.ts) run as processes, as a host runs them. A second
  * one process on a database another jukecord acts on is refused at its start, saying so and what to do, and starts once
- * the first stopped. One whose database restarted while another waited to act writes nothing more from the moment its
- * hold is lost, and stops for the one that took the database meanwhile. One started again soon after its connections
- * were cut on its side alone waits for its own earlier session, which the server ends after its own idle limit when
- * that is short. A core frozen past its lease (stopped with SIGSTOP, as a paused machine or container is) wakes up
- * after another core took over, and steps down without writing anything over the next core's state, and without one
- * more heartbeat that would have every edge follow it again. A jukecord whose connections to the database are cut on
- * its side alone (a proxy, a load balancer, a NAT forgetting the flow) takes its hold back and plays on, where it took
- * its own earlier session for another jukecord and stopped. Each service is a process of its own on free ports, a
- * throwaway data folder each, browser-only (nothing reaches Discord); on SQLite and each server database the tests
- * have, a split with JUKECORD_TEST_BUS_URL's bus.
+ * the first stopped; one a supervisor runs waits instead (refused, it was only started again and again), saying so in
+ * its log, on its port (/readyz) and to `jukecord status`. One whose database restarted while another waited to act
+ * writes nothing more from the moment its hold is lost, and stops for the one that took the database meanwhile. One
+ * started again soon after its connections were cut on its side alone waits for its own earlier session, which the
+ * server ends after its own idle limit when that is short. A core frozen past its lease (stopped with SIGSTOP, as a
+ * paused machine or container is) wakes up after another core took over, and steps down without writing anything over
+ * the next core's state, and without one more heartbeat that would have every edge follow it again. A jukecord whose
+ * connections to the database are cut on its side alone (a proxy, a load balancer, a NAT forgetting the flow) takes its
+ * hold back and plays on, where it took its own earlier session for another jukecord and stopped. Each service is a
+ * process of its own on free ports, a throwaway data folder each, browser-only (nothing reaches Discord); on SQLite and
+ * each server database the tests have, a split with JUKECORD_TEST_BUS_URL's bus.
  */
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
@@ -20,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { WAITING_WORDS } from '../../src/roles/waiting.ts';
 import type { ServerAddress } from '../../src/store/address.ts';
 import { TEST_BUS_URL } from '../support/bus.ts';
 import { eachDatabase } from '../support/databases.ts';
@@ -29,6 +31,7 @@ import { quickIdleDatabase } from '../support/idle.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const MAIN = path.join(ROOT, 'src', 'main.ts');
+const CLI = path.join(ROOT, 'src', 'cli', 'main.ts');
 // The longest one test may take: a core waits for the lease of the one before it to run out (20 s), and more.
 const LIMIT = 180_000;
 // The secret a split's services share.
@@ -180,6 +183,24 @@ async function saidBy(run: Supervised, text: string, ms = 60_000): Promise<void>
   }
 }
 
+// The command a host types, run where a service's data folder is: its output and its exit code.
+async function command(args: string[], env: Record<string, string>): Promise<{ code: number | null; output: string }> {
+  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', CLI, ...args], {
+    env: { PATH: process.env.PATH ?? '', HOME: os.tmpdir(), ...env },
+    cwd: ROOT,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout?.on('data', (chunk) => {
+    output += String(chunk);
+  });
+  child.stderr?.on('data', (chunk) => {
+    output += String(chunk);
+  });
+  const code = await new Promise<number | null>((resolve) => child.once('exit', resolve));
+  return { code, output };
+}
+
 let prefixes = 0;
 
 eachDatabase('a split jukecord whose core froze past its lease', (db) => {
@@ -312,6 +333,47 @@ eachDatabase('a jukecord whose database connections are cut on its side alone', 
     } finally {
       await proxy.close();
     }
+  });
+});
+
+eachDatabase('two jukecords on one database, the second run by a supervisor', (db) => {
+  it('keeps the second one process waiting, saying so in its log, on its port and to jukecord status, until the first stops', {
+    timeout: LIMIT,
+  }, async () => {
+    const url = await db.url();
+    const first = service({ JUKECORD_DATABASE_URL: url, JUKECORD_PORT: String(await freePort()) });
+    await said(first, 'the panel and the API are up');
+    // A second, run by a supervisor that would only start it again if it ended (a first start, its own data folder).
+    const dataDir = path.join(folder(), 'second');
+    const env = { JUKECORD_DATABASE_URL: url, JUKECORD_PORT: String(await freePort()), JUKECORD_SUPERVISOR: 'docker' };
+    const second = service(env, dataDir);
+    await said(
+      second,
+      'another jukecord acts on this database; this jukecord waits until it stops (only one may act on it)',
+    );
+    // Its port says it runs, and waits: alive, not ready, and why (never where its database is).
+    const base = `http://127.0.0.1:${second.port}`;
+    const until = Date.now() + 30_000;
+    while ((await fetch(`${base}/healthz`).catch(() => null))?.status !== 200) {
+      if (Date.now() > until) assert.fail(`its port never answered:\n${second.output()}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const ready = await fetch(`${base}/readyz`);
+    assert.equal(ready.status, 503);
+    assert.deepEqual(await ready.json(), { ready: false, discord: false, parts: {}, waiting: WAITING_WORDS.another });
+    // jukecord status, typed where it runs: what it waits for, and to ask again later (exit code 4).
+    const status = await command(['status'], { JUKECORD_DATA_DIR: dataDir, JUKECORD_PORT: env.JUKECORD_PORT });
+    assert.equal(status.code, 4, status.output);
+    assert.equal(status.output.trim(), WAITING_WORDS.another);
+    // Still there, waiting: never ended for its supervisor to start it again.
+    assert.equal(second.child.exitCode, null);
+    // The first stops: the second starts, on the same port.
+    first.child.kill('SIGTERM');
+    assert.equal(await first.exited, 0, first.output());
+    await said(second, 'the panel and the API are up');
+    assert.equal((await api(second, 'GET', '/status')).status, 200);
+    second.child.kill('SIGTERM');
+    assert.equal(await second.exited, 0, second.output());
   });
 });
 
