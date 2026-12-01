@@ -495,7 +495,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     roles: EDGE,
     label: { en: 'Directory address', ko: '디렉터리 주소' },
     help: {
-      en: "The directory's ldap:// or ldaps:// address; directory accounts are on once it is set",
+      en: "The directory's address, ldap:// or ldaps://; setting it turns directory logins on",
       ko: '디렉터리의 ldap:// 또는 ldaps:// 주소. 이 주소가 있으면 디렉터리 계정 로그인이 켜짐',
     },
   },

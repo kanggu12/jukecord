@@ -655,8 +655,17 @@ export function settingsPage(): HTMLElement {
       'span',
       { class: `set-origin ${tone} ${setting.source === 'saved' && !setting.locked ? 'saved' : ''}`.trim() },
       mark ? icon(mark) : null,
-      h('span', null, parts.join(' · ')),
+      h('span', null, partsLine(parts)),
     );
+  };
+
+  // Parts said one after another ("Saved here · default 1000 · applies at once"), joined as every such line is (a dot
+  // never starts a line: it keeps to the part before it), and the last part whole, so the last line of a wrapped one
+  // is never a word or two alone.
+  const partsLine = (parts: readonly string[]): string => {
+    const space = String.fromCharCode(0xa0);
+    const last = (parts.at(-1) ?? '').replaceAll(' ', space);
+    return [...parts.slice(0, -1), last].join(`${space}· `);
   };
 
   // The database's own rows: the database in use (or the move under way), and the last switch that did not finish.
@@ -782,7 +791,7 @@ export function settingsPage(): HTMLElement {
       { class: `set-origin ${authorities.pending ? 'tone-pause' : ''}`.trim() },
       // A lock stands at the row's end (rowEnd); a restart waited for, here.
       authorities.pending ? icon('rotate-ccw') : null,
-      h('span', null, parts.join(' · ')),
+      h('span', null, partsLine(parts)),
     );
   };
 
