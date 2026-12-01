@@ -26,6 +26,25 @@ describe('plainReason when this machine reaches nothing', () => {
   });
 });
 
+describe('plainReason for a direct link to a file that is no audio', () => {
+  it('says there is nothing to play at that address, a failure that stays (a looping queue lets it go)', () => {
+    // FFmpeg's words, as the player logs them for a link to a page or a picture.
+    const message = 'ffmpeg failed: pipe:0: Invalid data found when processing input';
+    assert.equal(plainReason(message), REASONS.nothingToPlay);
+    assert.equal(permanentFailure(message), true);
+    assert.equal(momentaryFailure(message), false);
+    // In both languages, as the reason after a title and as the cause of a track that could not be played.
+    assert.equal(
+      saidError(plainReason(message), 'ko').replaceAll(String.fromCharCode(0xa0), ' '),
+      '그 주소에는 재생할 수 있는 것이 없음',
+    );
+    assert.equal(
+      saidFailure(`notaudio: ${plainReason(message)}`, 'en'),
+      'Could not play notaudio because there is nothing to play at its address',
+    );
+  });
+});
+
 describe('plainReason for one site that does not take the connection', () => {
   it("says that site refused, not that jukecord reaches no internet, and not as a moment's trouble", () => {
     for (const message of [
