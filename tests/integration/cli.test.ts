@@ -12,7 +12,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { LoginChecks } from '../../src/auth/check.ts';
 import { COMMANDS } from '../../src/cli/commands.ts';
-import { parseLine, run, SWITCHES, VALUED } from '../../src/cli/main.ts';
+import { type Here, parseLine, run, STARTING_WAIT_MS, SWITCHES, VALUED } from '../../src/cli/main.ts';
 import { holdDataFolder } from '../../src/folder-hold.ts';
 import { commandWord } from '../../src/reach.ts';
 import { testLog } from '../support/bus.ts';
@@ -387,51 +387,153 @@ describe('the command with no token that works', () => {
       fs.rmSync(elsewhere, { recursive: true, force: true });
     }
   });
+});
 
-  it('says to give it a token made there, for a jukecord on another machine', async () => {
-    // jukecord on another machine (here at 127.0.0.2, forwarded to one on this machine): its data folder is not one
-    // this machine has, so the folder the command looked in is no way out; a token made there is.
-    const server = await testServer({ listen: true });
-    // The connections forwarded, ended at the test's end (fetch keeps them open for the next request otherwise).
-    const open = new Set<net.Socket>();
-    const forward = net.createServer((socket) => {
-      const there = net.connect(Number(new URL(server.url).port), '127.0.0.1');
-      open.add(socket).add(there);
-      socket.pipe(there).pipe(socket);
-      socket.on('error', () => there.destroy());
-      there.on('error', () => socket.destroy());
-    });
-    await new Promise<void>((resolve) => forward.listen(0, '127.0.0.2', () => resolve()));
-    const url = `http://127.0.0.2:${(forward.address() as net.AddressInfo).port}`;
-    const here = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-here-'));
+describe('the host token, which never leaves this machine', () => {
+  // A jukecord's stand-in at an address (and at the IPv6 loopback with the same port, for localhost, when it can): it
+  // lets in the host token alone, as jukecord does, and keeps what each request was sent.
+  async function standIn(host: string, also: string | null = null) {
+    const sent: (string | undefined)[] = [];
+    const answer = (request: http.IncomingMessage, response: http.ServerResponse) => {
+      sent.push(request.headers.authorization);
+      response.setHeader('content-type', 'application/json');
+      if (request.headers.authorization === `Bearer ${HOST_TOKEN}`) {
+        response.end('[]');
+        return;
+      }
+      response.statusCode = 401;
+      response.end(JSON.stringify({ error: { code: 'unauthorized', message: 'log in first' } }));
+    };
+    const listening: http.Server[] = [];
+    const listen = (at: string, port: number) =>
+      new Promise<http.Server>((resolve, reject) => {
+        const server = http.createServer(answer);
+        server.once('error', reject);
+        server.listen(port, at, () => resolve(server));
+      });
+    const first = await listen(host, 0);
+    listening.push(first);
+    const port = (first.address() as net.AddressInfo).port;
+    // The second address on the same port, where it can be had (a system without IPv6 has the first alone).
+    if (also)
+      await listen(also, port).then(
+        (server) => listening.push(server),
+        () => {},
+      );
+    return {
+      port,
+      sent,
+      close: async () => {
+        for (const server of listening) {
+          // fetch keeps its connection open for the next request: ended here, so the close does not wait for it.
+          server.closeAllConnections();
+          await new Promise((resolve) => server.close(resolve));
+        }
+      },
+    };
+  }
+
+  // `jukecord servers` with no token, from a data folder that holds the host token.
+  async function servers(url: string, here?: Here) {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-host-token-'));
     try {
-      const ask = async () => {
-        const err: string[] = [];
-        const code = await run(['servers'], { JUKECORD_URL: url, JUKECORD_DATA_DIR: here }, (text, error) => {
-          if (error) err.push(text);
-        });
-        return { code, err: err.join('\n') };
-      };
-      // No host token here: it said to give the command the data folder jukecord runs with, naming this machine's.
-      const none = await ask();
-      assert.equal(none.code, 1);
-      assert.equal(
-        none.err,
-        `jukecord: needs a token made by the jukecord at ${url} (API tokens in its panel's menu): give it to the command with --token or JUKECORD_TOKEN`,
+      fs.writeFileSync(path.join(dataDir, 'host-token'), `${HOST_TOKEN}\n`);
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await run(
+        ['servers'],
+        { JUKECORD_URL: url, JUKECORD_DATA_DIR: dataDir },
+        (text, error) => (error ? err : out).push(text),
+        STARTING_WAIT_MS,
+        here,
       );
-      // This machine's own host token (a jukecord here too), refused there: it named the folder again.
-      fs.writeFileSync(path.join(here, 'host-token'), 'jkc_this-machines-own-host-token-0000\n');
-      const own = await ask();
-      assert.equal(own.code, 1);
-      assert.equal(
-        own.err,
-        `jukecord: this machine's host token was refused at ${url}: give the command a token made by the jukecord there (API tokens in its panel's menu), with --token or JUKECORD_TOKEN`,
-      );
+      return { code, out, err };
     } finally {
-      for (const socket of open) socket.destroy();
-      await new Promise((resolve) => forward.close(resolve));
-      await server.close();
-      fs.rmSync(here, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  }
+
+  // This machine's first address on a network (not the loopback), where there is one.
+  const network = Object.values(os.networkInterfaces())
+    .flat()
+    .find((entry) => entry && !entry.internal && entry.family === 'IPv4')?.address;
+
+  // What another machine's address gets: no token, and the words for it.
+  const elsewhere = (url: string) => [
+    `jukecord: needs a token made by the jukecord at ${url} (API tokens in its panel's menu): give it to the command with --token or JUKECORD_TOKEN`,
+  ];
+
+  it('is sent to the loopback, localhost, and this machine’s own addresses', async (t) => {
+    for (const [what, host, at, also] of [
+      ['127.0.0.1', '127.0.0.1', '127.0.0.1', null],
+      ['another address of the loopback', '127.0.0.2', '127.0.0.2', null],
+      ['the IPv6 loopback', '::1', '[::1]', null],
+      ['localhost', '127.0.0.1', 'localhost', '::1'],
+      ['an address of its own network', network, network, null],
+    ] as const) {
+      if (!host || !at) {
+        t.diagnostic(`${what}: this machine has none`);
+        continue;
+      }
+      const jukecord = await standIn(host, also).catch((error: NodeJS.ErrnoException) => {
+        // A system without IPv6 (or without 127.0.0.2, as macOS): that address cannot be tried here.
+        if (error.code === 'EADDRNOTAVAIL' || error.code === 'EAFNOSUPPORT') return null;
+        throw error;
+      });
+      if (!jukecord) {
+        t.diagnostic(`${what}: cannot listen there`);
+        continue;
+      }
+      try {
+        const got = await servers(`http://${at}:${jukecord.port}`);
+        assert.deepEqual([got.code, got.out, jukecord.sent], [0, ['No servers'], [`Bearer ${HOST_TOKEN}`]], what);
+      } finally {
+        await jukecord.close();
+      }
+    }
+  });
+
+  it('is not sent to another machine’s address, and the command says to give it a token made there', async (t) => {
+    if (!network) {
+      t.skip('this machine has no address but the loopback');
+      return;
+    }
+    // This machine's network address, counted as another machine's: the interfaces given are the loopback's alone (an
+    // address written as one is not looked up).
+    const loopbackOnly: Here = {
+      interfaces: () => ({
+        lo: Object.values(os.networkInterfaces())
+          .flat()
+          .filter((entry): entry is os.NetworkInterfaceInfo => entry?.internal === true),
+      }),
+      lookup: async () => [],
+      lookupMs: 1000,
+    };
+    const jukecord = await standIn(network);
+    try {
+      const url = `http://${network}:${jukecord.port}`;
+      const got = await servers(url, loopbackOnly);
+      // No token sent (the host token was, and let the command in), and the words for another machine's jukecord.
+      assert.deepEqual([got.code, jukecord.sent, got.err], [1, [undefined], elsewhere(url)]);
+    } finally {
+      await jukecord.close();
+    }
+  });
+
+  it('is not sent to a name that resolves to another machine', async () => {
+    // localhost, looked up as a name of another machine's (203.0.113.7); the connection still reaches the stand-in.
+    const remote: Here = {
+      interfaces: () => os.networkInterfaces(),
+      lookup: async () => ['203.0.113.7'],
+      lookupMs: 1000,
+    };
+    const jukecord = await standIn('127.0.0.1', '::1');
+    try {
+      const url = `http://localhost:${jukecord.port}`;
+      const got = await servers(url, remote);
+      assert.deepEqual([got.code, jukecord.sent, got.err], [1, [undefined], elsewhere(url)]);
+    } finally {
+      await jukecord.close();
     }
   });
 });

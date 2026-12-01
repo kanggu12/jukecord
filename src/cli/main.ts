@@ -8,7 +8,8 @@
  *
  * Where it connects: JUKECORD_URL (default http://127.0.0.1:<JUKECORD_PORT or 8795>). How it logs in:
  * JUKECORD_TOKEN or --token, else the host token in the data directory (JUKECORD_DATA_DIR, default ./data), which is
- * how `./jukecord <command>` works with no setup. Which server: --guild or JUKECORD_GUILD, else the only one there is.
+ * how `./jukecord <command>` works with no setup; the host token goes to this machine's own addresses only. Which
+ * server: --guild or JUKECORD_GUILD, else the only one there is.
  *
  * Exit codes: 0 done, 1 jukecord refused (the message says why), 2 a typing mistake, 3 jukecord did not answer, 4
  * jukecord said to try again later (a rate, a busy moment: an answer with Retry-After). Under --json a failure is said
@@ -16,7 +17,10 @@
  */
 // First of all: an older Node.js than jukecord needs is told so and stops here, before any other module runs.
 import '../node-version.ts';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { readAuthorities, trustAuthorities, withAuthorityHint } from '../authorities.ts';
 import { holderOf } from '../folder-hold.ts';
@@ -276,7 +280,7 @@ export function helpText(word = commandWord()): string {
     '  restore <file>                    Put a backup back, while jukecord is stopped',
     '',
     'Settings: JUKECORD_URL, JUKECORD_TOKEN, JUKECORD_GUILD (or the options above).',
-    'Without a token, the host token in the data directory is used.',
+    'Without a token, the host token in the data directory is used, for this machine’s own addresses only.',
   );
   return lines.join('\n');
 }
@@ -353,47 +357,142 @@ export class Client {
   }
 }
 
-/** Where the CLI connects and with what, from the options and the environment. */
-export function connection(
+// An option given with a value; one given empty counts as not given.
+function given(flags: ReadonlyMap<string, string | true>, name: string): string | null {
+  const value = flags.get(name);
+  return typeof value === 'string' && value ? value : null;
+}
+
+// A variable that is empty counts as unset, as the guides say and as a copied .env.example has every default (NAME=);
+// `??` alone kept the empty text and sent every command to port 80. Spaces around a value do not count.
+function set(env: NodeJS.ProcessEnv, name: string): string | null {
+  return env[name]?.trim() || null;
+}
+
+/** Where the CLI connects, from the options and the environment. */
+export function address(flags: ReadonlyMap<string, string | true>, env: NodeJS.ProcessEnv): string {
+  return given(flags, 'url') ?? set(env, 'JUKECORD_URL') ?? `http://127.0.0.1:${set(env, 'JUKECORD_PORT') ?? '8795'}`;
+}
+
+/** How the command tells this machine's own addresses from another's (tests give their own). */
+export interface Here {
+  /** This machine's network interfaces, as os.networkInterfaces() gives them. */
+  readonly interfaces: () => NodeJS.Dict<os.NetworkInterfaceInfo[]>;
+  /** Every address a name resolves to, found as the connection finds them (dns.lookup). */
+  readonly lookup: (name: string) => Promise<string[]>;
+  /** How long a name's lookup is waited for; a name not found in that time counts as another machine's. */
+  readonly lookupMs: number;
+}
+
+/** This machine, as it is. */
+export const HERE: Here = {
+  interfaces: () => os.networkInterfaces(),
+  lookup: async (name) => (await dns.lookup(name, { all: true })).map((found) => found.address),
+  lookupMs: 1000,
+};
+
+/**
+ * Whether an address is this machine's own: the loopback (127.0.0.0/8, ::1), an address of one of its network
+ * interfaces, or a name (localhost among them) that resolves to those alone. The host token, this jukecord's admin
+ * login, goes to these only: it went to whatever address the command was aimed at, so a jukecord on another machine,
+ * or anyone on the way over plain http, had it.
+ */
+export async function ownAddress(url: string, here: Here = HERE): Promise<boolean> {
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return false;
+  }
+  // The loopback, and each address of this machine's interfaces; an IPv4 one is matched in IPv6's writing of it too
+  // (::ffff:127.0.0.1).
+  const mine = new net.BlockList();
+  mine.addSubnet('127.0.0.0', 8, 'ipv4');
+  mine.addAddress('::1', 'ipv6');
+  let interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = {};
+  try {
+    interfaces = here.interfaces();
+  } catch {
+    // A system that does not say its interfaces (a sandbox that forbids asking): the loopback alone is known as own.
+  }
+  for (const entries of Object.values(interfaces)) {
+    for (const entry of entries ?? []) {
+      try {
+        mine.addAddress(entry.address, entry.family === 'IPv6' ? 'ipv6' : 'ipv4');
+      } catch {
+        // An address the list cannot take (none that Node gives): left out, so it counts as another machine's.
+      }
+    }
+  }
+  const own = (at: string): boolean => {
+    const family = net.isIP(at);
+    return family !== 0 && mine.check(at, family === 6 ? 'ipv6' : 'ipv4');
+  };
+  // An address written as one (an IPv6 one in brackets): this machine's or not as it stands, with no lookup.
+  const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+  if (net.isIP(bare) !== 0) return own(bare);
+  // A name, localhost too: looked up once, as the connection looks it up, for a short while. Every address it gives
+  // must be this machine's (the connection may take any of them); one not found in time counts as another machine's.
+  let limit: NodeJS.Timeout | undefined;
+  try {
+    const found = await Promise.race([
+      here.lookup(bare),
+      new Promise<never>((_resolve, reject) => {
+        limit = setTimeout(() => reject(new Error('the lookup took too long')), here.lookupMs);
+      }),
+    ]);
+    return found.length > 0 && found.every(own);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(limit);
+  }
+}
+
+/**
+ * Where the CLI connects and with what, from the options and the environment. `own` says whether an address is this
+ * machine's own (see ownAddress), asked only when no token is given.
+ */
+export async function connection(
   flags: ReadonlyMap<string, string | true>,
   env: NodeJS.ProcessEnv,
-): {
+  own: (url: string) => Promise<boolean> = (url) => ownAddress(url),
+): Promise<{
   url: string;
   token: string | null;
   /** The data folder looked in for the host token, when no token was given: a refusal names it. */
   folder: string | null;
-} {
-  const flag = (name: string) => {
-    const value = flags.get(name);
-    return typeof value === 'string' && value ? value : null;
-  };
-  // A variable that is empty counts as unset, as the guides say and as a copied .env.example has every default
-  // (NAME=); `??` alone kept the empty text and sent every command to port 80. Spaces around a value do not count.
-  const set = (name: string) => env[name]?.trim() || null;
-  const url = flag('url') ?? set('JUKECORD_URL') ?? `http://127.0.0.1:${set('JUKECORD_PORT') ?? '8795'}`;
-  let token = flag('token') ?? set('JUKECORD_TOKEN');
-  let folder: string | null = null;
-  if (!token) {
-    // The host token, readable by the user jukecord runs as (inside the container, the same user as the CLI).
-    folder = path.resolve(set('JUKECORD_DATA_DIR') ?? 'data');
-    try {
-      token = fs.readFileSync(path.join(folder, 'host-token'), 'utf8').trim() || null;
-    } catch {
-      token = null;
-    }
+  /** No token was given and the address is another machine's: the host token stays here, and none is sent. */
+  elsewhere: boolean;
+}> {
+  const url = address(flags, env);
+  const token = given(flags, 'token') ?? set(env, 'JUKECORD_TOKEN');
+  // A token given goes where the command is aimed: the host gave both.
+  if (token) return { url, token, folder: null, elsewhere: false };
+  // None given: the host token, this jukecord's admin login, for this machine's own addresses alone.
+  if (!(await own(url))) return { url, token: null, folder: null, elsewhere: true };
+  // The host token, readable by the user jukecord runs as (inside the container, the same user as the CLI).
+  const folder = path.resolve(set(env, 'JUKECORD_DATA_DIR') ?? 'data');
+  let hostToken: string | null;
+  try {
+    hostToken = fs.readFileSync(path.join(folder, 'host-token'), 'utf8').trim() || null;
+  } catch {
+    hostToken = null;
   }
-  return { url, token, folder };
+  return { url, token: hostToken, folder, elsewhere: false };
 }
 
 /**
  * Runs one command line; returns the exit code. Output goes through `print` (tests catch it). `startingMs` is how long
- * it waits for a jukecord that is starting here (tests shorten it).
+ * it waits for a jukecord that is starting here (tests shorten it), `here` how it tells this machine's own addresses
+ * (tests give their own).
  */
 export async function run(
   argv: readonly string[],
   env: NodeJS.ProcessEnv,
   print: (text: string, error?: boolean) => void,
   startingMs = STARTING_WAIT_MS,
+  here: Here = HERE,
 ): Promise<number> {
   // -h is --help, as in most commands: as an option only, before any "--" (after it, "-h" is something to search for).
   const end = argv.indexOf('--');
@@ -485,7 +584,14 @@ export async function run(
   }
   const { operation, command, rest } = found;
   // Where the command connects; what it logs in with is read on each try (see attempt).
-  const { url } = connection(words.flags, env);
+  const url = address(words.flags, env);
+  // Whether that address is this machine's own, where alone the host token goes: asked once however many tries the
+  // command takes (a name is looked up), and only when no token is given.
+  let mine: Promise<boolean> | null = null;
+  const own = (): Promise<boolean> => {
+    mine ??= ownAddress(url, here);
+    return mine;
+  };
   // Under --json a failure is said as JSON as well, with its code, on stderr; the exit code is the same.
   const json = words.flags.has('json');
   const failed = (code: string, message: string, text: string): void => {
@@ -513,7 +619,7 @@ export async function run(
     // The token of this try. With none given, the host token is read again each time: a first start makes it once its
     // database is open, after a command that waited for that start had looked (and found none), and the try that
     // followed the wait went out with no token and was refused.
-    const { token, folder } = connection(words.flags, env);
+    const { token, folder, elsewhere } = await connection(words.flags, env, own);
     const client = new Client(url, token);
     try {
       // Words after a command that takes none were left out, and the command did what it does alone.
@@ -659,13 +765,12 @@ export async function run(
       // Refused for want of a login: no token at all says how to give one; a token that did not work says so.
       if (error instanceof ApiError && error.code === 'unauthorized') {
         let message: string;
-        if (folder === null) message = 'the token was refused (revoked, or made for another jukecord)';
-        else if (!local(url))
-          // A jukecord on another machine: its data folder is not one this machine has, so the folder looked in is no
-          // way out (it was said to give the command the JUKECORD_DATA_DIR jukecord runs with); a token made there is.
-          message = token
-            ? `this machine's host token was refused at ${url}: give the command a token made by the jukecord there (API tokens in its panel's menu), with --token or JUKECORD_TOKEN`
-            : `needs a token made by the jukecord at ${url} (API tokens in its panel's menu): give it to the command with --token or JUKECORD_TOKEN`;
+        if (elsewhere)
+          // A jukecord on another machine, sent no token (the host token stays here): its data folder is not one this
+          // machine has, so the folder is no way out (it was said to give the command the JUKECORD_DATA_DIR jukecord
+          // runs with); a token made there is.
+          message = `needs a token made by the jukecord at ${url} (API tokens in its panel's menu): give it to the command with --token or JUKECORD_TOKEN`;
+        else if (folder === null) message = 'the token was refused (revoked, or made for another jukecord)';
         else if (token)
           // Its own folder's host token, refused: the command looked in another jukecord's data folder (another user's
           // own, or the default where jukecord was given its folder alone).
