@@ -49,6 +49,7 @@
   /* The bars' frosted glass: thick enough, blurred and saturated, that what passes under a bar shows as the colour of
      a haze, never as letters among its words. */
   --bar-glass: rgba(28, 28, 30, 0.62);
+  --bar-line: #2d2d2f;
   --glass: blur(24px) saturate(1.8);
   /* The layers over the page (sheets, dialogs, menus): reading surfaces, all but opaque under a wider blur (thinner, the
      shade under a light dialog greyed it, and a key's blue behind one showed through as a smudge). A toast is the
@@ -130,6 +131,7 @@
   --panel-opaque: #ffffff;
   --edge: rgba(255, 255, 255, 0.8);
   --glass-top: rgba(255, 255, 255, 0.95);
+  --bar-line: #e2e2e4;
   --bar-glass: rgba(250, 250, 251, 0.66);
   --layer: rgba(255, 255, 255, 0.97);
   --toast-glass: rgba(255, 255, 255, 0.5);
@@ -180,6 +182,7 @@
     --panel-opaque: #ffffff;
     --edge: rgba(255, 255, 255, 0.8);
     --glass-top: rgba(255, 255, 255, 0.95);
+    --bar-line: #e2e2e4;
     --bar-glass: rgba(250, 250, 251, 0.66);
     --layer: rgba(255, 255, 255, 0.97);
     --toast-glass: rgba(255, 255, 255, 0.5);
@@ -584,9 +587,11 @@ img {
   height: var(--bar-h);
   /* Frosted glass across the window's top: the field and the cover's colour show through it, blurred and richer (the
      blur on the layer below), and the page passing under it on a phone shows as a haze, never as words among the
-     bar's own. A hairline along its foot and a soft shadow under it. */
+     bar's own. A hairline along its foot and a soft shadow under it. The hairline is solid: the blur stops inside it,
+     and through a line as thin as the bar's glass, its row showed the page's letters under it, unblurred and cut (a
+     slit over a sheet's top on a phone). */
   background: var(--bar-glass);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--bar-line);
   box-shadow: 0 6px 24px -18px rgba(0, 0, 0, 0.6);
 }
 /* The bar's blur, on a layer of its own under its parts rather than on the bar: a bar that blurs is the box of what is
