@@ -176,7 +176,8 @@ const FAILURES_BEFORE_STOP = 3;
 
 // The track currently held by the player, with when it started for the history.
 interface Current {
-  readonly track: Track;
+  // As it was queued, with the length its file measured once it is ready (see ready).
+  track: Track;
   readonly addedBy: string | null;
   /** When it first started playing; null while it is still loading for the first time. */
   startedAt: number | null;
@@ -966,6 +967,12 @@ export class Player {
     // loop after two passes, as if the site worked and that track did not.
     if (!media.fromCache) this.readyCount += 1;
     if (this.current) this.failedLastPass.delete(this.current.track.id);
+    // The track's length is its file's from now on, as the database keeps it once the file is made (media/preparer.ts):
+    // a track queued with the site's figure, or none (a direct link), said none or another length in every answer of
+    // the player while the queue and the database said the file's.
+    const measured = Math.round(media.durationMs);
+    if (this.current && this.current.track.durationMs !== measured)
+      this.current.track = { ...this.current.track, durationMs: measured };
     // A restored position past the end of the file (the file changed) starts from the top instead.
     this.offsetMs = this.startAtMs < media.durationMs ? this.startAtMs : 0;
     this.error = null;
