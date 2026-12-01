@@ -193,7 +193,8 @@ All notable changes to jukecord are documented here. The format is based on
   `Environment=`, a variable given to `start` only) said to make one with `token create`, which needs a token itself;
   with another jukecord's host token in its folder (another user's own) it said only that the token was refused. Both
   name the data folder the command looked in, and say to give it the `JUKECORD_DATA_DIR` jukecord runs with (`.env` is
-  read by both).
+  read by both). For a jukecord on another machine (`JUKECORD_URL`), whose folder is not this machine's, they say to
+  give the command a token made there.
 - A control token the host made is the host's (`GET /api/v1/me` says `kind: "host"`), and the host's operations refused
   it with "this needs the host". They say what it lacks: "this needs an admin token".
 - The command line said "Sound: off" for the track as it is, which the panel calls Original: it says "original", and

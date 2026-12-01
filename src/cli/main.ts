@@ -658,14 +658,21 @@ export async function run(
       }
       // Refused for want of a login: no token at all says how to give one; a token that did not work says so.
       if (error instanceof ApiError && error.code === 'unauthorized') {
-        const message = token
-          ? folder === null
-            ? 'the token was refused (revoked, or made for another jukecord)'
-            : // Its own folder's host token, refused: the command looked in another jukecord's data folder (another
-              // user's own, or the default where jukecord was given its folder alone).
-              `the host token of the data folder ${folder} was refused: it is not the folder of this jukecord; give the command the JUKECORD_DATA_DIR jukecord runs with (.env is read by both)`
-          : // No host token where the command looked: it said to make a token with token create, which needs one too.
-            `needs a token, and the data folder this command looked in, ${folder}, holds no host token: give it the JUKECORD_DATA_DIR jukecord runs with (.env is read by both), or a token with --token or JUKECORD_TOKEN`;
+        let message: string;
+        if (folder === null) message = 'the token was refused (revoked, or made for another jukecord)';
+        else if (!local(url))
+          // A jukecord on another machine: its data folder is not one this machine has, so the folder looked in is no
+          // way out (it was said to give the command the JUKECORD_DATA_DIR jukecord runs with); a token made there is.
+          message = token
+            ? `this machine's host token was refused at ${url}: give the command a token made by the jukecord there (API tokens in its panel's menu), with --token or JUKECORD_TOKEN`
+            : `needs a token made by the jukecord at ${url} (API tokens in its panel's menu): give it to the command with --token or JUKECORD_TOKEN`;
+        else if (token)
+          // Its own folder's host token, refused: the command looked in another jukecord's data folder (another user's
+          // own, or the default where jukecord was given its folder alone).
+          message = `the host token of the data folder ${folder} was refused: it is not the folder of this jukecord; give the command the JUKECORD_DATA_DIR jukecord runs with (.env is read by both)`;
+        // No host token where the command looked: it said to make a token with token create, which needs one too.
+        else
+          message = `needs a token, and the data folder this command looked in, ${folder}, holds no host token: give it the JUKECORD_DATA_DIR jukecord runs with (.env is read by both), or a token with --token or JUKECORD_TOKEN`;
         failed(error.code, message, `jukecord: ${message}`);
         return 1;
       }

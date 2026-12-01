@@ -387,6 +387,53 @@ describe('the command with no token that works', () => {
       fs.rmSync(elsewhere, { recursive: true, force: true });
     }
   });
+
+  it('says to give it a token made there, for a jukecord on another machine', async () => {
+    // jukecord on another machine (here at 127.0.0.2, forwarded to one on this machine): its data folder is not one
+    // this machine has, so the folder the command looked in is no way out; a token made there is.
+    const server = await testServer({ listen: true });
+    // The connections forwarded, ended at the test's end (fetch keeps them open for the next request otherwise).
+    const open = new Set<net.Socket>();
+    const forward = net.createServer((socket) => {
+      const there = net.connect(Number(new URL(server.url).port), '127.0.0.1');
+      open.add(socket).add(there);
+      socket.pipe(there).pipe(socket);
+      socket.on('error', () => there.destroy());
+      there.on('error', () => socket.destroy());
+    });
+    await new Promise<void>((resolve) => forward.listen(0, '127.0.0.2', () => resolve()));
+    const url = `http://127.0.0.2:${(forward.address() as net.AddressInfo).port}`;
+    const here = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-here-'));
+    try {
+      const ask = async () => {
+        const err: string[] = [];
+        const code = await run(['servers'], { JUKECORD_URL: url, JUKECORD_DATA_DIR: here }, (text, error) => {
+          if (error) err.push(text);
+        });
+        return { code, err: err.join('\n') };
+      };
+      // No host token here: it said to give the command the data folder jukecord runs with, naming this machine's.
+      const none = await ask();
+      assert.equal(none.code, 1);
+      assert.equal(
+        none.err,
+        `jukecord: needs a token made by the jukecord at ${url} (API tokens in its panel's menu): give it to the command with --token or JUKECORD_TOKEN`,
+      );
+      // This machine's own host token (a jukecord here too), refused there: it named the folder again.
+      fs.writeFileSync(path.join(here, 'host-token'), 'jkc_this-machines-own-host-token-0000\n');
+      const own = await ask();
+      assert.equal(own.code, 1);
+      assert.equal(
+        own.err,
+        `jukecord: this machine's host token was refused at ${url}: give the command a token made by the jukecord there (API tokens in its panel's menu), with --token or JUKECORD_TOKEN`,
+      );
+    } finally {
+      for (const socket of open) socket.destroy();
+      await new Promise((resolve) => forward.close(resolve));
+      await server.close();
+      fs.rmSync(here, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('a login link that another machine cannot open as it is', () => {
