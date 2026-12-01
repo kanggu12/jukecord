@@ -7,8 +7,8 @@
  * It stands where it covers whole tiles: its edge in the gap before the grid's last column, or in the page's side
  * where that has room for it, so its edge crosses no tile; on a window of 900 px or less it is as wide as the window
  * and rises from the bottom. Enter in a field presses the main key. While it holds changes not saved yet, every way
- * out (its close key, the scrim, Escape, Back, a page or key of the bar) first asks in its foot whether to keep
- * editing or to discard them.
+ * out (its close key, the scrim, Escape, Back, a page or key of the bar, the keyboard's reload) first asks in its foot
+ * whether to keep editing or to discard them.
  */
 import { fill, h, icon } from '../dom.ts';
 import type { IconName } from '../icons.ts';
@@ -115,6 +115,7 @@ export function areaSheet(label: string, edge: () => number | null, closed: () =
       open = false;
       asking = null;
       document.removeEventListener('click', guardBar, true);
+      document.removeEventListener('keydown', guardReload, true);
       removeEventListener('resize', place);
       closed();
     },
@@ -154,6 +155,20 @@ export function areaSheet(label: string, edge: () => number | null, closed: () =
     });
   }
   document.addEventListener('click', guardBar, true);
+  // The keyboard's reload (F5, Ctrl+R, Cmd+R) asks first too, in the sheet's own words, then reloads on a yes: a token
+  // or an address typed went with the page without a word. (A tab closed, or the browser's own reload key, is the
+  // browser's: the panel puts up no message box of the browser's.)
+  function guardReload(event: KeyboardEvent): void {
+    const reload =
+      event.key === 'F5' || ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'r');
+    if (!reload || changes() === 0) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    void Promise.resolve(ask()).then((go) => {
+      if (go) location.reload();
+    });
+  }
+  document.addEventListener('keydown', guardReload, true);
   return {
     head(iconName, title, list, at) {
       fill(mark, icon(iconName));

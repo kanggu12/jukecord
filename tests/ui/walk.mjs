@@ -2704,6 +2704,14 @@ await sweep('settings-leave', SET_TABLET, async (page) => {
   if (new URL(page.url()).pathname !== '/settings') throw new Error(`the page left for ${page.url()}`);
   if ((await page.inputValue('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input')) !== '250')
     throw new Error('what was typed is gone');
+  // The keyboard's reload asks too, and leaves the page as it is meanwhile (it reloaded, and what was typed was gone).
+  await page.click('.set-sheet [data-key="keep-editing"]');
+  await page.evaluate(() => {
+    window.walkStayed = true;
+  });
+  await page.keyboard.press('F5');
+  await asks('F5');
+  if (!(await page.evaluate(() => window.walkStayed === true))) throw new Error('F5 reloaded the page');
 });
 // A split jukecord's page, made up over the walk's own answer as an edge gives it (a browser reaches an edge): what
 // settings.json would hold comes from each service's environment, and what an edge reads from its own (its port, its
