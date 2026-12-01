@@ -1951,8 +1951,10 @@ async function sheetInPlace(page) {
   if (!look.right) problems.push("the sheet's main key is not at the foot's right");
   if (problems.length > 0) throw new Error(problems.join('; '));
 }
-// A made-up bot's token: three parts, the first the made-up bot's ID (100000000000000009) in base 64. Never saved:
-// the bot's states answer the save themselves.
+// A made-up bot's token: three parts, the first the made-up bot's ID (100000000000000009) in base 64, the last the
+// words "if-you-read-this-it-is-made-up". Put together from its parts here, so that no scanner of secrets reads the
+// text as a real token (GitHub's push protection stopped the 0.5.0 push on it). Never saved: the bot's states answer
+// the save themselves.
 const WALK_TOKEN = ['MTAwMDAwMDAwMDAwMDAwMDA5', 'Gm4dE2', 'aWYteW91LXJlYWQtdGhpcy1pdC1pcy1tYWRlLXVw'].join('.');
 // The page on every size the walk has, 2560 among them (where a stretched tile would show most).
 await sweep('settings', SIZES, async (page) => {
