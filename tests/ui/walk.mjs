@@ -2469,21 +2469,28 @@ await sweep('settings-pending-list', SET_SIZES, async (page) => {
       ? { x: box.left + (sheet.left - box.left) / 2, y: box.top + box.height / 2 }
       : { x: (sheet?.left ?? 0) + 40, y: (sheet?.top ?? 0) + 20 };
   });
+  // Read after each move (down and back up again ends where it began).
+  const moved = [];
+  const still = async (what) => {
+    await page.waitForTimeout(250);
+    const now = await page.evaluate(() => scrollY);
+    if (now !== before) moved.push(`${what} moved it from ${before} to ${now}`);
+  };
   await page.mouse.move(scrim.x, scrim.y);
   for (const delta of [400, -400]) {
     await page.mouse.wheel(0, delta);
-    await page.waitForTimeout(250);
+    await still(`a wheel of ${delta}`);
   }
-  await page.keyboard.press('PageDown');
-  await page.keyboard.press('PageUp');
-  await page.waitForTimeout(250);
+  for (const key of ['PageDown', 'PageUp']) {
+    await page.keyboard.press(key);
+    await still(key);
+  }
   const after = await page.evaluate(() => ({
-    scroll: scrollY,
     // The restart's line, whole under the bar.
     strip: document.querySelector('.set-restart')?.getBoundingClientRect().top ?? 0,
     bar: document.querySelector('.bar')?.getBoundingClientRect().bottom ?? 0,
   }));
-  if (after.scroll !== before) throw new Error(`the page under the sheet moved from ${before} to ${after.scroll}`);
+  if (moved.length > 0) throw new Error(`the page under the sheet: ${moved.join('; ')}`);
   if (after.strip < after.bar - 0.5)
     throw new Error(`the restart's line starts ${after.bar - after.strip} px under the bar`);
   const broken = await page.evaluate(() => {
