@@ -113,6 +113,19 @@ async function open({
   // The menu's logins as a host's panel lists them on a busy evening (the walk's own server has its one login).
   await madeUpLogins(page);
   if (discord) await asDiscord(page, discord === true ? {} : discord);
+  // No page of the walk makes its server ask Discord anything (a bot's token, the Discord login's application): such a
+  // test is answered here, made up, unless a state answers it itself (a route added later is asked first).
+  await page.route(/\/api\/v1\/(settings\/test-bot|auth\/test-discord)$/, (route) =>
+    route.fulfill({
+      json: {
+        ok: false,
+        checks: [
+          { name: 'connection', status: 'fail', detail: 'Discord could not be reached (the walk reaches none)' },
+        ],
+        bot: null,
+      },
+    }),
+  );
   // The ways in the login page shows, as a jukecord with them set up answers (the walk's own has none of them).
   if (methods) await page.route(/\/api\/v1\/auth\/methods$/, (route) => route.fulfill({ json: methods }));
   const errors = [];
@@ -2088,10 +2101,32 @@ async function discordPage(page, step) {
     const json = await response.json();
     return route.fulfill({ response, json: restarted ? { ...json, uptimeMs: 400, discord: true } : json });
   });
+  // The token's test at Discord answered here as Discord takes a token: the bot it is (no token reaches the server).
+  await page.route(/\/api\/v1\/settings\/test-bot$/, (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        checks: [
+          { name: 'bot', status: 'ok', detail: 'Discord takes this token: the bot jukecord (100000000000000009)' },
+        ],
+        bot: { id: '100000000000000009', name: 'jukecord' },
+      },
+    }),
+  );
   await settingsPage(page);
   await openArea(page, 'discord');
   await page.waitForSelector('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input[type="password"]');
   if (step === 'token') return;
+  if (step === 'empty') {
+    // Next with no token typed goes nowhere: the field says what it needs, and the step is not marked done (it was,
+    // and the check failed beside a Done that closed the sheet).
+    await sheetNext(page);
+    await page.waitForSelector('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] .set-problem:not([hidden])');
+    const done = await page.locator('.set-sheet .set-steps li.done').count();
+    if (done > 0 || (await page.locator('.set-sheet .set-checks').count()))
+      throw new Error('Next went on with no token');
+    return;
+  }
   // Enter in the field goes on, as the main key does.
   await page.fill('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input', WALK_TOKEN);
   await page.press('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input', 'Enter');
@@ -2117,6 +2152,7 @@ async function discordState(page, step) {
   await sheetInPlace(page);
 }
 await sweep('settings-discord-token', SET_SIZES, (page) => discordState(page, 'token'));
+await sweep('settings-discord-empty', SET_SIZES, (page) => discordState(page, 'empty'));
 await sweep('settings-discord-check', SET_SIZES, (page) => discordState(page, 'check'));
 await sweep('settings-discord-invite', SET_SIZES, (page) => discordState(page, 'invite'));
 await sweep('settings-discord-restart', SET_SIZES, (page) => discordState(page, 'restart'));
@@ -2249,6 +2285,14 @@ async function resetAlone(page) {
   await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
   await sheetNext(page);
   await page.waitForSelector('.set-sheet [data-key="reset-together"]');
+  // The refusal is a failed check, and putting the set back is the page's main key until it is used (a blue Save and
+  // "Every check passed" stood under the refusal).
+  const look = await page.evaluate(() => ({
+    main: document.querySelector('.set-sheet .set-sheet-foot .key.primary')?.dataset.key ?? '',
+    verdict: document.querySelector('.set-sheet .set-verdict')?.classList.contains('tone-bad') ?? false,
+  }));
+  if (look.main !== 'reset-together' || !look.verdict)
+    throw new Error(`the refusal beside the main key ${look.main} and a verdict ${look.verdict ? 'red' : 'not red'}`);
 }
 await sweep('settings-reset-together', SET_SIZES, resetAlone);
 await sweep('settings-reset-together-check', SET_SIZES, async (page) => {
@@ -2318,6 +2362,36 @@ await sweep('settings-sheet-logins', SET_SIZES, async (page) => {
         .length,
   );
   if (fields > 10) throw new Error(`${fields} fields on one page`);
+});
+// The directory's fields as a host first sees them: the caret in its first field, the address (a field whose words
+// wrap, which the caret passed over for the account under it); examples of what to type where a field has no default
+// (it said "None", which read as a value typed); and Next with what the way needs left empty stays on the page, saying
+// so at each field (it went on to "3 checks failed" beside a Done that closed the sheet without saving).
+await sweep('settings-directory-empty', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'logins');
+  await choose(page, 'directory');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_LDAP_URL"] textarea');
+  const first = await page.evaluate(() => ({
+    focused: document.activeElement?.id ?? '',
+    example: document.getElementById('field-JUKECORD_LDAP_URL')?.getAttribute('placeholder') ?? '',
+    none: [...document.querySelectorAll('.set-sheet [placeholder]')]
+      .map((field) => field.getAttribute('placeholder'))
+      .filter((said) => /^(None|없음)$/.test(said ?? '')).length,
+  }));
+  if (first.focused !== 'field-JUKECORD_LDAP_URL') throw new Error(`the caret starts in ${first.focused || 'nothing'}`);
+  if (!first.example.startsWith('ldap')) throw new Error(`the address's placeholder: "${first.example}"`);
+  if (first.none > 0) throw new Error(`${first.none} fields say "None" in grey`);
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_LDAP_URL"] .set-problem:not([hidden])');
+  const after = await page.evaluate(() => ({
+    checks: document.querySelectorAll('.set-sheet .set-checks').length,
+    done: document.querySelectorAll('.set-sheet .set-steps li.done').length,
+    focused: document.activeElement?.id ?? '',
+  }));
+  if (after.checks > 0) throw new Error('Next went on to the check with the address empty');
+  if (after.focused !== 'field-JUKECORD_LDAP_URL') throw new Error(`the caret is in ${after.focused || 'nothing'}`);
 });
 // A way of logging in turned off by its own key (the Discord login, made up as on and saved here): the key names the
 // login, not Discord (the bot, on this page), and its turning off can be saved: the check asks for nothing the key has
@@ -2501,13 +2575,22 @@ await sweep('settings-conflict', SET_SIZES, async (page) => {
   await sheetNext(page);
   await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
   await sheetNext(page);
-  await page.waitForSelector('.set-sheet .set-sheet-error');
-  const said = await page.textContent('.set-sheet .set-sheet-error');
+  // Said as a failed check in the list, the verdict red and Save off (it stood over "Every check passed" and a Save
+  // that would be refused again).
+  await page.waitForSelector('.set-sheet .set-checks li.tone-bad');
+  const look = await page.evaluate(() => ({
+    said: [...document.querySelectorAll('.set-sheet .set-checks li.tone-bad')]
+      .map((line) => line.textContent)
+      .join(' '),
+    verdict: document.querySelector('.set-sheet .set-verdict')?.classList.contains('tone-bad') ?? false,
+    save: document.querySelector('.set-sheet [data-key="save"]')?.disabled ?? false,
+  }));
   if (
-    /Changed\smeanwhile\selsewhere|그사이\s다른\s곳에서\s바뀜/.test(said) ||
-    !/(Longest\squeue|대기열\s길이)/.test(said)
+    /Changed\smeanwhile\selsewhere|그사이\s다른\s곳에서\s바뀜/.test(look.said) ||
+    !/(Longest\squeue|대기열\s길이)/.test(look.said)
   )
-    throw new Error(`the conflict said: ${said}`);
+    throw new Error(`the conflict said: ${look.said}`);
+  if (!look.verdict || !look.save) throw new Error(`the conflict beside a verdict ${look.verdict ? 'red' : 'not red'}`);
 });
 // The tests run by themselves: a cache whose certificate's authority is not trusted (the place for it opens), and a
 // login's provider, check by check.
