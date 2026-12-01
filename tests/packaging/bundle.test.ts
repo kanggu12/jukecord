@@ -160,7 +160,7 @@ describe('the launcher for Linux and macOS', () => {
   fs.writeFileSync(path.join(dir, 'lib', 'app', 'src', 'cli', 'main.js'), said('command'));
   fs.writeFileSync(path.join(dir, 'lib', 'app', 'src', 'main.js'), said('server'));
   // The program's own runner of `start` (src/launcher.ts), as the bundle writes it: the types out, the imports .js.
-  for (const file of ['launcher.ts', 'settings/restart.ts']) {
+  for (const file of ['launcher.ts', 'launched.ts', 'settings/restart.ts']) {
     const into = path.join(dir, 'lib', 'app', 'src', file.replace(/\.ts$/, '.js'));
     fs.mkdirSync(path.dirname(into), { recursive: true });
     const text = stripTypeScriptTypes(read(`src/${file}`)).replaceAll(/(from '\.{1,2}\/[^']+)\.ts'/g, "$1.js'");
@@ -405,6 +405,76 @@ describe('the launcher for Linux and macOS', () => {
     } finally {
       if (node > 0 && alive(node)) process.kill(node, 'SIGKILL');
       if (started?.pid && alive(started.pid)) started.kill('SIGKILL');
+      fs.writeFileSync(server, kept);
+    }
+  });
+
+  it('stops jukecord when its launcher is killed, and down finds a jukecord left alone', {
+    skip: process.platform === 'win32',
+  }, async () => {
+    // A stand-in that watches its launcher as src/main.ts does (launched.ts) and stops on TERM, saying its pid first.
+    const server = path.join(dir, 'lib', 'app', 'src', 'main.js');
+    const kept = fs.readFileSync(server, 'utf8');
+    fs.writeFileSync(
+      server,
+      `import { watchLauncher } from './launched.js';
+       console.log('pid ' + process.pid);
+       const stop = () => setTimeout(() => process.exit(0), 50);
+       process.on('SIGTERM', stop);
+       watchLauncher().onGone(stop);
+       setInterval(() => {}, 1000);`,
+    );
+    const env = { PATH: process.env.PATH ?? '', HOME: home };
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const gone = async (pid: number) => {
+      for (let tries = 0; tries < 150 && alive(pid); tries += 1) await new Promise((r) => setTimeout(r, 20));
+      return !alive(pid);
+    };
+    const pidOf = async (child: ReturnType<typeof spawn>) => {
+      let out = '';
+      child.stdout?.on('data', (chunk) => {
+        out += String(chunk);
+      });
+      for (let tries = 0; tries < 200 && !/pid \d+/.test(out); tries += 1) await new Promise((r) => setTimeout(r, 25));
+      return Number(/pid (\d+)/.exec(out)?.[1]);
+    };
+    const leftovers: number[] = [];
+    try {
+      // Killed with SIGKILL, the launcher hands nothing on: jukecord ran on alone, on its port and its data folder.
+      const launched = spawn(launcher, ['start'], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+      const node = await pidOf(launched);
+      leftovers.push(node);
+      assert.ok(alive(node));
+      process.kill(launched.pid ?? 0, 'SIGKILL');
+      assert.ok(await gone(node), 'jukecord ran on after its launcher was killed');
+      // One left running alone all the same (as an older launcher left it): down finds it by its main.js, and stops it.
+      const alone = spawn(process.execPath, [server], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+      const lone = await pidOf(alone);
+      leftovers.push(lone);
+      const down = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
+        const stopping = spawn(launcher, ['down'], { env });
+        let stdout = '';
+        let stderr = '';
+        stopping.stdout.on('data', (chunk) => {
+          stdout += String(chunk);
+        });
+        stopping.stderr.on('data', (chunk) => {
+          stderr += String(chunk);
+        });
+        stopping.on('close', (status) => resolve({ status, stdout, stderr }));
+      });
+      assert.equal(down.status, 0, down.stderr);
+      assert.equal(down.stdout, 'jukecord stopped\n');
+      assert.ok(await gone(lone), 'down left the jukecord that ran alone');
+    } finally {
+      for (const pid of leftovers) if (alive(pid)) process.kill(pid, 'SIGKILL');
       fs.writeFileSync(server, kept);
     }
   });

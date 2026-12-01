@@ -45,6 +45,7 @@ import { Players } from './core/players.ts';
 import { QueueService } from './core/queue.ts';
 import { Bot } from './discord/bot.ts';
 import { FolderHeld, type FolderHold, holdDataFolder } from './folder-hold.ts';
+import { watchLauncher } from './launched.ts';
 import { ConsoleSink, createLogger, FileSink, type RootLogger } from './log.ts';
 import { publicAddressesOnly } from './media/address.ts';
 import { BatchLookups } from './media/batch.ts';
@@ -107,6 +108,9 @@ const PANEL_DIR = fileURLToPath(new URL('../panel/dist', import.meta.url));
 
 // What a crash runs before exiting: saving the players' positions, once they exist (see main).
 let crashCheckpoint: () => Promise<void> = async () => {};
+// The programs' launcher, watched from the very start: one killed meanwhile (no signal handed on) has jukecord stop as
+// on SIGTERM once it can, rather than run on alone (launched.ts).
+const launcher = watchLauncher();
 // Set by the first unexpected error: the exit it makes is under way.
 let crashing = false;
 
@@ -993,6 +997,8 @@ async function main(): Promise<number> {
   // its own time limit ends a stop that hangs.
   process.on('SIGTERM', () => stop('SIGTERM'));
   process.on('SIGINT', () => stop('SIGINT'));
+  // The programs' launcher gone without a word (killed): stopped as on SIGTERM.
+  launcher.onGone(() => stop('the launcher is gone'));
   // This core can no longer be sure it holds the lease (another took it, or the bus was out of reach for as long as
   // the lease lasts): it stops, and its restart policy starts it again, to wait for the lease.
   lostLease = () => stop('this core no longer holds its lease', 1);
@@ -1247,6 +1253,7 @@ async function runEdge(start: {
   // Every time, not once, as one process (a second signal of the same stop must not cut the edge's short).
   process.on('SIGTERM', () => stop('SIGTERM'));
   process.on('SIGINT', () => stop('SIGINT'));
+  launcher.onGone(() => stop('the launcher is gone'));
   await edge.web.listen();
   log.info('the panel and the API are up (an edge)', {
     listen: hostAndPort(config.host, config.port),

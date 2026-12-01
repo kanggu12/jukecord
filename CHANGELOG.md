@@ -370,6 +370,11 @@ All notable changes to jukecord are documented here. The format is based on
   dodge the clash) ran beside it: both drove the same queues, removed each other's cached tracks and made the daily
   backup twice. It is refused now, naming the folder and the one that runs there (its process and address), through a
   lock of `jukecord.lock` in the data folder that the system lets go when jukecord ends, a crash included.
+- With the release's programs on Linux and macOS, a jukecord whose launcher was killed (SIGKILL, the out-of-memory
+  killer), even a moment into its first start, ran on alone, holding its port and its data folder: `./jukecord down`
+  said that none ran, and the next start was refused, naming the one left. jukecord now stops as on SIGTERM once its
+  launcher is gone, and `down` also finds a jukecord of its folder that runs alone. On Windows the launcher is the
+  window's own loop, and Ctrl+C there stops jukecord, as before.
 - To update the release's programs, the guide and their README.txt said to unpack the newer release beside the folder
   and copy `.env` into it, with no word of stopping the jukecord that runs first: a 0.4.0 holds no lock a newer
   jukecord could find, and went on running on a database the newer one had moved to its schema. Both now say to stop
