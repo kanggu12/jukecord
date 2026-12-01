@@ -1550,7 +1550,7 @@ const KO: Strings = {
   autoplayOff: '끔',
   autoplayOffHint: '대기열이 비면 음악이 정지됨',
   autoplayHistory: '들은 곡',
-  autoplayHistoryHint: '이 서버의 재생 기록에서 고름. 많이 듣고 좋아요를 누른 곡일수록 자주 나오고, 최근 30곡은 빠짐',
+  autoplayHistoryHint: '여기서 재생한 곡에서 고름. 많이 듣고 좋아요를 누른 곡일수록 자주 나오고, 최근 30곡은 빠짐',
   autoplayRelated: '마지막 곡과 비슷한 곡',
   autoplayRelatedHint: '마지막 곡의 YouTube 믹스에서 고르고, 믹스가 없으면 들은 곡에서 고름',
   autoplayRepeat: '반복이 켜져 있으면 대기열이 비지 않음',
