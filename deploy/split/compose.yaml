@@ -3,7 +3,8 @@
 #   cp deploy/split/split.env.example deploy/split/.env     (and fill in the two secrets)
 #   docker compose -f deploy/split/compose.yaml up -d --build     (or, in this folder, docker compose up -d --build)
 #
-# With a released image (JUKECORD_IMAGE in that .env), up -d without --build: Compose pulls it, and refuses to build.
+# With a released image (JUKECORD_IMAGE in that .env), pull, then up -d without --build: a pull that fails says why,
+# and Compose refuses to build it.
 #
 # The same image runs every jukecord service. The core is Discord, every server's player and queue, the media and its
 # cache (the one volume jukecord needs); the edges are the panel, the API, the live updates, logins and the browsers'
@@ -27,6 +28,18 @@ x-jukecord: &jukecord
     # name. With JUKECORD_IMAGE set, the Dockerfile's path names a folder that is not there, so the build stops at once
     # with these words, on every Compose v2.
     dockerfile: ${JUKECORD_IMAGE:+JUKECORD_IMAGE-is-a-released-image-pulled-not-built/}deploy/docker/Dockerfile
+    # A proxy that is this machine's only way out serves what the build downloads too, as in the checkout's
+    # compose.yaml: here from this folder's .env or the shell (Compose reads the checkout's .env for the services only).
+    # Each goes to the build only when set, so Docker's own proxies still apply when nothing here sets one.
+    args:
+      - HTTPS_PROXY
+      - https_proxy
+      - HTTP_PROXY
+      - http_proxy
+      - ALL_PROXY
+      - all_proxy
+      - NO_PROXY
+      - no_proxy
   env_file:
     # jukecord's own settings (JUKECORD_*), the same file one process reads; the values below win over it.
     - path: ../../.env

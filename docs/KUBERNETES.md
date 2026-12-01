@@ -472,7 +472,7 @@ keeps the newest `JUKECORD_BACKUP_KEEP` (7).
 ```bash
 pod=$(kubectl -n jukecord get pod -l app.kubernetes.io/instance=jukecord,app.kubernetes.io/component=server \
   -o jsonpath='{.items[0].metadata.name}')
-out=$(kubectl -n jukecord exec "$pod" -- jukecord backup) && file=${out%% (*} &&
+out=$(kubectl -n jukecord exec "$pod" -- jukecord backup) && file=${out%% \(*} &&
   kubectl -n jukecord cp "$pod:$file" "./${file##*/}"
 ```
 

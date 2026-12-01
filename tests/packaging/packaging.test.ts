@@ -271,6 +271,74 @@ describe('Compose and the front door', () => {
     assert.match(read('jukecord'), /^export TZ$/m);
   });
 
+  it('builds the image through the proxy jukecord is given, and names each without a value', () => {
+    // The build downloads Debian's packages, yt-dlp, FFmpeg's source and the npm packages: behind a proxy that is the
+    // only way out, the first ./jukecord up failed there, the proxy of .env reaching jukecord alone. Without a value,
+    // a name goes to the build only when set (an empty value would hide Docker's own proxies from the build).
+    const names = [
+      'ALL_PROXY',
+      'HTTPS_PROXY',
+      'HTTP_PROXY',
+      'NO_PROXY',
+      'all_proxy',
+      'http_proxy',
+      'https_proxy',
+      'no_proxy',
+    ];
+    for (const [file, indent] of [
+      ['compose.yaml', 6],
+      ['deploy/split/compose.yaml', 4],
+    ] as const) {
+      const args = new RegExp(`^ {${indent}}args:\\n((?: {${indent + 2}}- .*\\n)+)`, 'm').exec(read(file))?.[1] ?? '';
+      assert.deepEqual(
+        args
+          .trim()
+          .split('\n')
+          .map((line) => line.trim().replace(/^- /, ''))
+          .sort(),
+        names,
+        `${file} passes the build no proxy, or one with a value`,
+      );
+    }
+  });
+
+  it("passes the build the proxy of .env as this machine's Compose reads it, when there is one", (context) => {
+    if (spawnSync('docker', ['compose', 'version']).status !== 0) return context.skip('no Docker Compose here');
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-proxy-'));
+    // Compose run without this machine's own proxies, so only the folder's .env gives one.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/_proxy$/i.test(name)));
+    // The build's arguments Compose works out (those it found no value for left out: 2.24 lists them as null).
+    const args = () => {
+      const config = spawnSync('docker', ['compose', 'config', '--format', 'json'], {
+        cwd: folder,
+        encoding: 'utf8',
+        env,
+      });
+      assert.equal(config.status, 0, config.stderr);
+      const parsed = JSON.parse(config.stdout) as {
+        services: { jukecord: { build: { args?: Record<string, unknown> } } };
+      };
+      return Object.fromEntries(
+        Object.entries(parsed.services.jukecord.build.args ?? {}).filter(([, v]) => v !== null),
+      );
+    };
+    try {
+      fs.copyFileSync('compose.yaml', path.join(folder, 'compose.yaml'));
+      assert.deepEqual(args(), {});
+      fs.writeFileSync(
+        path.join(folder, '.env'),
+        'HTTPS_PROXY=http://proxy.example.internal:3128\nhttp_proxy = http://proxy.example.internal:3128\nNO_PROXY=localhost\n',
+      );
+      assert.deepEqual(args(), {
+        HTTPS_PROXY: 'http://proxy.example.internal:3128',
+        http_proxy: 'http://proxy.example.internal:3128',
+        NO_PROXY: 'localhost',
+      });
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it('has a front door that runs and explains itself', () => {
     assert.ok(fs.statSync('jukecord').mode & 0o100, './jukecord is not executable');
     const help = execFileSync('bash', ['jukecord', 'help'], { encoding: 'utf8' });
@@ -413,6 +481,42 @@ function door(
   return spawnSync('script', args, { encoding: 'utf8', env, cwd: options.cwd });
 }
 
+// The lines of a block of commands as the shell itself acts on them: quoted text (which may run over several lines, a
+// program's own script in '...') becomes '' and an escaped character _, and a here-document's text, a file or a
+// manifest the block writes, is left out. Each line says whether it starts outside quotes, as a command does.
+function shellReads(block: string): { line: string; bare: string; starts: boolean }[] {
+  const lines: { line: string; bare: string; starts: boolean }[] = [];
+  let quote = '';
+  let ending = '';
+  for (const line of block.split('\n')) {
+    if (ending) {
+      if (line.trim() === ending) ending = '';
+      continue;
+    }
+    const starts = quote === '';
+    let bare = '';
+    for (let at = 0; at < line.length; at += 1) {
+      const char = line[at] ?? '';
+      if (quote === "'") {
+        if (char === "'") quote = '';
+      } else if (quote === '"') {
+        if (char === '\\') at += 1;
+        else if (char === '"') quote = '';
+      } else if (char === '\\') {
+        bare += '_';
+        at += 1;
+      } else if (char === "'" || char === '"') {
+        quote = char;
+        bare += "''";
+      } else bare += char;
+    }
+    lines.push({ line, bare, starts });
+    // A here-document begins after its line: <<EOF, <<'EOF', <<-EOF.
+    if (bare.includes('<<')) ending = /<<-?\s*['"]?(\w+)['"]?/.exec(line)?.[1] ?? '';
+  }
+  return lines;
+}
+
 describe('the guides beside the front door', () => {
   it("say the first build's time as the front door says it, as measured", () => {
     // Measured from an empty build cache: 2 min 17 s on a 32-thread desktop, 5 min 44 s on four of its cores. The guide
@@ -433,6 +537,28 @@ describe('the guides beside the front door', () => {
     );
   });
 
+  it("start jukecord at boot with the front door's up, in this machine's time zone, from a folder of any name", {
+    skip: process.platform === 'win32',
+  }, () => {
+    // The unit ran docker compose up -d, with no TZ at boot: Compose made the container again in UTC, and the daily
+    // backup's time and "today" in the statistics moved, after every boot and every systemctl restart. The front door
+    // gives Compose this machine's zone (it runs itself with bash when sh reads it).
+    const unit = read('deploy/systemd/jukecord.service');
+    assert.match(unit, /^ExecStart=\/bin\/sh \.\/jukecord up$/m);
+    // The guide's install fills in the checkout's folder, named once and whole, a space in it too.
+    assert.match(
+      read('docs/INSTALL.md'),
+      /^sudo sed "s#\/opt\/jukecord#\$PWD#" deploy\/systemd\/jukecord\.service \| sudo tee \/etc\/systemd\/system\/jukecord\.service >\/dev\/null$/m,
+    );
+    const filled = execFileSync('sed', ['s#/opt/jukecord#/srv/my music#', 'deploy/systemd/jukecord.service'], {
+      encoding: 'utf8',
+    });
+    assert.deepEqual(filled.match(/^(WorkingDirectory|ExecStart)=.*$/gm), [
+      'WorkingDirectory=/srv/my music',
+      'ExecStart=/bin/sh ./jukecord up',
+    ]);
+  });
+
   it("move a jukecord into the split from a backup, whatever its database and its project's name", () => {
     const guide = read('docs/INSTALL.md');
     const move = guide.slice(
@@ -442,10 +568,55 @@ describe('the guides beside the front door', () => {
     // The volume was named jukecord_jukecord-data, another project's name aside, and a jukecord on a database server
     // had no way at all.
     assert.doesNotMatch(move, /jukecord_jukecord-data/);
-    assert.match(move, /^\.\/jukecord backup /m);
-    assert.match(move, /^\$split run --rm --no-deps core jukecord db copy sqlite:\/data\/restore\.db$/m);
+    assert.match(move, /^\.\/jukecord backup$/m);
+    assert.match(
+      move,
+      /^docker compose -f deploy\/split\/compose\.yaml run --rm --no-deps core jukecord db copy sqlite:\/data\/restore\.db$/m,
+    );
+    // Started as a released image starts too: with --build, Compose refuses one.
+    assert.match(move, /^docker compose -f deploy\/split\/compose\.yaml up -d\n```/m);
     // A second split on the machine names its own project.
     assert.match(read('deploy/split/split.env.example'), /^COMPOSE_PROJECT_NAME=$/m);
+  });
+
+  it('give commands that zsh runs as bash does, in every guide', () => {
+    // zsh, macOS's shell, does not split a variable into words: each line of `$split run ...` failed with "command
+    // not found: docker compose -f deploy/split/compose.yaml", and `docker save $images` was given one name of them all.
+    // Typed or pasted, it takes # for a word unless INTERACTIVE_COMMENTS is set: "# the database alone" went to Compose
+    // as services, and "# prints the backup's whole path" opened a quote that took in the lines after it. A glob
+    // character no file matches stops it ("no matches found"), and in a parameter's pattern a ( opens a group.
+    const guides = [
+      'README.md',
+      ...fs
+        .readdirSync('docs')
+        .filter((name) => name.endsWith('.md'))
+        .map((name) => `docs/${name}`),
+    ];
+    let commands = 0;
+    for (const file of guides) {
+      const blocks = [...read(file).matchAll(/^```(?:bash|sh|shell|console|zsh)\n([\s\S]*?)^```$/gm)];
+      for (const { line, bare, starts } of blocks.flatMap((match) => shellReads(match[1] ?? ''))) {
+        commands += 1;
+        const where = `${file}: ${line.trim()}`;
+        assert.doesNotMatch(bare, /(^|\s)#/, `a comment in a command block, ${where}`);
+        if (starts) assert.doesNotMatch(bare, /^\s*\$[A-Za-z_{]/, `a command from a variable, ${where}`);
+        assert.doesNotMatch(
+          bare,
+          /(^|[\s;|&(])\$(\w+|\{[^}]*\})(?=$|[\s;|&)])/,
+          `a variable that only bash splits into words, ${where}`,
+        );
+        for (const [expansion] of bare.matchAll(/\$\{[^}]*\}/g)) {
+          assert.doesNotMatch(expansion, /\(/, `a ( in a pattern, ${where}`);
+        }
+        // The words that are no assignment, a parameter's pattern left out, and test's own [ and ].
+        const words = bare
+          .replace(/\$\{[^}]*\}/g, '')
+          .split(/\s+/)
+          .filter((word) => !/^\w+=/.test(word) && !/^(\[\[?|\]\]?)$/.test(word));
+        for (const word of words) assert.doesNotMatch(word, /[*?]|\[[^\]]*\]/, `a glob character, ${where}`);
+      }
+    }
+    assert.ok(commands > 100, 'no command blocks found in the guides');
   });
 });
 
@@ -727,6 +898,49 @@ describe('the front door and the image', () => {
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });
       fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('pulls a released image before the first start, and says why when it cannot be pulled', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // JUKECORD_IMAGE names a released image that is not here, and Docker's pull of it fails as for a mistyped tag:
+    // Compose went on from its own failed pull to a build, and stopped on the build's refusal, a build nobody asked for.
+    const refused =
+      'Error response from daemon: manifest for ghcr.io/example/jukecord:9.9.9 not found: manifest unknown';
+    // Compose's up, as with an image it cannot pull: it builds instead, and the build stops on the released image.
+    const built =
+      'echo "resolve : lstat /checkout/JUKECORD_IMAGE-is-a-released-image-pulled-not-built: no such file or directory" >&2; exit 17';
+    const docker = (pull: string, up: string) =>
+      stubDocker(
+        ['      config) [ "$2" = --images ] && echo ghcr.io/example/jukecord:9.9.9 ;;', `      up) ${up} ;;`].join(
+          '\n',
+        ),
+        `  image) exit 1 ;;\n  pull) ${pull} ;;`,
+      );
+    const failing = docker(`echo "${refused}" >&2; exit 1`, built);
+    const pulling = docker('echo "pulled $2"', 'echo "compose $*"');
+    try {
+      const up = door('bash', failing, ['up'], { folder });
+      assert.equal(up.status, 1);
+      assert.match(
+        up.stderr,
+        new RegExp(
+          `\\n${refused}\\njukecord: ghcr\\.io/example/jukecord:9\\.9\\.9 could not be pulled, as Docker says above: check JUKECORD_IMAGE in \\.env, and that Docker reaches its registry \\(behind a proxy, Docker needs one of its own\\)\\n$`,
+        ),
+      );
+      // Nothing was started, nor built.
+      assert.doesNotMatch(up.stderr, /pulled-not-built/);
+      assert.doesNotMatch(fs.readFileSync(path.join(failing, 'calls'), 'utf8'), /^compose (up|build)/m);
+      // Pulled, then started.
+      const pulled = door('bash', pulling, ['up'], { folder });
+      assert.equal(pulled.status, 0, pulled.stderr);
+      assert.match(pulled.stdout, /^pulled ghcr\.io\/example\/jukecord:9\.9\.9\ncompose up -d$/m);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(failing, { recursive: true, force: true });
+      fs.rmSync(pulling, { recursive: true, force: true });
     }
   });
 });

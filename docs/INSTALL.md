@@ -159,10 +159,11 @@ Docker's restart policy (`unless-stopped`) brings jukecord back after a crash or
 at boot (`sudo systemctl enable docker` on most Linux systems; Docker Desktop has its own setting). When Docker stops,
 jukecord has 15 seconds to save where every server was and leave voice.
 
-The systemd unit also starts jukecord after Docker at every boot, even after a `./jukecord down`, and stops it before
-Docker at shutdown, which matters when Docker's `live-restore` keeps containers running past Docker. It gives up on a
-start after 10 minutes, and a first build on a Raspberry Pi can take longer, so run `./jukecord up` once first. Then,
-in the checkout:
+The systemd unit also starts jukecord with `./jukecord up` after Docker at every boot, even after a `./jukecord down`,
+and stops it before Docker at shutdown, which matters when Docker's `live-restore` keeps containers running past
+Docker. It gives up on a start after 10 minutes, and a first build on a Raspberry Pi can take longer, so run
+`./jukecord up` once first. Then, in the checkout (again over a unit an older guide installed, whose
+`docker compose up -d` started jukecord in UTC at every boot):
 
 ```bash
 sudo sed "s#/opt/jukecord#$PWD#" deploy/systemd/jukecord.service | sudo tee /etc/systemd/system/jukecord.service >/dev/null
@@ -171,7 +172,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now jukecord
 
 `systemctl status jukecord` says what the unit did at its start, not whether jukecord runs now: after a
 `./jukecord down` it still reads `active (exited)`. `./jukecord status` says whether it runs, and
-`sudo systemctl restart jukecord` starts it again.
+`sudo systemctl restart jukecord` starts it again. `journalctl -u jukecord` shows what `./jukecord up` said at the
+start.
 
 ### Raspberry Pi and other arm64 machines
 
@@ -225,8 +227,10 @@ way: `./jukecord np`, `./jukecord add <address or words>`.
   `JUKECORD_DATA_DIR` puts them elsewhere, and `JUKECORD_DATABASE_URL` puts the database on a server
   ([the database](#the-database)). One jukecord runs on one data folder: a second copy on the same machine needs a
   `JUKECORD_DATA_DIR` and a `JUKECORD_PORT` of its own, or it is refused, naming the one that runs there.
-- **Updating**: unpack the newer release beside the folder and copy `.env` into it. It finds the same data, and the
-  database moves to the newer schema on the first start, as with Compose.
+- **Updating**: first stop the jukecord that runs: Ctrl+C where it runs, `systemctl --user stop jukecord` for
+  [the service](#starting-with-the-machine-on-linux), or on Linux and macOS `./jukecord down` in its folder (0.4.0 has
+  none). Then unpack the newer release beside the folder, copy `.env` into it and start it there. It finds the same
+  data, and the database moves to the newer schema on the first start, as with Compose.
 - **Downloaded with a browser**, macOS keeps the programs in the folder from starting until they are let through:
   `xattr -dr com.apple.quarantine jukecord-0.4.0-macos-arm64`. curl, as above, leaves no such mark.
 
@@ -252,11 +256,11 @@ Restart=on-failure
 WantedBy=default.target
 EOF
 systemctl --user enable --now jukecord
-sudo loginctl enable-linger "$USER"   # from boot, before anyone logs in
+sudo loginctl enable-linger "$USER"
 ```
 
-`journalctl --user -u jukecord` shows its console; `systemctl --user stop jukecord` stops it, saving where every
-server was.
+`loginctl enable-linger` starts it from boot, before anyone logs in. `journalctl --user -u jukecord` shows its console;
+`systemctl --user stop jukecord` stops it, saving where every server was.
 
 ### What each file of a release is
 
@@ -317,6 +321,10 @@ HTTP_PROXY=http://proxy.example.internal:3128
 NO_PROXY=localhost,127.0.0.1,.example.internal,10.0.0.0/8
 ```
 
+- With Compose, the image's build (the first `./jukecord up`) downloads through them too; the split's build takes them
+  from `deploy/split/.env` or the shell. Docker pulls the images themselves (the build's base, a released image)
+  through a proxy of its own: `proxies` in `/etc/docker/daemon.json` on Linux, then `sudo systemctl restart docker`, or
+  Docker Desktop's **Settings**, **Resources**, **Proxies**.
 - What goes through it: yt-dlp's fetches, the covers, the lyrics, other services' links, and `doctor`'s look at
   yt-dlp's releases. The start says `jukecord reaches the internet through a proxy`, with which.
 - Each address is checked first, as without a proxy: one on a private network, or a name this machine's name servers
@@ -343,9 +351,11 @@ Each setting is taken from the first of three places that has it:
 
 `.env` takes one setting a line, `NAME=value`; spaces around the `=` and an `export` before the name are fine. A line
 that starts with `#` is a comment, and so is the rest of a line after a space and a `#`. A value with `#` or `$` in it
-goes in single quotes (`'pa#ss$word'`), and a path is written whole: `~` and `$HOME` are not expanded. The release's
-programs stop at a line Node.js would read otherwise than written (a `#` inside a value, a `~`, a file saved with a
-byte-order mark), and say its number and what to change.
+goes in single quotes (`'pa#ss$word'`), and a path is written whole: `~` and `$HOME` are not expanded. A Windows path
+goes unquoted or in single quotes (`D:\music`, `'D:\new folder'`): in double quotes, `\n` is a line break. The
+release's programs stop at a line Node.js would read otherwise than written (a `#` inside a value, a `~`, a file saved
+with a byte-order mark), and say its number and what to change; a Windows path in double quotes that holds `\n` they
+say without stopping.
 
 The saved values jukecord needs before its database opens (where it listens, the database's address and pool, the
 shared cache, the certificate authorities) are kept in `settings.json` in the data folder, and so is every saved
@@ -545,13 +555,18 @@ it"): every jukecord service holds its database while it runs (on SQLite, throug
 the file), so stop them all first, as the restores below do. A jukecord that starts while a copy goes into its
 database waits for the copy to end.
 
-With Docker Compose, from the SQLite file in the volume to the PostgreSQL above:
+With Docker Compose, from the SQLite file in the volume to the PostgreSQL above: back up the database as it is (to
+come back to), and start the database alone:
 
 ```bash
-./jukecord backup                # the database as it is, to come back to
+./jukecord backup
 ./jukecord down
-docker compose up -d database    # the database alone
-# JUKECORD_DATABASE_URL=postgres://... in .env, then:
+docker compose up -d database
+```
+
+Then, with `JUKECORD_DATABASE_URL=postgres://...` in `.env`:
+
+```bash
 ./jukecord db copy sqlite:/data/jukecord.db
 ./jukecord up
 ```
@@ -839,11 +854,16 @@ name's failed-login count, which every try adds to, or the core's lease, renewed
 ### A split with Docker Compose
 
 `deploy/split/compose.yaml` runs a core, two edges, PostgreSQL, Valkey, and Caddy in front, which spreads browsers
-over the edges. In the checkout:
+over the edges. In the checkout, the split's own settings come from their example:
 
 ```bash
 cp deploy/split/split.env.example deploy/split/.env
-# Set JUKECORD_DB_PASSWORD and JUKECORD_INTERNAL_SECRET in it (openssl rand -hex 32 makes each).
+```
+
+Set `JUKECORD_DB_PASSWORD` and `JUKECORD_INTERNAL_SECRET` in it (`openssl rand -hex 32` makes each), then start the
+split and make a login link:
+
+```bash
 docker compose -f deploy/split/compose.yaml up -d --build
 docker compose -f deploy/split/compose.yaml exec edge1 jukecord link
 ```
@@ -852,26 +872,27 @@ docker compose -f deploy/split/compose.yaml exec edge1 jukecord link
   into services keeps them. `deploy/split/.env` has the split's own: the two secrets, the port, the image. In
   `deploy/split` itself, a plain `docker compose` finds `compose.yaml` and that `.env`.
 - Only the front is published, on `JUKECORD_BIND` and `JUKECORD_PORT` (127.0.0.1:8795).
-- A released image (`JUKECORD_IMAGE` in `deploy/split/.env`) is pulled, never built: start the split with `up -d`,
-  without `--build`, and take a newer one with `pull`, then `up -d`. With `--build` Compose stops at once, naming
-  `JUKECORD_IMAGE-is-a-released-image-pulled-not-built`, rather than build this checkout under the release's name.
+- A released image (`JUKECORD_IMAGE` in `deploy/split/.env`) is pulled, never built: start the split, and take a newer
+  one, with `pull`, then `up -d`, without `--build`. A pull that fails says why. With `--build`, or when `up -d` cannot
+  pull the image, Compose stops at once, naming `JUKECORD_IMAGE-is-a-released-image-pulled-not-built`, rather than
+  build this checkout under the release's name.
 - With MySQL in place of PostgreSQL, every command also takes `-f deploy/split/compose.mysql.yaml`.
 - The `jukecord` command runs in an edge: `docker compose -f deploy/split/compose.yaml exec edge1 jukecord status`.
   `./jukecord` is the one process's front door.
 
 A one-process jukecord's data moves in before the split's first start, from a backup made while it runs: whatever
 its database (the volume's SQLite file, or a server it was moved to from the panel), and whatever its project's name.
-The copy runs in the core's place, into the split's database:
+The copy runs in the core's place, into the split's database, once the database answers (`--wait`);
+`./jukecord backup` prints the backup's whole path, in `./backups`:
 
 ```bash
-./jukecord backup                     # prints the backup's whole path, in ./backups
+./jukecord backup
 ./jukecord down
-split="docker compose -f deploy/split/compose.yaml"
-$split up -d --wait database           # until it answers
-$split run --rm --no-deps -T --entrypoint sh core -c 'cat > /data/restore.db' < backups/jukecord-<time>.db
-$split run --rm --no-deps core jukecord db copy sqlite:/data/restore.db
-$split run --rm --no-deps --entrypoint rm core /data/restore.db
-$split up -d --build
+docker compose -f deploy/split/compose.yaml up -d --wait database
+docker compose -f deploy/split/compose.yaml run --rm --no-deps -T --entrypoint sh core -c 'cat > /data/restore.db' < backups/jukecord-<time>.db
+docker compose -f deploy/split/compose.yaml run --rm --no-deps core jukecord db copy sqlite:/data/restore.db
+docker compose -f deploy/split/compose.yaml run --rm --no-deps --entrypoint rm core /data/restore.db
+docker compose -f deploy/split/compose.yaml up -d
 ```
 
 `exec edge1 jukecord backup` makes a backup in the core's volume (the core makes it), as `JUKECORD_BACKUP_AT` does
@@ -880,12 +901,11 @@ back, stop what writes to the database, bring the file in as jukecord's own user
 this machine's owner, which that user cannot read), copy it into the database, and start again:
 
 ```bash
-split="docker compose -f deploy/split/compose.yaml"
-$split stop core edge1 edge2
-$split run --rm --no-deps -T --entrypoint sh core -c 'cat > /data/restore.db' < jukecord-<time>.db
-$split run --rm --no-deps core jukecord db copy sqlite:/data/restore.db --replace
-$split run --rm --no-deps --entrypoint rm core /data/restore.db
-$split up -d
+docker compose -f deploy/split/compose.yaml stop core edge1 edge2
+docker compose -f deploy/split/compose.yaml run --rm --no-deps -T --entrypoint sh core -c 'cat > /data/restore.db' < jukecord-<time>.db
+docker compose -f deploy/split/compose.yaml run --rm --no-deps core jukecord db copy sqlite:/data/restore.db --replace
+docker compose -f deploy/split/compose.yaml run --rm --no-deps --entrypoint rm core /data/restore.db
+docker compose -f deploy/split/compose.yaml up -d
 ```
 
 A backup still in the core's `/data/backups` needs no copying in or removing: the copy takes it from there
@@ -983,18 +1003,18 @@ PrometheusRule for the Prometheus Operator:
 
 ## Everyday use
 
-| To                   | With Docker Compose                                                        | With the release's programs                                   |
-| :------------------- | :------------------------------------------------------------------------- | :------------------------------------------------------------ |
-| Start                | `./jukecord up`                                                            | `./jukecord start` (or `up`), in a terminal of its own        |
-| Open the panel       | `./jukecord open`                                                          | the same                                                      |
-| See how it runs      | `./jukecord status`, and `./jukecord doctor` to check every part           | the same                                                      |
-| Read the log         | `./jukecord logs`, or the **Log** page in the panel                        | the same; the console is in the terminal it runs in           |
-| Change a setting     | the panel's **Settings** page, or `./jukecord settings set <name> <value>` | the same, or `.env` and a restart                             |
-| Back up the database | `./jukecord backup`, into `./backups`                                      | `./jukecord backup`, into the data folder's `backups`         |
-| Put a backup back    | `./jukecord restore <file>`                                                | `./jukecord restore <file>`, once jukecord is stopped         |
-| Update               | `./jukecord backup && git pull && ./jukecord update`                       | a newer release unpacked beside it ([above](#without-docker)) |
-| Stop                 | `./jukecord down`; the data stays                                          | `./jukecord down`, or Ctrl+C where it runs; the data stays    |
-| Start over           | `./jukecord down -v`: the data volume goes too; the next `up` starts empty | stop it, and move the data folder away                        |
+| To                   | With Docker Compose                                                        | With the release's programs                                                 |
+| :------------------- | :------------------------------------------------------------------------- | :-------------------------------------------------------------------------- |
+| Start                | `./jukecord up`                                                            | `./jukecord start` (or `up`), in a terminal of its own                      |
+| Open the panel       | `./jukecord open`                                                          | the same                                                                    |
+| See how it runs      | `./jukecord status`, and `./jukecord doctor` to check every part           | the same                                                                    |
+| Read the log         | `./jukecord logs`, or the **Log** page in the panel                        | the same; the console is in the terminal it runs in                         |
+| Change a setting     | the panel's **Settings** page, or `./jukecord settings set <name> <value>` | the same, or `.env` and a restart                                           |
+| Back up the database | `./jukecord backup`, into `./backups`                                      | `./jukecord backup`, into the data folder's `backups`                       |
+| Put a backup back    | `./jukecord restore <file>`                                                | `./jukecord restore <file>`, once jukecord is stopped                       |
+| Update               | `./jukecord backup && git pull && ./jukecord update`                       | stop it, then a newer release unpacked beside it ([above](#without-docker)) |
+| Stop                 | `./jukecord down`; the data stays                                          | `./jukecord down`, or Ctrl+C where it runs; the data stays                  |
+| Start over           | `./jukecord down -v`: the data volume goes too; the next `up` starts empty | stop it, and move the data folder away                                      |
 
 Any other word goes to the `jukecord` command: `./jukecord np`, `./jukecord add <address or words>`
 ([the jukecord command](README.md#the-jukecord-command)); `stop` among them stops the music. On Kubernetes it runs

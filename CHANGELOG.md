@@ -269,18 +269,37 @@ All notable changes to jukecord are documented here. The format is based on
   spaces, and the time zone of `.env` reaches the container.
 - On Windows, a `.env` line with spaces around the `=` or an `export` before the name was taken for no value, so the
   launcher's default data folder hid the file's; and a `.env` saved as UTF-16 (PowerShell 5's `>`) or with a byte-order
-  mark before its first setting lost settings without a word. The launcher takes those lines, and says what to change
-  about the file's encoding before anything runs.
+  mark before its first setting lost settings without a word, as did a `#` inside a value (a secret cut short there).
+  The launcher takes those lines, and stops at a line Node.js would read otherwise than written as the launcher for
+  Linux and macOS does, saying its number and what to change before anything runs.
+- `JUKECORD_DATA_DIR=""` in `.env` (empty quotes, or quotes around spaces) was taken by the release's launchers for a
+  folder given, though jukecord takes it for none: the data went under the folder jukecord was started from
+  (`./data`), where the next release did not find it. A value of nothing or only spaces, in `.env` or in the
+  environment, now leaves each launcher's default in place (the data folder, FFmpeg, yt-dlp, the restart), as jukecord
+  counts it; on Windows Node.js itself puts the defaults in place, once it has read `.env`.
+- A Windows path in double quotes in `.env` that holds `\n` (`"D:\new folder"`) was read with a line break there,
+  without a word. The release's programs now say so and go on, since a value over two lines can be meant, and the guide
+  and `.env.example` say to write a Windows path unquoted or in single quotes.
 - The split's guide said `up -d --build`, which with a released image (`JUKECORD_IMAGE`) built the checkout and tagged
   it with the release's name. A released image is now pulled and never built: with `--build`, Compose stops at once
   instead (in the split and in `compose.yaml` alike), and the guide starts a released split with `up -d`. Checked with
   Compose 2.24, the oldest the guides name.
+- With `JUKECORD_IMAGE` naming an image that cannot be pulled (a mistyped tag, a registry out of reach), `./jukecord
+  up` ended on the refusal to build a released image, a build nobody had asked for: Compose goes on from a failed pull
+  to a build, and said the pull's reason above it at best (Compose 2.24 said only "Warning"). The front door pulls a
+  released image that is not here yet before the first start, and stops on the pull's own words.
 - The guide and the front door gave the first build's time differently ("about a minute", "a few minutes"). Measured
   from an empty build cache, both now say about two minutes on a fast desktop, six on four cores.
 - The guide's move of a one-process jukecord into the split named the volume `jukecord_jukecord-data`, wrong for a
   checkout with a project name of its own, and gave no way for a jukecord on a database server (moved there from the
   panel, say). The move now goes through a backup, whatever the database and the name. `split.env.example` names
   `COMPOSE_PROJECT_NAME`, which a second split on the same machine needs.
+- The split's guide ran Compose from a shell variable (`$split up -d ...`) to move a jukecord in and to put a backup
+  back, and zsh, macOS's shell, does not split a variable into words: each line failed with "command not found". The
+  move ended with `up -d --build`, which a released image refuses. Each line names Compose whole now, and the split
+  starts with `up -d` (a released one with `pull` first, so a pull that fails says why). No guide's command block holds
+  a comment any more, which zsh takes for words when it is pasted, and the offline guide's list of the services' images
+  goes to `docker pull` and `docker save` through a file, where zsh gave `docker save $images` one name of them all.
 - The chart's notes after an install, behind an Ingress without a host or a public address (k3s's Traefik, say), left
   out the port-forward lines and said nothing of where the login link goes: they now say that its path goes after the
   Ingress's address. With a database and no `networkPolicy.egressTo`, they say that only a database in the release's
@@ -288,6 +307,10 @@ All notable changes to jukecord are documented here. The format is based on
 - After `./jukecord down`, the guide's systemd unit for Compose still reads `active (exited)`, as a unit that runs one
   command and stays active does. The unit and the guide now say that its state is what it did at the start, that
   `./jukecord status` says whether jukecord runs, and that `systemctl restart jukecord` starts it again.
+- The guide's systemd unit for Compose started jukecord with `docker compose up -d`, which at boot has no time zone to
+  give: Compose made the container again in UTC after every boot and every `systemctl restart jukecord`, so the daily
+  backup ran at its hour in UTC and "today" in the statistics moved. The unit starts jukecord with `./jukecord up`, as
+  the host does, in this machine's time zone; a unit installed before is installed again with the guide's two commands.
 - From source, a Node.js older than 24.11 (Node 22 runs the source too) started without a word and failed later in ways
   nobody could tell from a bug. jukecord and its command now stop at once on one, saying what they need and what they
   found.
@@ -320,6 +343,10 @@ All notable changes to jukecord are documented here. The format is based on
   dodge the clash) ran beside it: both drove the same queues, removed each other's cached tracks and made the daily
   backup twice. It is refused now, naming the folder and the one that runs there (its process and address), through a
   lock of `jukecord.lock` in the data folder that the system lets go when jukecord ends, a crash included.
+- To update the release's programs, the guide and their README.txt said to unpack the newer release beside the folder
+  and copy `.env` into it, with no word of stopping the jukecord that runs first: a 0.4.0 holds no lock a newer
+  jukecord could find, and went on running on a database the newer one had moved to its schema. Both now say to stop
+  it first (Ctrl+C where it runs, or `systemctl --user stop jukecord` for the guide's service).
 - The release's programs had no way to put a backup back. `./jukecord restore <file>` (`node src/cli/main.ts restore`
   from source) does it as the front door's does with Compose: the file is checked whole first, a running jukecord
   refuses it, the database it replaces is kept beside it, and a jukecord started meanwhile waits for it to end. On a
@@ -360,6 +387,10 @@ All notable changes to jukecord are documented here. The format is based on
   the address guard and on through the proxy, each still checked first; the covers, the lyrics, other services'
   links and `doctor`'s look at yt-dlp's releases go through it too. A proxy's refusal is said with its answer, and
   the guide has a section on it (Discord's bot and voice need a way out of their own).
+- Behind such a proxy, the first `./jukecord up` failed in the image's build, which downloads Debian's packages,
+  yt-dlp, FFmpeg's source and the npm packages and never saw the proxy of `.env`. The build now goes through the
+  proxy of `.env` or the shell (the split's: of `deploy/split/.env`), and through Docker's own proxies as before when
+  neither sets one. The guide says that Docker pulls the images through a proxy of its own, and where to set it.
 - `./jukecord up` with a database beside jukecord could end at once with no word and exit 255: it read the first of
   the images Compose names through `head`, which left before Compose wrote the second, and Compose was cut off. It
   reads Compose's answer whole.

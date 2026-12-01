@@ -49,6 +49,10 @@ envfile() {
     function problem(at, text) {
       if (want == "") print "line " at ": " text
     }
+    # A line read as written that may not be what was meant, said the same way but marked with ~: nothing stops.
+    function note(at, text) {
+      if (want == "") print "~ line " at ": " text
+    }
     # A value found: kept when it is the one asked for (a later line wins, as in both programs).
     function found(key, text) {
       if (key == want) {
@@ -68,6 +72,12 @@ envfile() {
       sub(/^sqlite:/, "", text)
       if (text ~ /^~/) problem(NR, "~ is not expanded in " key ": write the whole path, or put the value in single quotes when the ~ is part of it")
       else if (text ~ /^(\$|\/|\.)/ && text ~ /\$[{A-Za-z_]/) problem(NR, "$ is not expanded in " key ": write the whole path, or put the value in single quotes when the $ is part of it")
+    }
+    # Whether a value looks like a Windows path, also after sqlite: in a database address: a drive letter (D:\), a
+    # share (\\nas), or a backslash Node.js keeps as it is (any but the one of \n).
+    function windowsish(text) {
+      sub(/^sqlite:/, "", text)
+      return text ~ /^[A-Za-z]:[\\\/]/ || text ~ /^\\\\/ || text ~ /\\[^n]/ || text ~ /\\$/
     }
     {
       line = $0
@@ -159,7 +169,13 @@ envfile() {
         }
         value = substr(body, 1, end - 1)
         if (mode == "node") {
-          if (value ~ /\\$/) problem(NR, "jukecord would end the value of " name " at the \\\": put the value in single quotes")
+          # A quote inside the value written \", as Compose takes it, with the closing quote of the value further on:
+          # Node.js ends the value at it. A value that only ends with a backslash ("D:\music\", a Windows folder) is
+          # read as written.
+          if (value ~ /\\$/ && index(substr(body, end + 1), "\"")) problem(NR, "jukecord would end the value of " name " at the \\\": put the value in single quotes")
+          # \n in double quotes is a line break to Node.js, which a Windows folder may hold ("D:\new folder"): said of a
+          # value that looks like a path, without stopping, since a value over two lines can be meant.
+          if (index(value, "\\n") && windowsish(value)) note(NR, "jukecord reads \\n in the value of " name " as a line break: write a Windows path unquoted or in single quotes")
           unexpanded(name, value)
         } else gsub(/\\"/, "\"", value)
         # \n is a line break in both programs.
@@ -597,6 +613,16 @@ case "$command" in
     if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
       say "building the image first (FFmpeg is compiled for audio: about two minutes on a fast desktop, six on four cores, longer on a small machine)"
       compose build
+    fi
+    # A released image (JUKECORD_IMAGE) that is not here yet is pulled before the first start, by Docker itself, so one
+    # that cannot be pulled (a mistyped tag, a registry out of reach) is said in the pull's own words. Compose would go
+    # on from a failed pull to a build, which a released image refuses, and that refusal was all it said.
+    if [ -z "$image" ]; then
+      image=$(compose config --images "$service")
+      if ! docker image inspect "$image" >/dev/null 2>&1 && ! docker pull "$image"; then
+        say "$image could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
+        exit 1
+      fi
     fi
     if ! compose up -d "${@:2}"; then
       unstarted

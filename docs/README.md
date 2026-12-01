@@ -277,13 +277,17 @@ the host's own sign-in and directory without logging anyone in
 ([your own accounts](INSTALL.md#logging-in-through-your-own-accounts)):
 
 ```bash
-./jukecord db status                          # the database jukecord uses: kind, version, schema, size, rows
-./jukecord db copy sqlite:/data/jukecord.db   # every row of that file into the database jukecord uses
+./jukecord db status
+./jukecord db copy sqlite:/data/jukecord.db
 ./jukecord auth methods
-./jukecord auth test-discord                  # the Discord login's application: its ID and secret, nobody logged in
+./jukecord auth test-discord
 ./jukecord auth test-oidc
-./jukecord auth test-ldap mina                # also looks a person up: their groups and level, no password
+./jukecord auth test-ldap mina
 ```
+
+`db status` describes the database jukecord uses: its kind, version, schema, size and rows; `db copy` copies every row
+of that file into it. `auth test-discord` tries the Discord login's application (its ID and secret, nobody logged
+in), and `auth test-ldap mina` also looks a person up: their groups and level, without their password.
 
 `jukecord session list` shows every panel login that has not ended, `jukecord session end <login ID>` logs one out and
 `jukecord session end --all` every one (`DELETE /api/v1/sessions`, which keeps the login of a browser that asks);
@@ -384,16 +388,23 @@ alone stays the server's own settings: [above](#the-servers-settings)). A name i
 `JUKECORD_`, in any case:
 
 ```bash
-./jukecord settings list                              # every setting by group, its value and where it is from
+./jukecord settings list
 ./jukecord settings get queue-max
-./jukecord settings set queue-max 2000 log-level debug   # all or nothing; - reads one value from the standard input
-./jukecord settings reset log-level                   # several names: put back together (oidc-issuer oidc-client-id ...)
-./jukecord settings test-database postgres://jukecord:...@db.example.internal/jukecord   # also test-cache, test-bus
-./jukecord settings ca                                # the certificate authorities; ca import <file>, ca remove
+./jukecord settings set queue-max 2000 log-level debug
+./jukecord settings reset log-level
+./jukecord settings test-database postgres://jukecord:...@db.example.internal/jukecord
+./jukecord settings ca
 ./jukecord settings move-database postgres://jukecord:...@db.example.internal/jukecord
-./jukecord settings move-status                       # then move-switch, or move-cancel
-./jukecord restart                                    # with Compose, the script restarts the container itself
+./jukecord settings move-status
+./jukecord restart
 ```
+
+`settings list` shows every setting by group, its value and where it is from. `settings set` changes all the names it
+is given or none, and `-` in place of a value reads that one from the standard input; `settings reset` takes several
+names, which are put back together (`oidc-issuer oidc-client-id ...`). `test-database` has `test-cache` and `test-bus`
+beside it, `settings ca` shows the certificate authorities (`ca import <file>` and `ca remove` change them), and
+`move-status` is followed by `move-switch` or `move-cancel`. With Compose, `./jukecord restart` restarts the container
+itself.
 
 The tests (`test-database`, `test-cache`, `test-bus`, and `auth test-oidc` and `test-ldap`) take `--ca <file>`, more
 authorities to trust for that test alone. `move-database` takes `--replace` to empty a target that holds data; it is the

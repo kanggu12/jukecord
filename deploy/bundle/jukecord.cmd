@@ -24,10 +24,12 @@ call :default JUKECORD_SUPERVISOR launcher
 set "NODE_ENV=production"
 set "node=%here%\lib\node\node.exe"
 set "app=%here%\lib\app"
-rem .env is named to Node only when it is there (Node says so about a file it was given that is not). The source is
+rem .env is named to Node only when it is there (Node says so about a file it was given that is not). The defaults
+rem above are put in place by lib\defaults.cjs, which Node runs before jukecord, once it has read .env. The source is
 rem already JavaScript, so Node's notice about stripping types would only be noise.
 set "envfile="
 if exist "%settings%" set envfile="--env-file=%settings%"
+set preload="--require=%here%\lib\defaults.cjs"
 set "quiet=--disable-warning=ExperimentalWarning"
 
 if "%~1"=="" goto help
@@ -35,26 +37,28 @@ if /i "%~1"=="help" goto help
 if /i "%~1"=="-h" goto help
 if /i "%~1"=="--help" goto help
 if /i "%~1"=="down" goto down
-rem .env as Node.js reads it: saved as UTF-16 (PowerShell 5's >) or with a byte-order mark, it hides settings from
-rem Node.js. Said with what to change before anything runs (lib\envfile.cjs, exit 2).
+rem .env as Node.js will read it, before anything does: a line it would read otherwise than written (a # inside a
+rem value, a ~ in a path, the file saved as UTF-16 by PowerShell 5's > or with a byte-order mark) stops every command
+rem but the help and down here, each such line said with what to change (lib\envfile.cjs, exit 2), as the launcher for
+rem Linux and macOS does.
 if exist "%settings%" "%node%" "%here%\lib\envfile.cjs" "%settings%" || exit /b 2
 if /i "%~1"=="start" goto start
 if /i "%~1"=="up" goto start
 if /i "%~1"=="open" goto open
 if /i "%~1"=="version" goto version
-"%node%" %envfile% %quiet% "%app%\src\cli\main.js" %*
+"%node%" %envfile% %preload% %quiet% "%app%\src\cli\main.js" %*
 exit /b %errorlevel%
 
 :start
 rem Started again when it ends with 75, its restart; any other end is this script's end too, with its code.
-"%node%" %envfile% %quiet% "%app%\src\main.js"
+"%node%" %envfile% %preload% %quiet% "%app%\src\main.js"
 if "%errorlevel%"=="75" goto start
 exit /b %errorlevel%
 
 :open
 rem The link through a file of its own, read back whole: what the command prints is a single line.
 set "linkfile=%TEMP%\jukecord-link-%RANDOM%%RANDOM%.txt"
-"%node%" %envfile% %quiet% "%app%\src\cli\main.js" link >"%linkfile%"
+"%node%" %envfile% %preload% %quiet% "%app%\src\cli\main.js" link >"%linkfile%"
 set "code=%errorlevel%"
 rem No link: the command has said why (jukecord not running, say), and its exit code stays.
 if not "%code%"=="0" (
@@ -70,7 +74,7 @@ exit /b 0
 :version
 rem Its status, which names the version, with the words after it: up to eight, since cmd's list of every word given
 rem keeps the first one.
-"%node%" %envfile% %quiet% "%app%\src\cli\main.js" status %2 %3 %4 %5 %6 %7 %8 %9
+"%node%" %envfile% %preload% %quiet% "%app%\src\cli\main.js" status %2 %3 %4 %5 %6 %7 %8 %9
 exit /b %errorlevel%
 
 :down
@@ -82,14 +86,13 @@ exit /b 1
 echo   start, up              run jukecord here, until Ctrl+C
 echo   open                   a login link, opened in the default browser
 echo.
-"%node%" %envfile% %quiet% "%app%\src\cli\main.js" --help
+"%node%" %envfile% %preload% %quiet% "%app%\src\cli\main.js" --help
 exit /b %errorlevel%
 
-rem A setting's value here when neither the environment nor .env gives one: Node reads the file and leaves alone what
-rem the environment already has, so a default set here would hide the file's value. A line gives one as Node.js reads
-rem it: spaces or tabs around the = and an export before the name are taken as well.
+rem A setting's value here when neither the environment nor .env gives one, an empty one (NAME=, NAME="") counting as
+rem none, as it does for jukecord. Set here under its own name it would hide the file's value, since Node leaves alone
+rem what the environment has; so it is handed over as jukecord.default.NAME, and lib\defaults.cjs puts it in place
+rem once Node has read .env, each line as Node reads it.
 :default
-if defined %~1 exit /b 0
-if exist "%settings%" findstr /r /b /c:"[ 	]*%~1[ 	]*=[ 	]*[^ 	#]" /c:"[ 	]*export[ 	][ 	]*%~1[ 	]*=[ 	]*[^ 	#]" "%settings%" >nul 2>&1 && exit /b 0
-set "%~1=%~2"
+set "jukecord.default.%~1=%~2"
 exit /b 0

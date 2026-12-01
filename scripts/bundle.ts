@@ -285,19 +285,31 @@ function addYtdlp(target: Target, into: string, pins: Pins, cache: string): void
   }
 }
 
+/** A target's README.txt, with plain line breaks: deploy/bundle/README.txt with the target's own words filled in. */
+export function readme(target: Target): string {
+  const windows = isWindows(target);
+  const system = target.split('-')[0] as 'linux' | 'macos' | 'windows';
+  return (
+    fs
+      .readFileSync('deploy/bundle/README.txt', 'utf8')
+      .split('\n')
+      // Windows has no way to stop jukecord from another terminal (jukecord.cmd's down says that Ctrl+C in jukecord's
+      // window stops it), so its README.txt leaves that command's line out.
+      .filter((line) => !(windows && line.startsWith('  @RUN@ down ')))
+      .join('\n')
+      .replaceAll('@VERSION@', VERSION)
+      .replaceAll('@SYSTEM@', SYSTEM[target])
+      .replaceAll('@RUN@', windows ? '.\\jukecord' : './jukecord')
+      .replaceAll('@DATA@', DATA[system])
+  );
+}
+
 /** The texts beside the launcher: the settings' example, a short README.txt, jukecord's licence and the notices. */
 function addTexts(target: Target, stage: string): void {
   const windows = isWindows(target);
-  const system = target.split('-')[0] as 'linux' | 'macos' | 'windows';
   const text = (body: string) => (windows ? crlf(body) : body);
   fs.writeFileSync(path.join(stage, '.env.example'), text(fs.readFileSync('deploy/bundle/env.example', 'utf8')));
-  const readme = fs
-    .readFileSync('deploy/bundle/README.txt', 'utf8')
-    .replaceAll('@VERSION@', VERSION)
-    .replaceAll('@SYSTEM@', SYSTEM[target])
-    .replaceAll('@RUN@', windows ? '.\\jukecord' : './jukecord')
-    .replaceAll('@DATA@', DATA[system]);
-  fs.writeFileSync(path.join(stage, 'README.txt'), text(readme));
+  fs.writeFileSync(path.join(stage, 'README.txt'), text(readme(target)));
   fs.copyFileSync('LICENSE', path.join(stage, 'LICENSE'));
   // The notices link jukecord's licence from docs/; here it is beside them.
   const notices = fs.readFileSync('docs/THIRD_PARTY_NOTICES.md', 'utf8').replaceAll('](../LICENSE)', '](LICENSE)');
@@ -309,9 +321,11 @@ function addLauncher(target: Target, stage: string): void {
   if (isWindows(target)) {
     const template = fs.readFileSync('deploy/bundle/jukecord.cmd', 'utf8');
     fs.writeFileSync(path.join(stage, 'jukecord.cmd'), crlf(template.replaceAll('@YTDLP@', YTDLP_PROGRAM[target])));
-    // Its check of .env's encoding, which cmd cannot read (the launcher for Linux and macOS has its own, in sh).
+    // Its check of .env, which cmd cannot read (the launcher for Linux and macOS has its own, in sh), and what puts
+    // its defaults in place once Node.js has read .env (an empty value there counting as none).
     fs.mkdirSync(path.join(stage, 'lib'), { recursive: true });
     fs.copyFileSync('deploy/bundle/envfile.cjs', path.join(stage, 'lib', 'envfile.cjs'));
+    fs.copyFileSync('deploy/bundle/defaults.cjs', path.join(stage, 'lib', 'defaults.cjs'));
   } else {
     const template = fs.readFileSync('deploy/bundle/jukecord', 'utf8');
     fs.writeFileSync(
