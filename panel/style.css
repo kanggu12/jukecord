@@ -4060,10 +4060,9 @@ kbd {
   margin: 0;
   color: var(--ink-2);
 }
-/* A command to type, in a field's face and line (a chip in a sentence: its own corner, the smallest): the login page's,
-   and the one a database move by hand is done with. */
-.login code,
-.set-by-hand code {
+/* A command to type, in a field's face and line (a chip in a sentence: its own corner, the smallest): the login page's.
+   (The one a database move by hand is done with is a value to copy: .set-copy-text.) */
+.login code {
   font: var(--fs-sm) / var(--lh-sm) var(--mono);
   /* A command on one line, as it is typed (the longest, "node src/cli/main.ts link", is under 200 px). */
   white-space: nowrap;
@@ -4083,14 +4082,42 @@ kbd {
   padding-left: var(--s-20);
   color: var(--ink-2);
 }
-.set-by-hand code {
-  display: block;
+.set-by-hand .set-copy {
   margin-top: var(--s-6);
-  padding: var(--s-6) var(--s-8);
+}
+/* The command's lines of about one length where it wraps: filled first, the new address's place stood alone on the
+   last. */
+.set-by-hand .set-copy-text {
+  text-wrap-style: balance;
+}
+/* A value to copy out of a sheet (views/settings-copy.ts: the Discord login's return address, the command of a move by
+   hand): its words whole in a field's face and line, in the code face, wrapping where the sheet is narrow (an address,
+   which has no spaces, breaks where the line ends), as tall as a field for one line; its Copy key beside it, on its
+   middle. */
+.set-copy {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  min-width: 0;
+}
+.set-copy-text {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--control);
+  display: flex;
+  align-items: center;
+  padding: var(--s-6) var(--s-12);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: var(--sunk);
+  box-shadow: var(--set-sunk);
+  color: var(--ink);
+  font: var(--fs-sm) / var(--lh-sm) var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  /* Its lines of about one length where it wraps: filled first, the new address's place stood alone on the last. */
-  text-wrap-style: balance;
+}
+.set-copy-key {
+  flex: none;
 }
 /* The host's own way: under the others it is the plate's quiet end, apart from them by a line. */
 .login-host {
