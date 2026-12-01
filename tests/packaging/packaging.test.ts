@@ -986,7 +986,8 @@ describe('a MySQL or MariaDB beside jukecord', () => {
     // MariaDB 11 has only mariadb-admin, MySQL only mysqladmin (MariaDB 10.11 both). A check that asked mysqladmin
     // alone never passed on MariaDB 11 ("mysqladmin: not found"), and `./jukecord up` waited three minutes for it, then
     // stopped on Compose's "is unhealthy".
-    const check = (text: string) => /^ {6}test: \[CMD-SHELL, '(.*)'\]$/m.exec(text)?.[1] ?? '';
+    // The command of a CMD-SHELL check, on one line or as Biome wraps a long one.
+    const check = (text: string) => /test:\s*\[\s*CMD-SHELL,\s*'([^']*)'/.exec(text)?.[1] ?? '';
     const split = check(read('deploy/split/compose.mysql.yaml'));
     const block = /^# compose\.override\.yaml: a MySQL or MariaDB for jukecord[\s\S]*?^```$/m.exec(
       read('docs/INSTALL.md'),

@@ -551,7 +551,11 @@ services:
     volumes:
       - database-data:/var/lib/mysql
     healthcheck:
-      test: [CMD-SHELL, '$$(command -v mariadb-admin || command -v mysqladmin) ping -h 127.0.0.1 -ujukecord -p"$$MYSQL_PASSWORD" --silent']
+      test:
+        [
+          CMD-SHELL,
+          '$$(command -v mariadb-admin || command -v mysqladmin) ping -h 127.0.0.1 -ujukecord -p"$$MYSQL_PASSWORD" --silent',
+        ]
       interval: 5s
       timeout: 3s
       retries: 40
