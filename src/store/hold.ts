@@ -16,6 +16,7 @@
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Logger } from '../log.ts';
 import { type DatabaseAddress, describeAddress, type ServerAddress } from './address.ts';
@@ -154,6 +155,9 @@ function sqliteKind(file: string): Kind {
   // Opens the lock file, made empty for this user alone when it is not there (it holds nothing, but sits beside the
   // data, which is this user's alone).
   const open = (): DatabaseSync => {
+    // Its folder made as SQLite's own open makes the database's (store/sqlite.ts): a start, and a copy into a file it
+    // makes, hold the file before it is there, in a folder that may not be there yet either.
+    fs.mkdirSync(path.dirname(lock), { recursive: true });
     const made = !fs.existsSync(lock);
     const db = new DatabaseSync(lock, { timeout: 0 });
     if (made && process.platform !== 'win32') fs.chmodSync(lock, 0o600);

@@ -310,9 +310,10 @@ async function main(): Promise<number> {
   // does not answer yet, up to a minute. One that cannot be reached, or refuses jukecord, is said in its words and
   // jukecord ends: there is nothing it can do without its database. Each statement is reported for the metrics.
   let store: Store;
-  // Held while this jukecord runs, so `jukecord db copy` refuses to copy into it (store/hold.ts): taken once the
-  // database answers and before its schema is brought up to date, so a copy into it under way is waited for before
-  // anything is made or changed in it (the start migrated first, beside the copy, and waited only after).
+  // Held while this jukecord runs, so `jukecord db copy` refuses to copy into it (store/hold.ts): taken before its
+  // schema is brought up to date (a server's once it answers, a SQLite file's before it is opened or made), so a copy
+  // into it under way is waited for before anything is made or changed in it (the start migrated first, beside the
+  // copy, and waited only after).
   let hold: DatabaseHold = { release: async () => {} };
   try {
     store = await openStore(boot.database.address, {
