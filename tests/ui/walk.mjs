@@ -4080,12 +4080,20 @@ await sweep('invite', FEW, async (page) => {
       const broken = parts.some(
         (part) => part.getBoundingClientRect().height > Number.parseFloat(getComputedStyle(part).lineHeight) + 1,
       );
-      return { marked: Boolean(item.querySelector('.badge')), broken };
+      return {
+        marked: Boolean(item.querySelector('.badge')),
+        broken,
+        height: Math.round(item.getBoundingClientRect().height),
+      };
     }),
   );
   if (rows.filter((row) => row.marked).length !== 1 || !rows[0]?.marked)
     throw new Error(`marked as new: ${rows.map((row) => row.marked).join(', ')}`);
   if (rows.some((row) => row.broken)) throw new Error('a part of a link row breaks across lines');
+  // Every row as tall as the others: on a phone the new link's row took three lines (its mark sent who made it onto a
+  // line of its own) beside rows of two.
+  if (new Set(rows.map((row) => row.height)).size > 1)
+    throw new Error(`the link rows are ${rows.map((row) => row.height).join(', ')} px tall`);
 });
 // The question over the Invite dialog (revoking a link): the dialog under it steps aside while it is open, taking no
 // clicks, and the question says which link. Over a dialog on top of every shade, the list's Revoke stayed bright and

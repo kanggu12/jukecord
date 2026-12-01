@@ -5351,6 +5351,14 @@ button.lyric {
 .invite-links .sub > .badge + *::before {
   content: none;
 }
+/* On a phone who made a link and when takes a line of its own in every row: wrapped only where the line ran out (the
+   new link's, with its mark), the rows stood three lines and two tall by turns. Its dot, at the line's start, is cut
+   off there as every wrapped part's is. */
+@media (max-width: 560px) {
+  .invite-links .sub > .made {
+    flex-basis: 100%;
+  }
+}
 /* A QR code: dark on light whatever the theme (cameras read it so), on a white tile with rounded corners. */
 .qr-box {
   flex: none;
