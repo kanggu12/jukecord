@@ -2579,6 +2579,16 @@ async function failedMove(page, drop) {
       dropped = true;
       return route.fulfill({ json: { ok: true, stopped: true } });
     }
+    // A copy asked for: refused with no address, as jukecord refuses it (the page reopened knew none to send).
+    if (method === 'POST') {
+      const asked = route.request().postDataJSON() ?? {};
+      if (!asked.url)
+        return route.fulfill({
+          status: 400,
+          json: { error: { code: 'invalid', message: 'name the database to move to', problems: [] } },
+        });
+      return route.fulfill({ json: { ...failed, phase: 'copying', error: null, finishedAt: null } });
+    }
     return route.fulfill({ json: { state: dropped ? null : failed, lastFailure: null } });
   });
   await settingsPage(page);
@@ -2610,6 +2620,23 @@ async function failedMove(page, drop) {
     });
 }
 await sweep('settings-move-failed', SET_SIZES, (page) => failedMove(page, false));
+// Copy again on a failed move come back to: the address step of its kind (its address and password are asked for
+// again: the page sent an empty address, which jukecord refused, and Back showed an address step of no kind).
+await sweep('settings-move-reopened', SET_SIZES, async (page) => {
+  page.expectedErrors = [/status of 400/];
+  await failedMove(page, false);
+  await page.click('.set-sheet [data-key="copy-again"]');
+  await page.waitForSelector('#move-address', { timeout: 5000 }).catch(async () => {
+    const said = await page.textContent('.set-sheet .set-sheet-page');
+    throw new Error(`Copy again did not ask for the address: ${said}`);
+  });
+  const step = await page.evaluate(() => ({
+    example: document.getElementById('move-address')?.getAttribute('placeholder') ?? '',
+    password: Boolean(document.getElementById('move-password')),
+  }));
+  if (!step.example.startsWith('postgres://') || !step.password)
+    throw new Error(`the address step of the move come back to: ${JSON.stringify(step)}`);
+});
 await sweep('settings-move-dropped', SET_SIZES, (page) => failedMove(page, true));
 // The host's certificate authorities: none yet (the place to add them), saved from the page, set by the environment
 // (made up over the walk's answer) and a paste with a private key in it, which the check refuses. The two

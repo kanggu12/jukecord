@@ -57,12 +57,15 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
   const words = t();
   // What the pages share: the kind chosen, the address typed and its test, whether to empty a database with data, the
   // copy's state as last read, and whether the sheet is gone (its polling stops then).
-  let kind: Kind | null = null;
+  let move: MoveState | null = view.move.state;
+  // A move come back to (Continue the move) brings its kind and whether it empties the target from jukecord's own
+  // state: the address step it may lead to again is that kind's (its example, no password for a SQLite file). Its
+  // address and password are not in it: they are asked for again.
+  let kind: Kind | null = KINDS.find((option) => option.kind === move?.kind)?.kind ?? null;
   let address = '';
   let password = '';
   let tested: { url: string; password: string; result: DatabaseTest } | null = null;
-  let replace = false;
-  let move: MoveState | null = view.move.state;
+  let replace = move?.replace ?? false;
   // A copy stopped from here: its page says so, with a key to copy again.
   let stoppedCopy = false;
   const shown = view.settings.find((setting) => setting.name === 'JUKECORD_DATABASE_URL')?.shown ?? '';
@@ -357,7 +360,9 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
     const next = footKey(words.wizardNext, true, 'next');
     next.onclick = () => switching();
     const again = footKey(words.moveCopyAgain, true, 'copy-again');
-    again.onclick = () => void startCopy();
+    // Again with the address this sheet tried; a move come back to has none here (its password is jukecord's alone):
+    // the address step first, its kind chosen, where the copy starts once the address is tried.
+    again.onclick = () => (tested ? void startCopy() : enterAddress());
     const stop = h('button', { class: 'key', type: 'button' }, icon('circle-stop'), words.moveStop);
     const back = backKey(() => enterAddress());
     const stopCopy = async () => {

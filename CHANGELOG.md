@@ -387,6 +387,9 @@ All notable changes to jukecord are documented here. The format is based on
   environment"), with **Remove the saved value**, and **Back to every default** takes such values away too.
 - Settings: putting back an identity provider's address alone was refused, with no way on from the page. The sheet
   names the settings that go back to their defaults together and puts all of them back in the same change.
+- Settings: a failed move continued with **Continue the move** sent jukecord an empty address on **Copy again**,
+  and Back showed an address step for no kind of database. It asks for the address and password again now, on the
+  step of the move's own kind.
 - Settings: a database move whose copy failed showed on its tile as "Moving", in the colour of a change waiting, and
   neither a failed copy nor one waiting for its switch could be dropped but by restarting jukecord. The tile says the
   copy did not finish, in the colour of a problem, and the move's sheet has **Cancel the move** while there is one to
