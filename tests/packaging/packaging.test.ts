@@ -1270,7 +1270,9 @@ describe("the front door and the checkout's own image", () => {
           encoding: 'utf8',
         }).trim();
       git('init', '-q');
-      git('commit', '-q', '--allow-empty', '-m', 'this checkout');
+      // Its files in the commit, as a clone has them (left out, they are edits not in the revision: -dirty).
+      git('add', '-A');
+      git('commit', '-q', '-m', 'this checkout');
       const mine = git('rev-parse', 'HEAD');
       const other = 'f'.repeat(40);
       assert.deepEqual(up(`0.5.0 ${other}`), {
@@ -1322,6 +1324,81 @@ describe("the front door and the checkout's own image", () => {
     assert.deepEqual(images('compose.yaml', { JUKECORD_IMAGE: 'ghcr.io/example/jukecord:9.9.9' }), [
       'ghcr.io/example/jukecord:9.9.9',
     ]);
+  });
+
+  it("takes a revision from the checkout's own history only, and marks one built from edits", {
+    skip: process.platform === 'win32',
+  }, () => {
+    // A copy with no history of its own unpacked inside another repository took that repository's revision, so that
+    // each commit there built the image again; and an image built from edits was labelled as the clean revision, and
+    // stayed once the edits were gone.
+    const docker = (labels: string) =>
+      stubDocker(
+        [
+          '      config) [ "$2" = --images ] && echo jukecord-jukecord:local ;;',
+          '      build) echo "compose build version=$JUKECORD_BUILD_VERSION revision=$JUKECORD_BUILD_REVISION" ;;',
+          '      up) echo "compose up" ;;',
+          '      ps) echo 0123456789ab ;;',
+          '      exec | port) ;;',
+        ].join('\n'),
+        `  image) echo "${labels}" ;;`,
+      );
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-outer-')));
+    const bins: string[] = [];
+    const git = (folder: string, ...words: string[]) =>
+      execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...words], {
+        encoding: 'utf8',
+      }).trim();
+    const up = (folder: string, labels: string) => {
+      const bin = docker(labels);
+      bins.push(bin);
+      const ran = door('bash', bin, ['up'], { folder });
+      assert.equal(ran.status, 0, ran.stderr);
+      return {
+        said: ran.stderr.split('\n').filter((line) => line.startsWith('jukecord: the image here')),
+        built: /^compose build version=(\S*) revision=(\S*)$/m.exec(ran.stdout)?.slice(1),
+      };
+    };
+    try {
+      // The checkout as a folder of another repository, which has commits of its own: its revision is none of the
+      // checkout's, and the version decides.
+      git(outer, 'init', '-q');
+      git(outer, 'commit', '-q', '--allow-empty', '-m', 'the outer repository');
+      const inner = path.join(outer, 'jukecord');
+      fs.cpSync(checkout(), inner, { recursive: true });
+      fs.writeFileSync(path.join(inner, 'src', 'version.ts'), "export const VERSION = '0.5.0';\n");
+      assert.deepEqual(up(inner, '0.5.0 unknown'), { said: [], built: undefined });
+      assert.deepEqual(up(inner, '0.4.0 unknown'), {
+        said: ["jukecord: the image here is from 0.4.0; building this checkout's 0.5.0"],
+        built: ['0.5.0', ''],
+      });
+      // The checkout's own history, then an edit to what goes into the image: a revision of its own, marked.
+      const own = checkout();
+      fs.writeFileSync(path.join(own, 'src', 'version.ts'), "export const VERSION = '0.5.0';\n");
+      git(own, 'init', '-q');
+      git(own, 'add', '-A');
+      git(own, 'commit', '-q', '-m', 'the checkout');
+      const clean = git(own, 'rev-parse', 'HEAD');
+      fs.appendFileSync(path.join(own, 'src', 'version.ts'), '// an edit\n');
+      assert.deepEqual(up(own, `0.5.0 ${clean}`), {
+        said: [
+          `jukecord: the image here is from 0.5.0 (${clean.slice(0, 12)}); building this checkout's 0.5.0 (${clean.slice(0, 12)}-dirty)`,
+        ],
+        built: ['0.5.0', `${clean}-dirty`],
+      });
+      // The edit gone: the image built from it is built again.
+      git(own, 'checkout', '-q', '--', 'src/version.ts');
+      assert.deepEqual(up(own, `0.5.0 ${clean}-dirty`), {
+        said: [
+          `jukecord: the image here is from 0.5.0 (${clean.slice(0, 12)}-dirty); building this checkout's 0.5.0 (${clean.slice(0, 12)})`,
+        ],
+        built: ['0.5.0', clean],
+      });
+      fs.rmSync(own, { recursive: true, force: true });
+    } finally {
+      fs.rmSync(outer, { recursive: true, force: true });
+      for (const bin of bins) fs.rmSync(bin, { recursive: true, force: true });
+    }
   });
 
   it('says the image a container runs by its name only when it runs that one, and else that it runs an older', {

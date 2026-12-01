@@ -283,9 +283,9 @@ All notable changes to jukecord are documented here. The format is based on
   built the image the first copy then ran at its next `up` (its systemd unit's, at boot), its database moved to the
   newer schema with no backup made. The image a checkout builds is named for its Compose project now
   (`jukecord-jukecord:local`, a second copy's with its own name in front, the split's `jukecord-split-jukecord:local`)
-  and labelled with the checkout's version and git revision, and `./jukecord up` builds it again, saying why, when the
-  one under that name is from another source. `docker image rm jukecord:local` removes the old one once no copy of
-  0.4.0 or older runs it.
+  and labelled with the checkout's version and git revision (its own history's, marked when built from edits), and
+  `./jukecord up` builds it again, saying why, when the one under that name is from another source.
+  `docker image rm jukecord:local` removes the old one once no copy of 0.4.0 or older runs it.
 - After `./jukecord update` with nothing new, `./jukecord status` could show the running image as a sha256 alone
   (Docker's containerd image store gives the name to the same build made again): it shows the image by its name when
   the container runs it, and says when it runs an older image than the one built since (by hand, or by an update whose
