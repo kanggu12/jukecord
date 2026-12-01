@@ -10,6 +10,7 @@ import {
   api,
   authMethods,
   coverUrl,
+  isWayOff,
   joinListen,
   loggingOut,
   type Player,
@@ -72,10 +73,18 @@ function routeOf(path: string): Route {
  * the panel had, because it has ended (the host ended it, or every other login, or it ran out), which the page says
  * (it showed the login page with no word of why). Never logged in here: the page as it is.
  */
-function toLogin(error?: string): void {
+function toLogin(error?: string, reason = ''): void {
   const next = location.pathname === '/login' ? '/' : `${location.pathname}${location.search}`;
-  // A logout of this page's own says nothing on the login page: the 4401 and the 401s it brings are expected.
-  const lost = state.me?.kind === 'guest' ? 'listen-ended' : state.me ? 'ended' : undefined;
+  // A logout of this page's own says nothing on the login page: the 4401 and the 401s it brings are expected. A login
+  // whose way in is off (SSO turned off for a while) is kept by jukecord and lets in again once it is back: said so,
+  // at the first visit too (where nothing was known of it), not "Your login has ended".
+  const lost = isWayOff(reason)
+    ? 'way-off'
+    : state.me?.kind === 'guest'
+      ? 'listen-ended'
+      : state.me
+        ? 'ended'
+        : undefined;
   const why = error ?? (loggingOut() ? undefined : lost);
   location.assign(`/login?${new URLSearchParams({ ...(why ? { error: why } : {}), next })}`);
 }
@@ -120,7 +129,7 @@ async function boot(): Promise<void> {
     return;
   }
   if (location.pathname === '/listen' && !(await join())) return;
-  whenLoggedOut(() => toLogin());
+  whenLoggedOut((reason) => toLogin(undefined, reason));
   // Who is logged in. jukecord not answering, or answering with a failure (busy, an error of its own): the page says
   // so and asks again (1 s, doubling up to 10 s), as for the servers below, instead of staying blank.
   let me: Awaited<ReturnType<typeof api.me>> | null = null;
@@ -186,8 +195,8 @@ function frame(): void {
     },
     // 4401, the login is gone: to the login page. 4410, the server shown is closed to this login now: start again
     // with the servers it can open. 4403, this page's address is not the one jukecord expects: said on the page.
-    ended: (code) => {
-      if (code === 4401) toLogin();
+    ended: (code, reason) => {
+      if (code === 4401) toLogin(undefined, reason);
       else if (code === 4410) location.reload();
       else {
         // Said now, and for as long as it lasts in the bar's label (whose title gives the reason) and on the playing

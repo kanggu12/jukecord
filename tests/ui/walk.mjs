@@ -4007,6 +4007,19 @@ await sweep(
   },
   { login: false },
 );
+// A login whose way in is off for now (SSO turned off): kept, and told to log in another way or once it is back, not
+// that it ended.
+await sweep(
+  'login-way-off',
+  FEW,
+  async (page) => {
+    await page.goto(`${BASE}/login?error=way-off`);
+    await page.waitForSelector('.login .card .notice:not([hidden])');
+    const said = ((await page.locator('.login .card .notice').textContent()) ?? '').replaceAll('\u00a0', ' ');
+    if (!/another way|다른 방법/.test(said)) throw new Error(`the page says: ${said}`);
+  },
+  { login: false },
+);
 // Guests among the people listening, in the made-up Discord: as many faces as the row holds with Invite at its end
 // (five faces and "+1" sent Invite onto a line of its own at 1440 px), the number of the rest beside them.
 await sweep(

@@ -167,9 +167,18 @@ export function loggingOut(): boolean {
   return leaving;
 }
 
-/** Called when a request finds the login gone (the panel shows the login page). */
-let onLoggedOut: () => void = () => {};
-export function whenLoggedOut(fn: () => void): void {
+/**
+ * Whether jukecord's refusal says the login's way in is off here now (src/web/auth.ts, wayOffWords): "the way this
+ * login came in by (SSO) is not set up here now: it lets in again once it is". Its words, not a code: the API answers
+ * 401 "unauthorized" for every login it does not let in.
+ */
+export function isWayOff(reason: string): boolean {
+  return /^the way this login came in by \(.+\) is not set up here now/.test(reason);
+}
+
+/** Called when a request finds the login gone (the panel shows the login page), with jukecord's reason. */
+let onLoggedOut: (reason: string) => void = () => {};
+export function whenLoggedOut(fn: (reason: string) => void): void {
   onLoggedOut = fn;
 }
 
@@ -192,12 +201,13 @@ export async function request<T>(method: string, path: string, body?: unknown, s
   } catch {
     // Not jukecord's answer: a reverse proxy's or an Ingress's own page (an HTML 502 while jukecord restarts). Said
     // in the panel's words with the status, where the parser's own error was shown before ("Unexpected token '<'").
-    if (response.status === 401) onLoggedOut();
+    if (response.status === 401) onLoggedOut('');
     throw new ApiError('no-answer', `jukecord did not answer (${response.status})`, response.status);
   }
   if (!response.ok) {
     const error = (json as { error?: { code?: string; message?: string; problems?: SettingProblem[] } } | null)?.error;
-    if (response.status === 401) onLoggedOut();
+    // With jukecord's reason: a login whose way in is off is told so, not that it ended.
+    if (response.status === 401) onLoggedOut(error?.message ?? '');
     throw new ApiError(
       error?.code ?? String(response.status),
       error?.message ?? `HTTP ${response.status}`,

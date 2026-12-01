@@ -306,6 +306,8 @@ const EN = {
     'too-many': 'Too many failed logins from here: try again in a few minutes',
     // The panel had a login, and jukecord no longer knows it (the host ended it, or every other login, or it ran out).
     ended: 'Your login has ended: log in again',
+    // A login whose way in (SSO, the directory) is off here for now: it is kept, and lets in again once it is back.
+    'way-off': 'The way you logged in is off here for now: log in another way, or once it is back',
     'no-discord-login': 'Logging in with Discord is not set up here: log in another way',
     connecting: 'jukecord is still connecting to Discord: try again in a moment',
     'listen-link': 'That listening link has ended or does not exist',
@@ -1326,6 +1328,7 @@ const KO: Strings = {
     link: '이미 사용했거나 만료된 로그인 링크: 새 링크를 받으세요',
     'too-many': '로그인 실패가 너무 많음: 몇 분 뒤 다시 시도하세요',
     ended: '로그인이 끝남: 다시 로그인하세요',
+    'way-off': '로그인한 방법이 지금 꺼져 있음: 다른 방법으로 로그인하거나 다시 켜진 뒤 로그인하세요',
     'no-discord-login': '여기는 디스코드 로그인이 설정되지 않음: 다른 방법으로 로그인하세요',
     connecting: 'jukecord가 아직 디스코드에 연결 중: 잠시 뒤 다시 시도하세요',
     'listen-link': '끝났거나 없는 듣기 링크',

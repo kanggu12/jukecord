@@ -29,8 +29,8 @@ export interface LiveHandlers {
   /** The server speaks a newer protocol: the panel must reload to understand it. */
   outdated(): void;
   /** The server ended the connection for good: 4401 the login is gone, 4403 this page's address is refused, 4410 the
-   * server shown may not be opened any more. */
-  ended(code: number): void;
+   * server shown may not be opened any more; with the server's reason (a login whose way in is off says so). */
+  ended(code: number, reason: string): void;
   /** The server asked to be tried again later (1013), saying why (too many connections, too many failed logins; ''
    * when it gave no reason); called once per run of such refusals, and with null once a connection is taken again. */
   waiting(reason: string | null): void;
@@ -166,7 +166,7 @@ export class Live {
       // 4401 (the login is gone), 4403 (this page's address is refused) and 4410 (the server shown is closed to this
       // login now): retrying would not help.
       if (event.code === 4401 || event.code === 4403 || event.code === 4410) {
-        this.handlers.ended(event.code);
+        this.handlers.ended(event.code, event.reason);
         return;
       }
       // 1013: jukecord is full (as many live connections as it allows, in all, from this login or from this address)

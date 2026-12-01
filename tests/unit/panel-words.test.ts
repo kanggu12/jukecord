@@ -244,6 +244,9 @@ describe('a login held back, and an add that started playing', () => {
     assert.doesNotMatch(loginRefusal(ko, 'too-many', null), /10분/);
     assert.equal(plain(loginRefusal(en, 'ended', null)), 'Your login has ended: log in again');
     assert.equal(plain(loginRefusal(ko, 'ended', null)), '로그인이 끝남: 다시 로그인하세요');
+    // A login whose way in is off is kept: it is told to use another way, or this one once it is back.
+    assert.match(plain(loginRefusal(en, 'way-off', null)), /log in another way/);
+    assert.match(plain(loginRefusal(ko, 'way-off', null)), /다른 방법으로 로그인/);
     assert.equal(loginRefusal(en, 'made-up', 60), en.loginFailed);
   });
 

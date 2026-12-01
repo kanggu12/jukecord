@@ -3,12 +3,24 @@
  */
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { ApiError, request, retryAfterOf } from '../../panel/src/api.ts';
+import { ApiError, isWayOff, request, retryAfterOf } from '../../panel/src/api.ts';
 import { sayError } from '../../src/core/say.ts';
+import { wayOffWords } from '../../src/web/auth.ts';
 
 const real = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = real;
+});
+
+describe('a login whose way in is off', () => {
+  it("is told apart by jukecord's own words, from a login that ended or none at all", () => {
+    // The server's sentence for SSO and the directory: the panel's login page says the way is off, not that it ended.
+    assert.equal(isWayOff(wayOffWords('SSO')), true);
+    assert.equal(isWayOff(wayOffWords('the directory')), true);
+    // The other 401s: no login, an ended one, a token that does not work.
+    for (const reason of ['log in first', 'the login has ended; log in again', '', 'that token is not valid'])
+      assert.equal(isWayOff(reason), false, reason);
+  });
 });
 
 describe("the panel's requests", () => {

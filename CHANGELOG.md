@@ -223,8 +223,9 @@ All notable changes to jukecord are documented here. The format is based on
   logged it out for good and counted as a failed login: twenty panels behind one address kept everyone there from
   logging in for ten minutes. `session list` says it logs nobody in (`wayOff`); its browser is told why ("the way this
   login came in by (SSO) is not set up here now") and keeps it, nothing counts it as a failed login, and it lets in
-  again once its way is back. The panel's menu lists such a login with the same words, and ends the other logins at
-  once from the foot of its list (End the others).
+  again once its way is back. The panel's menu lists such a login, saying it is not usable while its way is off, and
+  ends the other logins at once from the foot of its list (End the others); its own login page says the way is off
+  for now, not that the login ended.
 - `./jukecord db status` and `db copy` in a terminal stopped at "tty[@]: unbound variable" under macOS's bash 3.2
   while jukecord was stopped. `sh ./jukecord` stopped at bash's first line on Debian and Ubuntu, whose sh is dash: the
   front door now runs itself with bash, or says that bash is missing.
