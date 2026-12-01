@@ -599,6 +599,11 @@ function hostOf(address: string): string {
 }
 
 // What a value holds, by name, as written: its value, else its default (no words).
+/** Why the bot is not logged in, after a login that failed, in the panel's words (the tile's, the bar's state). */
+export function troubleSentence(trouble: NonNullable<Status['discordTrouble']>, words: Words): string {
+  return trouble.kind === 'refused' ? words.discordRefused : words.discordUnreachable(trouble.why ?? '');
+}
+
 function textOf(named: Named, name: string): string | null {
   const setting = named(name);
   if (!setting) return null;
@@ -689,10 +694,13 @@ export function summaryOf(
         : token?.set
           ? { tone: 'bad', word: words.lampNotConnected }
           : { tone: 'idle', word: words.browserOnly };
+      // Not connected after a login that failed: why, in Discord's terms (out of reach, or the token refused), where
+      // the tile said only that the bot was not connected.
+      const down = status?.discordTrouble ? troubleSentence(status.discordTrouble, words) : words.areaDiscordDown;
       return {
         ...base,
         lamp: lamp ?? state,
-        sentence: connected ? words.areaDiscordOn : token?.set ? words.areaDiscordDown : words.areaDiscordOff,
+        sentence: connected ? words.areaDiscordOn : token?.set ? down : words.areaDiscordOff,
         facts: [
           [words.factToken, token?.set ? words.setIsSet : words.setNotSet],
           [words.factIdle, off ? words.idleStays : words.idleAfter(said('JUKECORD_VOICE_IDLE'))],

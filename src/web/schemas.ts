@@ -346,6 +346,19 @@ export const StatusSchema = Type.Object(
   {
     version: Type.String(),
     discord: Type.Boolean({ description: 'Whether the bot is connected to Discord' }),
+    // Why the bot is not logged in, after a login that failed (jukecord runs browser-only meanwhile); null otherwise.
+    discordTrouble: Nullable(
+      Type.Object(
+        {
+          kind: Type.Union([Type.Literal('unreachable'), Type.Literal('refused')], {
+            description:
+              'Discord could not be reached (tried again), or it refused the bot token (not until it changes)',
+          }),
+          why: Nullable(Type.String({ description: 'What the connection met, when Discord could not be reached' })),
+        },
+        { description: 'Why the bot is not logged in, after a login that failed; null otherwise' },
+      ),
+    ),
     mode: Type.Union([Type.Literal('discord'), Type.Literal('browser-only')]),
     uptimeMs: Type.Integer(),
     login: Type.Object({ discord: Type.Boolean({ description: 'Whether logging in with Discord is set up' }) }),

@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AuthSettings } from '../auth/settings.ts';
 import { type Config, describeConfig, timeOfDay } from '../config.ts';
+import { troubleWords } from '../discord/trouble.ts';
 import type { MediaCache } from '../media/cache.ts';
 import type { PublicFetch } from '../media/fetch.ts';
 import type { Ffmpeg } from '../media/ffmpeg.ts';
@@ -314,7 +315,15 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
 
   await check('discord', () => {
     if (!config.discord.token) return { status: 'ok', detail: 'no bot token: browser-only mode' };
-    if (!options.discordReady()) return { status: 'fail', detail: 'the bot is not connected to Discord' };
+    // Not connected: why, in Discord's terms, after a login that failed (jukecord runs browser-only meanwhile).
+    const trouble = options.directory()?.trouble?.() ?? null;
+    if (!options.discordReady())
+      return {
+        status: 'fail',
+        detail: trouble
+          ? `${troubleWords(trouble)}; the panel and the API run browser-only meanwhile`
+          : 'the bot is not connected to Discord',
+      };
     const servers = options.directory()?.guilds().length ?? 0;
     return { status: 'ok', detail: `connected, in ${servers} server${servers === 1 ? '' : 's'}` };
   });
