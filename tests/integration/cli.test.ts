@@ -995,6 +995,30 @@ describe('the jukecord command as its host types it', () => {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
+
+  it('refuses a database move where nothing would start jukecord again, before a row is copied, naming the copy', async () => {
+    // jukecord run by hand in a terminal: nothing starts it again after the move's switch, which is a restart.
+    const server = await testServer({ listen: true, hostSettings: { supervisor: 'none' } });
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-alone-'));
+    try {
+      fs.writeFileSync(path.join(dataDir, 'host-token'), `${HOST_TOKEN}\n`);
+      const err: string[] = [];
+      const code = await run(
+        ['settings', 'move-database', 'sqlite:moved.db'],
+        { JUKECORD_SUPERVISOR: 'launcher', JUKECORD_DATA_DIR: dataDir, JUKECORD_URL: server.url },
+        (text, error) => {
+          if (error) err.push(text);
+        },
+      );
+      assert.equal(code, 1);
+      assert.deepEqual(err, [
+        `jukecord: a database move ends in a restart, and nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and copy with ${word} db copy`,
+      ]);
+    } finally {
+      await server.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the jukecord command without a Discord bot', () => {

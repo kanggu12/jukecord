@@ -535,6 +535,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     'nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and start it yourself',
     '여기서는 jukecord를 다시 띄워 줄 것이 없음(터미널처럼 감독 프로그램 없이 실행 중): 직접 멈추고 다시 시작하세요',
   ],
+  // A database move started where nothing would start jukecord again (src/settings/restart.ts moveRefusal).
+  [
+    'a database move ends in a restart, and nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and copy with jukecord db copy',
+    '데이터베이스 옮기기는 다시 시작으로 끝나는데 여기서는 jukecord를 다시 띄워 줄 것이 없음(터미널처럼 감독 프로그램 없이 실행 중): jukecord를 멈추고 jukecord db copy로 복사하세요',
+  ],
   // The settings' rules (src/config.ts, src/auth/settings.ts, src/store/address.ts, src/util/units.ts), as a refused
   // change shows them: each names its variable, and a value it quotes goes at the end in Korean.
   [/^(JUKECORD_\w+): "(.*)" is not a whole number$/, '$1: 정수가 아님("$2")'],

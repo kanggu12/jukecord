@@ -383,7 +383,8 @@ milliseconds, a size in bytes (`300000`, `2147483648`). The page and `jukecord s
   copies what changed since, saves the address and starts again on it; `DELETE` stops the copy and forgets the move,
   and answers `{"ok": true, "stopped"}`: `false` when no move was under way.
 - `POST /api/v1/restart` and the switch answer `{"supervisor", "restarts"}`, and refuse with `409` where nothing would
-  start jukecord again, and while the other is under way (a restart asked drops no switch, a switch no restart).
+  start jukecord again, and while the other is under way (a restart asked drops no switch, a switch no restart). Where
+  nothing would, the move's start is refused with `409` too, before it copies a row: a move ends in a restart.
 
 `GET /api/v1/doctor` answers `ok`, the `checks` (each `name`, `status`: `ok`, `warn` or `fail`, and `detail`) and the
 `settings` in effect. In a split, each check's `service` says whether it is the core's or the answering edge's own (its

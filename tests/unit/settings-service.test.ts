@@ -11,6 +11,7 @@ import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { ActionError } from '../../src/app/actions.ts';
 import { type Config, loadConfig } from '../../src/config.ts';
+import { sayError } from '../../src/core/say.ts';
 import { createLogger, MemorySink } from '../../src/log.ts';
 import { SETTINGS } from '../../src/settings/definitions.ts';
 import { readSettingsFile, SETTINGS_FILE, SettingsFile } from '../../src/settings/file.ts';
@@ -516,6 +517,32 @@ describe('a restart and a move’s switch', () => {
     assert.equal(supervisorOf('systemd', { INVOCATION_ID: '0123456789abcdef0123456789abcdef' }), 'systemd');
     // A pod's containers are started again by default.
     assert.equal(supervisorOf(null, { KUBERNETES_SERVICE_HOST: '10.43.0.1' }), 'kubernetes');
+  });
+
+  it('refuses a move where nothing would start jukecord again before a row is copied, saying the way that works', async () => {
+    // A database to move from, a SQLite file of a few tracks in a folder of its own.
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-alone-'));
+    folders.push(dataDir);
+    const file = path.join(dataDir, 'jukecord.db');
+    const store = await SqliteStore.open(file);
+    await addTracks(store, 2, 'kept');
+    await store.close();
+    const move = new DatabaseMove({ dataDir, current: { kind: 'sqlite', file }, pool: 2 });
+    const { settings } = await setup({ supervisor: 'none', move });
+    const refused = await refusal(settings.startMove(`sqlite:${path.join(dataDir, 'moved.db')}`, false));
+    assert.equal(refused.code, 'conflict');
+    assert.equal(
+      refused.message,
+      'a database move ends in a restart, and nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and copy with jukecord db copy',
+    );
+    // No move under way, and nothing made where it would have gone: it copied every row before, and was refused only at
+    // the switch.
+    assert.equal(settings.moveState().state, null);
+    assert.equal(fs.existsSync(path.join(dataDir, 'moved.db')), false);
+    assert.equal(
+      sayError(refused.message, 'ko').replaceAll(String.fromCharCode(0xa0), ' '),
+      '데이터베이스 옮기기는 다시 시작으로 끝나는데 여기서는 jukecord를 다시 띄워 줄 것이 없음(터미널처럼 감독 프로그램 없이 실행 중): jukecord를 멈추고 jukecord db copy로 복사하세요',
+    );
   });
 
   it('refuses a switch where nothing would start jukecord again, as the guide says, and keeps the move', async () => {

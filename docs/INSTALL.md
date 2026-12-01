@@ -575,9 +575,10 @@ While jukecord runs, the host can move it from the panel: **Settings**, **Databa
 or `jukecord settings move-database <address>` ([the guide](README.md#the-settings-page)). It copies every row while
 the music plays; the switch then stops jukecord, copies what changed since, saves the new address in `settings.json`
 and starts again on it, by what runs jukecord ([settings and restarts](#settings-and-restarts)). Where nothing would
-start it again (jukecord run by hand in a terminal), the switch is refused as a restart is: stop jukecord and copy with
-`jukecord db copy` below instead. The old database stays as it was. A database address set in the environment stays in
-charge, so the move is refused then: change it there, with the copy below.
+start it again (jukecord run by hand in a terminal), the move is refused before it copies a row, as a restart is, since
+it ends in one: stop jukecord and copy with `jukecord db copy` below instead. The old database stays as it was. A
+database address set in the environment stays in charge, so the move is refused then: change it there, with the copy
+below.
 
 `jukecord db copy <from> [<to>]` copies every row of one database into another, of the same kind or not. It reads the
 source as one moment's view and never writes to it (a SQLite file is opened read-only), so jukecord may keep running

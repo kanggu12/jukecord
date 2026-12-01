@@ -59,7 +59,7 @@ import {
   withPassword,
 } from './move.ts';
 import { problemsOf, readLayers, type SettingProblem, withoutNames } from './read.ts';
-import { restartRefusal } from './restart.ts';
+import { moveRefusal, restartRefusal } from './restart.ts';
 import { type ServerTest, type ServerUse, testServer } from './servers.ts';
 import { sameValue, shownValue } from './values.ts';
 
@@ -936,6 +936,10 @@ export class HostSettings {
    */
   async startMove(url: string, replace: boolean, password?: string): Promise<MoveState> {
     this.changeable('JUKECORD_DATABASE_URL');
+    // A move ends in a restart, which nothing would make here: refused before its copy, as its switch is (and a
+    // restart), with the way that works without one.
+    const refusal = moveRefusal(this.options.supervisor);
+    if (refusal) throw new ActionError('conflict', refusal);
     const move = this.mover();
     // The password given apart from the address goes into it here (see withPassword).
     const state = await move.start(withPassword(url, password), replace);
