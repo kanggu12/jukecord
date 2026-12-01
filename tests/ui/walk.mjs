@@ -1808,6 +1808,8 @@ async function settingsPage(page) {
   });
   await page.goto(`${BASE}/settings`);
   await page.waitForSelector('.set-area .set-key');
+  // The page in the one column every page stands in: its title at the bar's mark and its first tile's edge.
+  await titleInColumn(page);
 }
 // A change the state makes to the settings' answer (see settingsPage), before the page opens.
 function editView(page, edit) {

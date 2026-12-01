@@ -5707,23 +5707,25 @@ button.lyric {
   padding: 0;
   overflow: hidden;
 }
-.set-sheet .sheet-body > .set-flow {
-  padding-right: 0;
+/* The head: the area's icon and name in the sheet's own band, on the close key's line (layers.ts sheet({ head }): as
+   tall as that key with 12 px above and below it, on the sheet's solid face); while a change is under way, the bar of
+   its steps under the band, the band's line moved under that bar (one line ends the head). */
+.set-sheet-name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+  min-width: 0;
 }
-/* The head: the area's icon and name on the close key's line (as tall as that key with 12 px above and below it), the
-   steps under them. */
+.sheet.set-sheet.stepped > .sheet-head {
+  border-bottom-color: transparent;
+}
 .set-sheet-head {
   flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-12);
-  padding: 0 var(--pad) var(--s-16);
+  padding: var(--s-12) var(--pad) var(--s-16);
   border-bottom: 1px solid var(--line);
 }
-.set-sheet-name {
-  min-height: calc(2 * var(--s-12) + var(--control-sm));
-  padding-right: calc(var(--s-12) + var(--control-sm));
-  gap: var(--s-12);
+.set-sheet-head[hidden] {
+  display: none;
 }
 .set-sheet-mark {
   display: grid;
@@ -6483,6 +6485,11 @@ button.set-row:only-child {
 }
 /* On a window of 900 px or less the sheet rises from the bottom, as wide as the window, its top corners round. */
 @media (max-width: 900px) {
+  /* The band of its head inside its round top corners (the corner less the sheet's 1 px edge), not square over them as
+     a phone's sheet that covers the window has it. */
+  .sheet.set-sheet > .sheet-head {
+    border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0;
+  }
   .sheet.set-sheet {
     width: 100vw;
     border-radius: var(--r-lg) var(--r-lg) 0 0;

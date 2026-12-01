@@ -6,6 +6,7 @@
  */
 import { api, type DatabaseTest, type HostSettingsView, type MoveState } from '../api.ts';
 import { fill, h, icon } from '../dom.ts';
+import { wholeEnd } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
 import { t } from '../state.ts';
 import { foundText, messageOf, toast } from '../ui/layers.ts';
@@ -185,7 +186,7 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
             'p',
             { class: 'set-verdict tone-bad' },
             icon('circle-alert'),
-            h('span', null, foundText(result.problem ?? '')),
+            h('span', null, wholeEnd(foundText(result.problem ?? ''))),
           ),
         );
         return;
@@ -215,7 +216,7 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
           'p',
           { class: 'set-verdict tone-play' },
           icon('circle-check'),
-          h('span', null, `${foundText(result.where)}${facts.length > 0 ? ` · ${facts.join(', ')}` : ''}`),
+          h('span', null, wholeEnd(`${foundText(result.where)}${facts.length > 0 ? ` · ${facts.join(', ')}` : ''}`)),
         ),
         h('p', { class: 'set-note' }, holds),
         (result.rows ?? 0) > 0
@@ -271,7 +272,10 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
         replace = false;
       } catch (error) {
         tested = null;
-        fill(found, h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, messageOf(error))));
+        fill(
+          found,
+          h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error)))),
+        );
         return;
       } finally {
         test.disabled = false;
@@ -327,7 +331,7 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
           'p',
           { class: 'set-problem set-sheet-error', role: 'alert' },
           icon('circle-alert'),
-          h('span', null, messageOf(error)),
+          h('span', null, wholeEnd(messageOf(error))),
         ),
       );
       return;
@@ -361,7 +365,7 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
         await api['database-move-cancel']();
       } catch (error) {
         stop.disabled = false;
-        fill(line, icon('circle-alert'), h('span', null, messageOf(error)));
+        fill(line, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error))));
         return;
       }
       // Said on the page itself, plainly, with the key to copy again.
@@ -458,7 +462,10 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
       try {
         await api['database-move-switch']();
       } catch (error) {
-        fill(said, h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, messageOf(error))));
+        fill(
+          said,
+          h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error)))),
+        );
         fill(go, icon('rotate-ccw'), words.moveSwitch);
         go.disabled = false;
         return;

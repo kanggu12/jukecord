@@ -22,6 +22,7 @@ import {
   type SettingsChanged,
 } from '../api.ts';
 import { fill, h, icon } from '../dom.ts';
+import { wholeEnd } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
 import { state, t, watch } from '../state.ts';
 import { lengthText, rounded } from '../time.ts';
@@ -337,7 +338,7 @@ export function settingsPage(): HTMLElement {
       key,
       // Why nothing would start jukecord again, in words; else the keys to what waits.
       shown.restart.refusal
-        ? h('p', { class: 'set-restart-why faint' }, sayError(shown.restart.refusal, state.lang))
+        ? h('p', { class: 'set-restart-why faint' }, wholeEnd(sayError(shown.restart.refusal, state.lang)))
         : h('div', { class: 'set-restart-keys' }, ...names),
     );
   };
@@ -711,7 +712,7 @@ export function settingsPage(): HTMLElement {
           'p',
           { class: 'set-problem' },
           icon('circle-alert'),
-          h('span', null, problemText('JUKECORD_CA_FILE', authorities.problem, true)),
+          h('span', null, wholeEnd(problemText('JUKECORD_CA_FILE', authorities.problem, true))),
         ),
       );
     if (authorities.certificates.length > 0) nodes.push(certificateList(authorities.certificates));
@@ -1038,7 +1039,7 @@ export function settingsPage(): HTMLElement {
       const said = change.problems.get(setting.name);
       problemLine.hidden = !said;
       box.toggleAttribute('data-problem', Boolean(said));
-      fill(problemLine, said ? icon('circle-alert') : null, said ? h('span', null, said) : null);
+      fill(problemLine, said ? icon('circle-alert') : null, said ? h('span', null, wholeEnd(said)) : null);
       for (const input of box.querySelectorAll('input, textarea')) {
         if (said) input.setAttribute('aria-invalid', 'true');
         else input.removeAttribute('aria-invalid');
@@ -1079,7 +1080,9 @@ export function settingsPage(): HTMLElement {
         control.inline ? control.element : null,
       ),
       control.inline ? null : control.element,
-      h('p', { class: 'set-field-help' }, setting.help[lang]),
+      // Its help as the settings' table says it (the API's words: their last ones kept together here, as the panel's own
+      // are in i18n.ts).
+      h('p', { class: 'set-field-help' }, wholeEnd(setting.help[lang])),
       foot,
       problemLine,
     );
@@ -1669,7 +1672,7 @@ export function settingsPage(): HTMLElement {
         null,
         h('b', { class: 'set-check-name' }, words.checkNames[check.name] ?? check.name),
         ' ',
-        labelled(foundText(check.detail)),
+        wholeEnd(labelled(foundText(check.detail))),
         ...(fix ? [' ', fix] : []),
       ),
     );
@@ -1801,11 +1804,11 @@ export function settingsPage(): HTMLElement {
           fill(
             found,
             icon(check.status === 'ok' ? 'circle-check' : 'circle-alert'),
-            h('span', null, labelled(foundText(check.detail))),
+            h('span', null, wholeEnd(labelled(foundText(check.detail)))),
           );
         } catch (error) {
           found.className = 'set-origin tone-bad';
-          fill(found, icon('circle-alert'), h('span', null, messageOf(error)));
+          fill(found, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error))));
         } finally {
           go.disabled = false;
         }
@@ -1904,7 +1907,12 @@ export function settingsPage(): HTMLElement {
   const sayInSheet = (box: AreaSheet, text: string): void => {
     box.page.querySelector('.set-sheet-error')?.remove();
     box.page.prepend(
-      h('p', { class: 'set-problem set-sheet-error', role: 'alert' }, icon('circle-alert'), h('span', null, text)),
+      h(
+        'p',
+        { class: 'set-problem set-sheet-error', role: 'alert' },
+        icon('circle-alert'),
+        h('span', null, wholeEnd(text)),
+      ),
     );
     box.page.scrollTop = 0;
   };
@@ -1973,7 +1981,7 @@ export function settingsPage(): HTMLElement {
         h(
           'p',
           { class: 'set-note' },
-          shown.restart.refusal ? sayError(shown.restart.refusal, state.lang) : words.setRestartText(who),
+          shown.restart.refusal ? wholeEnd(sayError(shown.restart.refusal, state.lang)) : words.setRestartText(who),
         ),
         progress,
       );
@@ -2007,7 +2015,7 @@ export function settingsPage(): HTMLElement {
     const line = (name: IconName, text: string, tone = '', spin = false) =>
       fill(
         progress,
-        h('p', { class: `set-verdict ${tone}`.trim() }, icon(name, spin ? 'spin' : ''), h('b', null, text)),
+        h('p', { class: `set-verdict ${tone}`.trim() }, icon(name, spin ? 'spin' : ''), h('b', null, wholeEnd(text))),
       );
     now.disabled = true;
     notNow.hidden = true;
@@ -2137,7 +2145,7 @@ export function settingsPage(): HTMLElement {
           'p',
           { class: 'set-problem', hidden: refused === null },
           icon('circle-alert'),
-          h('span', null, refused ?? ''),
+          h('span', null, wholeEnd(refused ?? '')),
         );
         paste.oninput = () => {
           pem = paste.value;
@@ -2273,7 +2281,7 @@ export function settingsPage(): HTMLElement {
     done.onclick = () => box.close();
     if (shown.restart.pending.length === 0 || shown.restart.refusal !== null) {
       if (shown.restart.refusal)
-        box.page.append(h('p', { class: 'set-note' }, sayError(shown.restart.refusal, state.lang)));
+        box.page.append(h('p', { class: 'set-note' }, wholeEnd(sayError(shown.restart.refusal, state.lang))));
       box.keys(null, done);
       return;
     }

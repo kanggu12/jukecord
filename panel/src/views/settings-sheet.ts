@@ -1,7 +1,8 @@
 /**
  * The sheet a settings area is looked at and changed in: a glass sheet at the window's edge, under the bar, with its
- * head (the area's icon and name, and where a change stands among its steps), its page (which scrolls) and its foot
- * (Cancel or Back on the left, the page's main key on the right), always in sight.
+ * head (the area's icon and name in the sheet's own band with its close key, and under it where a change stands among
+ * its steps), its page (which scrolls) and its foot (Cancel or Back on the left, the page's main key on the right),
+ * always in sight.
  *
  * It stands where it covers whole tiles: its edge in the gap before the grid's last column, or in the page's side
  * where that has room for it, so its edge crosses no tile; on a window of 900 px or less it is as wide as the window
@@ -49,11 +50,12 @@ export function areaSheet(label: string, edge: () => number | null, closed: () =
   // Changes not saved, as the page that fills the sheet counts them.
   let changes: () => number = () => 0;
   let open = true;
-  // The head: the area's icon in its well, its name on the close key's line, the steps under them.
+  // The head: the area's icon in its well and its name, in the sheet's own band with its close key (shared: the band
+  // stays while the page scrolls); the steps of a change under it, on a bar of their own (none for the details).
   const mark = h('span', { class: 'set-sheet-mark', 'aria-hidden': 'true' });
   const name = h('h2', { class: 'set-sheet-title' });
   const steps = h('ol', { class: 'set-steps' });
-  const head = h('div', { class: 'set-sheet-head' }, h('div', { class: 'line set-sheet-name' }, mark, name), steps);
+  const stepBar = h('div', { class: 'set-sheet-head' }, steps);
   // The page: what it holds scrolls, faded at an edge with more beyond it, and reachable by the keyboard when it holds
   // nothing that can take the focus (a page of words alone).
   const page = h('div', { class: 'set-sheet-page scroll' });
@@ -62,7 +64,7 @@ export function areaSheet(label: string, edge: () => number | null, closed: () =
   const foot = h('div', { class: 'set-sheet-foot' });
   let left: HTMLButtonElement | null = null;
   let main: HTMLButtonElement | null = null;
-  const flow = h('div', { class: 'set-flow' }, head, page, foot);
+  const flow = h('div', { class: 'set-flow' }, stepBar, page, foot);
   // Asks the question (or, asked already, takes it back: a second Escape or Back means "stay").
   const ask = (): boolean | Promise<boolean> => {
     const answer = leaveAnswer(changes(), asking !== null);
@@ -107,6 +109,7 @@ export function areaSheet(label: string, edge: () => number | null, closed: () =
   };
   const { body, close: shut } = sheet({
     label,
+    head: h('div', { class: 'set-sheet-name' }, mark, name),
     leave: ask,
     onClose: () => {
       open = false;
@@ -155,7 +158,9 @@ export function areaSheet(label: string, edge: () => number | null, closed: () =
     head(iconName, title, list, at) {
       fill(mark, icon(iconName));
       name.textContent = title;
-      steps.hidden = list === null;
+      // The bar of steps for a change; the details have none, and the band's line is the head's end then.
+      stepBar.hidden = list === null;
+      panel.classList.toggle('stepped', list !== null);
       // The steps: those done, the one shown (its name read with its place), and those to come.
       fill(
         steps,
