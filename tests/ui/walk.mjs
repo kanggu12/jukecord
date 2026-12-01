@@ -3079,6 +3079,15 @@ await sweep('settings-move-by-hand', SET_SIZES, async (page) => {
     throw new Error(`the command: ${step.command}`);
   if (!step.said.includes('JUKECORD_DATABASE_URL'))
     throw new Error(`the steps do not say where to set it: ${step.said}`);
+  // Running by hand is no problem: no alert over it, its command's Copy key, and Close (nothing was begun to cancel).
+  const plainly = await page.evaluate(() => ({
+    alert: document.querySelectorAll('.set-sheet .set-sheet-page .tone-bad, .set-sheet .set-sheet-page .set-verdict')
+      .length,
+    copy: document.querySelectorAll('.set-sheet .set-by-hand [data-key="copy-command"]').length,
+    leave: [...document.querySelectorAll('.set-sheet .set-sheet-foot .key')].map((key) => key.textContent?.trim()),
+  }));
+  if (plainly.alert > 0 || plainly.copy !== 1 || !/^(Close|닫기)$/.test(plainly.leave.join()))
+    throw new Error(`the move by hand: ${JSON.stringify(plainly)}`);
 });
 await sweep('settings-move-address', SET_SIZES, (page) => movePage(page, 2));
 await sweep('settings-move-copy', SET_SIZES, (page) => movePage(page, 3));

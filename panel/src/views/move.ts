@@ -10,6 +10,7 @@ import { wholeEnd } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
 import { t } from '../state.ts';
 import { foundText, messageOf, toast } from '../ui/layers.ts';
+import { copyLine } from './settings-copy.ts';
 import { type AreaSheet, addressField, footKey } from './settings-sheet.ts';
 
 // The kinds of database a move can go to, each with the address it is written as (the password in a field of its own)
@@ -104,13 +105,15 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
   // says so before anything is copied, with the way it is done by hand, and offers no kind to choose (every row was
   // copied before the last step said it could not switch). Its steps are the host's, so no step bar stands over them:
   // the whole command as it is typed here (the database in use filled in, the new one to write), then the address
-  // jukecord starts on. ("jukecord db copy" alone failed as written: copy takes the database to copy from.)
+  // jukecord starts on. ("jukecord db copy" alone failed as written: copy takes the database to copy from.) Running
+  // by hand is a way of running jukecord like any other, so the page says it in the second ink as the other pages' notes
+  // are (a red alert over it read as something gone wrong).
   const byHand = () => {
     box.head(options.icon, options.title, null, 0);
     // As the server says it; a server that does not say it gets the bare word and the database configured.
     const way = view.byHand ?? { command: 'jukecord', database: 'configured' };
     box.show(
-      h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, words.moveByHandWhy)),
+      h('p', { class: 'set-note' }, h('span', null, words.moveByHandWhy)),
       h(
         'ol',
         { class: 'set-by-hand' },
@@ -118,13 +121,18 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
           'li',
           null,
           words.moveByHandCopy,
-          // The command on a line of its own, whole: it wraps where the sheet is narrow, never cut short.
-          h('code', null, `${way.command} db copy ${way.database} ${words.moveByHandAddress}`),
+          // The command on a line of its own, whole (it wraps where the sheet is narrow, never cut short), with its
+          // Copy key beside it: it is pasted into a terminal as it is, the new address written over its place.
+          copyLine(`${way.command} db copy ${way.database} ${words.moveByHandAddress}`, 'copy-command'),
         ),
         h('li', null, words.moveByHandSet),
       ),
     );
-    box.keys(backKey(null), null);
+    // Its key leaves: Close where it was opened from the tile (nothing was begun here to cancel), Back where it was
+    // opened from the details.
+    const leave = options.back ? backKey(null) : footKey(words.close, false, 'close');
+    if (!options.back) leave.onclick = () => void box.leave();
+    box.keys(leave, null);
   };
 
   // Step 1: which kind of database, a big choice each, the kind in use said on its own.
