@@ -157,7 +157,8 @@ All notable changes to jukecord are documented here. The format is based on
 - A track added while nothing played was said to be "Added at 1" by the command line and numbered 1 on the bot's card,
   though it played at once and was in no queue; the rest of a list added so were numbered one place too far. An add's
   answer says `started` (the first item began playing at once): the command says "Playing now", the card "Playing now"
-  with no number, and the other tracks by their places in the queue.
+  with no number, and the other tracks by their places in the queue. The panel's toast said "Added 1 track" for it: it
+  says "Playing now", and how many more went into the queue.
 - `/playlist load` had no choice of where, and always added at the end; it takes `where` (at the end, or next), as
   `/add` and `/likes add` do and as the panel, the API and the command line can.
 - `/move` to a number past the end of the queue moved the track to the end and said so with the end's number. It is
@@ -166,7 +167,9 @@ All notable changes to jukecord are documented here. The format is based on
   playing, with a key that did nothing. It is kept current as every now-playing card is.
 - A token that does not work was told "log in first", as a request with no login is. The API says the token is not valid
   (revoked, or made for another jukecord), a browser whose login ended that it has ended, and a guest whose listening
-  link ended that it has; only a request with no login at all is told to log in.
+  link ended that it has; only a request with no login at all is told to log in. The panel, sent to the login page when its
+  login ended (the host ended it, or every other login), showed the page with no word of why: the page says the login
+  has ended.
 - A control token the host made is the host's (`GET /api/v1/me` says `kind: "host"`), and the host's operations refused
   it with "this needs the host". They say what it lacks: "this needs an admin token".
 - The command line said "Sound: off" for the track as it is, which the panel calls Original: it says "original", and
@@ -186,7 +189,8 @@ All notable changes to jukecord are documented here. The format is based on
   command line exited 1 and not 4 as for every "try again later", and the ten minutes were said whatever was left of the
   ten that began at the first failure. The answer carries `Retry-After` (the seconds left) and says the minutes left,
   from this address or for this name; a live connection's refusal says them too, and a browser held back on its way in
-  is sent to `/login?error=too-many&retry=<seconds>`.
+  is sent to `/login?error=too-many&retry=<seconds>`. The login page and the directory form say those minutes, where
+  they said ten.
 - An edge whose core stayed away said "jukecord is starting or restarting; try again in a moment" for as long as it
   stayed away, hours on end. After its first minute away the edge says for how long the core has not answered, and to
   check that it is running. An edge also refused a server's playlists, which only read the database every service
@@ -206,7 +210,8 @@ All notable changes to jukecord are documented here. The format is based on
 - Ending every panel login took one `session end` per login. `jukecord session end --all` (and `DELETE
   /api/v1/sessions`) ends every one but the host's own. A login through SSO or a directory that has since been turned
   off was refused but listed for its eight hours as any other: `session list` says it logs nobody in (`wayOff`), and it
-  lets in again once its way is back.
+  lets in again once its way is back. The panel's menu lists such a login with the same words, and ends the other
+  logins at once from the foot of its list (End the others).
 - `./jukecord db status` and `db copy` in a terminal stopped at "tty[@]: unbound variable" under macOS's bash 3.2
   while jukecord was stopped. `sh ./jukecord` stopped at bash's first line on Debian and Ubuntu, whose sh is dash: the
   front door now runs itself with bash, or says that bash is missing.

@@ -90,6 +90,9 @@ const EN = {
   add: 'Add',
   adding: 'Looking it up',
   added: (n: number) => (n === 1 ? 'Added 1 track' : `Added ${n} tracks`),
+  // The first of them began playing at once (nothing was playing): it plays, the rest wait in the queue.
+  addedPlaying: (n: number) =>
+    n === 1 ? 'Playing now' : n === 2 ? 'Playing now · 1 more queued' : `Playing now · ${n - 1} more queued`,
   leftLong: (n: number) => `${n} left out: longer than the limit`,
   leftFull: (n: number) => `${n} left out: the queue is full`,
   // Voice.
@@ -170,6 +173,14 @@ const EN = {
   endLogin: 'End',
   endLoginTitle: (who: string) => `End the login of ${who}?`,
   endLoginText: 'That browser is logged out at once.',
+  // Every login but this browser's, at once (each one by one was asked and said Done in turn).
+  endOthers: 'End the others',
+  endOthersHint: (n: number) => `${n} other browsers are logged in`,
+  endOthersTitle: (n: number) => `End the ${n} other logins?`,
+  endOthersText: 'Their browsers are logged out at once. This browser stays logged in.',
+  endedLogins: (n: number) => (n === 0 ? 'No other login to end' : n === 1 ? 'Ended 1 login' : `Ended ${n} logins`),
+  // A login whose way in (SSO, the directory) is not set up now: it stays, and lets nobody in until it is again.
+  loginWayOff: 'Its way of logging in is not set up now: it lets nobody in until it is',
   thisBrowser: 'this browser',
   seenAgo: (ago: string) => `seen ${ago}`,
   shortcuts: 'Keyboard shortcuts',
@@ -289,7 +300,10 @@ const EN = {
     expired: 'That login took over 10 minutes or began in another browser: log in again',
     'not-a-member': 'You are not in a server that jukecord is in: join one, then log in',
     link: 'That login link was used already or has expired: ask for a new one',
-    'too-many': 'Too many failed logins from here: try again in 10 minutes',
+    // Without jukecord's own time (it always sends one): no number of minutes the panel cannot know.
+    'too-many': 'Too many failed logins from here: try again in a few minutes',
+    // The panel had a login, and jukecord no longer knows it (the host ended it, or every other login, or it ran out).
+    ended: 'Your login has ended: log in again',
     'no-discord-login': 'Logging in with Discord is not set up here: log in another way',
     connecting: 'jukecord is still connecting to Discord: try again in a moment',
     'listen-link': 'That listening link has ended or does not exist',
@@ -308,6 +322,9 @@ const EN = {
     invalid: 'Type your user name and your password',
   } as Record<string, string>,
   loginFailed: 'The login did not go through',
+  // Too many failed logins, with the time jukecord gives (its Retry-After): whole minutes, as it says them.
+  tooManyIn: (minutes: number) =>
+    `Too many failed logins: try again in ${minutes === 1 ? '1 minute' : `${minutes} minutes`}`,
   connectingDiscord: 'jukecord has just started and is connecting to Discord',
   refused: 'No live updates',
   liveLater: 'jukecord turned the live connection away for now',
@@ -869,6 +886,7 @@ const KO: Strings = {
   add: '추가',
   adding: '찾는 중',
   added: (n: number) => `${n}곡 추가함`,
+  addedPlaying: (n: number) => (n === 1 ? '바로 재생함' : `바로 재생함 · ${n - 1}곡은 대기열에 추가함`),
   leftLong: (n: number) => `${n}곡은 너무 길어서 추가하지 않음`,
   leftFull: (n: number) => `${n}곡은 대기열이 차서 추가하지 못함`,
   voice: '음성 채널',
@@ -937,6 +955,12 @@ const KO: Strings = {
   endLogin: '끝내기',
   endLoginTitle: (who: string) => `${who}의 로그인을 끝낼까요?`,
   endLoginText: '그 브라우저가 바로 로그아웃됨.',
+  endOthers: '나머지 끝내기',
+  endOthersHint: (n: number) => `다른 브라우저 ${n}개가 로그인되어 있음`,
+  endOthersTitle: (n: number) => `다른 로그인 ${n}개를 끝낼까요?`,
+  endOthersText: '그 브라우저들이 바로 로그아웃됨. 이 브라우저는 로그인된 채로 남음.',
+  endedLogins: (n: number) => (n === 0 ? '끝낼 다른 로그인 없음' : `로그인 ${n}개를 끝냄`),
+  loginWayOff: '이 로그인 방법이 지금 설정되어 있지 않음: 다시 설정될 때까지 아무도 들어오지 못함',
   thisBrowser: '이 브라우저',
   seenAgo: (ago: string) => `마지막 접속 ${ago}`,
   shortcuts: '단축키',
@@ -1040,7 +1064,8 @@ const KO: Strings = {
     expired: '로그인이 10분을 넘었거나 다른 브라우저에서 시작됨: 다시 로그인하세요',
     'not-a-member': 'jukecord가 있는 서버의 멤버가 아님: 그 서버에 들어간 뒤 로그인하세요',
     link: '이미 사용했거나 만료된 로그인 링크: 새 링크를 받으세요',
-    'too-many': '로그인 실패가 너무 많음: 10분 뒤 다시 시도하세요',
+    'too-many': '로그인 실패가 너무 많음: 몇 분 뒤 다시 시도하세요',
+    ended: '로그인이 끝남: 다시 로그인하세요',
     'no-discord-login': '여기는 디스코드 로그인이 설정되지 않음: 다른 방법으로 로그인하세요',
     connecting: 'jukecord가 아직 디스코드에 연결 중: 잠시 뒤 다시 시도하세요',
     'listen-link': '끝났거나 없는 듣기 링크',
@@ -1059,6 +1084,7 @@ const KO: Strings = {
     invalid: '사용자 이름과 암호를 입력하세요',
   },
   loginFailed: '로그인되지 않음',
+  tooManyIn: (minutes: number) => `로그인 실패가 너무 많음: ${minutes}분 뒤 다시 시도하세요`,
   connectingDiscord: 'jukecord가 방금 켜져서 디스코드에 연결하는 중',
   refused: '실시간 연결 없음',
   liveLater: 'jukecord가 실시간 연결을 잠시 받지 않음',
@@ -1496,6 +1522,27 @@ const KO_SHOWN = kept(KO);
 export type Lang = 'en' | 'ko';
 
 /** The language in use: the menu's choice, else the browser's. */
+/**
+ * Seconds as the login page's address carries them (`retry`, which jukecord puts there with a try held back): a whole
+ * number of seconds up to an hour, or null. The address is anyone's to write: a number past jukecord's longest wait
+ * (its window of failed logins) is not said in its name.
+ */
+export function retrySeconds(text: string | null): number | null {
+  if (text === null || !/^\d+$/.test(text)) return null;
+  const seconds = Number(text);
+  return seconds > 0 && seconds <= 3600 ? seconds : null;
+}
+
+/**
+ * A refusal of a login in the panel's words: a try held back says when to try again in whole minutes where jukecord
+ * gave the seconds (the address's `retry`, the answer's Retry-After), as its own message does; another code its own
+ * sentence, and a code the panel does not know that the login did not go through.
+ */
+export function loginRefusal(said: Strings, code: string, retry: number | null): string {
+  if (code === 'too-many' && retry !== null) return said.tooManyIn(Math.max(1, Math.ceil(retry / 60)));
+  return said.loginErrors[code] ?? said.loginFailed;
+}
+
 export function pickLang(choice: string | null): Lang {
   if (choice === 'en' || choice === 'ko') return choice;
   return navigator.languages.some((tag) => tag.toLowerCase().startsWith('ko')) ? 'ko' : 'en';

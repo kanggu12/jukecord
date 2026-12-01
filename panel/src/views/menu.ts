@@ -7,7 +7,7 @@ import { avatarUrl, face, fill, guildIconUrl, h, icon, keepingFocus } from '../d
 import { pickLang } from '../i18n.ts';
 import { voteSwitch } from '../sharing.ts';
 import { hostLike, isPerson, keep, state, t, update } from '../state.ts';
-import { confirmDialog, menuDialog, problem, sheet, showDialog } from '../ui/layers.ts';
+import { confirmDialog, menuDialog, problem, sheet, showDialog, toast } from '../ui/layers.ts';
 import { copyText, inviteDialog, mayInvite, when } from './invite.ts';
 import { act, ago } from './player.ts';
 
@@ -648,13 +648,49 @@ async function drawLogins(box: HTMLElement): Promise<void> {
           return h(
             'div',
             { class: 'line', dataset: { id: session.id } },
-            h('div', { class: 'grow' }, h('div', null, whose(session)), h('div', { class: 'faint' }, about)),
+            h(
+              'div',
+              { class: 'grow' },
+              h('div', null, whose(session)),
+              h('div', { class: 'faint' }, about),
+              // Its way in is not set up now (SSO, the directory turned off in Settings): listed, and inert until it is.
+              session.wayOff ? h('div', { class: 'faint' }, words.loginWayOff) : null,
+            ),
             ender,
           );
         }),
+        endOthers(list, box),
       ),
     () => title,
   );
+}
+
+// Every login but this browser's, ended at once, where there are two or more of them (one by one, each was asked for
+// and said Done in turn: a host who wants every other browser out, a lost phone's among them, ends them together).
+function endOthers(list: Session[], box: HTMLElement): HTMLElement | null {
+  const words = t();
+  const others = list.filter((session) => !session.current).length;
+  if (others < 2) return null;
+  const key = h(
+    'button',
+    { class: 'key sm quiet bad', type: 'button', dataset: { key: 'logins-end' } },
+    words.endOthers,
+  );
+  key.onclick = async () => {
+    const ok = await confirmDialog({
+      title: words.endOthersTitle(others),
+      text: words.endOthersText,
+      ok: words.endOthers,
+      danger: true,
+    });
+    if (!ok) return;
+    const answer = await act(null, () => api['sessions-end']());
+    if (answer === undefined) return;
+    // How many jukecord ended (a login may have ended by itself in the meantime), then the list as it is now.
+    toast(words.endedLogins(answer.ended));
+    void drawLogins(box);
+  };
+  return h('div', { class: 'line' }, h('div', { class: 'grow faint' }, words.endOthersHint(others)), key);
 }
 
 // The tokens' section: the list, then the form for a new one.

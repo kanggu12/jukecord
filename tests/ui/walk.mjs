@@ -401,10 +401,11 @@ function lyricsFor(title) {
 }
 // The panel's logins, made up: this browser's own link, a Discord login, the provider's and the directory's members,
 // and a friend's link, seen from a moment ago to two days ago (every name made up). `mine` is the one this browser is
-// logged in with (the host's link, unless a state logs in as someone else): it is seen now and has no End key.
+// logged in with (the host's link, unless a state logs in as someone else): it is seen now and has no End key. The
+// directory's member logged in before the directory was turned off: listed, with its way in off (it lets nobody in).
 function walkLogins(mine = 'a1b2c3d4e5f60718') {
   const now = Date.now();
-  const login = (id, way, kind, name, scope, seenAgo, current = false) => ({
+  const login = (id, way, kind, name, scope, seenAgo, current = false, wayOff = false) => ({
     id,
     way,
     kind,
@@ -415,12 +416,13 @@ function walkLogins(mine = 'a1b2c3d4e5f60718') {
     seenAt: now - seenAgo,
     expiresAt: now + 8 * 3_600_000,
     current,
+    wayOff,
   });
   return [
     login('a1b2c3d4e5f60718', 'link', 'host', null, 'admin', mine === 'a1b2c3d4e5f60718' ? 0 : 40 * 60_000),
     login('0f1e2d3c4b5a6978', 'discord', 'user', 'Mina Park', 'admin', 2 * 60_000),
     login('5e6f708192a3b4c5', 'oidc', 'member', 'Hana Seo', 'admin', mine === '5e6f708192a3b4c5' ? 0 : 25 * 60_000),
-    login('9a8b7c6d5e4f3a2b', 'ldap', 'member', 'Joon Choi', 'control', 3 * 3_600_000),
+    login('9a8b7c6d5e4f3a2b', 'ldap', 'member', 'Joon Choi', 'control', 3 * 3_600_000, false, true),
     login('c0ffee0123456789', 'link', 'friend', null, 'read', 2 * 86_400_000),
   ].map((session) => ({ ...session, current: session.id === mine }));
 }
@@ -1243,11 +1245,19 @@ await sweep('menu-logins', [[360, 780], ...FEW], async (page) => {
   const section = page.locator('.sheet .section:has([data-key="login-end"])');
   await section.evaluate((element) => element.scrollIntoView({ block: 'start' }));
   await page.waitForTimeout(400);
-  const rows = await section.locator('.line').count();
+  const rows = await section.locator('.line[data-id]').count();
   if (rows !== 5) throw new Error(`${rows} logins listed of 5`);
   if ((await section.locator('[data-key="login-end"]').count()) !== 4) throw new Error('not four logins to end');
   if (await section.locator('.line[data-id="a1b2c3d4e5f60718"] [data-key="login-end"]').count())
     throw new Error("this browser's own login is offered to be ended");
+  // The four others end together too, from the list's last line, after the rows.
+  if ((await section.locator('.line:last-child [data-key="logins-end"]').count()) !== 1)
+    throw new Error('no key at the foot of the list that ends the other logins');
+  // The directory's member's login says its way in is off, and only that one.
+  const off = await section.locator('.line[data-id] .grow > .faint:nth-child(3)').count();
+  const directory = await section.locator('.line[data-id="9a8b7c6d5e4f3a2b"] .grow > .faint:nth-child(3)').count();
+  if (off !== 1 || directory !== 1)
+    throw new Error(`${off} logins say their way in is off (the directory's: ${directory})`);
 });
 // A queue tool: its own key on a wide card, the list behind the tools key on a narrow one (phones).
 async function tool(page, act) {
@@ -3471,6 +3481,32 @@ await sweep(
     await page.goto(`${BASE}/login?error=listen-ended`);
     await page.waitForSelector('.login .card .notice');
     if (await page.locator('.login-commands').count()) throw new Error("a guest is shown the host's commands");
+  },
+  { login: false },
+);
+// Held back after too many failed logins: the page says when to try again in the minutes jukecord gave (95 s: 2
+// minutes), where it said ten whatever was left of them.
+await sweep(
+  'login-held',
+  FEW,
+  async (page) => {
+    await page.goto(`${BASE}/login?error=too-many&retry=95`);
+    await page.waitForSelector('.login .card .notice:not([hidden])');
+    const said = ((await page.locator('.login .card .notice').textContent()) ?? '').replaceAll('\u00a0', ' ');
+    if (!/2 minutes|2분/.test(said) || /10/.test(said)) throw new Error(`the page says: ${said}`);
+  },
+  { login: false },
+);
+// A login the panel had, ended (the host ended it, or every other login): the page says so, where it showed the
+// login page with no word of why.
+await sweep(
+  'login-ended',
+  FEW,
+  async (page) => {
+    await page.goto(`${BASE}/login?error=ended`);
+    await page.waitForSelector('.login .card .notice:not([hidden])');
+    const said = ((await page.locator('.login .card .notice').textContent()) ?? '').replaceAll('\u00a0', ' ');
+    if (!/log in again|다시 로그인/.test(said)) throw new Error(`the page says: ${said}`);
   },
   { login: false },
 );

@@ -46,9 +46,10 @@ export const PANEL_ACTIONS = [
   'tokens',
   'token-create',
   'token-revoke',
-  // Every browser logged in, and ending one (the host's, in the menu).
+  // Every browser logged in, ending one, and ending every one but this browser's (the host's, in the menu).
   'sessions',
   'session-end',
+  'sessions-end',
   'logs',
   'wrapped',
   'alerts-channel',
@@ -121,12 +122,33 @@ export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly problems: SettingProblem[];
-  constructor(code: string, message: string, status: number, problems: SettingProblem[] = []) {
+  /** How many seconds jukecord asks to wait before trying again (its Retry-After), when it says. */
+  readonly retryAfter: number | null;
+  constructor(
+    code: string,
+    message: string,
+    status: number,
+    problems: SettingProblem[] = [],
+    retryAfter: number | null = null,
+  ) {
     super(message);
     this.code = code;
     this.status = status;
     this.problems = problems;
+    this.retryAfter = retryAfter;
   }
+}
+
+/**
+ * The seconds an answer's Retry-After asks to wait: jukecord sends whole seconds (a try held back after too many failed
+ * logins, a restart under way). A date, or nothing, is null: the words then say no time.
+ */
+export function retryAfterOf(response: Response): number | null {
+  const header = response.headers.get('retry-after')?.trim() ?? '';
+  // Seconds only, as jukecord writes them; an HTTP date from a proxy in front of it is left out.
+  if (!/^\d+$/.test(header)) return null;
+  const seconds = Number(header);
+  return seconds > 0 ? seconds : null;
 }
 
 // The CSRF token of this login, from /me; sent with every change.
@@ -173,6 +195,8 @@ export async function request<T>(method: string, path: string, body?: unknown, s
       error?.message ?? `HTTP ${response.status}`,
       response.status,
       Array.isArray(error?.problems) ? error.problems : [],
+      // When to try again, where jukecord says (a 429's, a 503's).
+      retryAfterOf(response),
     );
   }
   return json as T;
@@ -243,6 +267,8 @@ export interface AddResult {
   skippedFull: number;
   skippedLimit: number;
   skippedNotFound: number;
+  /** The first item began playing at once: it is the playing track, out of the queue. */
+  started: boolean;
 }
 export interface HistoryEntry {
   id: number;
@@ -511,6 +537,8 @@ export interface Session {
   seenAt: number;
   expiresAt: number;
   current: boolean;
+  /** Its way of logging in (SSO, the directory) is not set up now: it lets nobody in until it is again. */
+  wayOff: boolean;
 }
 /** A listening link as it is listed (its code was shown once, when it was made). */
 export interface ListenLink {
@@ -619,6 +647,8 @@ export const api = {
   'token-revoke': (id: number) => request<unknown>('DELETE', `/tokens/${id}`),
   sessions: () => request<Session[]>('GET', '/sessions'),
   'session-end': (id: string) => request<unknown>('DELETE', `/sessions/${id}`),
+  // Every login but this browser's own, at once: how many ended.
+  'sessions-end': () => request<{ ended: number }>('DELETE', '/sessions'),
   logs: (query: { level?: string; component?: string; before?: string; limit?: number }) => {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query))
@@ -741,7 +771,14 @@ export async function directoryLogin(username: string, password: string, next: s
     error?: { code?: string; message?: string };
   } | null;
   if (response.ok) return typeof json?.next === 'string' ? json.next : '/';
-  throw new ApiError(json?.error?.code ?? String(response.status), json?.error?.message ?? '', response.status);
+  // A try held back (too many failed logins) carries when the form may be sent again.
+  throw new ApiError(
+    json?.error?.code ?? String(response.status),
+    json?.error?.message ?? '',
+    response.status,
+    [],
+    retryAfterOf(response),
+  );
 }
 
 /**
@@ -773,5 +810,12 @@ export async function joinListen(code: string): Promise<void> {
   });
   if (response.ok) return;
   const json = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
-  throw new ApiError(json?.error?.code ?? String(response.status), json?.error?.message ?? '', response.status);
+  // Too many tries at links from here (429) carries when to try again, which the login page says.
+  throw new ApiError(
+    json?.error?.code ?? String(response.status),
+    json?.error?.message ?? '',
+    response.status,
+    [],
+    retryAfterOf(response),
+  );
 }

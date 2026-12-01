@@ -1775,16 +1775,23 @@ function importDialog(done: () => void): void {
   };
 }
 
-// What an add did, as a toast: how many went in and what was left out.
-function added(result: {
+// What an add did, as a toast: how many went in and what was left out. When nothing was playing the first began at
+// once and is the playing track, not in the queue: "Added 1 track" sent people to look for it there.
+export function added(result: {
   items: unknown[];
   skippedTooLong: number;
   skippedFull: number;
   skippedLimit?: number;
   skippedNotFound?: number;
+  /** The first item began playing at once (a jukecord from before 0.5 does not say). */
+  started?: boolean;
 }): void {
   const words = t();
-  const parts = [words.added(result.items.length)];
+  const parts = [
+    result.started && result.items.length > 0
+      ? words.addedPlaying(result.items.length)
+      : words.added(result.items.length),
+  ];
   if (result.skippedTooLong > 0) parts.push(words.leftLong(result.skippedTooLong));
   if (result.skippedFull > 0) parts.push(words.leftFull(result.skippedFull));
   // A jukecord from before the limit per person says nothing of it.

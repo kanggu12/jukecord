@@ -57,10 +57,14 @@ function routeOf(path: string): Route {
   return 'player';
 }
 
-/** Goes to the login page (the login is gone or never was): a guest's, because its listening link has ended. */
+/**
+ * Goes to the login page (the login is gone or never was): a guest's, because its listening link has ended; a login
+ * the panel had, because it has ended (the host ended it, or every other login, or it ran out), which the page says
+ * (it showed the login page with no word of why). Never logged in here: the page as it is.
+ */
 function toLogin(error?: string): void {
   const next = location.pathname === '/login' ? '/' : `${location.pathname}${location.search}`;
-  const why = error ?? (state.me?.kind === 'guest' ? 'listen-ended' : undefined);
+  const why = error ?? (state.me?.kind === 'guest' ? 'listen-ended' : state.me ? 'ended' : undefined);
   location.assign(`/login?${new URLSearchParams({ ...(why ? { error: why } : {}), next })}`);
 }
 
@@ -83,7 +87,9 @@ async function join(): Promise<boolean> {
         : error instanceof ApiError && error.status === 409
           ? 'listen-full'
           : 'listen-link';
-    location.assign(`/login?error=${reason}`);
+    // Held back: with when to try again, which the page says (it said ten minutes, whatever was left of them).
+    const retry = error instanceof ApiError && error.status === 429 ? error.retryAfter : null;
+    location.assign(`/login?${new URLSearchParams({ error: reason, ...(retry ? { retry: String(retry) } : {}) })}`);
     return false;
   }
 }

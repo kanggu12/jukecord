@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { ApiError, request } from '../../panel/src/api.ts';
+import { ApiError, request, retryAfterOf } from '../../panel/src/api.ts';
 import { sayError } from '../../src/core/say.ts';
 
 const real = globalThis.fetch;
@@ -40,5 +40,23 @@ describe("the panel's requests", () => {
       (error: unknown) =>
         error instanceof ApiError && error.code === 'conflict' && error.message === 'nothing is playing',
     );
+  });
+
+  it('carry how long jukecord asks to wait (its Retry-After in seconds), and no time from a date or nothing', async () => {
+    // A try held back after too many failed logins: the seconds left of the window, which the login page says.
+    globalThis.fetch = (async () =>
+      Response.json(
+        { error: { code: 'too-many', message: 'too many failed logins from this address; try again in 2 minutes' } },
+        { status: 429, headers: { 'retry-after': '95' } },
+      )) as typeof fetch;
+    await assert.rejects(
+      request('POST', '/sessions'),
+      (error: unknown) => error instanceof ApiError && error.status === 429 && error.retryAfter === 95,
+    );
+    // A proxy's date, a zero and no header at all: no time the panel could say.
+    for (const header of ['Wed, 21 Oct 2026 07:28:00 GMT', '0', null]) {
+      const response = new Response(null, { status: 429, headers: header === null ? {} : { 'retry-after': header } });
+      assert.equal(retryAfterOf(response), null, String(header));
+    }
   });
 });

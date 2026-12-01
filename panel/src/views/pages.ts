@@ -9,6 +9,7 @@ import { ranks } from '../../../src/core/facts.ts';
 import { ApiError, type AuthMethods, api, directoryLogin, type LogRecord, type Stats, type Status } from '../api.ts';
 import { niceTop } from '../axis.ts';
 import { avatarUrl, face, fill, h, icon } from '../dom.ts';
+import { loginRefusal, retrySeconds } from '../i18n.ts';
 import { logoMark } from '../logo.ts';
 import { state, t, watch } from '../state.ts';
 import {
@@ -606,9 +607,11 @@ export function loginPage(status: Status | null, methods: AuthMethods | null, er
   // text is anyone's to write, and the page must not say it in jukecord's name); another code says only that the
   // login did not go through. Hidden while there is nothing to say; the same line takes the form's refusals.
   const notice = h('div', { class: 'notice tone-bad', role: 'alert', hidden: error === null });
+  // A try held back: the seconds jukecord put in the address with it, to say when to try again.
+  const retry = retrySeconds(new URLSearchParams(location.search).get('retry'));
   const say = (code: string | null) => {
     notice.hidden = code === null;
-    fill(notice, ...(code === null ? [] : [icon('circle-alert'), words.loginErrors[code] ?? words.loginFailed]));
+    fill(notice, ...(code === null ? [] : [icon('circle-alert'), loginRefusal(words, code, retry)]));
   };
   say(error);
   // The ways in, the identity provider's first: the first of them is the main key, the brand's blue.
@@ -699,10 +702,11 @@ function directoryForm(label: string | null, next: string, quiet: () => void): H
   const words = t();
   // The form's refusal, in the panel's words for the answer's code, over the key that sent it.
   const notice = h('div', { class: 'notice tone-bad form-notice', role: 'alert', hidden: true });
-  const say = (code: string) => {
+  // A try held back says when the form may be sent again, by the answer's Retry-After.
+  const say = (code: string, retry: number | null = null) => {
     quiet();
     notice.hidden = false;
-    fill(notice, icon('circle-alert'), words.loginErrors[code] ?? words.loginFailed);
+    fill(notice, icon('circle-alert'), loginRefusal(words, code, retry));
   };
   const name = h('input', {
     id: 'login-user',
@@ -756,7 +760,10 @@ function directoryForm(label: string | null, next: string, quiet: () => void): H
     try {
       location.assign(await directoryLogin(name.value, password.value, next));
     } catch (error) {
-      say(error instanceof ApiError && error.code in words.loginErrors ? error.code : 'directory-down');
+      say(
+        error instanceof ApiError && error.code in words.loginErrors ? error.code : 'directory-down',
+        error instanceof ApiError ? error.retryAfter : null,
+      );
       // The password again, from the start; the name stays (a wrong name is typed over).
       password.value = '';
       password.focus();

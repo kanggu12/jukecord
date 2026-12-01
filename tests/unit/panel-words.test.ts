@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
-import { wholeEnd, words } from '../../panel/src/i18n.ts';
+import { loginRefusal, retrySeconds, wholeEnd, words } from '../../panel/src/i18n.ts';
 import { sayError, sayNotice, together, translate } from '../../src/core/say.ts';
 
 // Where a no-break space stands, an expected text writes "⍽", so it can be seen.
@@ -103,7 +103,8 @@ describe('the login page’s way in for the host', () => {
     for (const lang of ['en', 'ko'] as const) {
       const said = words(lang);
       // `./jukecord open` is the launcher's word as much as the front door's; from source there is no `jukecord`.
-      assert.match(said.loginCompose, lang === 'en' ? /release's programs/ : /릴리스 프로그램/);
+      // Read with its no-break spaces as spaces: a line keeps its last words together (wholeEnd).
+      assert.match(said.loginCompose.replaceAll(NBSP, ' '), lang === 'en' ? /release's programs/ : /릴리스 프로그램/);
       assert.ok(said.loginSource.length > 0);
       assert.doesNotMatch(said.loginElsewhere, lang === 'en' ? /source/ : /소스/);
     }
@@ -220,5 +221,41 @@ describe("a sentence's last words, kept together", () => {
     // Every sentence of the tables is kept so already: the panel's words, as shown.
     assert.equal(words('en').loginsHint, wholeEnd(words('en').loginsHint));
     assert.ok(words('en').loginsHint.endsWith(kept('out⍽at⍽once')));
+  });
+});
+
+describe('a login held back, and an add that started playing', () => {
+  // What is said, with no-break spaces read as spaces (where a line keeps words together is held above, for every line).
+  const plain = (text: string) => text.replaceAll(NBSP, ' ');
+
+  it('says when to try again in the minutes jukecord gave, never ten minutes whatever was left of them', () => {
+    const en = words('en');
+    const ko = words('ko');
+    // jukecord's seconds (the address's retry, an answer's Retry-After) in whole minutes, rounded up, as it says them.
+    assert.equal(plain(loginRefusal(en, 'too-many', 95)), 'Too many failed logins: try again in 2 minutes');
+    assert.equal(plain(loginRefusal(en, 'too-many', 30)), 'Too many failed logins: try again in 1 minute');
+    assert.equal(plain(loginRefusal(ko, 'too-many', 600)), '로그인 실패가 너무 많음: 10분 뒤 다시 시도하세요');
+    // No time given: no number the panel cannot know; another code its own sentence, an unknown one the plain one.
+    assert.doesNotMatch(loginRefusal(en, 'too-many', null), /10 minutes/);
+    assert.doesNotMatch(loginRefusal(ko, 'too-many', null), /10분/);
+    assert.equal(plain(loginRefusal(en, 'ended', null)), 'Your login has ended: log in again');
+    assert.equal(plain(loginRefusal(ko, 'ended', null)), '로그인이 끝남: 다시 로그인하세요');
+    assert.equal(loginRefusal(en, 'made-up', 60), en.loginFailed);
+  });
+
+  it("reads the address's seconds only as jukecord writes them, up to an hour", () => {
+    assert.equal(retrySeconds('95'), 95);
+    assert.equal(retrySeconds('3600'), 3600);
+    // Anyone may write the address: words, a negative, a fraction, zero or a day are no time of jukecord's.
+    for (const text of [null, '', 'soon', '-5', '1.5', '0', '86400'])
+      assert.equal(retrySeconds(text), null, String(text));
+  });
+
+  it('says a track that began at once plays, not that it was added to the queue it is not in', () => {
+    assert.equal(plain(words('en').addedPlaying(1)), 'Playing now');
+    assert.equal(plain(words('en').addedPlaying(2)), 'Playing now · 1 more queued');
+    assert.equal(plain(words('en').addedPlaying(4)), 'Playing now · 3 more queued');
+    assert.equal(plain(words('ko').addedPlaying(1)), '바로 재생함');
+    assert.equal(plain(words('ko').addedPlaying(3)), '바로 재생함 · 2곡은 대기열에 추가함');
   });
 });
