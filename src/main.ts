@@ -190,6 +190,8 @@ async function main(): Promise<number> {
     saved,
     // The release's launcher reads .env beside it for every start; anything else, its own environment.
     environment: supervisor === 'launcher' ? '.env or the environment' : 'the environment jukecord starts with',
+    // The name it listens on, the only one a failed lookup is blamed on as JUKECORD_HOST.
+    host: boot.host,
   };
   // Its ports, tried before anything is made, said or opened (start-failure.ts): one taken ends the start in the
   // sentence a taken port always had, with nothing made of a first start (its data folder, jukecord.lock and logs/
@@ -1153,10 +1155,9 @@ async function main(): Promise<number> {
   startWatchdog(30_000, watchdogMark);
 
   if (bot) {
-    // A stop during the login ends the login too; that is the stop, not a failure to start.
-    await bot.start().catch((error: unknown) => {
-      if (!stopping) throw error;
-    });
+    // The bot logs in once the panel is up; a login that fails (Discord out of reach, the token refused) is said in
+    // Discord's terms and tried again, jukecord running browser-only meanwhile (discord/bot.ts): it never ends here.
+    await bot.start();
   } else {
     log.info('no Discord token (JUKECORD_DISCORD_TOKEN): running browser-only');
   }

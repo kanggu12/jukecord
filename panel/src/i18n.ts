@@ -863,6 +863,9 @@ const EN = {
   areaDiscordOn: 'The bot is in Discord: the music plays in voice channels and in browsers',
   areaDiscordOff: 'No bot: the music plays in browsers only',
   areaDiscordDown: 'The bot has its token but is not connected to Discord',
+  // Why, after a login that failed (jukecord runs browser-only meanwhile): in Discord's terms.
+  discordUnreachable: (why: string) => `Discord could not be reached: ${why}`,
+  discordRefused: 'Discord refused the bot token: reset it in the Developer Portal’s Bot page',
   factToken: 'Bot token',
   factIdle: 'Alone in voice',
   idleAfter: (time: string) => `Leaves after ${time}`,
@@ -1797,6 +1800,8 @@ const KO: Strings = {
   areaDiscordOn: '봇이 디스코드에 있음. 음성 채널과 브라우저에서 재생함',
   areaDiscordOff: '봇 없음. 브라우저에서만 재생함',
   areaDiscordDown: '봇 토큰은 있지만 디스코드에 연결되지 않음',
+  discordUnreachable: (why: string) => `디스코드에 연결하지 못함: ${why}`,
+  discordRefused: '디스코드가 봇 토큰을 거절함: 개발자 포털의 Bot 페이지에서 토큰 재설정',
   factToken: '봇 토큰',
   factIdle: '음성 채널에 혼자 남으면',
   idleAfter: (time: string) => `${time} 뒤 나감`,

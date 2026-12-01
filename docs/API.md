@@ -151,7 +151,9 @@ can use. Without a bot, jukecord has one queue of its own, called `local`.
 
 `GET /api/v1/status`, which anyone may ask, says the version, whether Discord is connected, the mode (`discord` or
 `browser-only`), how long jukecord has run, whether Discord login and lyrics are on, and `database`: `sqlite`,
-`postgres`, `mysql` or `mariadb`.
+`postgres`, `mysql` or `mariadb`. While the bot cannot log in, `discordTrouble` says why: `{"kind": "unreachable",
+"why": "this machine cannot look up discord.com"}` (tried again) or `{"kind": "refused", "why": null}` (the token);
+jukecord runs browser-only meanwhile.
 
 ## Operations
 

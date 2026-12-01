@@ -191,6 +191,8 @@ export interface StartContext {
   readonly saved?: ReadonlySet<string>;
   /** Where the host gives jukecord a value that wins over a saved one: ".env or the environment" with the launcher. */
   readonly environment?: string;
+  /** The address it listens on (JUKECORD_HOST): a name only that one is blamed when it cannot be looked up. */
+  readonly host?: string;
 }
 
 /**
@@ -231,9 +233,15 @@ export function startFailure(error: unknown, context: StartContext | null): stri
     }
   }
   // A JUKECORD_HOST that is a name nothing can look up (a typing mistake, no name server answering): listen asked for
-  // its addresses first. It ended on Node's stack trace.
-  if (fields.syscall === 'getaddrinfo' && (fields.code === 'ENOTFOUND' || fields.code === 'EAI_AGAIN')) {
-    const name = typeof fields.hostname === 'string' ? fields.hostname : 'its name';
+  // its addresses first. It ended on Node's stack trace. Only that name: any other one that could not be looked up
+  // (discord.com, a database's) was said as JUKECORD_HOST too.
+  const named = typeof fields.hostname === 'string' ? fields.hostname : null;
+  if (
+    fields.syscall === 'getaddrinfo' &&
+    (fields.code === 'ENOTFOUND' || fields.code === 'EAI_AGAIN') &&
+    (context?.host === undefined || named === null || named === context.host)
+  ) {
+    const name = named ?? 'its name';
     return `JUKECORD_HOST ${name} names nothing this machine can look up; write one of its addresses (0.0.0.0 listens on all of them, 127.0.0.1 on this machine alone)${savedWayOut('JUKECORD_HOST', context)}`;
   }
   const file = typeof fields.path === 'string' ? fields.path : null;

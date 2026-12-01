@@ -365,6 +365,8 @@ export interface Settings {
 export interface Status {
   version: string;
   discord: boolean;
+  /** Why the bot is not logged in, after a login that failed (jukecord runs browser-only meanwhile); null otherwise. */
+  discordTrouble?: { kind: 'unreachable' | 'refused'; why: string | null } | null;
   mode: 'discord' | 'browser-only';
   uptimeMs: number;
   login: { discord: boolean };
