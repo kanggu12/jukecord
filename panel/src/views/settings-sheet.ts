@@ -60,6 +60,23 @@ export function areaSheet(label: string, edge: () => number | null, closed: () =
   // nothing that can take the focus (a page of words alone).
   const page = h('div', { class: 'set-sheet-page scroll' });
   fadeEdges(page);
+  // While what it holds is longer than the page, the page itself takes the keyboard's focus as a group named by the
+  // sheet's title (a group, not a region: the tile of the same name is that region already), so Tab reaches it and
+  // the arrows scroll it: a phone's check of words and lines alone scrolled with nothing in it the keyboard could stop
+  // on. Looked at again as it changes size and as its page is drawn anew.
+  const reach = () => {
+    if (page.scrollHeight > page.clientHeight + 1) {
+      page.tabIndex = 0;
+      page.setAttribute('role', 'group');
+      page.setAttribute('aria-label', name.textContent || label);
+    } else {
+      page.removeAttribute('tabindex');
+      page.removeAttribute('role');
+      page.removeAttribute('aria-label');
+    }
+  };
+  new ResizeObserver(reach).observe(page);
+  new MutationObserver(reach).observe(page, { childList: true, subtree: true });
   // The foot: its keys, or the question before leaving in their place.
   const foot = h('div', { class: 'set-sheet-foot' });
   let left: HTMLButtonElement | null = null;

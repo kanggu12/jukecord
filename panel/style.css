@@ -6443,6 +6443,13 @@ button.set-row:only-child {
   gap: var(--s-6);
   color: var(--ink-2);
 }
+/* On a phone a check's name stands over what it found, which then has the row's width (beside the name, "Back to its
+   default: Deezer," broke at 265 px of a 358 px box, the rest on a line under it). */
+@media (max-width: 560px) {
+  .set-checks .set-check-name {
+    display: block;
+  }
+}
 .set-check-mark {
   color: var(--tone, var(--ink-3));
 }
