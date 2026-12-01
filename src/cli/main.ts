@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readAuthorities, trustAuthorities, withAuthorityHint } from '../authorities.ts';
 import { holderOf } from '../folder-hold.ts';
-import { clusterLinkNote, helpCommand } from '../reach.ts';
+import { clusterLinkNote, commandWord, helpCommand } from '../reach.ts';
 import { quietWhenReaderGoes } from '../util/pipes.ts';
 import { VERSION } from '../version.ts';
 import { API, API_PREFIX, OPERATIONS, type OperationName, type OperationSpec } from '../web/api.ts';
@@ -628,11 +628,12 @@ async function chooseGuild(
   const id = new RegExp((GuildId as { pattern?: string }).pattern ?? '');
   const chosen = flags.get('guild');
   if (typeof chosen === 'string' && chosen) {
-    if (!id.test(chosen)) throw new UsageError('--guild takes a server ID (see jukecord servers)');
+    if (!id.test(chosen)) throw new UsageError(`--guild takes a server ID (see ${commandWord(env)} servers)`);
     return chosen;
   }
   if (env.JUKECORD_GUILD) {
-    if (!id.test(env.JUKECORD_GUILD)) throw new UsageError('JUKECORD_GUILD takes a server ID (see jukecord servers)');
+    if (!id.test(env.JUKECORD_GUILD))
+      throw new UsageError(`JUKECORD_GUILD takes a server ID (see ${commandWord(env)} servers)`);
     return env.JUKECORD_GUILD;
   }
   const guilds = (await client.call('guilds', {})) as { id: string; name: string }[];

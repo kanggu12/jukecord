@@ -7,9 +7,11 @@ import assert from 'node:assert/strict';
 import type os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { COMMANDS } from '../../src/cli/commands.ts';
 import {
   clusterLinkNote,
   commandHere,
+  commandWord,
   helpCommand,
   hostAndPort,
   loginLine,
@@ -143,5 +145,26 @@ describe('the help a message points at', () => {
     assert.equal(helpCommand({ KUBERNETES_SERVICE_HOST: '10.96.0.1' }, 'linux'), 'jukecord help');
     // A checkout: Node with the command's file.
     assert.match(helpCommand({}, 'linux'), /^node .*main\.ts help$/);
+  });
+
+  it('names a command in a hint as it is typed there, never a bare jukecord the host does not type', () => {
+    // The front door and the release launcher: ./jukecord, as their hosts type every command.
+    assert.equal(commandWord({ JUKECORD_SUPERVISOR: 'docker' }, 'linux'), './jukecord');
+    assert.equal(commandWord({ JUKECORD_SUPERVISOR: 'launcher' }, 'linux'), './jukecord');
+    // A pod: the image's command on the path.
+    assert.equal(commandWord({ KUBERNETES_SERVICE_HOST: '10.96.0.1' }, 'linux'), 'jukecord');
+    // A hint built by a command says the same, read from the environment it runs in.
+    const kept = process.env.JUKECORD_SUPERVISOR;
+    process.env.JUKECORD_SUPERVISOR = 'docker';
+    try {
+      const join = Object.values(COMMANDS).find((command) => command.name === 'join');
+      assert.throws(
+        () => join?.request?.({ args: ['not-an-id'], flags: new Map() } as never, {} as never),
+        /see \.\/jukecord channels/,
+      );
+    } finally {
+      if (kept === undefined) delete process.env.JUKECORD_SUPERVISOR;
+      else process.env.JUKECORD_SUPERVISOR = kept;
+    }
   });
 });

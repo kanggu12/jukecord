@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import { busiestHour, busiestWeekday, hasSong, hourSpan } from '../core/facts.ts';
 import { type Length, withLongest } from '../core/lengths.ts';
 import { sayFailure, sayNotice } from '../core/say.ts';
+import { commandWord } from '../reach.ts';
 import type { SettingDefinition } from '../settings/definitions.ts';
 import { inUseWords, writtenWords } from '../settings/words.ts';
 import { counted } from '../util/count.ts';
@@ -927,7 +928,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     summary: 'Join a voice channel',
     request: (words) => ({
       body: words.args[0]
-        ? { channelId: discordId(words.args[0], 'say a voice channel ID (see jukecord channels)') }
+        ? { channelId: discordId(words.args[0], `say a voice channel ID (see ${commandWord()} channels)`) }
         : {},
     }),
     show: (answer) => {
@@ -957,7 +958,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     summary: 'Who may change the music (none: everyone)',
     request: (words) => {
       const role = words.args[0];
-      const what = 'say a role ID (see jukecord settings) or none';
+      const what = `say a role ID (see ${commandWord()} settings) or none`;
       if (!role) throw new UsageError(what);
       return { body: { roleId: role === 'none' ? null : discordId(role, what) } };
     },
@@ -1256,7 +1257,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     summary: 'Where jukecord tells this server about trouble (none: nowhere)',
     request: (words) => {
       const channel = words.args[0];
-      const what = 'say a channel ID (see jukecord settings) or none';
+      const what = `say a channel ID (see ${commandWord()} settings) or none`;
       if (!channel) throw new UsageError(what);
       return { body: { channelId: channel === 'none' ? null : discordId(channel, what) } };
     },
@@ -1341,7 +1342,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     name: 'unshare',
     usage: '<link ID>',
     summary: 'Revoke a listening link (its guests are out at once)',
-    request: (words) => ({ params: { id: number(words.args[0], 'the link ID (see jukecord shares)') } }),
+    request: (words) => ({ params: { id: number(words.args[0], `the link ID (see ${commandWord()} shares)`) } }),
     show: showOk,
   },
 

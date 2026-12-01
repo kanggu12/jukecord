@@ -201,13 +201,27 @@ export function clusterLinkNote(options: {
  * command in a pod, Node with a checkout's file. It said "jukecord --help", which none of them types.
  */
 export function helpCommand(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): string {
+  return `${commandWord(env, platform)} help`;
+}
+
+/**
+ * How the host types the jukecord command where it runs, for any message that names one of its commands ("see
+ * ./jukecord servers"): the same choice as helpCommand's. The hints named a bare "jukecord", which the front door's,
+ * the release programs' and a checkout's hosts do not type.
+ */
+export function commandWord(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
   const said = env.JUKECORD_SUPERVISOR?.trim().toLowerCase();
   const setting = SUPERVISORS.find((name) => name === said) ?? null;
   const supervisor = supervisorOf(setting, env);
   // In Compose's container the command is reached through the front door beside compose.yaml.
-  if (supervisor === 'docker') return './jukecord help';
-  if (supervisor === 'kubernetes') return 'jukecord help';
-  return `${commandHere({ supervisor, platform }).command} help`;
+  if (supervisor === 'docker') return './jukecord';
+  // In a pod the image's own command is on the path.
+  if (supervisor === 'kubernetes') return 'jukecord';
+  // The release programs' launcher, systemd's unit and a checkout: the command for this machine.
+  return commandHere({ supervisor, platform }).command;
 }
 
 // The supervisors JUKECORD_SUPERVISOR names (the settings' table checks it; a word it does not know counts as none).
