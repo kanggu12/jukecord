@@ -68,12 +68,23 @@ export class UsageError extends Error {
 /** The largest file a playlist is imported from, as jukecord takes it. */
 const IMPORT_MAX = 1024 * 1024;
 
+// The standard input's bytes once read: it can be read only once, to its end.
+let standardInput: Buffer | null = null;
+
+// The standard input, read on the first call and kept for the next ones: a command tried again while jukecord starts
+// (src/cli/main.ts) sends what the first try read, where it read the input again at its end and sent nothing (an
+// empty setting, "the standard input is empty"). A read that fails is not kept, and fails again next time.
+function readStandardInput(): Buffer {
+  standardInput ??= fs.readFileSync(0);
+  return standardInput;
+}
+
 /**
  * The text of a playlist file, read here on this machine (jukecord gets the text): `-` reads it from the standard input,
  * which is how ./jukecord hands over a file from where the command was typed (the command inside the container cannot
  * see it there). `input` reads the standard input (tests give it their own).
  */
-export function readImport(file: string, input: () => Buffer = () => fs.readFileSync(0)): string {
+export function readImport(file: string, input: () => Buffer = readStandardInput): string {
   const what = file === '-' ? 'the standard input' : file;
   let bytes: Buffer;
   try {

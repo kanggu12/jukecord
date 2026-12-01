@@ -2,12 +2,14 @@
  * The CLI against a real server on a port: what people type, what they see, and the exit codes.
  */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { LoginChecks } from '../../src/auth/check.ts';
 import { COMMANDS } from '../../src/cli/commands.ts';
 import { parseLine, run, SWITCHES, VALUED } from '../../src/cli/main.ts';
@@ -423,6 +425,60 @@ describe('a jukecord that is starting here', () => {
       // Said once, however many tries it took.
       assert.deepEqual(err, [`jukecord is starting (pid ${process.pid}); waiting for it to answer`]);
       assert.deepEqual(asked, ['/api/v1/guilds']);
+    } finally {
+      clearTimeout(opening);
+      server.close();
+      hold.release();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('is sent what the standard input gave, read once however many tries it took', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
+    // Held by this test's process, as a jukecord holds it from its start, before its port is open.
+    const hold = await holdDataFolder(dataDir, { what: 'jukecord', listen: '127.0.0.1:0' });
+    const port = await freePort();
+    // What jukecord is sent once its port opens, a moment later: each request's method, path and body.
+    const sent: string[] = [];
+    const server = http.createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk) => {
+        body += String(chunk);
+      });
+      request.on('end', () => {
+        sent.push(`${request.method} ${request.url} ${body}`);
+        response.setHeader('content-type', 'application/json');
+        response.end('{}');
+      });
+    });
+    const opening = setTimeout(() => server.listen(port, '127.0.0.1'), 1500);
+    try {
+      // The command as its own process, as a setup script runs it right after starting jukecord (printf %s "$VALUE" |
+      // jukecord settings set ... -): the standard input is a pipe that ends after the value.
+      const cli = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
+      const child = spawn(
+        process.execPath,
+        ['--disable-warning=ExperimentalWarning', cli, 'settings', 'set', 'log-level', '-', '--json'],
+        {
+          env: {
+            PATH: process.env.PATH ?? '',
+            HOME: os.tmpdir(),
+            JUKECORD_URL: `http://127.0.0.1:${port}`,
+            JUKECORD_DATA_DIR: dataDir,
+            JUKECORD_TOKEN: 'jkc_not-a-real-token',
+          },
+          stdio: ['pipe', 'pipe', 'pipe'],
+        },
+      );
+      child.stdin.end('warn\n');
+      let err = '';
+      child.stderr.on('data', (chunk) => {
+        err += String(chunk);
+      });
+      const code = await new Promise<number | null>((resolve) => child.once('exit', resolve));
+      assert.equal(code, 0, err);
+      // The value the first try read, sent by the try that reached jukecord (a second read found the input empty).
+      assert.deepEqual(sent, ['PATCH /api/v1/settings {"values":{"JUKECORD_LOG_LEVEL":"warn"}}']);
     } finally {
       clearTimeout(opening);
       server.close();
