@@ -19,14 +19,17 @@ internet.
 ## A program from the release
 
 A release's program for the machine ([without Docker](INSTALL.md#without-docker)) carries its Node.js, FFmpeg and
-yt-dlp. Download it on a machine with access, check it against the release's checksums, carry it over and unpack it:
+yt-dlp. Download it on a machine with access and check it against the release's checksums:
 
 ```bash
-# on a machine with access
 curl -fLO https://github.com/kanggu12/jukecord/releases/download/v0.4.0/jukecord-0.4.0-linux-arm64.tar.gz
 curl -fLO https://github.com/kanggu12/jukecord/releases/download/v0.4.0/jukecord-0.4.0-checksums.txt
 sha256sum -c --ignore-missing jukecord-0.4.0-checksums.txt
-# on the other machine
+```
+
+Carry it over, and unpack and start it on the other machine:
+
+```bash
 tar -xzf jukecord-0.4.0-linux-arm64.tar.gz && cd jukecord-0.4.0-linux-arm64 && ./jukecord start
 ```
 
@@ -38,7 +41,11 @@ yt-dlp's release. Build on a machine with access, and carry the image over with 
 ```bash
 docker build -f deploy/docker/Dockerfile -t jukecord:local .
 docker save jukecord:local | gzip > jukecord.tar.gz
-# on the other machine
+```
+
+On the other machine, in the copy of the repository:
+
+```bash
 gunzip -c jukecord.tar.gz | docker load
 ./jukecord up
 ```
@@ -51,14 +58,17 @@ arm64; for a machine of the other kind, pull it with `--platform linux/arm64` (o
 
 ## On Kubernetes without the internet
 
-Fetch the chart and the image where there is access, and put the image in a registry the cluster can reach:
+Fetch the chart and the image where there is access:
 
 ```bash
-# on a machine with access
 helm pull oci://ghcr.io/kanggu12/charts/jukecord --version 0.4.0
 docker pull ghcr.io/kanggu12/jukecord:0.4.0
 docker save ghcr.io/kanggu12/jukecord:0.4.0 | gzip > jukecord-image.tar.gz
-# inside, where the cluster's registry is
+```
+
+Then, inside, where the cluster's registry is, put the image in that registry and install the chart:
+
+```bash
 gunzip -c jukecord-image.tar.gz | docker load
 docker tag ghcr.io/kanggu12/jukecord:0.4.0 registry.example.internal/jukecord:0.4.0
 docker push registry.example.internal/jukecord:0.4.0
@@ -71,16 +81,19 @@ helm install jukecord ./jukecord-0.4.0.tgz -n jukecord --create-namespace \
 The drivers for PostgreSQL, MySQL/MariaDB and Redis/Valkey are inside jukecord's image and programs already. What the
 Compose files run beside jukecord (PostgreSQL or MySQL, Valkey and Caddy for the split; Prometheus and Grafana for
 monitoring) are images of their own, each pinned by version and digest in its file. Listed, pulled and saved where there
-is access (the split's needs its `deploy/split/.env` made first), and loaded inside as jukecord's image is:
+is access, in the checkout (the split's list needs its `deploy/split/.env` made first):
 
 ```bash
-# on a machine with access, in the checkout
-images=$( (docker compose -f deploy/split/compose.yaml config --images
+(docker compose -f deploy/split/compose.yaml config --images
   docker compose -f deploy/split/compose.yaml -f deploy/split/compose.mysql.yaml config --images
-  docker compose -f deploy/monitoring/compose.yaml config --images) | grep -v '^jukecord' | sort -u)
-for image in $images; do docker pull "$image"; done
-docker save $images | gzip > jukecord-services.tar.gz
-# on the other machine
+  docker compose -f deploy/monitoring/compose.yaml config --images) | grep -v '^jukecord' | sort -u > jukecord-services.txt
+xargs -n 1 docker pull < jukecord-services.txt
+xargs docker save < jukecord-services.txt | gzip > jukecord-services.tar.gz
+```
+
+And loaded on the other machine as jukecord's image is:
+
+```bash
 gunzip -c jukecord-services.tar.gz | docker load
 ```
 

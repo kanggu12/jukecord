@@ -481,6 +481,42 @@ function door(
   return spawnSync('script', args, { encoding: 'utf8', env, cwd: options.cwd });
 }
 
+// The lines of a block of commands as the shell itself acts on them: quoted text (which may run over several lines, a
+// program's own script in '...') becomes '' and an escaped character _, and a here-document's text, a file or a
+// manifest the block writes, is left out. Each line says whether it starts outside quotes, as a command does.
+function shellReads(block: string): { line: string; bare: string; starts: boolean }[] {
+  const lines: { line: string; bare: string; starts: boolean }[] = [];
+  let quote = '';
+  let ending = '';
+  for (const line of block.split('\n')) {
+    if (ending) {
+      if (line.trim() === ending) ending = '';
+      continue;
+    }
+    const starts = quote === '';
+    let bare = '';
+    for (let at = 0; at < line.length; at += 1) {
+      const char = line[at] ?? '';
+      if (quote === "'") {
+        if (char === "'") quote = '';
+      } else if (quote === '"') {
+        if (char === '\\') at += 1;
+        else if (char === '"') quote = '';
+      } else if (char === '\\') {
+        bare += '_';
+        at += 1;
+      } else if (char === "'" || char === '"') {
+        quote = char;
+        bare += "''";
+      } else bare += char;
+    }
+    lines.push({ line, bare, starts });
+    // A here-document begins after its line: <<EOF, <<'EOF', <<-EOF.
+    if (bare.includes('<<')) ending = /<<-?\s*['"]?(\w+)['"]?/.exec(line)?.[1] ?? '';
+  }
+  return lines;
+}
+
 describe('the guides beside the front door', () => {
   it("say the first build's time as the front door says it, as measured", () => {
     // Measured from an empty build cache: 2 min 17 s on a 32-thread desktop, 5 min 44 s on four of its cores. The guide
@@ -543,29 +579,44 @@ describe('the guides beside the front door', () => {
     assert.match(read('deploy/split/split.env.example'), /^COMPOSE_PROJECT_NAME=$/m);
   });
 
-  it('give commands that zsh runs as bash does: none from a variable, and no comment', () => {
+  it('give commands that zsh runs as bash does, in every guide', () => {
     // zsh, macOS's shell, does not split a variable into words: each line of `$split run ...` failed with "command
-    // not found: docker compose -f deploy/split/compose.yaml". Typed or pasted, it takes # for a word unless
-    // INTERACTIVE_COMMENTS is set: "# the database alone" went to Compose as services, and "# prints the backup's whole
-    // path" opened a quote that took in the lines after it.
-    const guide = read('docs/INSTALL.md');
-    const blocks = [...guide.matchAll(/^```(?:bash|sh|shell)\n([\s\S]*?)^```$/gm)].map((match) => match[1] ?? '');
-    assert.ok(blocks.length > 10, 'no shell blocks found in docs/INSTALL.md');
-    for (const block of blocks) {
-      // The text of a here-document (a file the block writes) is the file's, not commands.
-      let ending = '';
-      for (const line of block.split('\n')) {
-        if (ending) {
-          if (line === ending) ending = '';
-          continue;
+    // not found: docker compose -f deploy/split/compose.yaml", and `docker save $images` was given one name of them all.
+    // Typed or pasted, it takes # for a word unless INTERACTIVE_COMMENTS is set: "# the database alone" went to Compose
+    // as services, and "# prints the backup's whole path" opened a quote that took in the lines after it. A glob
+    // character no file matches stops it ("no matches found"), and in a parameter's pattern a ( opens a group.
+    const guides = [
+      'README.md',
+      ...fs
+        .readdirSync('docs')
+        .filter((name) => name.endsWith('.md'))
+        .map((name) => `docs/${name}`),
+    ];
+    let commands = 0;
+    for (const file of guides) {
+      const blocks = [...read(file).matchAll(/^```(?:bash|sh|shell|console|zsh)\n([\s\S]*?)^```$/gm)];
+      for (const { line, bare, starts } of blocks.flatMap((match) => shellReads(match[1] ?? ''))) {
+        commands += 1;
+        const where = `${file}: ${line.trim()}`;
+        assert.doesNotMatch(bare, /(^|\s)#/, `a comment in a command block, ${where}`);
+        if (starts) assert.doesNotMatch(bare, /^\s*\$[A-Za-z_{]/, `a command from a variable, ${where}`);
+        assert.doesNotMatch(
+          bare,
+          /(^|[\s;|&(])\$(\w+|\{[^}]*\})(?=$|[\s;|&)])/,
+          `a variable that only bash splits into words, ${where}`,
+        );
+        for (const [expansion] of bare.matchAll(/\$\{[^}]*\}/g)) {
+          assert.doesNotMatch(expansion, /\(/, `a ( in a pattern, ${where}`);
         }
-        ending = /<<-?'?(\w+)'?/.exec(line)?.[1] ?? '';
-        // Quoted text aside, where # and $ are the text's own.
-        const bare = line.replace(/'[^']*'|"[^"]*"/g, '');
-        assert.doesNotMatch(line, /^\s*\$[A-Za-z_{]/, `docs/INSTALL.md runs a command from a variable: ${line}`);
-        assert.doesNotMatch(bare, /(^|\s)#/, `docs/INSTALL.md has a comment in a command block: ${line}`);
+        // The words that are no assignment, a parameter's pattern left out, and test's own [ and ].
+        const words = bare
+          .replace(/\$\{[^}]*\}/g, '')
+          .split(/\s+/)
+          .filter((word) => !/^\w+=/.test(word) && !/^(\[\[?|\]\]?)$/.test(word));
+        for (const word of words) assert.doesNotMatch(word, /[*?]|\[[^\]]*\]/, `a glob character, ${where}`);
       }
     }
+    assert.ok(commands > 100, 'no command blocks found in the guides');
   });
 });
 

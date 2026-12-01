@@ -292,9 +292,10 @@ All notable changes to jukecord are documented here. The format is based on
   `COMPOSE_PROJECT_NAME`, which a second split on the same machine needs.
 - The split's guide ran Compose from a shell variable (`$split up -d ...`) to move a jukecord in and to put a backup
   back, and zsh, macOS's shell, does not split a variable into words: each line failed with "command not found". The
-  move ended with `up -d --build`, which a released image refuses. Each line names Compose whole now, the split starts
-  with `up -d` (a released one with `pull` first, so a pull that fails says why), and the install guide's command
-  blocks hold no comments, which zsh takes for words when they are pasted.
+  move ended with `up -d --build`, which a released image refuses. Each line names Compose whole now, and the split
+  starts with `up -d` (a released one with `pull` first, so a pull that fails says why). No guide's command block holds
+  a comment any more, which zsh takes for words when it is pasted, and the offline guide's list of the services' images
+  goes to `docker pull` and `docker save` through a file, where zsh gave `docker save $images` one name of them all.
 - The chart's notes after an install, behind an Ingress without a host or a public address (k3s's Traefik, say), left
   out the port-forward lines and said nothing of where the login link goes: they now say that its path goes after the
   Ingress's address. With a database and no `networkPolicy.egressTo`, they say that only a database in the release's
