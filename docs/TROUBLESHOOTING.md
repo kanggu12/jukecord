@@ -83,7 +83,10 @@ is back, adding works again; a track that failed in a looping queue stays in it.
 
 On a network whose only way out is a proxy, give jukecord the proxy ([behind a proxy](INSTALL.md#behind-a-proxy)): the
 start then says `jukecord reaches the internet through a proxy`. A proxy that refuses a site is said with its own
-answer, `the proxy ... answered 403 Forbidden for <site>`: its rules leave that site out.
+answer, `the proxy ... answered 403 Forbidden for <site>`: its rules leave that site out. One that does not answer at
+all is said as `the proxy at <address> did not answer` when a track gives up at its time limit
+(`JUKECORD_FETCH_TIMEOUT`, a minute), and `./jukecord doctor` asks it for a connection with a short limit and fails the
+same way: check its address in `HTTPS_PROXY`.
 
 ## jukecord does not start
 

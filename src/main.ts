@@ -490,6 +490,8 @@ async function main(): Promise<number> {
   // yt-dlp runs YouTube's scripts with this very Node binary (the image has no other JavaScript runtime).
   const ytdlp = new YtDlp({
     proxy: egress?.url ?? null,
+    // A run cut off at its time limit while the proxy did not carry its connections says so (egress.ts).
+    ...(egress ? { proxyTrouble: (since: number) => egress.troubleSince(since) } : {}),
     cookies,
     binary: config.media.ytdlp,
     jsRuntime: `node:${process.execPath}`,
@@ -754,6 +756,8 @@ async function main(): Promise<number> {
       backupFailure: () => schedule?.lastFailure() ?? null,
       // yt-dlp's newest release, asked of GitHub through jukecord's own requests (the proxy, when there is one).
       latestYtDlp: () => latestYtDlpRelease(fetchOut),
+      // The proxy the environment names, tried with a short limit.
+      proxies,
     });
   // Listening on every address with no public address, and not in a container: the panel's addresses on this machine's
   // networks, which the start's line and each login link name besides localhost (another machine cannot open that).

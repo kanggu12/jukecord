@@ -327,7 +327,8 @@ NO_PROXY=localhost,127.0.0.1,.example.internal,10.0.0.0/8
   through a proxy of its own: `proxies` in `/etc/docker/daemon.json` on Linux, then `sudo systemctl restart docker`, or
   Docker Desktop's **Settings**, **Resources**, **Proxies**.
 - What goes through it: yt-dlp's fetches, the covers, the lyrics, other services' links, and `doctor`'s look at
-  yt-dlp's releases. The start says `jukecord reaches the internet through a proxy`, with which.
+  yt-dlp's releases. The start says `jukecord reaches the internet through a proxy`, with which, and `doctor` asks
+  the https one for a connection with a short limit (one that does not answer fails it).
 - Each address is checked first, as without a proxy: one on a private network, or a name this machine's name servers
   place on one, is refused before the proxy hears of it. A name they cannot look up goes to the proxy by its name.
 - `NO_PROXY` takes names (each with the names under it: `.example.internal` and `example.internal` alike), addresses

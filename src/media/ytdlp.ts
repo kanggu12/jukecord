@@ -89,6 +89,11 @@ export interface YtDlpOptions {
   readonly cacheDir?: string | null;
   /** The proxy every connection of yt-dlp goes through (the address guard, egress.ts), or null for none. */
   readonly proxy?: string | null;
+  /**
+   * What the proxy the environment names said when it did not carry yt-dlp's connections since a time (the address
+   * guard's troubleSince), or null: a run cut off at its time limit is said by it (see proxied).
+   */
+  readonly proxyTrouble?: (since: number) => string | null;
   /** Counts the runs (the metrics, and whether yt-dlp is there at all); none in tests that do not look. */
   readonly tools?: ToolWatch;
   /**
@@ -298,6 +303,16 @@ export class YtDlp {
     return this.options.tools?.start('yt-dlp', task);
   }
 
+  // A run cut off at its time limit while the proxy the environment names carried none of its connections (one that
+  // does not answer, one that wants a login of its own): said as the proxy's failure, in its words, which the reasons
+  // name (core/reasons.ts). yt-dlp tried again and again without a word (--no-warnings), and the time limit said only
+  // that getting it took too long, a minute later, with doctor finding nothing wrong.
+  private proxied(error: unknown, since: number): unknown {
+    if (!(error instanceof ProcessError) || !/ took longer than /.test(error.message)) return error;
+    const trouble = this.options.proxyTrouble?.(since) ?? null;
+    return trouble ? new ProcessError(`${error.message}, while ${trouble}`, error.result) : error;
+  }
+
   // The options of one run: its time limit and cancellation, and its meter.
   private runOptions(task: ToolTask, timeoutMs: number, signal?: AbortSignal): RunOptions {
     const meter = this.meter(task);
@@ -353,11 +368,16 @@ export class YtDlp {
       if (!isPlaylistAddress(input.url)) args.push('--no-playlist');
       args.push(input.url.href);
     }
+    // When it started, for what the proxy said meanwhile (see proxied).
+    const since = Date.now();
     const result = await runExplained(
       this.options.binary,
       args,
       this.runOptions('lookup', this.options.timeoutMs, signal),
-    ).catch((error: unknown) => (youtube ? this.explainOld(error) : Promise.reject(error)));
+    ).catch((error: unknown) => {
+      const said = this.proxied(error, since);
+      return youtube ? this.explainOld(said) : Promise.reject(said);
+    });
     let info: unknown;
     try {
       info = JSON.parse(result.stdout);
@@ -414,7 +434,11 @@ export class YtDlp {
       detached: true,
       env: childEnv(),
     });
-    const watching = watch(child, 'yt-dlp', this.runOptions('download-file', timeoutMs, signal));
+    // When it started, for what the proxy said meanwhile (see proxied).
+    const since = Date.now();
+    const watching = watch(child, 'yt-dlp', this.runOptions('download-file', timeoutMs, signal)).catch(
+      (error: unknown) => Promise.reject(this.proxied(error, since)),
+    );
     // Progress lines come on stdout when the audio goes to a file; both streams are read, line by line.
     if (onProgress) {
       for (const stream of [child.stdout, child.stderr]) {
@@ -504,12 +528,14 @@ export class YtDlp {
     count: number,
     signal?: AbortSignal,
   ): Promise<NewTrack[]> {
-    // A search and a mix are YouTube's: a yt-dlp too old for it says so when it fails.
+    // A search and a mix are YouTube's: a yt-dlp too old for it says so when it fails, and one cut off while the proxy
+    // did not answer says that (see proxied).
+    const since = Date.now();
     const result = await runExplained(
       this.options.binary,
       args,
       this.runOptions(task, this.options.timeoutMs, signal),
-    ).catch((error: unknown) => this.explainOld(error));
+    ).catch((error: unknown) => this.explainOld(this.proxied(error, since)));
     let info: unknown;
     try {
       info = JSON.parse(result.stdout);

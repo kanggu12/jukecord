@@ -27,6 +27,13 @@ import { DIRECT, type ProxyRules, shownProxy, tunnel, viaProxy } from './proxy.t
 /** The running proxy: its address for yt-dlp's --proxy, and a way to stop it. */
 export interface EgressGuard {
   readonly url: string;
+  /**
+   * What the proxy the environment names said when it last did not carry a connection, if that was at `since` or
+   * after and it has carried none since (it does not answer, or wants a login of its own); null otherwise. A run of
+   * yt-dlp cut off at its time limit asks it: yt-dlp tries again and again, quietly, and its time limit said only
+   * that getting the track took too long.
+   */
+  troubleSince(since: number): string | null;
   close(): Promise<void>;
 }
 
@@ -81,6 +88,15 @@ export async function startEgressGuard(options: EgressOptions): Promise<EgressGu
   const proxies = options.proxy ?? DIRECT;
   // Open tunnels: the HTTP server lets go of a socket once it is a tunnel, so closing has to end them by hand.
   const tunnels = new Set<Duplex>();
+  // The proxy's last failure to carry a connection (its words, and when), and when it last carried one (troubleSince).
+  let failure: { readonly at: number; readonly said: string } | null = null;
+  let carried = 0;
+  const proxyFailed = (said: string): void => {
+    failure = { at: Date.now(), said };
+  };
+  const proxyCarried = (): void => {
+    carried = Date.now();
+  };
 
   // Where a host leads: its allowed addresses, IPv4 first (a container often has no IPv6 route, and a name answers
   // with both), or why there are none (no address at all, or only private ones). Through a proxy (`proxied`), the
@@ -157,10 +173,14 @@ export async function startEgressGuard(options: EgressOptions): Promise<EgressGu
           if (proxy && answer.statusCode === 407) {
             answer.resume();
             const said = answer.statusMessage ? ` ${answer.statusMessage}` : '';
-            response.writeHead(502, throughProxy(`the proxy ${shownProxy(proxy)} answered 407${said} for ${url.host}`));
+            const refusal = `the proxy ${shownProxy(proxy)} answered 407${said} for ${url.host}`;
+            proxyFailed(refusal);
+            response.writeHead(502, throughProxy(refusal));
             response.end();
             return;
           }
+          // Through the proxy, an answer of the site's: the proxy carries connections.
+          if (proxy) proxyCarried();
           const back: http.OutgoingHttpHeaders = {};
           for (const [name, value] of Object.entries(answer.headers)) {
             if (!HOP_HEADERS.has(name) && value !== undefined) back[name] = value;
@@ -188,7 +208,9 @@ export async function startEgressGuard(options: EgressOptions): Promise<EgressGu
         }
         // The proxy itself did not take the connection: said with its address, as a tunnel it did not carry is.
         if (proxy && !reached) {
-          response.writeHead(502, throughProxy(`the proxy ${shownProxy(proxy)} did not answer (${error.message})`));
+          const away = `the proxy ${shownProxy(proxy)} did not answer (${error.message})`;
+          proxyFailed(away);
+          response.writeHead(502, throughProxy(away));
         } else response.writeHead(502);
         response.end();
       });
@@ -243,6 +265,7 @@ export async function startEgressGuard(options: EgressOptions): Promise<EgressGu
       if (proxy) {
         tunnel(proxy, bare, port, { timeoutMs: connectMs }).then(
           (upstream) => {
+            proxyCarried();
             if (client.destroyed) {
               upstream.destroy();
               return;
@@ -251,6 +274,8 @@ export async function startEgressGuard(options: EgressOptions): Promise<EgressGu
           },
           (error: unknown) => {
             log.debug('the proxy did not carry a connection', { host: bare, reason: String(error) });
+            // Kept for a run of yt-dlp that its time limit ends meanwhile (troubleSince).
+            proxyFailed(error instanceof Error ? error.message : String(error));
             if (client.writable) client.end(`HTTP/1.1 502 ${throughProxy(error)}\r\n\r\n`);
           },
         );
@@ -294,6 +319,7 @@ export async function startEgressGuard(options: EgressOptions): Promise<EgressGu
   log.debug('yt-dlp goes through the address guard', { port });
   return {
     url: `http://127.0.0.1:${port}`,
+    troubleSince: (since) => (failure && failure.at >= since && failure.at >= carried ? failure.said : null),
     close: () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve());
