@@ -24,8 +24,11 @@ interface Delivery {
 export class MemoryBroker {
   // The subscriptions of each channel.
   private readonly channels = new Map<string, Set<Subscription>>();
-  // The leases held: who holds each, and until when (on this broker's clock).
-  private readonly leases = new Map<string, { owner: string; until: number }>();
+  // The leases held: who holds each, until when, and since when (on this broker's clock).
+  private readonly leases = new Map<string, { owner: string; until: number; since: number }>();
+  // The moment the last lease was taken: the next is taken later, even within one millisecond, as a server's clock
+  // tells two takes apart.
+  private lastTaken = Number.NEGATIVE_INFINITY;
   // Messages sent and not yet delivered, oldest first: one order for every channel, as one server has.
   private readonly pending: Delivery[] = [];
   private flushing = false;
@@ -65,12 +68,21 @@ export class MemoryBroker {
   }
 
   /** @internal */
-  hold(name: string, owner: string, ttlMs: number): boolean {
+  hold(name: string, owner: string, ttlMs: number): number | null {
     const lease = this.leases.get(name);
-    // Free, lapsed, or already this owner's: taken (or renewed) for another ttl.
-    if (lease && lease.owner !== owner && lease.until > this.now()) return false;
-    this.leases.set(name, { owner, until: this.now() + ttlMs });
-    return true;
+    const now = this.now();
+    // Held by another owner, and not lapsed: not this owner's.
+    if (lease && lease.owner !== owner && lease.until > now) return null;
+    // Already this owner's (and not lapsed): renewed, with the moment it was taken.
+    if (lease && lease.owner === owner && lease.until > now) {
+      lease.until = now + ttlMs;
+      return lease.since;
+    }
+    // Free or lapsed: taken now, later than any lease taken before.
+    const since = Math.max(now, this.lastTaken + 1);
+    this.lastTaken = since;
+    this.leases.set(name, { owner, until: now + ttlMs, since });
+    return since;
   }
 
   /** @internal */
@@ -140,7 +152,7 @@ export class MemoryTransport implements BusTransport {
     };
   }
 
-  async hold(name: string, owner: string, ttlMs: number): Promise<boolean> {
+  async hold(name: string, owner: string, ttlMs: number): Promise<number | null> {
     this.usable();
     return this.broker.hold(name, owner, ttlMs);
   }

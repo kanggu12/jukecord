@@ -294,6 +294,84 @@ describe("a core's lease and its bus", () => {
     await bus.close();
   });
 
+  it('says nothing more once past its deadline: woken up after a freeze, it steps down before any heartbeat', async () => {
+    const { memoryBus } = await import('../support/bus.ts');
+    const bus = memoryBus();
+    const transport = await bus.connect();
+    // The core's steady clock, which the test moves on at once, as a process frozen for a while sees it when it wakes.
+    let now = 1_000_000;
+    // Each heartbeat the core sends, with its clock when it sent it (taken as it is sent: one on its way when the clock
+    // moves on is still one of before).
+    const sent: number[] = [];
+    const publish = transport.publish.bind(transport);
+    transport.publish = (channel, message) => {
+      if (channel === bus.names.beat) sent.push(now);
+      return publish(channel, message);
+    };
+    const lost: string[] = [];
+    const beat = await CoreBeat.start({
+      transport,
+      names: bus.names,
+      instance: serviceId('core'),
+      version: '0.4.0',
+      facts: () => FACTS,
+      log: testLog().log,
+      lost: () => lost.push('lost'),
+      everyMs: 20,
+      now: () => now,
+    });
+    beat.announce();
+    await eventually(() => sent.length >= 3, 'a few heartbeats');
+    // Frozen for a minute (past its lease): the first tick after it steps down, and no heartbeat goes out first.
+    now += 60_000;
+    const woke = now;
+    await eventually(() => lost.length === 1, 'the core stepping down');
+    await settle(100);
+    assert.deepEqual(
+      sent.filter((at) => at >= woke),
+      [],
+    );
+    assert.deepEqual(lost, ['lost']);
+    await beat.release();
+    await bus.close();
+  });
+
+  it('is not sure of its lease past its deadline, and steps down when asked, before its next tick', async () => {
+    const { memoryBus } = await import('../support/bus.ts');
+    const bus = memoryBus();
+    const heard: string[] = [];
+    const listener = await bus.connect();
+    await listener.subscribe(bus.names.beat, (text) => heard.push((JSON.parse(text) as { type: string }).type));
+    const lost: string[] = [];
+    let now = 1_000_000;
+    const beat = await CoreBeat.start({
+      transport: await bus.connect(),
+      names: bus.names,
+      instance: serviceId('core'),
+      version: '0.4.0',
+      facts: () => FACTS,
+      log: testLog().log,
+      lost: () => lost.push('lost'),
+      // No tick during the test: what asks first (a write of the players, a command) is the first to notice.
+      everyMs: 600_000,
+      now: () => now,
+    });
+    beat.announce();
+    await eventually(() => heard.length === 1, 'the first heartbeat');
+    assert.equal(beat.sure(), true);
+    now += 60_000;
+    // Asked once it woke up: not sure, stepped down at once, once.
+    assert.equal(beat.sure(), false);
+    assert.equal(beat.sure(), false);
+    assert.deepEqual(lost, ['lost']);
+    // And it says nothing more, even when asked to (announcing sends a heartbeat at once, as a rule).
+    beat.announce();
+    await settle(50);
+    assert.deepEqual(heard, ['beat']);
+    await beat.release();
+    await bus.close();
+  });
+
   it("tells an edge the core resumed when the core's own bus came back, and the lease stays the core's", async () => {
     const { memoryBus } = await import('../support/bus.ts');
     const bus = memoryBus();
@@ -395,6 +473,72 @@ describe('a core replaced without a goodbye', () => {
     assert.equal(watch.instance, 'core-new');
     await watch.stop();
     await bus.close();
+  });
+
+  it('is not taken for replaced by a core whose lease is older than the one followed, which lost it unknowing', async () => {
+    const { memoryBus } = await import('../support/bus.ts');
+    const bus = memoryBus();
+    const changes: CoreChange[] = [];
+    const watch = await CoreWatch.start({
+      transport: await bus.connect(),
+      names: bus.names,
+      version: '0.4.0',
+      changed: (change) => changes.push(change),
+      log: testLog().log,
+    });
+    const transport = await bus.connect();
+    const beat = (instance: string, lease: number) =>
+      transport.publish(
+        bus.names.beat,
+        JSON.stringify({ v: 1, type: 'beat', instance, version: '0.4.0', lease, facts: FACTS }),
+      );
+    // The core whose process froze, then the one that took the lease after it ran out.
+    await beat('core-frozen', 1_000);
+    await eventually(() => changes.length === 1, 'found');
+    await beat('core-next', 25_000);
+    await eventually(() => watch.instance === 'core-next', 'the next core followed');
+    // The frozen one wakes up and says it runs once more: not followed, and no panel is told to reconnect for it.
+    await beat('core-frozen', 1_000);
+    await beat('core-next', 25_000);
+    await settle(50);
+    assert.equal(watch.instance, 'core-next');
+    assert.deepEqual(changes, ['found', 'replaced']);
+    // A core whose lease is newer still is a real replacement.
+    await beat('core-third', 60_000);
+    await eventually(() => watch.instance === 'core-third', 'the third core followed');
+    assert.deepEqual(changes, ['found', 'replaced', 'replaced']);
+    await watch.stop();
+    await bus.close();
+  });
+
+  it('carries when the core took its lease in every heartbeat, as the bus said it', async () => {
+    const { MemoryBroker } = await import('../../src/bus/memory.ts');
+    // The bus server's clock, which the leases are taken by.
+    let clock = 5_000_000;
+    const broker = new MemoryBroker({ now: () => clock });
+    const names = busNames('lease-test');
+    const leases: unknown[] = [];
+    const listener = broker.transport();
+    await listener.subscribe(names.beat, (text) => leases.push((JSON.parse(text) as { lease?: unknown }).lease));
+    const transport = broker.transport();
+    const beat = await CoreBeat.start({
+      transport,
+      names,
+      instance: serviceId('core'),
+      version: '0.4.0',
+      facts: () => FACTS,
+      log: testLog().log,
+      lost: () => {},
+      everyMs: 600_000,
+    });
+    clock += 1_000;
+    beat.announce();
+    await eventually(() => leases.length === 1, 'the heartbeat');
+    // Taken when the bus's clock said 5,000,000: the same through the renewals that follow.
+    assert.deepEqual(leases, [5_000_000]);
+    assert.equal(await transport.hold(names.coreLease, 'someone-else', 20_000), null);
+    await beat.stop();
+    await Promise.all([listener.close(), transport.close()]);
   });
 
   it('is lost when its heartbeats stop without a goodbye (a core that froze or was cut off)', async () => {

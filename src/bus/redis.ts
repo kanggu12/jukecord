@@ -337,24 +337,31 @@ export async function runScript(
   return client.sendCommand(['EVAL', script.text, ...tail]);
 }
 
-// Takes the lease when it is free, renews it when the owner holds it already: 1 when the owner holds it after.
+// Takes the lease when it is free, renews it when the owner holds it already. The lease is the owner and the moment it
+// was taken, "owner#milliseconds", by the server's own clock (TIME), which every core that asks shares: the answer is
+// that moment while the owner holds it (the same through every renewal), and nil while another does. A lease written
+// as the owner alone (a jukecord before the moment was kept) is someone else's, as it always was to anyone else.
 const HOLD: Script = {
   text: `local held = redis.call('GET', KEYS[1])
-if not held then
-  redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
-  return 1
+if held then
+  local owner, since = string.match(held, '^(.*)#(%d+)$')
+  if owner == ARGV[1] then
+    redis.call('PEXPIRE', KEYS[1], ARGV[2])
+    return since
+  end
+  return false
 end
-if held == ARGV[1] then
-  redis.call('PEXPIRE', KEYS[1], ARGV[2])
-  return 1
-end
-return 0`,
+local now = redis.call('TIME')
+local since = now[1] .. string.format('%03d', math.floor(tonumber(now[2]) / 1000))
+redis.call('SET', KEYS[1], ARGV[1] .. '#' .. since, 'PX', ARGV[2])
+return since`,
   sha: null,
 };
 
 // Gives the lease back, only when the owner holds it.
 const RELEASE: Script = {
-  text: `if redis.call('GET', KEYS[1]) == ARGV[1] then
+  text: `local held = redis.call('GET', KEYS[1])
+if held and string.match(held, '^(.*)#%d+$') == ARGV[1] then
   return redis.call('DEL', KEYS[1])
 end
 return 0`,
@@ -422,8 +429,10 @@ export class RedisTransport implements BusTransport {
     };
   }
 
-  async hold(name: string, owner: string, ttlMs: number): Promise<boolean> {
-    return Number(await runScript(this.sender, HOLD, [name], [owner, Math.max(1, Math.round(ttlMs))])) === 1;
+  async hold(name: string, owner: string, ttlMs: number): Promise<number | null> {
+    const since = await runScript(this.sender, HOLD, [name], [owner, Math.max(1, Math.round(ttlMs))]);
+    // The moment as the script wrote it (digits), or nothing while another owner holds the lease.
+    return typeof since === 'string' && /^\d+$/.test(since) ? Number(since) : null;
   }
 
   async release(name: string, owner: string): Promise<void> {

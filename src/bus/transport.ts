@@ -22,10 +22,12 @@ export interface BusTransport {
   /** Hears every message on a channel, in the order they were sent, until the function it gives is called. */
   subscribe(channel: string, listener: (message: string) => void): Promise<() => Promise<void>>;
   /**
-   * Takes a lease for `owner`, or renews the one it holds: true while `owner` holds `name`, which lapses `ttlMs` after
-   * the last renewal unless it is given back first; false while someone else holds it.
+   * Takes a lease for `owner`, or renews the one it holds, which lapses `ttlMs` after the last renewal unless it is
+   * given back first. While `owner` holds `name`, it resolves to when the lease was taken (milliseconds, on the
+   * server's clock, which every owner shares: a lease taken later is a larger number), the same through every renewal;
+   * null while someone else holds it.
    */
-  hold(name: string, owner: string, ttlMs: number): Promise<boolean>;
+  hold(name: string, owner: string, ttlMs: number): Promise<number | null>;
   /** Gives back a lease `owner` holds; one that someone else holds stays theirs. */
   release(name: string, owner: string): Promise<void>;
   /** Whether messages go both ways now. */

@@ -164,13 +164,16 @@ What stays where:
 - **In each process**: its connections and the caps on them, which protect its own memory.
 
 The core takes a lease on the bus's server before anything else starts (20 seconds, renewed every four), so a second
-core waits and takes over when the first stops; a core that cannot renew its lease for 15 seconds steps down. An edge
-takes the core for lost after five seconds without its heartbeat, or at its goodbye: then every command waiting for it
-is refused at once (503), and every live connection is closed with 1012, so each panel reconnects and asks for the whole
-state of the new core. A command is published once: when no core hears it, it is refused at once, and one that reaches
-the core after its caller gave up is not run. A refusal says the core starts or restarts for its first minute away, and
-after that how long it has been away. What an edge reads from the database alone, a server's playlists, it answers
-itself, without a core, to the logins whose rights are not Discord's word (the host, friends, members).
+core waits and takes over when the first stops; a core that cannot renew its lease for 13 seconds steps down, and one
+whose process was frozen past that steps down as it wakes, before it sends a heartbeat. Every heartbeat says when the
+core's lease was taken, by the bus server's clock: an edge follows the newest, and never a core whose lease is older
+than the one it follows. An edge takes the core for lost after five seconds without its heartbeat, or at its goodbye:
+then every command waiting for it is refused at once (503), and every live connection is closed with 1012, so each panel
+reconnects and asks for the whole state of the new core. A command is published once: when no core hears it, it is
+refused at once, and one that reaches the core after its caller gave up is not run. A refusal says the core starts or
+restarts for its first minute away, and after that how long it has been away. What an edge reads from the database
+alone, a server's playlists, it answers itself, without a core, to the logins whose rights are not Discord's word (the
+host, friends, members).
 
 ## Storage
 

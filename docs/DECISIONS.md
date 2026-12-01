@@ -166,11 +166,15 @@ and the split is the same image with a role, so a host moves to it without insta
 ## A lease for the core, and no waiting on one that is gone
 
 The core takes a lease on the bus's server (20 seconds, renewed every four) before it opens anything, so two cores never
-play at once: a second waits, and takes over when the first lets go. A core that could not renew its lease for 15
-seconds steps down. Commands are published, and Redis says how many heard: none means no core, refused at once with
-503. An edge that hears no heartbeat for five seconds refuses every command still waiting and closes its panels'
-connections (1012), which reconnect and take the new core's state; a command that reaches the core after its caller
-gave up is not run. A lost core is a short refusal, never a request that hangs.
+play at once: a second waits, and takes over when the first lets go. A core that could not renew its lease for 13
+seconds steps down, and a core whose process was frozen past that (a machine paused, a long stop of the whole process)
+steps down as it wakes: its steady clock is looked at before each heartbeat and before anything only the acting core
+writes, so it neither says it runs nor writes over the next core's state. The lease's value holds when it was taken, by
+the bus server's clock, and each heartbeat says it: an edge never follows a core whose lease is older than the one it
+follows. Commands are published, and Redis says how many heard: none means no core, refused at once with 503. An edge
+that hears no heartbeat for five seconds refuses every command still waiting and closes its panels' connections (1012),
+which reconnect and take the new core's state; a command that reaches the core after its caller gave up is not run. A
+lost core is a short refusal, never a request that hangs.
 
 ## Redis or Valkey, through one small client
 
