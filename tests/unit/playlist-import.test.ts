@@ -16,16 +16,17 @@ import { GuildLanes } from '../../src/core/lanes.ts';
 import { Players } from '../../src/core/players.ts';
 import { QueueService } from '../../src/core/queue.ts';
 import { permanentFailure, plainReason, REASONS } from '../../src/core/reasons.ts';
-import { sayFailure } from '../../src/core/say.ts';
+import { sayError, sayFailure } from '../../src/core/say.ts';
 import { isDescribed, type Track } from '../../src/core/types.ts';
 import { createLogger } from '../../src/log.ts';
-import { AddressError } from '../../src/media/address.ts';
+import { AddressError, NoAnswerError } from '../../src/media/address.ts';
 import { BatchLookups } from '../../src/media/batch.ts';
 import { MediaCache } from '../../src/media/cache.ts';
 import type { Ffmpeg } from '../../src/media/ffmpeg.ts';
 import { Media } from '../../src/media/preparer.ts';
 import { Resolver } from '../../src/media/resolver.ts';
 import type { YtDlp } from '../../src/media/ytdlp.ts';
+import { PLAYLIST_MOST } from '../../src/store/store.ts';
 import { API_PREFIX } from '../../src/web/api.ts';
 import { FakeClock, FakeMedia } from '../support/fakes.ts';
 import { addTracks, memoryStore } from '../support/store.ts';
@@ -35,7 +36,11 @@ const log = createLogger({ level: 'error', sinks: [] });
 const DJ: ActionContext = { guildId: GUILD, userId: '300000000000000001', mayControl: true, mayManage: false };
 
 // Actions whose resolver answers a list's lines from a table, counting how many run at once.
-async function setup(table: Record<string, number> = {}) {
+async function setup(
+  table: Record<string, number> = {},
+  check?: (url: URL) => Promise<void>,
+  failing: Record<string, string> = {},
+) {
   const clock = new FakeClock();
   const store = await memoryStore(() => clock.now());
   const bus = new Bus();
@@ -63,14 +68,19 @@ async function setup(table: Record<string, number> = {}) {
       most = Math.max(most, running);
       await new Promise((resolve) => setTimeout(resolve, 2));
       running -= 1;
+      // A lookup that fails with what yt-dlp or the address check said.
+      const said = failing[text];
+      if (said !== undefined) throw new Error(said);
       const index = table[text];
       if (index === undefined) throw new Error('nothing was found');
       return [tracks[index] as Track];
     },
   } as unknown as Resolver;
-  const checkAddress = async (url: URL) => {
-    if (url.hostname === 'inside.example') throw new AddressError('inside.example is on a private network');
-  };
+  const checkAddress =
+    check ??
+    (async (url: URL) => {
+      if (url.hostname === 'inside.example') throw new AddressError('inside.example is on a private network');
+    });
   const actions = new Actions({
     lanes,
     store,
@@ -81,7 +91,7 @@ async function setup(table: Record<string, number> = {}) {
     checkAddress,
     batch: new BatchLookups(3),
   });
-  return { store, actions, tracks, asked, most: () => most };
+  return { store, actions, tracks, asked, most: () => most, queue };
 }
 
 async function refusal(run: () => Promise<unknown> | unknown): Promise<string> {
@@ -197,6 +207,125 @@ describe('importing a playlist', () => {
       await refusal(() => actions.playlistImport({ ...DJ, mayControl: false }, 'Mine', 'song 1')),
       'forbidden: only members with the DJ role can change the music here',
     );
+  });
+});
+
+describe('the address checks of an import', () => {
+  // A jukecord file describing `count` tracks spread over `sites` sites.
+  const file = (count: number, sites: number) =>
+    JSON.stringify({
+      kind: 'jukecord playlist',
+      version: 1,
+      name: 'Sites',
+      tracks: Array.from({ length: count }, (_, index) => ({
+        url: `https://site${index % sites}.example/track${index}`,
+        title: `Track ${index}`,
+        uploader: null,
+        durationMs: 180_000,
+        thumbnail: null,
+      })),
+    });
+
+  it('asks about each site once, however many of its tracks the file has', async () => {
+    const asked: string[] = [];
+    const { actions } = await setup({}, async (url) => {
+      asked.push(url.hostname);
+    });
+    const result = await actions.playlistImport(DJ, 'Sites', file(30, 2));
+    assert.equal(result.tracks, 30);
+    // Two sites, two questions (it was thirty).
+    assert.deepEqual(asked.sort(), ['site0.example', 'site1.example']);
+  });
+
+  it("is refused as a moment's trouble when no name server answers, nothing saved, where its entries were dropped", async () => {
+    let asked = 0;
+    const { actions, store } = await setup({}, async () => {
+      asked += 1;
+      throw new NoAnswerError('no name server answered for site0.example');
+    });
+    await assert.rejects(actions.playlistImport(DJ, 'Offline', file(30, 2)), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.deepEqual(
+        [error.code, error.message, error.retryAfterMs],
+        ['unavailable', 'jukecord cannot reach the internet', 30_000],
+      );
+      return true;
+    });
+    // The first site's answer was enough to stop: no second question, and no playlist.
+    assert.equal(asked, 1);
+    assert.equal(await store.playlists.find(GUILD, 'Offline'), null);
+    // A pasted list's lookups that met the same: refused too, not "nothing in it could be found".
+    const offline = 'no name server answered for site.example';
+    const pasted = await setup({}, undefined, { 'https://site.example/a': offline, 'https://site.example/b': offline });
+    assert.equal(
+      await refusal(() =>
+        pasted.actions.playlistImport(DJ, 'Pasted', 'https://site.example/a\nhttps://site.example/b'),
+      ),
+      'unavailable: jukecord cannot reach the internet',
+    );
+    // A site's address check said with the machine's words where nothing answers it.
+    assert.equal(plainReason('no name server answered for site.example'), REASONS.offline);
+  });
+});
+
+describe('the most tracks a playlist holds, saved or imported', () => {
+  // A jukecord file of `count` tracks it describes, as an export writes one.
+  const file = (count: number) =>
+    JSON.stringify({
+      kind: 'jukecord playlist',
+      version: 1,
+      name: 'Long',
+      tracks: Array.from({ length: count }, (_, index) => ({
+        url: `https://example.com/long${index}`,
+        title: `Long ${index}`,
+        uploader: null,
+        durationMs: 180_000,
+        thumbnail: null,
+      })),
+    });
+
+  it("keeps a file's first 2000 tracks, and its answer says the cut with the most (it was 500, unsaid)", async () => {
+    const { actions } = await setup();
+    const result = await actions.playlistImport(DJ, 'Long', file(PLAYLIST_MOST + 500));
+    assert.deepEqual(
+      [result.tracks, result.leftOut, result.cut, result.most],
+      [PLAYLIST_MOST, 500, 500, PLAYLIST_MOST],
+    );
+    // The command says it as the guide does.
+    assert.equal(
+      COMMANDS['playlist-import'].show({ ...result, playlist: { name: 'Long' } }),
+      `Imported Long: ${PLAYLIST_MOST} of ${PLAYLIST_MOST + 500} tracks; a playlist holds at most ${PLAYLIST_MOST}`,
+    );
+    // A file within the most comes in whole: a saved queue of a thousand and the one playing, exported and back.
+    const whole = await actions.playlistImport(DJ, 'Whole', file(1001));
+    assert.deepEqual([whole.tracks, whole.leftOut, whole.cut], [1001, 0, 0]);
+  });
+
+  it('refuses to save a queue past the most, naming it, and saves one at it', async () => {
+    const { store, actions, queue } = await setup();
+    const tracks = await addTracks(store, PLAYLIST_MOST + 1, 'm');
+    // Queued past what a person may add (the queue's own limit), as a host raising JUKECORD_QUEUE_MAX allows.
+    await queue.add(
+      GUILD,
+      tracks.map((track) => track.id),
+      'end',
+      null,
+    );
+    assert.equal(
+      await refusal(() => actions.playlistSave(DJ, 'Everything')),
+      `invalid: a playlist holds at most ${PLAYLIST_MOST} tracks; this one would hold ${PLAYLIST_MOST + 1}`,
+    );
+    assert.equal(
+      sayError(`a playlist holds at most ${PLAYLIST_MOST} tracks; this one would hold 2345`, 'ko').replaceAll(
+        String.fromCharCode(0xa0),
+        ' ',
+      ),
+      `플레이리스트에는 ${PLAYLIST_MOST}곡까지 담을 수 있음(이 플레이리스트는 2345곡)`,
+    );
+    // One track fewer is a playlist.
+    const last = (await queue.list(GUILD)).at(-1);
+    await queue.remove(GUILD, last?.id ?? 0);
+    assert.equal((await actions.playlistSave(DJ, 'Everything')).size, PLAYLIST_MOST);
   });
 });
 

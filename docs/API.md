@@ -6,8 +6,9 @@ and the Discord bot calls the same actions inside the process, so the four alway
 - Every path is under `/api/v1`.
 - The whole API is described as OpenAPI 3.1 at `/api/v1/openapi.json` (any OpenAPI viewer or client generator reads it).
 - Requests and answers are JSON. A change's options are fields of a JSON object in its body; a field the operation
-  does not take is refused (`400`, "positon is not a field of this operation"), and nothing is done. A change sent
-  with no body sets no field: it is taken as `{}`.
+  does not take is refused (`400`, "positon is not a field of this operation"), and nothing is done, as is a query
+  parameter it does not take ("year is not a parameter of this operation"). A change sent with no body sets no field:
+  it is taken as `{}`, and so is an empty body with `Content-Type: application/json`.
 
 ## Logging in
 
@@ -103,6 +104,8 @@ Every error is the same shape, with the HTTP status that matches its code:
 |    403 | `forbidden`    | not allowed: the DJ role, the token's scope, the host only, no CSRF header                      |
 |    404 | `not-found`    | no such server, queue item, playlist or token; nothing to play at an address                    |
 |    409 | `conflict`     | not possible now: nothing is playing, the queue is full, a playlist name that is taken          |
+|    413 | `invalid`      | the body is larger than the operation takes: 64 KiB, or 2 MiB for `playlist-import`             |
+|    415 | `invalid`      | the body is not JSON (`Content-Type: application/json`)                                         |
 |    416 | `invalid`      | the audio's `Range` is past the end of its file; `Content-Range` says its size                  |
 |    429 | `too-many`     | too many failed logins from this address; `Retry-After` says when the block ends                |
 |    429 | `rate-limited` | changes faster than the rates below; `Retry-After` says when to try again                       |
@@ -112,8 +115,10 @@ Every error is the same shape, with the HTTP status that matches its code:
 
 A moment's trouble is every lookup slot taken, Discord, LRCLIB or the database not answering, or a lookup on a site
 that met its time limit, no network, a proxy's refusal, YouTube's check for bots or the site's own trouble (`429`,
-`5xx`). Nothing found, no such site or a video unavailable is `404`, and a yt-dlp too old for YouTube is `503` with
-no `Retry-After`: it waits for the host to update it.
+`5xx`). A `playlist-import` that meets no name server answering is refused as a whole then, nothing saved, rather than
+its entries left out; it asks about each site of a file once. Nothing found, no such site, a site that did not take the
+connection (nothing listens at its port) or a video unavailable is `404`, and a yt-dlp too old for YouTube is `503`
+with no `Retry-After`: it waits for the host to update it.
 
 ### Rates and busy moments
 
@@ -214,12 +219,12 @@ again. A few answer only that it was done: `remove`, `move`, `shuffle`, `playlis
 | Operation | Request | Needs | CLI | Discord |
 | :-- | :-- | :-- | :-- | :-- |
 | `playlists` Saved playlists | `GET /api/v1/guilds/{guild}/playlists` | read | `jukecord playlists` | `/playlist list` |
-| `playlist-save` Save the current track and the queue under a name (replacing a list of that name) | `POST /api/v1/guilds/{guild}/playlists` | control | `jukecord playlist save` | `/playlist save` |
+| `playlist-save` Save the current track and the queue under a name (replacing a list of that name); 2000 tracks at most | `POST /api/v1/guilds/{guild}/playlists` | control | `jukecord playlist save` | `/playlist save` |
 | `playlist-load` Add a saved playlist to the queue | `POST /api/v1/guilds/{guild}/playlists/{name}/load` | control | `jukecord playlist load` | `/playlist load` |
 | `playlist-rename` Rename a saved playlist | `PATCH /api/v1/guilds/{guild}/playlists/{name}` | control | `jukecord playlist rename` | `/playlist rename` |
 | `playlist-delete` Delete a saved playlist | `DELETE /api/v1/guilds/{guild}/playlists/{name}` | control | `jukecord playlist delete` | `/playlist delete` |
 | `playlist-export` A saved playlist as a file: addresses (text), M3U, or jukecord's JSON | `GET /api/v1/guilds/{guild}/playlists/{name}/export` | read | `jukecord playlist export` | `/playlist export` |
-| `playlist-import` Make a playlist from a file (addresses, M3U or jukecord JSON) or a pasted list, under a new name | `POST /api/v1/guilds/{guild}/playlists/import` | control | `jukecord playlist import` | `/playlist import` |
+| `playlist-import` Make a playlist from a file (addresses, M3U or jukecord JSON) or a pasted list, under a new name; its first 2000 tracks | `POST /api/v1/guilds/{guild}/playlists/import` | control | `jukecord playlist import` | `/playlist import` |
 
 ### Voice
 
@@ -296,6 +301,11 @@ and why (`skippedTooLong`, `skippedFull`, `skippedLimit`, `skippedNotFound`), an
 began playing at once. That one is the current track then, out of the queue. Each other `position` is the item's place
 once the player has started, which takes the queue's first track off it (the first item added, or the one at the front
 of a queue a stopped player left).
+
+A playlist holds at most 2000 tracks, saved or imported: `playlist-save` of a longer queue is refused (`400`, "a
+playlist holds at most 2000 tracks; this one would hold 2345"), and `playlist-import` keeps a file's first 2000. Its
+answer says how many tracks the playlist holds (`tracks`), how many entries were left out (`leftOut`), and of those how
+many were past that most (`cut`), with the most itself (`most`).
 
 `login-link` takes whom the link logs in as `scope`, in the body (`{"scope": "read"}`) or in the query
 (`?scope=read`): `admin` (the host itself, the default), or a friend who may `read` or `control`. The query's wins when
@@ -457,9 +467,16 @@ later) comes at once, with the reason, when a connection would be one too many: 
 (the host itself counts in the total only; each token it made is a login of its own); or the address failed to log in
 too often. The connections holding the
 places are pinged then, and the ones that do not answer within 15 s are closed. Wait longer before trying again:
-the panel waits 15 s, doubling up to a minute. `voice` lists the
-channels the connection's own person can see in Discord (the host sees them all); when the bot is in a channel that
-person cannot see, `current` has its ID and an empty `name`.
+the panel waits 15 s, doubling up to a minute.
+
+What one connection sends is held to a rate of its own: ten messages a second (twenty at once), of them `subscribe` two
+a second (five at once) and `ping` one a second (three at once). A connection that sends more is closed with `1008`
+and the reason ("this connection sent too many messages at once"), a guest's as any other. Each `subscribe`, the one in
+the address too, reads the server's whole state, and counts against the login's rate of reads as a `GET` does (the host
+itself apart): past it, the connection is closed with `1013` and "too many requests at once; try again in a moment".
+
+`voice` lists the channels the connection's own person can see in Discord (the host sees them all); when the bot is in
+a channel that person cannot see, `current` has its ID and an empty `name`.
 
 A guest of a listening link gets no Discord ID or picture of anyone, asked (`GET .../player`, `GET .../queue`) or live:
 `addedBy` is `"someone"` where a person added the track (their name stays in `addedByName`; the host's is still null,

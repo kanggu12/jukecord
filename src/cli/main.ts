@@ -83,14 +83,58 @@ function local(url: string): boolean {
   }
 }
 
-// What a jukecord that is starting said last that went wrong, since it started (its log, newest first): a database
-// that does not answer yet, a setting refused. Null when it said nothing of the kind.
+// The line a jukecord logs once its panel and API answer (main.ts): what comes after it is no part of its start.
+const UP = /^the panel and the API are up/;
+
+// What a jukecord that is starting said last that went wrong, since it started (`since`; null: in its last run of
+// the log): a database that does not answer yet, a setting refused. Only its start's: a warning logged after it said
+// it was up (a track that could not be played, minutes later) was quoted as why it was "still starting". Null when its
+// start said nothing of the kind.
 function lastTrouble(dataDir: string, since: number | null): string | null {
-  const [record] = readLogs(path.join(dataDir, 'logs'), { limit: 1, level: 'warn' }, 1);
-  if (!record || (since !== null && record.time < new Date(since).toISOString())) return null;
+  const from = since === null ? '' : new Date(since).toISOString();
+  // The newest records of its run, oldest first (ISO times in UTC compare as text in time order).
+  const records = readLogs(path.join(dataDir, 'logs'), { limit: 200, level: 'info' }, 1).filter(
+    (record) => record.time >= from,
+  );
+  // Up to the line that says it was up, when it said so: its start ends there.
+  const up = records.findLastIndex((record) => UP.test(record.msg));
+  const start = up >= 0 ? records.slice(0, up) : records;
+  const record = start.findLast((record) => record.level === 'warn' || record.level === 'error');
+  if (!record) return null;
   const fields = record.fields as { reason?: unknown; error?: { message?: unknown } };
   const reason = typeof fields.reason === 'string' ? fields.reason : fields.error?.message;
   return `${record.msg}${typeof reason === 'string' ? ` (${reason})` : ''}`;
+}
+
+/**
+ * Where a jukecord that runs on this data folder listens, when that is not where the command asked (another port, or
+ * another address than every address or this one): its own address to ask, or null when it listens where asked (or
+ * its hold does not say). The command waited half a minute for such a jukecord to "start", then quoted its log.
+ */
+export function listensElsewhere(listen: string | null, url: string): { listen: string; address: string } | null {
+  if (!listen) return null;
+  // "host:port", an IPv6 host in brackets ("[::]:8795"), as main.ts writes it (reach.ts hostAndPort).
+  const parts = /^\[(.+)\]:(\d+)$/.exec(listen) ?? /^([^:]+):(\d+)$/.exec(listen);
+  if (!parts) return null;
+  const [, host = '', port = ''] = parts;
+  // Port 0 is one the system picks, which the hold cannot say: where it listens is not known.
+  if (port === '0') return null;
+  let asked: URL;
+  try {
+    asked = new URL(url);
+  } catch {
+    return null;
+  }
+  // The port asked, its scheme's own when the address names none.
+  const askedPort = asked.port || (asked.protocol === 'https:' ? '443' : '80');
+  const askedHost = asked.hostname.replace(/^\[|\]$/g, '');
+  // Listening on every address answers at any of this machine's; on the loopback, at localhost too.
+  const every = host === '0.0.0.0' || host === '::';
+  const same = every || host === askedHost || (askedHost === 'localhost' && (host === '127.0.0.1' || host === '::1'));
+  if (port === askedPort && same) return null;
+  // Its own address to give the command: this machine's loopback where it listens on every address.
+  const reachable = every ? '127.0.0.1' : host.includes(':') ? `[${host}]` : host;
+  return { listen, address: `http://${reachable}:${port}` };
 }
 
 /**
@@ -888,6 +932,14 @@ export async function run(
       }
       if (error instanceof Unreachable) {
         const holder = error.refused && ours ? holderOf(dataDir) : null;
+        // A jukecord runs on this data folder, listening elsewhere than asked (another port): said at once, with where
+        // to ask it. Waiting would not help: it is not starting there.
+        const elsewhere = holder?.what === 'jukecord' ? listensElsewhere(holder.listen, url) : null;
+        if (elsewhere) {
+          const said = `jukecord runs here, listening on ${elsewhere.listen}, not at ${url}: give the command JUKECORD_URL=${elsewhere.address} (or the same JUKECORD_PORT)`;
+          failed('unreachable', said, said);
+          return 3;
+        }
         if (holder?.what === 'jukecord' && Date.now() < until) {
           if (!waited) print(`jukecord is starting (pid ${holder.pid}); waiting for it to answer`, true);
           return null;

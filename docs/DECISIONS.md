@@ -614,13 +614,14 @@ found.
 
 ## A playlist file describes, the site says
 
-A jukecord playlist file, and an M3U's `#EXTINF` lines, say each track's title, uploader, picture and length, so a
-file of five hundred tracks is imported with no lookup. What a file says of an address jukecord does not know yet stays
-with the importing server's playlist: it is not that address's own track, which every server's adds of the address are
-answered from. A file made that track before, so whoever added the address afterwards, in any server, got the file's
-words and picture for good, and a length made up let a longer track past the limit. The address's own track is made by
-a lookup on its site: when someone adds the address, or when the described entry is got ready to play, which then plays
-as the track the site says it is, its real length held to the limit of tracks.
+A jukecord playlist file, and an M3U's `#EXTINF` lines, say each track's title, uploader, picture and length, so a file
+of two thousand tracks (the most a playlist holds, saved or imported) is imported with no lookup. What a file says of an
+address jukecord does not know yet stays with the importing server's playlist: it is not that address's own track, which
+every server's adds of the address are answered from. A file made that track before, so whoever added the address
+afterwards, in any server, got the file's words and picture for good, and a length made up let a longer track past the
+limit. The address's own track is made by a lookup on its site: when someone adds the address, or when the described
+entry is got ready to play, which then plays as the track the site says it is, its real length held to the limit of
+tracks.
 
 ## jukecord's own requests follow yt-dlp's address rule
 

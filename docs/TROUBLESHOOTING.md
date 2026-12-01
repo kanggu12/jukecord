@@ -148,7 +148,8 @@ reason and exits 1; Docker's restart policy or Kubernetes starts it again. The r
 
 `./jukecord db status <address>` tries an address and says the same, without starting jukecord. A `jukecord` command
 asked while jukecord waits for its database waits a little for it too, then says it is still starting, with the reason
-from its log.
+from its start's log. Asked at another port than the jukecord of its data folder listens on, it says at once where that
+one listens (`JUKECORD_URL` or `JUKECORD_PORT` to give the command).
 
 ## "impossible to write to binary log"
 

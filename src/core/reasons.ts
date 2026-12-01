@@ -23,6 +23,8 @@ export const REASONS = {
   nothingFound: 'nothing was found',
   failed: 'it could not be downloaded',
   offline: 'jukecord cannot reach the internet',
+  // One site refused the connection (nothing listens at its port), where the others may answer.
+  refused: 'the site did not take the connection',
   // A yt-dlp too old for YouTube whose version is not known (one that is, is named by it: YTDLP_TOO_OLD).
   ytdlpTooOld: 'this yt-dlp is too old for YouTube; update it, or name a newer one in JUKECORD_YTDLP',
   // A track a playlist file described, longer than the limit once its site said its real length (it is held to the
@@ -81,10 +83,13 @@ export function plainReason(message: string): string {
   if (message.includes(REASONS.overLimit)) return REASONS.overLimit;
   if (BOT_CHECK.test(message)) return REASONS.botCheck;
   if (/private network/i.test(message)) return REASONS.privateNetwork;
-  // Nothing jukecord can play there: a page it does not know, no sound in it, or sound locked by DRM. Before the
-  // check below, which "requested format is not available" would also match.
+  // Nothing jukecord can play there: a page it does not know, no sound in it, or sound locked by DRM; or a direct
+  // link to a file that is no audio, which FFmpeg cannot read (it was "the download failed", fetched again on every
+  // pass of a looping queue). Before the check below, which "requested format is not available" would also match.
   if (
-    /unsupported url|nothing playable|no video formats|requested format is not available|drm protected/i.test(message)
+    /unsupported url|nothing playable|no video formats|requested format is not available|drm protected|invalid data found when processing input/i.test(
+      message,
+    )
   )
     return REASONS.nothingToPlay;
   // Removed, private, for members or Premium members only, age-restricted or blocked in this country: the site will
@@ -103,14 +108,18 @@ export function plainReason(message: string): string {
   const proxy = proxyReason(message);
   if (proxy) return proxy;
   // The machine jukecord runs on reaches no site at all: no name server answers (the address guard says so in these
-  // words), no route out, a connection refused. Before "no such site": an offline machine was told every name, even
-  // youtube.com's, did not exist, and a search "could not be downloaded".
+  // words), no route out. Before "no such site": an offline machine was told every name, even youtube.com's, did not
+  // exist, and a search "could not be downloaded".
   if (
-    /cannot reach the internet|EAI_AGAIN|Temporary failure in name resolution|ENETUNREACH|EHOSTUNREACH|Network is unreachable|No route to host|ECONNREFUSED|Connection refused/i.test(
+    /cannot reach the internet|no name server answered|EAI_AGAIN|Temporary failure in name resolution|ENETUNREACH|EHOSTUNREACH|Network is unreachable|No route to host/i.test(
       message,
     )
   )
     return REASONS.offline;
+  // One site that refused the connection (nothing listens at its port: a media server at home turned off, a port typed
+  // wrong): that site's own, not the internet's. It was said as jukecord reaching no internet, a moment's trouble to
+  // ask again about, for a site that may stay so.
+  if (/ECONNREFUSED|Connection refused/i.test(message)) return REASONS.refused;
   const status = /HTTP Error (\d{3})/i.exec(message)?.[1];
   if (status) return `the site answered ${status}`;
   if (/no such site|getaddrinfo|ENOTFOUND|Name or service not known|nodename nor servname/i.test(message))
