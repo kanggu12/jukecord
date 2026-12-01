@@ -590,10 +590,17 @@ wait_ready() {
     if compose exec -T "$service" node -e "fetch('http://127.0.0.1:8795/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" >/dev/null 2>&1; then
       return 0
     fi
-    # The console since the wait began, and a few seconds before it: the start the command before it made.
-    console=$(docker logs --since "$((SECONDS - began + 5))s" "$id" 2>&1) || console=''
+    # The state first, then the console since the wait began and a few seconds before it (the start the command before
+    # it made): read the other way round, a start that ended in between was judged on a console that its reason had not
+    # reached yet, and its first line was said in place of the reason.
     now=$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id" 2>/dev/null) || now='gone 0'
+    console=$(docker logs --since "$((SECONDS - began + 5))s" "$id" 2>&1) || console=''
     if [ "${now%% *}" != running ] || [ "${now##* }" != "$first" ]; then
+      # Once more a second later when the reason is not in it yet: Docker may still be taking down the last lines.
+      if [ -z "$(reasons "$console")" ]; then
+        sleep 1
+        console=$(docker logs --since "$((SECONDS - began + 5))s" "$id" 2>&1) || console=''
+      fi
       ended "$console"
       return 1
     fi
@@ -611,14 +618,20 @@ wait_ready() {
   return 1
 }
 
-# Says why jukecord ended at its start, in its console's words: its errors and the settings it refused, without the
-# lines of a stack, each once (Docker starts it again, and each start says the same), or else the console's last
-# lines. Docker goes on starting it again, as its restart policy says.
+# The lines of a console that say why jukecord ended: its errors and the settings it refused, without the time, the
+# level and the lines of a stack, each once (Docker starts it again, and each start says the same).
+reasons() {
+  sed -n -e 's/^[0-9][0-9T:.-]*Z error  *[^ :]*: //p' -e '/^jukecord cannot start/p' -e '/^- /p' \
+    -e '/^jukecord could not start: /p' <<<"$1" | awk '!seen[$0]++'
+}
+
+# Says why jukecord ended at its start, in its console's words (reasons, above), or else the console's last lines.
+# Docker goes on starting it again, as its restart policy says.
 ended() {
   local why
-  why=$(sed -n -e 's/^[0-9][0-9T:.-]*Z error  *[^ :]*: //p' -e '/^jukecord cannot start/p' -e '/^- /p' \
-    -e '/^jukecord could not start: /p' <<<"$1" | awk '!seen[$0]++')
-  [ -n "$why" ] || why=$(tail -n 5 <<<"$1")
+  why=$(reasons "$1")
+  # Else its last lines, said as the warnings are: without the time, the level and the part of jukecord that wrote it.
+  [ -n "$why" ] || why=$(tail -n 5 <<<"$1" | sed 's/^[0-9][0-9T:.-]*Z [a-z][a-z]*  *[^ :]*: //')
   say "jukecord stopped at its start:"
   sed 's/^/  /' <<<"$why" >&2
   say "Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console"

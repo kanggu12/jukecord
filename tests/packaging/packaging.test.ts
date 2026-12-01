@@ -811,6 +811,57 @@ describe('the front door waiting for jukecord to answer', () => {
     }
   });
 
+  it('says why from the console as it stands once jukecord has ended, and its last lines as it says the rest', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // A start that fails a moment after its first line (MySQL refusing the password): the console read before the
+    // container's state holds the first line alone. The front door said that line, time and level and all, in place of
+    // the reason, in 2 tries of 4.
+    const start =
+      '2026-12-01T03:46:59.981Z info  jukecord: starting jukecord 9.9.9 data=/data database=MySQL (database:3306) discord=browser-only';
+    const reason =
+      '2026-12-01T03:47:00.012Z error jukecord: jukecord cannot reach its database reason=the user name or password was refused by database:3306';
+    // The console as the stub's logs give it: the first read without the reason, every later read with it.
+    const bin = starting(`${start}\n${reason}\n`);
+    fs.writeFileSync(
+      path.join(bin, 'docker-logs'),
+      '#!/bin/sh\nn=$(cat "$(dirname "$0")/reads" 2>/dev/null || echo 0); echo $((n + 1)) > "$(dirname "$0")/reads"\n' +
+        `if [ "$n" = 0 ]; then echo '${start}'; else cat "$(dirname "$0")/console"; fi\n`,
+      { mode: 0o755 },
+    );
+    const docker = fs.readFileSync(path.join(bin, 'docker'), 'utf8');
+    fs.writeFileSync(
+      path.join(bin, 'docker'),
+      docker.replace('  logs) cat "$(dirname "$0")/console" ;;', '  logs) exec "$(dirname "$0")/docker-logs" ;;'),
+    );
+    try {
+      const up = door('bash', bin, ['up'], { folder, env: { FAILS: '100', STATE: 'restarting 1' } });
+      assert.equal(up.status, 1);
+      assert.ok(
+        up.stderr.endsWith(
+          'jukecord: jukecord stopped at its start:\n' +
+            '  jukecord cannot reach its database reason=the user name or password was refused by database:3306\n' +
+            'jukecord: Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console\n',
+        ),
+        up.stderr,
+      );
+      // A console with no reason in it at all (an end from outside, say): its last lines, without the time, the level
+      // and the part of jukecord, as the front door says the warnings.
+      fs.writeFileSync(path.join(bin, 'console'), `${start}\n`);
+      fs.rmSync(path.join(bin, 'reads'), { force: true });
+      fs.rmSync(path.join(bin, 'tries'), { force: true });
+      const bare = door('bash', bin, ['up'], { folder, env: { FAILS: '100', STATE: 'exited 0' } });
+      assert.match(
+        bare.stderr,
+        /^jukecord: jukecord stopped at its start:\n {2}starting jukecord 9\.9\.9 data=\/data database=MySQL \(database:3306\) discord=browser-only\n/m,
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it('says each warning of a start that waits once, then that it is up', { skip: process.platform === 'win32' }, () => {
     const folder = checkout();
     const waiting = (seconds: string) =>
