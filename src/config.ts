@@ -14,6 +14,7 @@ import { COMMAND_VARIABLES, definition, KNOWN_VARIABLES } from './settings/defin
 import { shellPath } from './settings/paths.ts';
 import { durationWords, sizeWords } from './settings/words.ts';
 import { type DatabaseAddress, defaultSqliteFile, describeAddress, parseDatabaseAddress } from './store/address.ts';
+import { nearest } from './util/near.ts';
 import { parseDuration, parseSize, UnitError } from './util/units.ts';
 
 /** How much the logger writes; each level includes the ones after it. */
@@ -714,12 +715,19 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
   };
 }
 
-/** The warnings of JUKECORD_ variables that are no setting (almost always a misspelt one), in order of their names. */
+/**
+ * The warnings of JUKECORD_ variables that are no setting (almost always a misspelt one), in order of their names, each
+ * with the setting a letter or two away when there is one (JUKECORD_LOGLEVEL, JUKECORD_LOG_LEVEL): the warning named
+ * the mistake alone, and the setting meant was left at its default without a hint.
+ */
 export function unknownVariables(env: NodeJS.ProcessEnv): string[] {
   return Object.keys(env)
     .sort()
     .filter((name) => name.startsWith('JUKECORD_') && !KNOWN.has(name))
-    .map((name) => `${name} is not a jukecord setting`);
+    .map((name) => {
+      const meant = nearest(name, KNOWN);
+      return `${name} is not a jukecord setting${meant ? ` (${meant} is)` : ''}`;
+    });
 }
 
 /**

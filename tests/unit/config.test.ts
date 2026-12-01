@@ -97,9 +97,14 @@ describe('loadConfig', () => {
     );
   });
 
-  it('warns about unknown JUKECORD_ variables, which are almost always typos', () => {
+  it('warns about unknown JUKECORD_ variables, which are almost always typos, naming the setting meant', () => {
     const config = loadConfig({ JUKECORD_PROT: '9000' }, '/srv');
-    assert.deepEqual(config.warnings, ['JUKECORD_PROT is not a jukecord setting']);
+    assert.deepEqual(config.warnings, ['JUKECORD_PROT is not a jukecord setting (JUKECORD_PORT is)']);
+    // An underscore left out, and a name nothing is near.
+    assert.deepEqual(loadConfig({ JUKECORD_LOGLEVEL: 'debug', JUKECORD_WHATEVER: '1' }, '/srv').warnings, [
+      'JUKECORD_LOGLEVEL is not a jukecord setting (JUKECORD_LOG_LEVEL is)',
+      'JUKECORD_WHATEVER is not a jukecord setting',
+    ]);
   });
 
   it('knows the command’s own settings, which the same .env holds, and does not warn about them', () => {
@@ -109,7 +114,7 @@ describe('loadConfig', () => {
       { JUKECORD_URL: '', JUKECORD_TOKEN: 'jkc_made-up-token', JUKECORD_GUILD: '', JUKECORD_PROT: '9000' },
       '/srv',
     );
-    assert.deepEqual(config.warnings, ['JUKECORD_PROT is not a jukecord setting']);
+    assert.deepEqual(config.warnings, ['JUKECORD_PROT is not a jukecord setting (JUKECORD_PORT is)']);
   });
 });
 
