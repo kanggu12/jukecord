@@ -27,6 +27,18 @@ x-jukecord: &jukecord
     # name. With JUKECORD_IMAGE set, the Dockerfile's path names a folder that is not there, so the build stops at once
     # with these words, on every Compose v2.
     dockerfile: ${JUKECORD_IMAGE:+JUKECORD_IMAGE-is-a-released-image-pulled-not-built/}deploy/docker/Dockerfile
+    # A proxy that is this machine's only way out serves what the build downloads too, as in the checkout's
+    # compose.yaml: here from this folder's .env or the shell (Compose reads the checkout's .env for the services only).
+    # Each goes to the build only when set, so Docker's own proxies still apply when nothing here sets one.
+    args:
+      - HTTPS_PROXY
+      - https_proxy
+      - HTTP_PROXY
+      - http_proxy
+      - ALL_PROXY
+      - all_proxy
+      - NO_PROXY
+      - no_proxy
   env_file:
     # jukecord's own settings (JUKECORD_*), the same file one process reads; the values below win over it.
     - path: ../../.env

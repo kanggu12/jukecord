@@ -16,6 +16,19 @@ services:
       # name. With JUKECORD_IMAGE set, the Dockerfile's path names a folder that is not there, so the build stops at
       # once with these words, on every Compose v2.
       dockerfile: ${JUKECORD_IMAGE:+JUKECORD_IMAGE-is-a-released-image-pulled-not-built/}deploy/docker/Dockerfile
+      # A proxy that is this machine's only way out, set in .env (or the shell) for jukecord, serves what the build
+      # downloads too: Debian's packages, yt-dlp, FFmpeg's source, the npm packages. Named without a value, each goes to
+      # the build only when set, so Docker's own proxies (~/.docker/config.json) still apply when nothing here sets
+      # one; both cases, as the tools in the build each read one of them. Docker pulls the images through its own.
+      args:
+        - HTTPS_PROXY
+        - https_proxy
+        - HTTP_PROXY
+        - http_proxy
+        - ALL_PROXY
+        - all_proxy
+        - NO_PROXY
+        - no_proxy
     env_file:
       - path: .env
         required: false

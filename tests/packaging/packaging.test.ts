@@ -271,6 +271,74 @@ describe('Compose and the front door', () => {
     assert.match(read('jukecord'), /^export TZ$/m);
   });
 
+  it('builds the image through the proxy jukecord is given, and names each without a value', () => {
+    // The build downloads Debian's packages, yt-dlp, FFmpeg's source and the npm packages: behind a proxy that is the
+    // only way out, the first ./jukecord up failed there, the proxy of .env reaching jukecord alone. Without a value,
+    // a name goes to the build only when set (an empty value would hide Docker's own proxies from the build).
+    const names = [
+      'ALL_PROXY',
+      'HTTPS_PROXY',
+      'HTTP_PROXY',
+      'NO_PROXY',
+      'all_proxy',
+      'http_proxy',
+      'https_proxy',
+      'no_proxy',
+    ];
+    for (const [file, indent] of [
+      ['compose.yaml', 6],
+      ['deploy/split/compose.yaml', 4],
+    ] as const) {
+      const args = new RegExp(`^ {${indent}}args:\\n((?: {${indent + 2}}- .*\\n)+)`, 'm').exec(read(file))?.[1] ?? '';
+      assert.deepEqual(
+        args
+          .trim()
+          .split('\n')
+          .map((line) => line.trim().replace(/^- /, ''))
+          .sort(),
+        names,
+        `${file} passes the build no proxy, or one with a value`,
+      );
+    }
+  });
+
+  it("passes the build the proxy of .env as this machine's Compose reads it, when there is one", (context) => {
+    if (spawnSync('docker', ['compose', 'version']).status !== 0) return context.skip('no Docker Compose here');
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-proxy-'));
+    // Compose run without this machine's own proxies, so only the folder's .env gives one.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/_proxy$/i.test(name)));
+    // The build's arguments Compose works out (those it found no value for left out: 2.24 lists them as null).
+    const args = () => {
+      const config = spawnSync('docker', ['compose', 'config', '--format', 'json'], {
+        cwd: folder,
+        encoding: 'utf8',
+        env,
+      });
+      assert.equal(config.status, 0, config.stderr);
+      const parsed = JSON.parse(config.stdout) as {
+        services: { jukecord: { build: { args?: Record<string, unknown> } } };
+      };
+      return Object.fromEntries(
+        Object.entries(parsed.services.jukecord.build.args ?? {}).filter(([, v]) => v !== null),
+      );
+    };
+    try {
+      fs.copyFileSync('compose.yaml', path.join(folder, 'compose.yaml'));
+      assert.deepEqual(args(), {});
+      fs.writeFileSync(
+        path.join(folder, '.env'),
+        'HTTPS_PROXY=http://proxy.example.internal:3128\nhttp_proxy = http://proxy.example.internal:3128\nNO_PROXY=localhost\n',
+      );
+      assert.deepEqual(args(), {
+        HTTPS_PROXY: 'http://proxy.example.internal:3128',
+        http_proxy: 'http://proxy.example.internal:3128',
+        NO_PROXY: 'localhost',
+      });
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it('has a front door that runs and explains itself', () => {
     assert.ok(fs.statSync('jukecord').mode & 0o100, './jukecord is not executable');
     const help = execFileSync('bash', ['jukecord', 'help'], { encoding: 'utf8' });

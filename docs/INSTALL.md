@@ -319,6 +319,10 @@ HTTP_PROXY=http://proxy.example.internal:3128
 NO_PROXY=localhost,127.0.0.1,.example.internal,10.0.0.0/8
 ```
 
+- With Compose, the image's build (the first `./jukecord up`) downloads through them too; the split's build takes them
+  from `deploy/split/.env` or the shell. Docker pulls the images themselves (the build's base, a released image)
+  through a proxy of its own: `proxies` in `/etc/docker/daemon.json` on Linux, then `sudo systemctl restart docker`, or
+  Docker Desktop's **Settings**, **Resources**, **Proxies**.
 - What goes through it: yt-dlp's fetches, the covers, the lyrics, other services' links, and `doctor`'s look at
   yt-dlp's releases. The start says `jukecord reaches the internet through a proxy`, with which.
 - Each address is checked first, as without a proxy: one on a private network, or a name this machine's name servers
