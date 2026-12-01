@@ -246,7 +246,9 @@ function unfit(error: Unfit, request: FastifyRequest): string {
   // made a link for the host.
   if (first.keyword === 'additionalProperties') {
     const inside = first.instancePath.split('/').filter(Boolean);
-    return `${[...inside, String(first.params.additionalProperty)].join('.')} is not a field of this operation`;
+    // A query's are its parameters, a body's its fields.
+    const what = error.validationContext === 'querystring' ? 'a parameter' : 'a field';
+    return `${[...inside, String(first.params.additionalProperty)].join('.')} is not ${what} of this operation`;
   }
   const where = error.validationContext === 'querystring' ? 'querystring' : (error.validationContext ?? 'body');
   // The body as a whole is not an object (an array, a text, a number): there is no field to name. It was told
@@ -775,6 +777,10 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     // What the body may hold: the operation's fields, or, for a change that takes none, nothing at all, so a field sent
     // to it is refused as any unknown field is rather than ignored. A read takes no body to check.
     const body = spec.body ?? (spec.method === 'GET' ? undefined : NO_FIELDS);
+    // What the query may hold: the operation's parameters and no other, as for a body's fields. A parameter misspelt or
+    // put in the wrong place was dropped without a word (wrapped?year=2030 answered this year, a queue add with
+    // ?at=next added at the end).
+    const query = spec.query ? { ...plain(spec.query), additionalProperties: false } : NO_FIELDS;
     app.route({
       method: spec.method,
       url: routePath(spec),
@@ -782,7 +788,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       ...(spec.bodyLimit ? { bodyLimit: spec.bodyLimit } : {}),
       schema: {
         ...(spec.params ? { params: plain(spec.params) } : {}),
-        ...(spec.query ? { querystring: plain(spec.query) } : {}),
+        querystring: plain(query),
         ...(body ? { body: plain(body) } : {}),
         response: { 200: plain(spec.response) },
       },

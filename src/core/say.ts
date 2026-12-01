@@ -788,6 +788,7 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ],
   ['the body is not as long as its Content-Length says', '요청 본문의 길이가 Content-Length와 다름'],
   [/^([\w.]+) is not a field of this operation$/, '$1: 이 요청에는 없는 필드'],
+  [/^([\w.]+) is not a parameter of this operation$/, '$1: 이 요청에는 없는 매개변수'],
   [/^(\w+) is missing$/, '$1: 값이 없음'],
   [/^(\w+) is empty$/, '$1: 비어 있음'],
   [/^(\w+) is at most (\d+) characters$/, '$1: 최대 $2자'],
