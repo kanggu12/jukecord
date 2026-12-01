@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import { busiestHour, busiestWeekday, hasSong, hourSpan } from '../core/facts.ts';
 import { type Length, withLongest } from '../core/lengths.ts';
 import { sayFailure, sayNotice } from '../core/say.ts';
+import { type LoginTrouble, troubleWords } from '../discord/trouble.ts';
 import { commandWord } from '../reach.ts';
 import type { SettingDefinition } from '../settings/definitions.ts';
 import { inUseWords, writtenWords } from '../settings/words.ts';
@@ -1000,11 +1001,18 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
         version: string;
         mode: string;
         discord: boolean;
+        discordTrouble?: LoginTrouble | null;
         uptimeMs: number;
         database?: string;
       };
+      // Not connected after a login that failed: why, in Discord's terms (out of reach, or the token refused).
+      const trouble = status.discordTrouble ? ` (${troubleWords(status.discordTrouble)})` : '';
       const discord =
-        status.mode === 'browser-only' ? 'browser-only (no bot)' : status.discord ? 'connected' : 'not connected';
+        status.mode === 'browser-only'
+          ? 'browser-only (no bot)'
+          : status.discord
+            ? 'connected'
+            : `not connected${trouble}`;
       // Past a day, days and hours ("9 d 0 h"); a clock's hours ran to "216:00:00".
       const day = 86_400_000;
       const up =

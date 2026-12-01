@@ -238,7 +238,9 @@ interface Joined {
 
 /** Joining and leaving voice channels, one connection per server. */
 export class VoiceManager implements VoiceControl {
-  private readonly client: Client;
+  // The Discord client the bot logs in with now, asked each time: the bot makes a new one after a login that failed
+  // (bot.ts). A test gives a fixed one.
+  private readonly clientOf: () => Client;
   private readonly players: Players;
   private readonly ffmpeg: Ffmpeg;
   private readonly log: Logger;
@@ -263,7 +265,7 @@ export class VoiceManager implements VoiceControl {
   private readonly outage: Outage | undefined;
 
   constructor(options: {
-    client: Client;
+    client: Client | (() => Client);
     players: Players;
     ffmpeg: Ffmpeg;
     log: Logger;
@@ -281,7 +283,8 @@ export class VoiceManager implements VoiceControl {
     // Without it, every server's voice gets the cached file as it is.
     this.sound = options.sound ?? (() => PLAIN_SOUND);
     this.clock = options.clock ?? systemClock;
-    this.client = options.client;
+    const given = options.client;
+    this.clientOf = typeof given === 'function' ? given : () => given;
     this.players = options.players;
     this.ffmpeg = options.ffmpeg;
     this.log = options.log;
@@ -294,6 +297,11 @@ export class VoiceManager implements VoiceControl {
       // A failure of leaving is the countdown's, as it was when this ran in its timer.
       this.drop(guildId).catch(throwFromTimer);
     });
+  }
+
+  // The client of the login under way (see clientOf).
+  private get client(): Client {
+    return this.clientOf();
   }
 
   /**

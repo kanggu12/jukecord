@@ -26,6 +26,7 @@ import {
   type QueueItem,
   type Track,
 } from '../core/types.ts';
+import type { LoginTrouble } from '../discord/trouble.ts';
 import type { Logger } from '../log.ts';
 import { type AddressCheck, AddressError, NoAnswerError } from '../media/address.ts';
 import { BATCH_MOST, BatchLookups } from '../media/batch.ts';
@@ -261,6 +262,8 @@ export interface Directory {
   member(guildId: string, userId: string): Promise<MemberInfo | null>;
   /** The server's text channels the bot may post in, in Discord's order (for the alerts channel). */
   textChannels?(guildId: string): TextChannelInfo[];
+  /** Why the bot is not logged in, after a login that failed (Discord out of reach, the token refused); null if not. */
+  trouble?(): LoginTrouble | null;
 }
 
 /** A text channel, for choosing where jukecord tells a server about trouble. */
@@ -329,6 +332,8 @@ export interface Status {
   readonly version: string;
   /** Whether the Discord bot is connected (false in browser-only mode or while connecting). */
   readonly discord: boolean;
+  /** Why the bot is not logged in, after a login that failed; null otherwise (discord/trouble.ts). */
+  readonly discordTrouble: LoginTrouble | null;
   readonly uptimeMs: number;
   /** Whether lyrics are looked up here (JUKECORD_LYRICS). */
   readonly lyrics: boolean;
@@ -1194,6 +1199,8 @@ export class Actions {
     return {
       version: VERSION,
       discord: this.options.discordReady?.() ?? false,
+      // Said in Discord's terms while a login fails, so status and the panel say why the bot is not there.
+      discordTrouble: this.options.directory?.trouble?.() ?? null,
       uptimeMs: Date.now() - (this.options.startedAt ?? Date.now()),
       lyrics: this.lyricsSource !== null,
     };

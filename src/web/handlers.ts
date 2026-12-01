@@ -206,6 +206,8 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
     return {
       version: status.version,
       discord: status.discord,
+      // A core of a split that does not say it (an older one) has none to say.
+      discordTrouble: status.discordTrouble ? { ...status.discordTrouble } : null,
       mode: deps.discordMode ? ('discord' as const) : ('browser-only' as const),
       uptimeMs: Math.max(0, Math.round(status.uptimeMs)),
       login: { discord: deps.auth.discordLogin },

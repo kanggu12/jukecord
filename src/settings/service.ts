@@ -19,6 +19,7 @@ import type { Config, ConfigFiles, Supervisor } from '../config.ts';
 import type { Logger } from '../log.ts';
 import { commandWord } from '../reach.ts';
 import { ConnectionError, DATABASE_DOWN, DATABASE_RETRY_MS } from '../store/network.ts';
+import { type CopiedOut, copiedOut, noteCopiedOut } from '../store/note.ts';
 import { RevisionConflict, type SavedSetting, type SettingWrite, type Store } from '../store/store.ts';
 import { Lock } from '../util/lock.ts';
 import {
@@ -205,6 +206,11 @@ export interface HostSettingsView {
    * server's, which may hold a password, as the word `configured`). Null where a move can be done from the page.
    */
   readonly byHand?: { readonly command: string; readonly database: string } | null;
+  /**
+   * Where the data of the SQLite database in use was copied to be used, and when (store/note.ts): a start on the file
+   * after its data went elsewhere (the new address dropped) went on without a word. Null when it was not.
+   */
+  readonly copiedTo?: CopiedOut | null;
 }
 
 /** The host's certificate authorities as the page, the API and the command show them. */
@@ -390,7 +396,17 @@ export class HostSettings {
     }
     const services = (await this.options.services?.()) ?? [];
     const shown = this.viewOf(layers);
-    return { ...shown, services, authorities: this.authoritiesOf(shown), edge: null, published: this.published() };
+    // The SQLite database in use, when its data went to another one (a note beside it).
+    const address = this.current.database.address;
+    const copiedTo = address.kind === 'sqlite' ? copiedOut(address.file) : null;
+    return {
+      ...shown,
+      services,
+      authorities: this.authoritiesOf(shown),
+      edge: null,
+      published: this.published(),
+      copiedTo,
+    };
   }
 
   // Where Compose publishes this process (see HostSettingsView.published): Docker's supervisor, with the address
@@ -1113,6 +1129,9 @@ export class HostSettings {
         const url = await move.finalCopy();
         await this.options.file.write([{ name: 'JUKECORD_DATABASE_URL', value: url }]);
         move.clearFailure();
+        // The SQLite file it leaves keeps a note of where its data went, which a start on it later says (store/note.ts).
+        const left = this.current.database.address;
+        if (left.kind === 'sqlite') noteCopiedOut(left.file, where);
         // What runs jukecord starts it again a moment after this (the switch is refused where nothing would).
         this.options.log.info('moved to another database; jukecord starts again on it', { to: where });
       } catch (error) {

@@ -599,6 +599,11 @@ function hostOf(address: string): string {
 }
 
 // What a value holds, by name, as written: its value, else its default (no words).
+/** Why the bot is not logged in, after a login that failed, in the panel's words (the tile's, the bar's state). */
+export function troubleSentence(trouble: NonNullable<Status['discordTrouble']>, words: Words): string {
+  return trouble.kind === 'refused' ? words.discordRefused : words.discordUnreachable(trouble.why ?? '');
+}
+
 function textOf(named: Named, name: string): string | null {
   const setting = named(name);
   if (!setting) return null;
@@ -689,10 +694,13 @@ export function summaryOf(
         : token?.set
           ? { tone: 'bad', word: words.lampNotConnected }
           : { tone: 'idle', word: words.browserOnly };
+      // Not connected after a login that failed: why, in Discord's terms (out of reach, or the token refused), where
+      // the tile said only that the bot was not connected.
+      const down = status?.discordTrouble ? troubleSentence(status.discordTrouble, words) : words.areaDiscordDown;
       return {
         ...base,
         lamp: lamp ?? state,
-        sentence: connected ? words.areaDiscordOn : token?.set ? words.areaDiscordDown : words.areaDiscordOff,
+        sentence: connected ? words.areaDiscordOn : token?.set ? down : words.areaDiscordOff,
         facts: [
           [words.factToken, token?.set ? words.setIsSet : words.setNotSet],
           [words.factIdle, off ? words.idleStays : words.idleAfter(said('JUKECORD_VOICE_IDLE'))],
@@ -739,21 +747,33 @@ export function summaryOf(
       const target = move ? (/^[^(]+/.exec(move.where)?.[0]?.trim() ?? move.where) : '';
       // A copy that failed is a problem, in its colour and its own words (it read "Moving", in the waiting colour).
       const failed = move?.phase === 'failed';
+      // The SQLite file in use after its data went to another database to be used there (a note beside it): where,
+      // and when, where the tile said it was in use as ever.
+      const copied = view.copiedTo ?? null;
       const state: Lamp = failure
         ? { tone: 'bad', word: words.lampDidNotFinish }
         : failed
           ? { tone: 'bad', word: words.lampCopyFailed }
           : move
             ? { tone: 'pause', word: words.lampMoving }
-            : { tone: 'play', word: words.lampInUse };
+            : copied
+              ? { tone: 'bad', word: words.lampCopiedOut }
+              : { tone: 'play', word: words.lampInUse };
+      // The time in the page's language, to the minute.
+      const when = (at: number) =>
+        new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(
+          new Date(at),
+        );
       return {
         ...base,
-        lamp: failure || move ? state : (lamp ?? state),
+        lamp: failure || move || copied ? state : (lamp ?? state),
         sentence: failed
           ? words.areaDatabaseCopyFailed(target)
           : move
             ? words.areaDatabaseMoving(target)
-            : words.areaDatabase(kind),
+            : copied
+              ? words.areaDatabaseCopiedOut(copied.to, when(copied.at))
+              : words.areaDatabase(kind),
         facts: [
           [words.factWhere, place || kind],
           [words.factConnections, /^SQLite\b/.test(shown) ? words.connectionsOne : words.upTo(pool)],

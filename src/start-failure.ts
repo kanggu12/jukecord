@@ -152,7 +152,7 @@ export async function portsFree(host: string, ports: Iterable<number>): Promise<
  * seconds (its status, or a core's health port its readiness). The taken port's own sentence offers another port,
  * which ran this one beside it: on one data folder with an older jukecord, which holds no lock of it (0.4.0).
  */
-export async function jukecordThere(error: unknown, host: string): Promise<string | null> {
+export async function jukecordThere(error: unknown, host: string, dataDir?: string): Promise<string | null> {
   const fields = error as SystemError;
   if (fields?.code !== 'EADDRINUSE' || typeof fields.port !== 'number') return null;
   const at = typeof fields.address === 'string' ? fields.address : host;
@@ -172,13 +172,31 @@ export async function jukecordThere(error: unknown, host: string): Promise<strin
   const where = hostAndPort(at, fields.port);
   // Its status names its version and its mode, as every release's does (an edge's while its core is away does not).
   const status = await answer('/api/v1/status');
-  if (typeof status?.version === 'string' && (status.mode === 'discord' || status.mode === 'browser-only'))
+  if (typeof status?.version === 'string' && (status.mode === 'discord' || status.mode === 'browser-only')) {
+    // One that holds its data folder (0.5.0 and newer) and holds not this one's runs on a data folder of its own (a
+    // second release unpacked with its own JUKECORD_DATA_DIR): a port of this one's own runs both, and it was not
+    // said. An older one may run on this very folder without holding it: only stopping it is safe then.
+    if (dataDir !== undefined && holdsItsFolder(status.version) && !(await heldByJukecord(dataDir)))
+      return `jukecord ${status.version} already runs at ${where} on another data folder: stop it, or give this one a port of its own (JUKECORD_PORT)`;
     return `jukecord ${status.version} already runs at ${where}: stop it first, then start this one`;
+  }
   // Its readiness, part by part, as a core's health port and an edge answer it.
   const ready = await answer('/readyz');
   if (typeof ready?.ready === 'boolean' && typeof ready.parts === 'object' && ready.parts !== null)
     return `a jukecord already runs at ${where}: stop it first, then start this one`;
   return null;
+}
+
+// Whether a jukecord of this version holds its data folder while it runs (folder-hold.ts, since 0.5.0).
+function holdsItsFolder(version: string): boolean {
+  const [major = 0, minor = 0] = version.split('.').map((part) => Number.parseInt(part, 10) || 0);
+  return major > 0 || minor >= 5;
+}
+
+// Whether a jukecord holds this data folder now (folder-hold.ts, loaded only here: it opens the hold with node:sqlite).
+async function heldByJukecord(dataDir: string): Promise<boolean> {
+  const { holderOf } = await import('./folder-hold.ts');
+  return holderOf(dataDir)?.what === 'jukecord';
 }
 
 /** What a start that failed knew: the ports it listens on, and the command that asks a running jukecord. */
@@ -191,6 +209,8 @@ export interface StartContext {
   readonly saved?: ReadonlySet<string>;
   /** Where the host gives jukecord a value that wins over a saved one: ".env or the environment" with the launcher. */
   readonly environment?: string;
+  /** The address it listens on (JUKECORD_HOST): a name only that one is blamed when it cannot be looked up. */
+  readonly host?: string;
 }
 
 /**
@@ -231,9 +251,15 @@ export function startFailure(error: unknown, context: StartContext | null): stri
     }
   }
   // A JUKECORD_HOST that is a name nothing can look up (a typing mistake, no name server answering): listen asked for
-  // its addresses first. It ended on Node's stack trace.
-  if (fields.syscall === 'getaddrinfo' && (fields.code === 'ENOTFOUND' || fields.code === 'EAI_AGAIN')) {
-    const name = typeof fields.hostname === 'string' ? fields.hostname : 'its name';
+  // its addresses first. It ended on Node's stack trace. Only that name: any other one that could not be looked up
+  // (discord.com, a database's) was said as JUKECORD_HOST too.
+  const named = typeof fields.hostname === 'string' ? fields.hostname : null;
+  if (
+    fields.syscall === 'getaddrinfo' &&
+    (fields.code === 'ENOTFOUND' || fields.code === 'EAI_AGAIN') &&
+    (context?.host === undefined || named === null || named === context.host)
+  ) {
+    const name = named ?? 'its name';
     return `JUKECORD_HOST ${name} names nothing this machine can look up; write one of its addresses (0.0.0.0 listens on all of them, 127.0.0.1 on this machine alone)${savedWayOut('JUKECORD_HOST', context)}`;
   }
   const file = typeof fields.path === 'string' ? fields.path : null;

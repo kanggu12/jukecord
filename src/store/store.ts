@@ -132,6 +132,12 @@ export interface StoreOptions {
    * jukecord's schema already, or the copy is refused (a copy reads a database, it does not change it).
    */
   readonly migrate?: boolean;
+  /**
+   * Called before a database jukecord ran on (`from` above 0) is brought up to a newer schema (`to`), which no older
+   * jukecord can use: where a start copies a SQLite file aside first, or says to back a server's up (store/open.ts).
+   * A failure keeps the database as it was.
+   */
+  readonly beforeMigrating?: (from: number, to: number) => Promise<void>;
 }
 
 /** The kinds of database jukecord runs on, as the status and the doctor name them. */
@@ -226,7 +232,7 @@ export class Store {
     const store = new Store(sql, options.now ?? Date.now);
     try {
       if (options.migrate === false) await store.atLatest();
-      else await store.migrate();
+      else await store.migrate(options.beforeMigrating);
     } catch (error) {
       // A failed migration leaves the database untouched (it runs in a transaction); close it so the file is not held.
       await sql.close();
@@ -303,14 +309,16 @@ export class Store {
   }
   private made = false;
 
-  // Applies every migration newer than the database, each in its own transaction with its version.
-  private async migrate(): Promise<void> {
-    if (this.sql.dialect !== 'sqlite') return this.migrateServer();
+  // Applies every migration newer than the database, each in its own transaction with its version: after `before`,
+  // for a database jukecord ran on that moves to a newer schema (see StoreOptions.beforeMigrating).
+  private async migrate(before?: (from: number, to: number) => Promise<void>): Promise<void> {
+    if (this.sql.dialect !== 'sqlite') return this.migrateServer(before);
     const current = await this.schemaVersion();
     const latest = MIGRATIONS.at(-1)?.version ?? 0;
     refuseNewer(current, latest);
     // No schema at all: this store makes it.
     this.made = current === 0;
+    if (current > 0 && current < latest) await before?.(current, latest);
     for (const migration of MIGRATIONS) {
       if (migration.version <= current) continue;
       await this.transaction(async () => {
@@ -326,13 +334,15 @@ export class Store {
    * migration after it, each with its version. Under a lock of the server's, so two jukecords starting at once on one
    * database (a core and an edge) do not both make the tables: the second waits and finds them made.
    */
-  private async migrateServer(): Promise<void> {
+  private async migrateServer(beforeMigrating?: (from: number, to: number) => Promise<void>): Promise<void> {
     const dialect = this.sql.dialect === 'postgres' ? 'postgres' : 'mysql';
     const latest = MIGRATIONS.at(-1)?.version ?? 0;
     // Read before the lock as well: a database at the latest version (every start but the first) needs no lock.
     const before = await this.schemaVersion();
     refuseNewer(before, latest);
     if (before === latest) return;
+    // One jukecord ran on that moves to a newer schema: said before it does (see StoreOptions.beforeMigrating).
+    if (before > 0) await beforeMigrating?.(before, latest);
     await this.transaction(
       async () => {
         // PostgreSQL's advisory lock ends with the transaction; MySQL's with the connection or its release below.
