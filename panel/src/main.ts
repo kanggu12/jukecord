@@ -477,7 +477,8 @@ function frame(): void {
   };
   watch(['status', 'guild', 'live', 'liveWaiting', 'lang', 'me', 'guilds', 'votes'], drawBar);
   // The light behind the glass: the cover of the track playing, in two layers that take turns, so the old cover fades
-  // out while the new one fades in. Nothing playing: the field rests near grey.
+  // out while the new one fades in. Nothing playing: the last track played, at half the strength (the ambient's rest
+  // class), so the glass keeps a light behind it; with nothing played yet, the field's own white light alone.
   const ambient = h('div', { class: 'ambient', 'aria-hidden': 'true' }, h('div'), h('div'));
   document.body.prepend(ambient);
   const layers = [...ambient.children] as HTMLElement[];
@@ -486,7 +487,8 @@ function frame(): void {
   const beat = h('div', { class: 'beat' });
   ambient.append(beat);
   lightField(beat);
-  // The cover asked for (the track playing now), the one on the top layer, and which layer is on top.
+  // The cover asked for (the track playing now, or the last one played), the one on the top layer, and which layer is
+  // on top.
   let ambientCover: string | null = null;
   let shownCover: string | null = null;
   let ambientTop = 0;
@@ -520,10 +522,18 @@ function frame(): void {
     ambientTop = 1 - ambientTop;
     shownCover = cover;
   };
-  watch(['player'], () => {
-    // The cover from jukecord's own address (see coverUrl).
+  watch(['player', 'history'], () => {
+    // The cover from jukecord's own address (see coverUrl): the track playing (or paused), else the newest played.
     const playing = state.player;
-    const cover = playing?.track ? coverUrl(playing.guildId, playing.track) : null;
+    const last = state.history[0];
+    const guild = state.guild?.id;
+    const resting = !playing?.track;
+    const cover = playing?.track
+      ? coverUrl(playing.guildId, playing.track)
+      : last && guild
+        ? coverUrl(guild, last.track)
+        : null;
+    ambient.classList.toggle('rest', resting);
     if (cover === ambientCover) return;
     ambientCover = cover;
     // A change already waiting takes the newest cover when its turn comes.
