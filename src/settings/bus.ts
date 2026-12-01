@@ -22,6 +22,7 @@ import {
   type HostSettings,
   type HostSettingsPort,
   type HostSettingsView,
+  type RefusedSetting,
   setInEnvironment,
 } from './service.ts';
 
@@ -125,10 +126,10 @@ export function remoteSettings(client: CommandClient): HostSettingsPort {
   return {
     view: () => client.call<HostSettingsView>('settings.view', []),
     change: (values: Readonly<Record<string, string | null>>, revisions?: Readonly<Record<string, number>>) =>
-      client.call<{ changed: ChangedSetting[]; view: HostSettingsView }>('settings.change', [
-        values,
-        revisions ?? null,
-      ]),
+      client.call<{ changed: ChangedSetting[]; view: HostSettingsView; refused?: RefusedSetting[] }>(
+        'settings.change',
+        [values, revisions ?? null],
+      ),
     reset: (names: readonly string[], revisions?: Readonly<Record<string, number>>) =>
       client.call<{ changed: ChangedSetting[]; view: HostSettingsView }>('settings.reset', [names, revisions ?? null]),
     restartNow: () => client.call<{ supervisor: Supervisor }>('settings.restart', []),
@@ -165,11 +166,12 @@ export function edgeSettings(core: HostSettingsPort, own: HostSettings, edge: st
   const shown = (view: HostSettingsView) => own.edgeView(view, edge);
   const changed = async (
     answer:
-      | { changed: ChangedSetting[]; view: HostSettingsView }
-      | Promise<{ changed: ChangedSetting[]; view: HostSettingsView }>,
+      | { changed: ChangedSetting[]; view: HostSettingsView; refused?: RefusedSetting[] }
+      | Promise<{ changed: ChangedSetting[]; view: HostSettingsView; refused?: RefusedSetting[] }>,
   ) => {
     const done = await answer;
-    return { changed: done.changed, view: shown(done.view) };
+    // The names a reset of several left out, as the core said them (none when it left out none).
+    return { changed: done.changed, view: shown(done.view), ...(done.refused ? { refused: done.refused } : {}) };
   };
   // Refuses names this edge's environment sets, as one process refuses its environment's (409).
   const refuse = (names: readonly string[]): void => {

@@ -401,7 +401,8 @@ alone stays the server's own settings: [above](#the-servers-settings)). A name i
 
 `settings list` shows every setting by group, its value and where it is from. `settings set` changes all the names it
 is given or none, and `-` in place of a value reads that one from the standard input; `settings reset` takes several
-names, which are put back together (`oidc-issuer oidc-client-id ...`). `test-database` has `test-cache` and `test-bus`
+names, which are put back together (`oidc-issuer oidc-client-id ...`), all but one that cannot be by itself (the
+database's address, which moves), which it names with why, failing. `test-database` has `test-cache` and `test-bus`
 beside it, `settings ca` shows the certificate authorities (`ca import <file>` and `ca remove` change them), and
 `move-status` is followed by `move-switch` or `move-cancel`. With Compose, `./jukecord restart` restarts the container
 itself.

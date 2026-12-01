@@ -878,6 +878,12 @@ export const SettingsChangedSchema = Type.Object(
       }),
     ),
     view: SettingsViewSchema,
+    refused: Type.Optional(
+      Type.Array(Type.Object({ name: Type.String(), message: Type.String() }), {
+        description:
+          'The names a reset of several left out, each as one that cannot be put back here by itself, and why; the others were put back',
+      }),
+    ),
   },
   { title: 'SettingsChanged' },
 );

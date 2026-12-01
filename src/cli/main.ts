@@ -711,6 +711,11 @@ export async function run(
   // Where the command connects, found again at each try (see attempt): a jukecord that starts meanwhile takes its data
   // folder and says where it listens.
   let url = '';
+  // jukecord's refusal of a change of the database's address names the move with a bare jukecord, as the API's words
+  // do ("jukecord settings move-database <address>"): said as the command is typed here (./jukecord with the front
+  // door and the programs). The panel offers only the move, so the API's words stay as they are.
+  const typedHere = (message: string): string =>
+    message.replace('jukecord settings move-database', () => `${word} settings move-database`);
   // Under --json a failure is said as JSON as well, with its code, on stderr; the exit code is the same.
   const json = words.flags.has('json');
   const failed = (code: string, message: string, text: string): void => {
@@ -822,6 +827,14 @@ export async function run(
         params: { ...(guild ? { guild } : {}), ...(request.params ?? {}) },
       });
       print(json ? JSON.stringify(answer, null, 2) : command.show(answer, { args: rest, flags: words.flags }));
+      // A reset of several names that left some out, as ones that cannot be put back here by themselves (the
+      // database's address, which moves): each said with why, after what was put back, and the command fails as a
+      // refusal does, so a script can tell (under --json, the answer lists them).
+      const refused = (answer as { refused?: { name: string; message: string }[] } | null)?.refused ?? [];
+      if (refused.length > 0) {
+        if (!json) for (const entry of refused) print(`jukecord: not reset: ${typedHere(entry.message)}`, true);
+        return 1;
+      }
       // A login link to localhost, which opens on this machine only, from a jukecord open to the network: the same link at
       // the addresses other machines reach, beside it (on stderr: the link alone stays on stdout, for `open` to take).
       const others = operation === 'login-link' ? ((answer as { others?: string[] }).others ?? []) : [];
@@ -935,13 +948,7 @@ export async function run(
         failed(error.code, message, `jukecord: ${message}`);
         return 1;
       }
-      // jukecord's refusal of a change of the database's address names the move with a bare jukecord, as the API's
-      // words do ("jukecord settings move-database <address>"): said as the command is typed here (./jukecord with the
-      // front door and the programs). The panel offers only the move, so the API's words stay as they are.
-      const message = (error instanceof Error ? error.message : String(error)).replace(
-        'jukecord settings move-database',
-        () => `${word} settings move-database`,
-      );
+      const message = typedHere(error instanceof Error ? error.message : String(error));
       // jukecord's own sentences start with its name ("jukecord runs without a Discord bot here ..."): not twice.
       failed(
         error instanceof ApiError ? error.code : 'failed',

@@ -257,6 +257,58 @@ describe('the host’s settings in the API', () => {
     }
   });
 
+  it('puts back the others of a reset of several names, and says the one it left out and why', async () => {
+    const server = await testServer({ hostSettings: {} });
+    try {
+      // A level saved from the page, to put back beside the database's address, which no reset may take away.
+      const saved = await asked(server, {
+        method: 'PATCH',
+        url: api('/settings'),
+        payload: { values: { JUKECORD_LOG_LEVEL: 'warn' } },
+      });
+      assert.equal(saved.status, 200);
+      const reset = await asked(server, {
+        method: 'PATCH',
+        url: api('/settings'),
+        payload: { values: { JUKECORD_DATABASE_URL: null, JUKECORD_LOG_LEVEL: null } },
+      });
+      // The level put back; the address left out, with why, where the whole reset was refused for it.
+      assert.equal(reset.status, 200);
+      assert.deepEqual(
+        (reset.json.changed as { name: string }[]).map((entry) => entry.name),
+        ['JUKECORD_LOG_LEVEL'],
+      );
+      const refused = reset.json.refused as { name: string; message: string }[];
+      assert.deepEqual(
+        refused.map((entry) => entry.name),
+        ['JUKECORD_DATABASE_URL'],
+      );
+      assert.match(refused[0]?.message ?? '', /^JUKECORD_DATABASE_URL changes by moving the database/);
+      const level = await asked(server, { method: 'GET', url: api('/settings/JUKECORD_LOG_LEVEL') });
+      assert.equal(level.json.source, 'default');
+      // A reset of names none of which may be put back is refused as the first alone, and a change with a value in it
+      // stays all or nothing.
+      for (const values of [
+        { JUKECORD_DATABASE_URL: null, JUKECORD_DATA_DIR: null },
+        { JUKECORD_DATABASE_URL: null, JUKECORD_LOG_LEVEL: 'debug' },
+      ]) {
+        const whole = await asked(server, { method: 'PATCH', url: api('/settings'), payload: { values } });
+        assert.equal(whole.status, 409, JSON.stringify(values));
+        assert.match((whole.json.error as { message: string }).message, /^JUKECORD_DATABASE_URL changes by moving/);
+      }
+      // A reset that leaves nothing out says nothing of it.
+      const plain = await asked(server, {
+        method: 'PATCH',
+        url: api('/settings'),
+        payload: { values: { JUKECORD_LOG_LEVEL: null, JUKECORD_QUEUE_MAX: null } },
+      });
+      assert.equal(plain.status, 200);
+      assert.equal(plain.json.refused, undefined);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('never sends a secret back: only whether it is set', async () => {
     const server = await testServer({ hostSettings: {} });
     try {

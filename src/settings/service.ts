@@ -224,6 +224,12 @@ export interface ChangedSetting {
   readonly applies: 'now' | 'restart';
 }
 
+/** A setting a reset of several names left out, as one that cannot be put back here by itself, and why. */
+export interface RefusedSetting {
+  readonly name: string;
+  readonly message: string;
+}
+
 export interface HostSettingsOptions {
   /** The environment jukecord started with. */
   readonly env: NodeJS.ProcessEnv;
@@ -534,7 +540,9 @@ export class HostSettings {
     values: Readonly<Record<string, string | null>>,
     revisions?: Readonly<Record<string, number>>,
     steps: ChangeSteps = {},
-  ): Promise<{ changed: ChangedSetting[]; view: HostSettingsView }> {
+  ): Promise<{ changed: ChangedSetting[]; view: HostSettingsView; refused?: RefusedSetting[] }> {
+    // A reset of several names puts back the ones it may; the ones it may not are said in the answer (see leftOut).
+    const { kept, refused } = this.leftOut(values);
     // The change runs to its end whatever the page does: under the lock, one change after another in the order they
     // came, then taken in by every service. A database that stops answering holds it (its statements wait for the
     // server); the page is not held with it.
@@ -544,7 +552,7 @@ export class HostSettings {
       try {
         // What the change needs first (the file of authorities it names), under the lock with it.
         steps.before?.();
-        changed = await this.write(values, revisions);
+        changed = await this.write(kept, revisions);
       } finally {
         // What the change leaves to put in order (the page's files of authorities), under the same lock, written or
         // refused: no other change can name or drop a file meanwhile.
@@ -575,7 +583,44 @@ export class HostSettings {
         );
       throw error;
     }
-    return { changed, view: await this.view() };
+    return { changed, view: await this.view(), ...(refused.length > 0 ? { refused } : {}) };
+  }
+
+  /**
+   * A reset of several names (each value null, as `jukecord settings reset` sends several): a name that cannot be put
+   * back here by itself (JUKECORD_DATABASE_URL, which changes by moving the database; a setting set where jukecord
+   * starts, or read from each service's environment in a split; no setting at all) is left out and said with why, and
+   * the others are put back, checked together as ever. One saved database address in the list refused every other
+   * name with it. A change with a value in it, and a reset of one name, stay all or nothing; a reset that leaves
+   * nothing to put back is refused as its first name would be alone.
+   */
+  private leftOut(values: Readonly<Record<string, string | null>>): {
+    kept: Readonly<Record<string, string | null>>;
+    refused: RefusedSetting[];
+  } {
+    const entries = Object.entries(values);
+    // A reset is each value null, or empty, which write takes as the default too (the API's checks may hand a null
+    // over as an empty text).
+    const resets = entries.every(([, value]) => value === null || value.trim() === '');
+    if (entries.length < 2 || !resets) return { kept: values, refused: [] };
+    const kept: Record<string, string | null> = {};
+    const refused: RefusedSetting[] = [];
+    // The first refusal, thrown as it is when no name is left.
+    let first: ActionError | null = null;
+    for (const [name] of entries) {
+      try {
+        // Each name by the rules that refuse it alone, whatever the others are (write checks them all again).
+        this.changeable(name, true);
+        if (name === DATABASE_URL) throw new ActionError('conflict', MOVE_INSTEAD);
+        kept[name] = null;
+      } catch (error) {
+        if (!(error instanceof ActionError)) throw error;
+        first ??= error;
+        refused.push({ name, message: error.message });
+      }
+    }
+    if (first !== null && Object.keys(kept).length === 0) throw first;
+    return { kept, refused };
   }
 
   /**
