@@ -191,6 +191,12 @@ a server's work runs at `READ COMMITTED` in its lane, a check and the write that
 ([why](DECISIONS.md#lanes-at-read-committed-and-a-turn-for-each-check)). A connection lost while jukecord runs fails
 the requests that used it, and the pool opens another when the server answers.
 
+Every running service holds its database (`src/store/hold.ts`), with locks of the database's own: a shared hold that
+`jukecord db copy` respects, and, for the one jukecord that plays (one process, or a split's core), a hold of its own
+that one jukecord at a time may have, taken before the schema is brought up to date. A second one process on the same
+database is refused at its start, saying so; a second core waits for it, as for the lease. A hold lost with its
+connection is taken again at once; one found taken by then (a copy, another jukecord) stops the service.
+
 A backup is a consistent copy of the whole database as a SQLite file, while jukecord runs: SQLite's own `VACUUM INTO`,
 or for a server a copy read as one moment's view. So any backup goes back into any kind of database, with
 `jukecord db copy` or the front door's restore.

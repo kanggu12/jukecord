@@ -176,6 +176,20 @@ that hears no heartbeat for five seconds refuses every command still waiting and
 which reconnect and take the new core's state; a command that reaches the core after its caller gave up is not run. A
 lost core is a short refusal, never a request that hangs.
 
+## One jukecord acts on a database, held in the database itself
+
+The lease keeps two cores of one bus apart; nothing kept two one-process jukecords on one database apart (a second
+checkout started with the same address, an old container left beside a new one), and both played, each writing over
+the other's state, both logged in to Discord with one token, without a word. So the jukecord that plays holds the
+database alone, with a lock of the database's own on a connection kept for it: PostgreSQL's advisory lock, MySQL's
+named lock, a SQLite write begun on the file beside the database. The edges, which only read and log people in, hold the
+shared hold alone. A second one process is refused at its start with an exit the launcher does not take for a restart;
+a second core waits, as for the lease, and a core needs both: the lease keeps a core whose database connection dropped
+from acting beside the next, and the database's hold keeps a core that is frozen but connected from being replaced
+while it could still wake up and write. The connection asks the server to end it after a minute without a word, so a
+jukecord that vanished (its machine gone) lets go within a minute rather than the hours a server keeps a dead
+connection; a process frozen that long lets go the same way, and finds, as it wakes, that it may no longer act.
+
 ## Redis or Valkey, through one small client
 
 The bus and the shared cache use one server: Redis (6.2 or newer, for `GETDEL`) or Valkey, which speaks the same

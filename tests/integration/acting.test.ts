@@ -1,9 +1,11 @@
 /**
- * Which jukecord acts on a database, with jukecord itself (src/main.ts) run as processes, as a host runs them: a core
- * frozen past its lease (stopped with SIGSTOP, as a paused machine or container is) wakes up after another core took
- * over, and steps down without writing anything over the next core's state, and without one more heartbeat that would
- * have every edge follow it again. Each service is a process of its own on free ports, a throwaway data folder each,
- * browser-only (nothing reaches Discord); on each server database the tests have, with JUKECORD_TEST_BUS_URL's bus.
+ * Which jukecord acts on a database, with jukecord itself (src/main.ts) run as processes, as a host runs them. A second
+ * one process on a database another jukecord acts on is refused at its start, saying so and what to do, and starts once
+ * the first stopped. A core frozen past its lease (stopped with SIGSTOP, as a paused machine or container is) wakes up
+ * after another core took over, and steps down without writing anything over the next core's state, and without one
+ * more heartbeat that would have every edge follow it again. Each service is a process of its own on free ports, a
+ * throwaway data folder each, browser-only (nothing reaches Discord); on SQLite and each server database the tests
+ * have, a split with JUKECORD_TEST_BUS_URL's bus.
  */
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
@@ -13,8 +15,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import type { ServerAddress } from '../../src/store/address.ts';
 import { TEST_BUS_URL } from '../support/bus.ts';
 import { eachDatabase } from '../support/databases.ts';
+import { cut } from '../support/holds.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const MAIN = path.join(ROOT, 'src', 'main.ts');
@@ -59,8 +63,7 @@ interface Run {
   readonly output: () => string;
   readonly exited: Promise<number | null>;
 }
-function service(env: Record<string, string>): Run {
-  const dataDir = folder();
+function service(env: Record<string, string>, dataDir = folder()): Run {
   const port = Number(env.JUKECORD_PORT);
   let output = '';
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', MAIN], {
@@ -157,6 +160,11 @@ eachDatabase('a split jukecord whose core froze past its lease', (db) => {
     // Frozen, as a paused machine is: its lease runs out, and the next core takes it.
     first.child.kill('SIGSTOP');
     const second = await core();
+    // Its lease ran out: the next core takes it, and waits for the database while the frozen one acts on it. That
+    // one's connection to the database is cut, as the database's own timeout ends the session of a process that
+    // said nothing for a minute.
+    await said(second, 'this core waits until it stops');
+    await cut((await db.address()) as ServerAddress, 'acting', false);
     await said(second, 'the core answers its edges');
     // Through the edge, the next core's state: the queue repeats. (The frozen core hears the command too, held for it
     // on its connection to the bus until it wakes up.)
@@ -179,5 +187,38 @@ eachDatabase('a split jukecord whose core froze past its lease', (db) => {
       run.child.kill('SIGTERM');
       assert.equal(await run.exited, 0, run.output());
     }
+  });
+});
+
+eachDatabase('two jukecords on one database', (db) => {
+  it('refuses the second one process at its start, saying another acts there and what to do, until the first stops', {
+    timeout: LIMIT,
+  }, async () => {
+    const url = await db.url();
+    const first = service({ JUKECORD_DATABASE_URL: url, JUKECORD_PORT: String(await freePort()) });
+    await said(first, 'the panel and the API are up');
+    // A second copy started with the same address and a data folder and port of its own (a first start).
+    const dataDir = path.join(folder(), 'second');
+    const env = { JUKECORD_DATABASE_URL: url, JUKECORD_PORT: String(await freePort()) };
+    const second = service(env, dataDir);
+    // Refused with an exit its launcher does not take for a restart, in a sentence of its own, with no stack.
+    assert.equal(await second.exited, 1, second.output());
+    assert.match(
+      second.output(),
+      db.kind === 'sqlite'
+        ? /\njukecord could not start: another jukecord acts on SQLite \(.+\): stop it, or give this one a database of its own \(JUKECORD_DATABASE_URL\)\n$/
+        : /\njukecord could not start: another jukecord acts on (PostgreSQL|MySQL|MariaDB) \(.+\): stop it, or run this one as an edge of a split beside it \(JUKECORD_ROLE=edge\)\n$/,
+    );
+    assert.doesNotMatch(second.output(), /^\s+at /m);
+    // Nothing of its first start left behind, and the first one plays on.
+    assert.equal(fs.existsSync(dataDir), false);
+    assert.equal((await api(first, 'GET', '/status')).status, 200);
+    // The first stopped: the second starts.
+    first.child.kill('SIGTERM');
+    assert.equal(await first.exited, 0, first.output());
+    const again = service(env, dataDir);
+    await said(again, 'the panel and the API are up');
+    again.child.kill('SIGTERM');
+    assert.equal(await again.exited, 0, again.output());
   });
 });

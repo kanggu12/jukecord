@@ -93,7 +93,7 @@ import {
   startFailure,
 } from './start-failure.ts';
 import { describeAddress } from './store/address.ts';
-import { type DatabaseHold, holdDatabase } from './store/hold.ts';
+import { ActingElsewhere, type DatabaseHold, holdActing, holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
 import { openStore } from './store/open.ts';
 import { DatabaseOutage } from './store/outage.ts';
@@ -306,6 +306,10 @@ async function main(): Promise<number> {
   let facts = (): CoreFacts => ({ discordMode: false, discordReady: false, self: null, behind: false });
   // Set when this core can no longer be sure it holds the lease: it stops (filled in once stopping is set up below).
   let lostLease = (): void => process.exit(1);
+  // Set when a hold on the database was lost with its connection and found taken by someone else as it was taken again
+  // (store/hold.ts): a copy into the database, or another jukecord acting on it. This one stops (filled in once
+  // stopping is set up below; still starting, it ends at once).
+  let heldElsewhere = (_by: 'copy' | 'acting'): void => process.exit(1);
   let transport: BusTransport | null = null;
   let beat: CoreBeat | null = null;
   if (core) {
@@ -345,18 +349,36 @@ async function main(): Promise<number> {
   // into it under way is waited for before anything is made or changed in it (the start migrated first, beside the
   // copy, and waited only after).
   let hold: DatabaseHold = { release: async () => {} };
+  // And held alone, as the jukecord that plays on this database (store/hold.ts): one process is refused while another
+  // jukecord acts on it, before anything is made or changed in it; a core waits for the one before it, as it waits for
+  // its lease. Two jukecords on one database both played, each writing over the other's state, without a word.
+  let acting: DatabaseHold = { release: async () => {} };
   try {
     store = await openStore(boot.database.address, {
       pool: boot.database.pool,
       log: log.child('database'),
       report: databaseReport(registry),
       beforeSchema: async () => {
-        hold = await holdDatabase(boot.database.address, log.child('database'));
+        hold = await holdDatabase(boot.database.address, log.child('database'), {
+          taken: () => heldElsewhere('copy'),
+        });
+        acting = await holdActing(boot.database.address, log.child('database'), {
+          wait: core,
+          events: { taken: () => heldElsewhere('acting') },
+        });
       },
     });
   } catch (error) {
-    // Given back as the start ends here, for a copy waiting for it.
+    // Given back as the start ends here, for a copy or a core waiting for them.
+    await acting.release();
     await hold.release();
+    if (error instanceof ActingElsewhere) {
+      // Another jukecord plays on this database: refused as a start that cannot be is, in a sentence of its own, with
+      // nothing made of a first start left behind. An exit the launcher does not take for a restart.
+      if (firstStart) unmakeDataFolder(boot.dataDir, folderHold);
+      process.stderr.write(`jukecord could not start: ${error.message}\n`);
+      return 1;
+    }
     // A database that refuses jukecord (a schema newer than this jukecord's, a server set up so that jukecord cannot
     // write) is said in one line too, as an unreachable one is: what to change, never a stack.
     if (!(error instanceof ConnectionError) && !(error instanceof StoreError)) throw error;
@@ -1039,7 +1061,7 @@ async function main(): Promise<number> {
             // A core gives its lease back last, once it has left Discord and its database: a core waiting for the lease
             // never meets this one there. Then out.
             void Promise.allSettled([store.close(), sharedCache.close(), programs])
-              .then(() => hold.release())
+              .then(() => Promise.all([acting.release(), hold.release()]))
               .then(() => folderHold.release())
               .then(() => beat?.release())
               .catch(() => {})
@@ -1062,6 +1084,13 @@ async function main(): Promise<number> {
   // the lease lasts): it stops without writing anything more, and its restart policy starts it again, to wait for the
   // lease.
   lostLease = () => stop('this core no longer holds its lease', 1, { handOver: true });
+  // A hold on the database found taken while it was lost: another jukecord acts on it now (this one writes nothing more
+  // and stops, as a core whose lease went), or a copy is filling it (this one restarts, which waits for the copy as a
+  // start does, and writes nothing into what the copy writes).
+  heldElsewhere = (by) =>
+    by === 'acting'
+      ? stop('another jukecord acts on the database', 1, { handOver: true })
+      : stop('jukecord db copy took the database', RESTART_EXIT_CODE, { handOver: true });
   // A crash saves where every server is too, so a restart comes back there (best effort: the crash may be in that), and
   // ends the programs still running, as a stop does.
   crashCheckpoint = async () => {
@@ -1133,13 +1162,16 @@ async function runEdge(start: {
   // brought up to date.
   let store: Store;
   let hold: DatabaseHold = { release: async () => {} };
+  // A copy that took the database while this edge's hold was lost (store/hold.ts): the edge restarts, which waits for
+  // the copy as a start does (filled in once stopping is set up below; still starting, it ends at once).
+  let copyTookIt = (): void => process.exit(1);
   try {
     store = await openStore(boot.database.address, {
       pool: boot.database.pool,
       log: log.child('database'),
       report: databaseReport(registry),
       beforeSchema: async () => {
-        hold = await holdDatabase(boot.database.address, log.child('database'));
+        hold = await holdDatabase(boot.database.address, log.child('database'), { taken: () => copyTookIt() });
       },
     });
   } catch (error) {
@@ -1309,6 +1341,7 @@ async function runEdge(start: {
         });
       });
   };
+  copyTookIt = () => stop('jukecord db copy took the database', RESTART_EXIT_CODE);
   // The core asked every service to restart (the page's Restart): this edge too, a moment apart from the others, so
   // the front always has an edge to send browsers to.
   takingIn.onRestart(() => {
