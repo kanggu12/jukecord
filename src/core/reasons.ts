@@ -83,10 +83,13 @@ export function plainReason(message: string): string {
   if (message.includes(REASONS.overLimit)) return REASONS.overLimit;
   if (BOT_CHECK.test(message)) return REASONS.botCheck;
   if (/private network/i.test(message)) return REASONS.privateNetwork;
-  // Nothing jukecord can play there: a page it does not know, no sound in it, or sound locked by DRM. Before the
-  // check below, which "requested format is not available" would also match.
+  // Nothing jukecord can play there: a page it does not know, no sound in it, or sound locked by DRM; or a direct
+  // link to a file that is no audio, which FFmpeg cannot read (it was "the download failed", fetched again on every
+  // pass of a looping queue). Before the check below, which "requested format is not available" would also match.
   if (
-    /unsupported url|nothing playable|no video formats|requested format is not available|drm protected/i.test(message)
+    /unsupported url|nothing playable|no video formats|requested format is not available|drm protected|invalid data found when processing input/i.test(
+      message,
+    )
   )
     return REASONS.nothingToPlay;
   // Removed, private, for members or Premium members only, age-restricted or blocked in this country: the site will
