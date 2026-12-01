@@ -357,7 +357,12 @@ export class Client {
 export function connection(
   flags: ReadonlyMap<string, string | true>,
   env: NodeJS.ProcessEnv,
-): { url: string; token: string | null } {
+): {
+  url: string;
+  token: string | null;
+  /** The data folder looked in for the host token, when no token was given: a refusal names it. */
+  folder: string | null;
+} {
   const flag = (name: string) => {
     const value = flags.get(name);
     return typeof value === 'string' && value ? value : null;
@@ -367,16 +372,17 @@ export function connection(
   const set = (name: string) => env[name]?.trim() || null;
   const url = flag('url') ?? set('JUKECORD_URL') ?? `http://127.0.0.1:${set('JUKECORD_PORT') ?? '8795'}`;
   let token = flag('token') ?? set('JUKECORD_TOKEN');
+  let folder: string | null = null;
   if (!token) {
     // The host token, readable by the user jukecord runs as (inside the container, the same user as the CLI).
-    const file = path.join(path.resolve(set('JUKECORD_DATA_DIR') ?? 'data'), 'host-token');
+    folder = path.resolve(set('JUKECORD_DATA_DIR') ?? 'data');
     try {
-      token = fs.readFileSync(file, 'utf8').trim() || null;
+      token = fs.readFileSync(path.join(folder, 'host-token'), 'utf8').trim() || null;
     } catch {
       token = null;
     }
   }
-  return { url, token };
+  return { url, token, folder };
 }
 
 /**
@@ -478,7 +484,7 @@ export async function run(
     return mistake(`there is no command "${words.args.join(' ')}" (see ${helpCommand(env)})`);
   }
   const { operation, command, rest } = found;
-  const { url, token } = connection(words.flags, env);
+  const { url, token, folder } = connection(words.flags, env);
   const client = new Client(url, token);
   // Under --json a failure is said as JSON as well, with its code, on stderr; the exit code is the same.
   const json = words.flags.has('json');
@@ -633,8 +639,13 @@ export async function run(
       // Refused for want of a login: no token at all says how to give one; a token that did not work says so.
       if (error instanceof ApiError && error.code === 'unauthorized') {
         const message = token
-          ? 'the token was refused (revoked, or made for another jukecord)'
-          : `needs a token: --token or JUKECORD_TOKEN (make one with ${word} token create <name>)`;
+          ? folder === null
+            ? 'the token was refused (revoked, or made for another jukecord)'
+            : // Its own folder's host token, refused: the command looked in another jukecord's data folder (another
+              // user's own, or the default where jukecord was given its folder alone).
+              `the host token of the data folder ${folder} was refused: it is not the folder of this jukecord; give the command the JUKECORD_DATA_DIR jukecord runs with (.env is read by both)`
+          : // No host token where the command looked: it said to make a token with token create, which needs one too.
+            `needs a token, and the data folder this command looked in, ${folder}, holds no host token: give it the JUKECORD_DATA_DIR jukecord runs with (.env is read by both), or a token with --token or JUKECORD_TOKEN`;
         failed(error.code, message, `jukecord: ${message}`);
         return 1;
       }

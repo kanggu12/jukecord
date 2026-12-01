@@ -189,6 +189,11 @@ All notable changes to jukecord are documented here. The format is based on
   link ended that it has; only a request with no login at all is told to log in. The panel, sent to the login page when its
   login ended (the host ended it, or every other login), showed the page with no word of why: the page says the login
   has ended (and nothing after the panel's own Log out).
+- A command that found no token where jukecord had its data folder given to it alone (a systemd unit's
+  `Environment=`, a variable given to `start` only) said to make one with `token create`, which needs a token itself;
+  with another jukecord's host token in its folder (another user's own) it said only that the token was refused. Both
+  name the data folder the command looked in, and say to give it the `JUKECORD_DATA_DIR` jukecord runs with (`.env` is
+  read by both).
 - A control token the host made is the host's (`GET /api/v1/me` says `kind: "host"`), and the host's operations refused
   it with "this needs the host". They say what it lacks: "this needs an admin token".
 - The command line said "Sound: off" for the track as it is, which the panel calls Original: it says "original", and
