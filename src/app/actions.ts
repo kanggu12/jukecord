@@ -535,18 +535,19 @@ export class Actions {
     const player = this.options.players.get(guildId);
     const started = await player.play();
     const first = started && this.playsFirst(guildId, result.items);
-    // The start took the queue's first track off it to play: the items added are a place nearer the front now, and
-    // are said where they are after it ("Added at 3" was said of a track then at 2, after a stop with a queue left).
-    // The one that plays now is in the queue no more: kept as it was, said as playing.
-    let items = result.items;
-    if (started) {
-      const now = new Map((await this.options.queue.list(guildId)).map((item) => [item.id, item.position]));
-      items = items.map((item) => {
-        const position = now.get(item.id);
-        return position === undefined ? item : { ...item, position };
-      });
-    }
-    return { ...result, items, started: first };
+    return { ...result, items: started ? await this.placesNow(guildId, result.items) : result.items, started: first };
+  }
+
+  // The items added, at their places in the queue now: a start (or a skip to what was put first) took the queue's first
+  // track off it to play, and the rest stand a place nearer the front ("Added at 3" was said of a track then at 2,
+  // after a stop with a queue left; a play-now's and a link's others were a place too far). The one that plays now is
+  // in the queue no more: kept as it was, said as playing. Every way that can start the player gives its places so.
+  private async placesNow(guildId: string, items: readonly QueueItem[]): Promise<QueueItem[]> {
+    const now = new Map((await this.options.queue.list(guildId)).map((item) => [item.id, item.position]));
+    return items.map((item) => {
+      const position = now.get(item.id);
+      return position === undefined ? item : { ...item, position };
+    });
   }
 
   // Whether the first of the items added plays now: it went in at the front, and its track is the current one.
@@ -628,6 +629,8 @@ export class Actions {
     let started = false;
     // Whether the link's first track found began playing at once (see AddResult.started).
     let playing = false;
+    // Whether the player moved on for it (started, or skipped to what was put first): the places are read again then.
+    let moved = false;
     const take = async (tracks: Track[]): Promise<void> => {
       // After this link's last track still waiting, so the link's order holds whatever else changes meanwhile (one
       // that started playing leaves the next place to the rest); "at the end" stays at the end.
@@ -660,8 +663,10 @@ export class Actions {
         if (now) {
           if (!(await player.play())) await player.skip();
           playing = this.playsFirst(context.guildId, part.items);
+          moved = true;
         } else {
-          playing = (await player.play()) && this.playsFirst(context.guildId, part.items);
+          moved = await player.play();
+          playing = moved && this.playsFirst(context.guildId, part.items);
         }
       }
     };
@@ -696,7 +701,9 @@ export class Actions {
       if (skippedTooLong > 0) throw new ActionError('invalid', tooLongWords(skippedTooLong, this.trackMaxMs));
       throw new ActionError('not-found', 'none of its tracks was found on YouTube');
     }
-    return { items, skippedTooLong, skippedFull, skippedLimit, skippedNotFound: notFound, started: playing };
+    // At their places now, the first part's among them (read before its first began playing).
+    const placed = moved ? await this.placesNow(context.guildId, items) : items;
+    return { items: placed, skippedTooLong, skippedFull, skippedLimit, skippedNotFound: notFound, started: playing };
   }
 
   /** Puts what an input finds first and plays it now; the current track is skipped. */
@@ -709,7 +716,9 @@ export class Actions {
       const player = this.options.players.get(context.guildId);
       // Idle: play starts the first of the new items. Otherwise skipping moves on to it.
       if (!(await player.play())) await player.skip();
-      return { ...result, started: this.playsFirst(context.guildId, result.items) };
+      const started = this.playsFirst(context.guildId, result.items);
+      // The others at their places now, the first having left the queue to play.
+      return { ...result, items: await this.placesNow(context.guildId, result.items), started };
     });
   }
 
