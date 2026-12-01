@@ -2469,8 +2469,12 @@ await sweep('settings-directory-empty', SET_SIZES, async (page) => {
     checks: document.querySelectorAll('.set-sheet .set-checks').length,
     done: document.querySelectorAll('.set-sheet .set-steps li.done').length,
     focused: document.activeElement?.id ?? '',
+    // The empty address's own state line ("Default" stood right over "Type it to go on", a default it has not).
+    state: document.querySelector('.set-sheet [data-name="JUKECORD_LDAP_URL"] .set-field-foot')?.getClientRects()
+      .length,
   }));
   if (after.checks > 0) throw new Error('Next went on to the check with the address empty');
+  if (after.state) throw new Error('the empty address says a state over what it needs');
   if (after.focused !== 'field-JUKECORD_LDAP_URL') throw new Error(`the caret is in ${after.focused || 'nothing'}`);
 });
 // A way of logging in turned off by its own key (the Discord login, made up as on and saved here): the key names the

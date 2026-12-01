@@ -1128,18 +1128,24 @@ export function settingsPage(): HTMLElement {
     const drawState = () => {
       const changed = change.draft.has(setting.name);
       const next = change.draft.get(setting.name);
+      // A field the choice needs that holds nothing yet says no state of its own: "Default" stood right over "Type it
+      // to go on", a default it does not have.
+      const neededEmpty =
+        !setting.secret && Boolean(change.chosen?.required.includes(setting.name)) && !draftText(setting, change.draft);
       // A secret not set says so beside its key already ("Not set" twice, two lines apart): its line waits for a change.
-      const stateWords = changed
-        ? next === null
-          ? setting.secret && setting.default === null
-            ? words.setRemoved
-            : words.setToDefault
-          : words.setUnsaved
-        : setting.secret && !setting.set
-          ? ''
-          : setting.source === 'saved'
-            ? words.setSavedHere
-            : words.setDefault;
+      const stateWords = neededEmpty
+        ? ''
+        : changed
+          ? next === null
+            ? setting.secret && setting.default === null
+              ? words.setRemoved
+              : words.setToDefault
+            : words.setUnsaved
+          : setting.secret && !setting.set
+            ? ''
+            : setting.source === 'saved'
+              ? words.setSavedHere
+              : words.setDefault;
       fill(stateLine, stateWords ? h('span', null, stateWords) : null);
       stateLine.classList.toggle('changed', changed);
       box.toggleAttribute('data-changed', changed);
