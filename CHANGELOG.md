@@ -6,6 +6,16 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-01
+
+A patch of 0.5.0: the image and the release's programs carry the newest yt-dlp, and the directory login a newer ldapts.
+
+### Changed
+
+- The image and the release's programs carry yt-dlp 2026.11.23; 0.5.0 carried 2026.10.26 (YouTube changes, and yt-dlp
+  follows it).
+- Logins through a directory (LDAP, Active Directory) run on ldapts 9.3.6.
+
 ## [0.5.0] - 2026-12-01
 
 jukecord that starts right the first time, wherever it is installed, and is set up from a Settings page in steps: every
@@ -1310,7 +1320,8 @@ Hardened before the release, after a review of the web side, the fetching and th
 - Everything jukecord writes is readable by its own user only, and a database copied in with a looser mode is made so
   again when it is opened.
 
-[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/kanggu12/jukecord/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/kanggu12/jukecord/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/kanggu12/jukecord/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/kanggu12/jukecord/compare/v0.3.3...v0.3.4
