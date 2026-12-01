@@ -72,9 +72,10 @@ All notable changes to jukecord are documented here. The format is based on
 
 - The command line, given no token, sent this machine's host token (jukecord's admin login) to whatever address
   `JUKECORD_URL` or `--url` named: a jukecord on another machine, or anyone on the way over plain http, got it. It
-  sends the host token only to this machine's own addresses (the loopback, `localhost`, the addresses it has on its
-  networks, or a name that resolves only to those); to any other it sends none, and says to give the command a token
-  made there.
+  sends the host token only to `localhost` and to this machine's own addresses written as such (the loopback, the
+  addresses it has on its networks). To another machine's address it sends none, and says to give the command a token
+  made there; to any other name none either, whatever the name resolves to, and it says to give the command a token or
+  to reach this machine's jukecord by 127.0.0.1 or its address.
 - The command line reaches jukecord when `.env` was copied from `.env.example`, as the guides say to: an empty
   `JUKECORD_PORT=` (or URL, token or data folder) counts as unset. It sent every command to port 80, so `open` and
   `link` could not log the host in. jukecord's start no longer warns that the command's own settings in the same `.env`
