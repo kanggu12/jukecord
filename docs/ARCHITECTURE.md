@@ -116,7 +116,7 @@ services:
 | Metrics   | one registry per process          | one per service                               | `src/metrics/`                             |
 | Health    | the parts of one process          | each role's own parts                         | `src/app/health.ts`, `src/roles/health.ts` |
 
-**The store.** Sixteen repositories (tracks, queues, history, playlists, sessions, tokens ...) write their SQL by hand,
+**The store.** Eighteen repositories (tracks, queues, history, playlists, sessions, tokens ...) write their SQL by hand,
 with `?` for each value, over an executor (`src/store/sql.ts`): `run`, `get`, `all`, and `transaction`, which the
 repositories' calls inside it join by themselves (the open transaction follows the call through `AsyncLocalStorage`).
 The executors are SQLite's (`sqlite.ts`: write-ahead log, prepared statements kept, one writer at a time), PostgreSQL's
