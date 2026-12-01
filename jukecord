@@ -1,0 +1,1266 @@
+#!/usr/bin/env bash
+# The front door: runs jukecord with Docker Compose and passes everything else to the jukecord command inside it.
+#
+#   ./jukecord up          start (builds the image the first time; makes .env from .env.example)
+#   ./jukecord open        a one-time login link for this browser (opens it when it can)
+#   ./jukecord status      is it running, which version, is Discord connected (./jukecord version: the same)
+#   ./jukecord logs [-f]   jukecord's log (-f follows the console lines live)
+#   ./jukecord doctor      check every part jukecord needs, here and inside the container
+#   ./jukecord update      a newer image (pulled, or rebuilt from this checkout), then restart
+#   ./jukecord restart     stop and start again (a changed .env needs ./jukecord up instead)
+#   ./jukecord backup      a copy of the database, into ./backups
+#   ./jukecord restore F   put a backup back (the current database is kept beside it first)
+#   ./jukecord db ...      the database itself: db status, db copy <from> [<to>] (works while jukecord is stopped)
+#   ./jukecord down        stop (the data stays in the volume)
+#   ./jukecord <command>   anything else goes to the jukecord command: np, add, skip, queue, token create ...
+#
+# Exit codes: those of the command run; 1 when Docker or the settings are not usable; 2 for a typing mistake here.
+
+# Read by another shell (sh ./jukecord, which is dash on Debian and Ubuntu): bash runs it instead, since what follows
+# is bash's. Plain sh up to here, so that any shell gets this far.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if command -v bash >/dev/null 2>&1; then exec bash "$0" "$@"; fi
+  echo "jukecord: the front door is a bash script, and this system has no bash: install it (apk add bash on Alpine)" >&2
+  exit 1
+fi
+set -euo pipefail
+
+# Where the command was typed, for file names given relative to it (restore), before moving to the checkout.
+caller=$PWD
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$here"
+service=jukecord
+
+# Says something on stderr, prefixed so it is clear where it came from.
+say() { printf 'jukecord: %s\n' "$*" >&2; }
+
+# .env read as the guide writes it (docs/INSTALL.md, Settings and restarts): one NAME=value a line, spaces around the =
+# allowed, a comment after # at the start of a line or after a space, a value with # or $ in it in single quotes, and
+# paths written whole. The front door (./jukecord) and the release's launcher (deploy/bundle/jukecord) carry the same
+# copy of this function, which a test keeps alike: they read every line the same way, each as the program behind it
+# does (Compose for the front door, Node.js's --env-file for the launcher).
+#
+#   envfile compose|node FILE NAME   NAME's value in FILE, from the last line that sets it, as that program reads it
+#   envfile node FILE                each line Node.js would read otherwise than written, as "line N: why"
+envfile() {
+  # Bytes, not characters: a byte-order mark and UTF-16 are found by their bytes whatever the locale.
+  LC_ALL=C awk -v mode="$1" -v want="${3:-}" '
+    # A line that would not be read as written, said only when the lines are asked for (no NAME given).
+    function problem(at, text) {
+      if (want == "") print "line " at ": " text
+    }
+    # A line read as written that may not be what was meant, said the same way but marked with ~: nothing stops.
+    function note(at, text) {
+      if (want == "") print "~ line " at ": " text
+    }
+    # A value found: kept when it is the one asked for (a later line wins, as in both programs).
+    function found(key, text) {
+      if (key == want) {
+        result = text
+        has = 1
+      }
+    }
+    # Spaces and tabs off both ends.
+    function trim(text) {
+      sub(/^[ \t]+/, "", text)
+      sub(/[ \t]+$/, "", text)
+      return text
+    }
+    # What Node.js does not expand in a path (a value that starts with ~, $, / or ., also after sqlite: in a database
+    # address): ~ for the home folder, and $NAME or ${NAME}. jukecord would make folders of those names instead.
+    function unexpanded(key, text) {
+      sub(/^sqlite:/, "", text)
+      if (text ~ /^~/) problem(NR, "~ is not expanded in " key ": write the whole path, or put the value in single quotes when the ~ is part of it")
+      else if (text ~ /^(\$|\/|\.)/ && text ~ /\$[{A-Za-z_]/) problem(NR, "$ is not expanded in " key ": write the whole path, or put the value in single quotes when the $ is part of it")
+    }
+    # Whether a value looks like a Windows path, also after sqlite: in a database address: a drive letter (D:\), a
+    # share (\\nas), or a backslash Node.js keeps as it is (any but the one of \n).
+    function windowsish(text) {
+      sub(/^sqlite:/, "", text)
+      return text ~ /^[A-Za-z]:[\\\/]/ || text ~ /^\\\\/ || text ~ /\\[^n]/ || text ~ /\\$/
+    }
+    {
+      line = $0
+      # A carriage return before the line break (a file saved on Windows) is not part of the line.
+      sub(/\r$/, "", line)
+      # The rest of a value in double quotes that runs over several lines, up to the closing quote.
+      if (opened) {
+        end = index(line, "\"")
+        if (end == 0) {
+          value = value "\n" line
+          next
+        }
+        value = value "\n" substr(line, 1, end - 1)
+        opened = 0
+        found(name, value)
+        next
+      }
+      if (NR == 1) {
+        # UTF-16, as Windows PowerShell 5 writes a file with >: neither program reads it.
+        if (substr(line, 1, 2) == "\377\376" || substr(line, 1, 2) == "\376\377") {
+          problem(NR, "the file is saved as UTF-16: save it as UTF-8")
+          exit
+        }
+        # A byte-order mark (an editor saving UTF-8 with one, or Windows PowerShell 5.1 with Set-Content -Encoding
+        # utf8): left out, as Compose leaves it out. Node.js reads it as part of the first name, which jukecord puts
+        # back under that name before anything reads it (src/env-mark.ts, and lib/defaults.cjs on Windows).
+        if (substr(line, 1, 3) == "\357\273\277") line = substr(line, 4)
+      }
+      # Blank lines and comments.
+      if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*#/) next
+      rest = line
+      sub(/^[ \t]+/, "", rest)
+      # export before the name, as a shell script has it.
+      if (rest ~ /^export[ \t]+[A-Za-z_]/) sub(/^export[ \t]+/, "", rest)
+      if (!match(rest, /^[A-Za-z_][A-Za-z0-9_.-]*/)) {
+        problem(NR, "it is not NAME=value")
+        next
+      }
+      name = substr(rest, 1, RLENGTH)
+      rest = substr(rest, RLENGTH + 1)
+      sub(/^[ \t]+/, "", rest)
+      # NAME=value; Compose also takes NAME: value, which Node.js leaves out.
+      sign = substr(rest, 1, 1)
+      if (sign == ":" && mode == "node") {
+        problem(NR, "jukecord reads NAME=value only: write " name "= in place of " name ":")
+        next
+      }
+      if (sign != "=" && sign != ":") {
+        problem(NR, "it is not NAME=value")
+        next
+      }
+      raw = substr(rest, 2)
+      text = raw
+      sub(/^[ \t]+/, "", text)
+      # Nothing after the =: empty, which counts as unset. Spaces alone: Node.js reads the next line as the value.
+      if (text == "") {
+        if (raw != "" && mode == "node") problem(NR, name "= has only spaces after it, which makes jukecord read the next line as its value: remove them")
+        found(name, "")
+        next
+      }
+      first = substr(text, 1, 1)
+      # In single quotes: as written, in both programs.
+      if (first == "\047") {
+        end = index(substr(text, 2), "\047")
+        if (end == 0) {
+          problem(NR, "the quote that opens the value of " name " is not closed")
+          next
+        }
+        found(name, substr(text, 2, end - 1))
+        next
+      }
+      # In double quotes, perhaps over several lines. Compose reads \" as a quote in the value; Node.js ends it there.
+      if (first == "\"") {
+        body = substr(text, 2)
+        end = index(body, "\"")
+        if (mode == "compose") {
+          while (end > 1 && substr(body, end - 1, 1) == "\\") {
+            later = index(substr(body, end + 1), "\"")
+            end = later == 0 ? 0 : end + later
+          }
+        }
+        if (end == 0) {
+          opened = NR
+          value = body
+          next
+        }
+        value = substr(body, 1, end - 1)
+        if (mode == "node") {
+          # A quote inside the value written \", as Compose takes it, with the closing quote of the value further on:
+          # Node.js ends the value at it. A value that only ends with a backslash ("D:\music\", a Windows folder) is
+          # read as written.
+          if (value ~ /\\$/ && index(substr(body, end + 1), "\"")) problem(NR, "jukecord would end the value of " name " at the \\\": put the value in single quotes")
+          # \n in double quotes is a line break to Node.js, which a Windows folder may hold ("D:\new folder"): said of a
+          # value that looks like a path, without stopping, since a value over two lines can be meant.
+          if (index(value, "\\n") && windowsish(value)) note(NR, "jukecord reads \\n in the value of " name " as a line break: write a Windows path unquoted or in single quotes")
+          unexpanded(name, value)
+        } else gsub(/\\"/, "\"", value)
+        # \n is a line break in both programs.
+        gsub(/\\n/, "\n", value)
+        found(name, value)
+        next
+      }
+      # In backticks: Node.js reads them as quotes, Compose as part of the value.
+      if (first == "`" && mode == "node") {
+        problem(NR, "jukecord would read the value of " name " without its backticks: put it in single quotes")
+        next
+      }
+      # Not quoted. Compose ends the value at a # after a space, Node.js at any #.
+      cut = index(text, " #")
+      composed = trim(cut ? substr(text, 1, cut - 1) : text)
+      cut = index(text, "#")
+      noded = trim(cut ? substr(text, 1, cut - 1) : text)
+      if (mode == "node") {
+        if (noded != composed) problem(NR, "jukecord would end the value of " name " at the #: put a space before a comment, or the value in single quotes when the # is part of it")
+        unexpanded(name, noded)
+        found(name, noded)
+      } else found(name, composed)
+    }
+    END {
+      # A double quote never closed: Node.js takes it as written, from the quote on.
+      if (opened && mode == "node") problem(opened, "the quote that opens the value of " name " is not closed")
+      if (want != "" && has) printf "%s", result
+    }
+  ' "$2"
+}
+
+# Whether Docker's error is its socket refusing this user: Docker runs, and this user is not in the docker group (as
+# right after installing Docker on Linux). Starting Docker would not help.
+refused() {
+  [[ $1 == *[Pp]'ermission denied'* ]]
+}
+
+# What lets this user use Docker, to say after its refusal.
+let_in() {
+  printf 'add it to the docker group (sudo usermod -aG docker %s), then log in again' "$(id -un)"
+}
+
+# docker compose, after checking it exists (the error otherwise is "compose is not a docker command").
+compose() {
+  if ! docker compose version >/dev/null 2>&1; then
+    say "Docker Compose is needed (https://docs.docker.com/compose/install/)"
+    exit 1
+  fi
+  docker compose "$@"
+}
+
+# Docker answering and Compose able to read compose.yaml with this .env, checked before anything else and with the
+# tools' own words when not: otherwise a stopped Docker reads as "not running", and a line in .env that Compose cannot
+# read ends a command with no message at all.
+preflight() {
+  local out
+  if ! command -v docker >/dev/null 2>&1; then
+    say "Docker is needed (https://docs.docker.com/get-docker/)"
+    exit 1
+  fi
+  # Its error alone (what it prints on stdout then is an empty line).
+  if ! out=$(docker info --format '{{.ServerVersion}}' 2>&1 >/dev/null); then
+    printf '%s\n' "$out" >&2
+    if refused "$out"; then
+      say "this user may not use Docker: $(let_in)"
+    else
+      say "Docker is not answering; start it (or check DOCKER_HOST and the current docker context) and try again"
+    fi
+    exit 1
+  fi
+  if ! out=$(compose config -q 2>&1); then
+    printf '%s\n' "$out" >&2
+    say "Compose cannot read compose.yaml with these settings; the line above says which (usually in .env)"
+    exit 1
+  fi
+  elsewhere
+}
+
+# Stops when this project's container is another checkout's: every checkout is the project "jukecord" unless its .env
+# names another, so what is done here would be done to that copy, and up would take over its container and its data
+# volume, without a word. A checkout that is no longer there (moved, or removed) leaves its container to this one.
+elsewhere() {
+  local id dir project
+  id=$(container)
+  [ -n "$id" ] || return 0
+  dir=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id" 2>/dev/null) || return 0
+  [ -n "$dir" ] && [ -d "$dir" ] || return 0
+  # The same folder by whichever path (a link to it, say).
+  [ "$(cd "$dir" 2>/dev/null && pwd -P)" != "$(pwd -P)" ] || return 0
+  project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$id" 2>/dev/null) || project=jukecord
+  say "the Compose project \"$project\" belongs to the checkout in $dir: what is done here would be done to that copy and its data"
+  say "for a second copy, set COMPOSE_PROJECT_NAME and JUKECORD_PORT of its own in this .env; to move jukecord here instead, run ./jukecord down there first"
+  exit 1
+}
+
+# This machine's time zone, so times the jukecord command prints and "today" in the statistics are local.
+timezone() {
+  local link zone
+  if [ -n "${TZ:-}" ]; then printf '%s' "$TZ"
+  elif command -v timedatectl >/dev/null 2>&1 && zone=$(timedatectl show -p Timezone --value 2>/dev/null) &&
+    [ -n "$zone" ]; then
+    printf '%s' "$zone"
+  elif [ -f /etc/timezone ]; then cat /etc/timezone
+  # macOS (and Linux without the two above): /etc/localtime links to the zone's file, .../zoneinfo/Europe/Berlin.
+  elif link=$(readlink /etc/localtime 2>/dev/null) && [ "${link#*zoneinfo/}" != "$link" ]; then
+    printf '%s' "${link#*zoneinfo/}"
+  else printf 'UTC'
+  fi
+}
+
+# Whether the container is running.
+running() {
+  [ -n "$(compose ps --status running -q "$service" 2>/dev/null)" ]
+}
+
+# This project's jukecord container, running or not: its id, or nothing when there is none.
+container() {
+  local ids
+  ids=$(compose ps -a -q "$service" 2>/dev/null) || true
+  printf '%s' "${ids%%$'\n'*}"
+}
+
+# After a compose up that failed: when jukecord's container was made but could not start because its port is taken
+# (by another program, or another copy of jukecord), says which and what to change, and removes the container, which
+# Docker leaves behind as Created. Docker's own words are above it.
+unstarted() {
+  local id state address
+  id=$(container)
+  [ -n "$id" ] || return 0
+  state=$(docker inspect -f '{{.State.Status}} {{.State.Error}}' "$id" 2>/dev/null) || return 0
+  case "$state" in
+    'created '*'port is already allocated'* | 'created '*'address already in use'*) ;;
+    *) return 0 ;;
+  esac
+  # The address in Docker's words: "Bind for 127.0.0.1:8795 failed" (another container's), "host port
+  # 127.0.0.1:8795/tcp" (a program's), "listen tcp4 0.0.0.0:8795: bind" (older Docker).
+  address=$(sed -n -e 's/.*[Bb]ind for \([^ ]*\) failed.*/\1/p' -e 's/.*host port \([^ /]*\)\/tcp.*/\1/p' \
+    -e 's/.*listen tcp[46]* \([^ ]*\): bind.*/\1/p' <<<"$state")
+  compose rm -f "$service" >/dev/null 2>&1 || true
+  say "${address%%$'\n'*} is in use already (by another program, or another copy of jukecord): set JUKECORD_PORT in .env to a free port (JUKECORD_PORT=8796, say), then run ./jukecord up again"
+}
+
+# After a compose up that failed: a service jukecord waits for (a database beside it, compose.override.yaml) that
+# ended at its start (a variable mistyped, a data folder another major version made) or never became healthy, named
+# with where its own words are. Compose's line names its container only, and says "is unhealthy" of one that ended too
+# when Docker starts it again (the guide's restart policy): "dependency failed to start: container ... is unhealthy".
+unhealthy() {
+  local ids states name status code restarts health
+  ids=$(compose ps -a -q 2>/dev/null) || return 0
+  [ -n "$ids" ] || return 0
+  # Docker's own record of each container: its service, its state, its last exit code, how often Docker started it
+  # again, and its health (empty with no health check). Compose's status shows one started again as up and starting.
+  # A container gone meanwhile is left out, and the others are still read. The ids go in as a word each.
+  # shellcheck disable=SC2086
+  states=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} {{with .State.Health}}{{.Status}}{{end}}' $ids 2>/dev/null) || true
+  while read -r name status code restarts health; do
+    # jukecord's own start is said by the lines above and below, and a line Docker left empty says nothing.
+    if [ -z "$name" ] || [ "$name" = "$service" ]; then continue; fi
+    if [ "$status" = restarting ] || { [ "$status" = exited ] && [ "$code" != 0 ]; }; then
+      # Ended, as Docker says it by its exit code: between two starts by its restart policy, or for good. One that
+      # ended with 0 has done what it is for (a one-time setup jukecord waits to complete).
+      say "$name ended at its start (exit code $code), so jukecord was not started: docker compose logs $name says why"
+    elif [ "${restarts:-0}" != 0 ] && { [ "$health" = starting ] || [ "$health" = unhealthy ]; }; then
+      # Up again by its restart policy, after it ended (the exit code is Docker's no more), and not healthy yet.
+      say "$name ended at its start, so jukecord was not started: docker compose logs $name says why"
+    elif [ "$health" = unhealthy ]; then
+      # Up all along, and never healthy: its health check fails.
+      say "$name did not become healthy, so jukecord was not started: docker compose logs $name says why"
+    fi
+  done <<<"$states"
+}
+
+# After a build of this checkout's image that failed, below BuildKit's own words: what to check, since at a first start
+# it is most often the way out (the build downloads Debian's packages, yt-dlp, FFmpeg's source and the npm packages).
+unbuilt() {
+  say "the image could not be built; the lines above say why"
+  say "the build downloads from the internet: behind a proxy, set HTTPS_PROXY and HTTP_PROXY in .env and give Docker a proxy of its own (docs/INSTALL.md#behind-a-proxy); a released image needs no build (JUKECORD_IMAGE in .env)"
+  exit 1
+}
+
+# Runs the jukecord command inside the running container; it finds the host token there, so no login is needed.
+inside() {
+  # One that stops at each start is said as such, with why, not as one that does not run (or with Docker's words).
+  if looping; then
+    stops
+    exit 1
+  fi
+  if ! running; then
+    say "jukecord is not running here (./jukecord up)"
+    exit 1
+  fi
+  # A terminal when there is one (colours, Ctrl+C); none for scripts and pipes. Never an empty list: bash before 4.4
+  # calls one unset under set -u.
+  local tty=(-T)
+  if [ -t 0 ] && [ -t 1 ]; then tty=(-it); fi
+  compose exec "${tty[@]}" -e "TZ=$(timezone)" "$service" jukecord "$@"
+}
+
+# Whether a word is the first word of one of the jukecord command's commands, in the checkout beside this file. The
+# names are read whole first, then looked through: grep -q in a pipe stops reading at its first match, and the program
+# writing into the pipe then fails on it (BusyBox's sed writes a line at a time), which pipefail took for no match.
+known() {
+  local names
+  names=$(sed -n "s/.*name: '\([a-z-]*\).*/\1/p" "$here/src/cli/commands.ts")
+  [[ $'\n'$names$'\n' == *$'\n'"$1"$'\n'* ]]
+}
+
+# Runs the jukecord command in a container of its own, for the db commands, which work on the database itself: in the
+# running container when there is one, else in a new one that ends with the command (jukecord need not be running).
+database_command() {
+  if running; then
+    inside "$@"
+    return
+  fi
+  # A terminal when there is one (Ctrl+C); none for scripts and pipes. Written out twice rather than with a list of
+  # options that may be empty: bash before 4.4 (macOS's /bin/bash is 3.2) calls an empty list unset under set -u.
+  if [ -t 0 ] && [ -t 1 ]; then
+    compose run --rm --no-deps -e "TZ=$(timezone)" "$service" jukecord "$@"
+  else
+    compose run --rm --no-deps -T -e "TZ=$(timezone)" "$service" jukecord "$@"
+  fi
+}
+
+# Whether jukecord's database is named somewhere: in its environment (JUKECORD_DATABASE_URL, or its _FILE, from .env),
+# or saved from the panel's Settings in the volume's settings.json (a database moved to from there). Either is a
+# server, or a SQLite file of its own: a restore then copies the backup into it (jukecord db copy); without either the
+# database is the volume's jukecord.db file, and the file is swapped. Asked of a container of the image, as jukecord's
+# user (the volume is not this machine's to read), with the environment Compose gives jukecord: .env as Compose reads
+# it, so the answer is the database jukecord really uses, however the line is written. Its answer is one word on its
+# own line, "configured" or "volume"; anything else (Docker's words, say) is a failure, said, and nothing is changed.
+which_database='const fs = require("node:fs");
+const path = require("node:path");
+const given = (name) => (process.env[name] ?? "").trim() !== "";
+let saved = null;
+try { saved = JSON.parse(fs.readFileSync(path.join(process.argv[1], "settings.json"), "utf8")).settings?.JUKECORD_DATABASE_URL?.value; } catch {}
+console.log(given("JUKECORD_DATABASE_URL") || given("JUKECORD_DATABASE_URL_FILE") || saved ? "configured" : "volume");'
+configured_database() {
+  local answer
+  answer=$(compose run --rm --no-deps -T --entrypoint node "$service" -e "$which_database" /data 2>&1) || true
+  # The word on a line of its own, among what Compose says about the container it makes and removes.
+  if [[ $'\n'$answer$'\n' == *$'\n'configured$'\n'* ]]; then return 0; fi
+  if [[ $'\n'$answer$'\n' == *$'\n'volume$'\n'* ]]; then return 1; fi
+  printf '%s\n' "$answer" >&2
+  say "which database jukecord uses could not be read (the lines above say why); nothing was changed"
+  exit 1
+}
+
+# Runs the jukecord command inside with these words, and a file of this machine's with them: a playlist's to import
+# (the fourth word of "playlist import"), the certificate authorities to import (the fourth of "settings ca import"),
+# or the ones a test trusts (--ca's value), wherever the options are (before the command too, as the help shows them:
+# "jukecord [--guild ID] <command>"). The file is where the command was typed, and the command inside the container
+# cannot see it there: it gets the text on its standard input instead ("-"), at most a byte over 1 MiB (it says when
+# the file is larger). One file at a time, and not with a password read from the standard input too (--password -).
+# The words are read as the command reads them (parseLine in src/cli/main.ts): these options take the word after them
+# as their value, and after -- every word is one.
+pass_on() {
+  local valued=' --url --token --guild --limit --level --component --days --scope --year --month --format --ca --password '
+  local words=() file='' found=0 value=0 rest=0 first='' second='' third='' word option='' piped=0
+  # A file to hand in, given as one of these words: the first only (the standard input carries one).
+  handed() {
+    if [ -n "$file" ]; then
+      say "one file at a time goes in from here: $file and $1"
+      exit 2
+    fi
+    file=$1
+  }
+  for word in "$@"; do
+    # The value of the option before it: a test's --ca is a file to hand in; any other value as it is.
+    if [ "$value" = 1 ]; then
+      value=0
+      if [ "$option" = --ca ] && [ "$word" != - ]; then
+        handed "$word"
+        words+=(-)
+      else
+        # The password on the standard input: nothing else can come on it.
+        if [ "$option" = --password ] && [ "$word" = - ]; then piped=1; fi
+        words+=("$word")
+      fi
+      continue
+    fi
+    if [ "$rest" = 0 ]; then
+      case "$word" in
+        --)
+          rest=1
+          words+=("$word")
+          continue
+          ;;
+        --ca=-)
+          words+=("$word")
+          continue
+          ;;
+        --ca=*)
+          handed "${word#--ca=}"
+          words+=(--ca=-)
+          continue
+          ;;
+        --password=-)
+          piped=1
+          words+=("$word")
+          continue
+          ;;
+        --*=*)
+          words+=("$word")
+          continue
+          ;;
+        --*)
+          case "$valued" in *" $word "*)
+            value=1
+            option=$word
+            ;;
+          esac
+          words+=("$word")
+          continue
+          ;;
+      esac
+    fi
+    # A word: the first three name the command, the fourth of an import is its file ("-" is the standard input given).
+    found=$((found + 1))
+    case "$found" in 1) first=$word ;; 2) second=$word ;; 3) third=$word ;; esac
+    if [ "$found" = 4 ] && [ "$word" != - ] && {
+      { [ "$first" = playlist ] && [ "$second" = import ]; } ||
+        { [ "$first" = settings ] && [ "$second" = ca ] && [ "$third" = import ]; }
+    }; then
+      handed "$word"
+      words+=(-)
+    else
+      words+=("$word")
+    fi
+  done
+  if [ -z "$file" ]; then
+    inside "$@"
+    return
+  fi
+  if [ "$piped" = 1 ]; then
+    say "--password - and $file would both come on the standard input from here: give the password in the address"
+    exit 2
+  fi
+  # A relative name is taken from where the command was typed, as for a restore.
+  case "$file" in /*) ;; *) file="$caller/$file" ;; esac
+  if [ ! -f "$file" ]; then
+    say "$file is not there"
+    exit 2
+  fi
+  head -c 1048577 -- "$file" | inside "${words[@]}"
+}
+
+# A setting from .env as Compose reads it (envfile, above): the last line that sets it, with spaces around the =, an
+# export before it, quotes around the value or a comment after it, as Compose takes them.
+setting() {
+  if [ -f .env ]; then envfile compose .env "$1"; fi
+}
+
+# The image of this checkout that Compose runs jukecord with (jukecord-jukecord:local, named for the project), or nothing
+# when JUKECORD_IMAGE names a released one to pull. Found by its name among the project's images: a database beside jukecord (compose.override.yaml)
+# adds its own, and Compose lists them by their services' names, "database" first.
+local_image() {
+  local images
+  images=$(compose config --images)
+  images=$(sed -n '/jukecord:local$/p' <<<"$images")
+  printf '%s' "${images%%$'\n'*}"
+}
+
+# The image Compose runs a service with (jukecord, or a database beside it), as Compose itself reads the settings and
+# the files (compose.override.yaml too): the service's own, where `config --images jukecord` also lists the images of
+# what it depends on. Taken from Compose's whole answer (read first, so that Compose is never cut off), in which the
+# services' names stand two spaces in and each one's keys four.
+image_of() {
+  local config
+  config=$(compose config)
+  awk -v want="  $1:" '
+    /^[^ ]/ { services = ($0 == "services:") }
+    services && /^  [^ ]/ { ours = ($0 == want) }
+    services && ours && /^    image: / { sub(/^    image: /, ""); gsub(/^["\047]|["\047]$/, ""); print; exit }
+  ' <<<"$config"
+}
+
+# jukecord's own image, as Compose runs it.
+jukecord_image() {
+  image_of "$service"
+}
+
+# The source this checkout's image is built from: its version (src/version.ts), and its git revision when the
+# checkout is a clone and git is here (empty otherwise, a copy without its history, say).
+source_version() {
+  sed -n "s/^export const VERSION = '\(.*\)';\$/\1/p" "$here/src/version.ts" 2>/dev/null || true
+}
+source_revision() {
+  local top revision
+  # The checkout's own history only: a copy without one, unpacked inside another repository (a home folder kept in git,
+  # say), took that repository's revision, and each commit there built the image again.
+  top=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null) || return 0
+  [ "$(cd "$top" 2>/dev/null && pwd -P)" = "$(cd "$here" && pwd -P)" ] || return 0
+  revision=$(git -C "$here" rev-parse HEAD 2>/dev/null) || return 0
+  # Edits to what goes into the image (the Dockerfile's sources) mark the revision, so that an image built from them is
+  # never taken for the clean revision's: up builds again once they are gone.
+  if [ -n "$(git -C "$here" status --porcelain -- package.json package-lock.json LICENSE scripts panel src deploy/docker .dockerignore 2>/dev/null)" ]; then
+    revision=$revision-dirty
+  fi
+  printf '%s' "$revision"
+}
+# A revision in a few characters: its first twelve, and -dirty when it was built from edits.
+revision_said() {
+  case $1 in
+    *-dirty) printf '%s-dirty' "${1:0:12}" ;;
+    *) printf '%s' "${1:0:12}" ;;
+  esac
+}
+# The source in words: "0.5.0", or "0.5.0 (1a2b3c4d5e6f)" with its revision in a few characters.
+source_said() {
+  local version revision
+  version=$(source_version)
+  revision=$(source_revision)
+  printf '%s' "${version:-this version}"
+  if [ -n "$revision" ]; then printf ' (%s)' "$(revision_said "$revision")"; fi
+}
+
+# This checkout's image built, labelled with the source it is built from (compose.yaml passes both to the build), so
+# that stale() can tell it later.
+build() {
+  JUKECORD_BUILD_VERSION=$(source_version) JUKECORD_BUILD_REVISION=$(source_revision) compose build "$@"
+}
+
+# What an image of this checkout's name was built from, said when that is not this checkout's source (and nothing
+# said, failing, when it is). Its labels give the version and the revision the front door built it from; an image
+# built otherwise (by an older front door, by hand) says "dev" and "unknown", and its own package.json its version.
+# Revisions are compared when both are known, else versions.
+stale() {
+  local labels version revision mine
+  labels=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null) || return 1
+  version=${labels%% *}
+  revision=${labels#* }
+  mine=$(source_revision)
+  # A checkout that says neither (no src/version.ts) has nothing to compare: its image stays.
+  [ -n "$mine" ] || [ -n "$(source_version)" ] || return 1
+  if [ -n "$mine" ] && [ -n "$revision" ] && [ "$revision" != unknown ]; then
+    [ "$revision" != "$mine" ] || return 1
+    printf '%s (%s)' "${version:-another version}" "$(revision_said "$revision")"
+    return 0
+  fi
+  if [ -z "$version" ] || [ "$version" = dev ]; then
+    version=$(docker run --rm --network none --entrypoint node "$1" -p 'require("/app/package.json").version' 2>/dev/null) || version=''
+  fi
+  [ "$version" != "$(source_version)" ] || return 1
+  printf '%s' "${version:-an older jukecord}"
+}
+
+# Whether a container runs the image that a name gives now: that very image, or the same build made again (Docker's
+# containerd image store makes it a new image), told by the version and the revision the front door labelled both
+# with. Not for a revision that says nothing ("unknown", a build by hand) or that was built from edits ("-dirty").
+same_image() {
+  local running built
+  running=$(docker inspect -f '{{.Image}} {{index .Config.Labels "org.opencontainers.image.version"}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null) || return 1
+  built=$(docker image inspect -f '{{.Id}} {{index .Config.Labels "org.opencontainers.image.version"}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$2" 2>/dev/null) || return 1
+  [ "${running%% *}" != "${built%% *}" ] || return 0
+  [ "${running#* }" = "${built#* }" ] || return 1
+  case ${running##* } in '' | unknown | *-dirty) return 1 ;; esac
+}
+
+# The image jukecord runs in, made ready before the first thing that runs in it, with a word: Compose would build or pull
+# it inside the command that first needs it, silent where that command's output is kept back (a first restore's check
+# built it for minutes without a word), and for this checkout's image would first try to pull jukecord:local from
+# Docker Hub and print the refusal, which reads like a failure.
+image_ready() {
+  local image from
+  image=$(local_image)
+  if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
+    say "building the image first (FFmpeg is compiled for audio: about two minutes on a fast desktop, six on four cores, longer on a small machine)"
+    build || unbuilt
+  # One that is not this checkout's (an older checkout's under this project's name, or this one before a git pull) is
+  # built again, with why: it ran an image from 0.4.0 under 0.5.0's front door without a word.
+  elif [ -n "$image" ] && from=$(stale "$image"); then
+    say "the image here is from $from; building this checkout's $(source_said)"
+    build || unbuilt
+  fi
+  released_ready
+}
+
+# The image as it is, for a start that builds nothing (up --no-build, as the systemd unit starts jukecord at boot): one
+# that is not here is said, and nothing starts; one that is not this checkout's is started all the same, and said, with
+# what builds this checkout's. A rebuild at boot after a git pull outlasted the unit's ten minutes on a small machine.
+image_as_is() {
+  local image from
+  image=$(local_image)
+  if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
+    say "the image is not built yet: ./jukecord up builds it (this start builds nothing)"
+    exit 1
+  fi
+  if [ -n "$image" ] && from=$(stale "$image"); then
+    say "the image here is from $from, not this checkout's $(source_said): started as it is; ./jukecord update builds this checkout's"
+  fi
+  released_ready
+}
+
+# The released image JUKECORD_IMAGE names for jukecord (compose.yaml never builds it), or nothing: this checkout's
+# image is built, and one an override names without JUKECORD_IMAGE is Compose's to pull or build.
+released_image() {
+  [ -z "$(local_image)" ] && [ -n "${JUKECORD_IMAGE:-$(setting JUKECORD_IMAGE)}" ] || return 0
+  jukecord_image
+}
+
+# jukecord's released image pulled by Docker itself, so that one that cannot be pulled (a mistyped tag, a registry out
+# of reach) is said in the pull's own words, with what to check.
+pull_released() {
+  if ! docker pull "$1"; then
+    say "$1 could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
+    exit 1
+  fi
+}
+
+# A released image that is not here yet is pulled before the start. Compose would go on from a failed pull to a build,
+# which a released image refuses, and that refusal was all it said. jukecord's own image alone: a database beside it
+# brings its own, which Compose pulls.
+released_ready() {
+  local image
+  image=$(released_image)
+  if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
+    pull_released "$image"
+  fi
+}
+
+# The images pulled again for an update, where none is this checkout's to build: jukecord's released one first, said
+# as at a first start when it fails, then each other service's by Compose, which knows how each is pulled (a database
+# beside jukecord, or jukecord's own when an override names it). One that fails is named with its service, below
+# Docker's words: Compose 2.24 names the service alone, and Docker Hub refusing a database's image (too many pulls
+# from one address) is no JUKECORD_IMAGE to check.
+pull_images() {
+  local own name image failed=0
+  own=$(released_image)
+  [ -z "$own" ] || pull_released "$own"
+  for name in $(compose config --services); do
+    # jukecord's own, pulled just now.
+    if [ "$name" = "$service" ] && [ -n "$own" ]; then continue; fi
+    if ! compose pull "$name"; then
+      image=$(image_of "$name")
+      say "${image:-the image} could not be pulled for $name, as Docker says above: check that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
+      failed=1
+    fi
+  done
+  # Nothing is started on an image that is not the newer one asked for.
+  [ "$failed" = 0 ] || exit 1
+}
+
+# The address the panel is reached at from this machine: the public one when set, else where Compose really published
+# the port (which also follows JUKECORD_PORT and JUKECORD_BIND from the shell, not only from .env).
+panel_url() {
+  local url published host port given
+  url=$(setting JUKECORD_PUBLIC_URL)
+  if [ -n "$url" ]; then
+    printf '%s' "$url"
+    return
+  fi
+  published=$(compose port "$service" 8795 2>/dev/null | tail -n 1)
+  host=${published%:*}
+  port=${published##*:}
+  # Published on every address (0.0.0.0 or ::) or on this machine only: localhost, the name the documents use.
+  case "$host" in '' | 0.0.0.0 | '[::]' | '::' | 127.0.0.1) host=localhost ;; esac
+  # The port .env gives, or Compose's default when it gives none (an empty line, as .env.example has it).
+  given=$(setting JUKECORD_PORT)
+  printf 'http://%s:%s' "$host" "${port:-${JUKECORD_PORT:-${given:-8795}}}"
+}
+
+# Opens an address in a browser when this is someone's desktop; prints it either way.
+open_url() {
+  printf '%s\n' "$1"
+  [ -t 1 ] || return 0
+  if command -v wslview >/dev/null 2>&1; then wslview "$1" >/dev/null 2>&1 || true
+  elif grep -qi microsoft /proc/version 2>/dev/null && command -v cmd.exe >/dev/null 2>&1; then
+    # WSL without wslu: Windows opens the default browser.
+    cmd.exe /c start "" "$1" >/dev/null 2>&1 || true
+  elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$1" >/dev/null 2>&1 || true
+  elif command -v open >/dev/null 2>&1; then open "$1" >/dev/null 2>&1 || true
+  fi
+}
+
+# Starts jukecord again at the end of a restore, whatever happened before; a failure shows Compose's own words and
+# makes the whole command fail.
+start_again() {
+  local out
+  if ! out=$(compose up -d "$service" 2>&1); then
+    printf '%s\n' "$out" >&2
+    # Its port taken meanwhile, say, or a database beside it that is not healthy: which, and what to do.
+    unstarted
+    unhealthy
+    say "jukecord did not start again"
+    exit 1
+  fi
+  wait_ready || exit 1
+}
+
+# Waits until the panel answers, up to a minute. Meanwhile each warning of jukecord's console is shown once as it
+# comes (a database that does not answer yet, say), so a slow start is not a silent one. A jukecord that ends instead
+# (Docker starts it again by the restart policy, which counts it) has said why on its console: that is shown at once,
+# and the wait ends there, since waiting would not change it.
+wait_ready() {
+  local tries=60 began=$SECONDS id first now console said='' line
+  id=$(container)
+  first=$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null) || first=0
+  while [ "$tries" -gt 0 ]; do
+    if compose exec -T "$service" node -e "fetch('http://127.0.0.1:8795/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" >/dev/null 2>&1; then
+      # The warnings it gave on its way up that are not said yet: a start up within a second (a new database on a
+      # data folder used before, say) was never read, the wait ending at its first answer.
+      console=$(docker logs --since "$((SECONDS - began + 5))s" "$id" 2>&1) || console=''
+      warnings_once
+      return 0
+    fi
+    # The state first, then the console since the wait began and a few seconds before it (the start the command before
+    # it made): read the other way round, a start that ended in between was judged on a console that its reason had not
+    # reached yet, and its first line was said in place of the reason.
+    now=$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id" 2>/dev/null) || now='gone 0'
+    console=$(docker logs --since "$((SECONDS - began + 5))s" "$id" 2>&1) || console=''
+    if [ "${now%% *}" != running ] || [ "${now##* }" != "$first" ]; then
+      # Once more a second later when the reason is not in it yet: Docker may still be taking down the last lines.
+      if [ -z "$(reasons "$console")" ]; then
+        sleep 1
+        console=$(docker logs --since "$((SECONDS - began + 5))s" "$id" 2>&1) || console=''
+      fi
+      ended "$console"
+      return 1
+    fi
+    warnings_once
+    sleep 1
+    tries=$((tries - 1))
+  done
+  say "jukecord did not answer within a minute; its console says why: ./jukecord logs -f"
+  return 1
+}
+
+# Says the warnings of wait_ready's console (its caller's $console) not said yet, kept in its caller's $said: without
+# the time and the level, each once; the waits' counters (inSeconds=2) are left out, or a database that is waited for
+# would be said again every second.
+warnings_once() {
+  local line
+  while IFS= read -r line; do
+    if [ -z "$line" ] || [[ $'\n'$said$'\n' == *$'\n'"$line"$'\n'* ]]; then continue; fi
+    said+=$'\n'$line
+    say "$line"
+  done <<<"$(sed -n -e 's/ in[A-Z][A-Za-z]*=[0-9.]*//g' -e 's/ reason=/: /' -e 's/^[0-9][0-9T:.-]*Z warn  *[^ :]*: //p' <<<"$console")"
+}
+
+# The lines of a console that say why jukecord ended: its errors and the settings it refused, without the time, the
+# level and the lines of a stack, each once (Docker starts it again, and each start says the same).
+reasons() {
+  sed -n -e 's/ reason=/: /' -e 's/^[0-9][0-9T:.-]*Z error  *[^ :]*: //p' -e '/^jukecord cannot start/p' -e '/^- /p' \
+    -e '/^jukecord could not start: /p' <<<"$1" | awk '!seen[$0]++'
+}
+
+# Says why jukecord ended at its start, in its console's words (reasons, above), or else the console's last lines.
+# Docker goes on starting it again, as its restart policy says.
+ended() {
+  local why
+  why=$(reasons "$1")
+  # Else its last lines, said as the warnings are: without the time, the level and the part of jukecord that wrote it.
+  [ -n "$why" ] || why=$(tail -n 5 <<<"$1" | sed 's/^[0-9][0-9T:.-]*Z [a-z][a-z]*  *[^ :]*: //')
+  say "jukecord stopped at its start:"
+  sed 's/^/  /' <<<"$why" >&2
+  say "Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console"
+}
+
+# The lines of a console that end a start of jukecord's: the settings it refuses, a start it could not make (both said
+# before its log begins), and the errors it ends on (a database it cannot use or reach, an error it did not expect).
+# Not any error: one a running jukecord says (a lookup that failed) ends nothing.
+start_ends='^jukecord cannot start|^jukecord could not start: |Z error +[^ :]+: jukecord (cannot (use|reach) its database|stopped on an error)'
+
+# Whether Docker starts jukecord again and again: its container ends at each start (a setting it refuses, a database it
+# cannot use) and the restart policy starts it again. Docker says "restarting" between two starts. Up for the moment a
+# start takes ("Up 1 second" between two ends), it is told by its console: what it said since its last start that got
+# as far as its log (all of it when none did) ends in a refusal of the start. A container Docker never started again
+# is up, or not, as running says; so is one whose last start went on.
+looping() {
+  local id state console
+  id=$(container)
+  [ -n "$id" ] || return 1
+  state=$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id" 2>/dev/null) || return 1
+  case ${state%% *} in
+    restarting) return 0 ;;
+    running) [ "${state##* }" != 0 ] || return 1 ;;
+    *) return 1 ;;
+  esac
+  console=$(docker logs --tail 200 "$id" 2>&1) || return 1
+  # The console from the last line that starts jukecord's log on.
+  console=$(awk '/ jukecord: starting jukecord / { block = "" } { block = block $0 "\n" } END { printf "%s", block }' <<<"$console")
+  grep -qE "$start_ends" <<<"$console"
+}
+
+# Says that jukecord stops at its start and Docker starts it again and again (looping, above), in its console's words:
+# why (reasons, above), or else its last lines, then what to do. Every command said it was not running, or gave
+# Docker's own words ("Container ... is restarting"), or a table that read "Up 1 second".
+stops() {
+  local console why
+  console=$(docker logs --tail 100 "$(container)" 2>&1) || console=''
+  why=$(reasons "$console")
+  [ -n "$why" ] || why=$(tail -n 5 <<<"$console" | sed 's/^[0-9][0-9T:.-]*Z [a-z][a-z]*  *[^ :]*: //')
+  say "jukecord stops at its start, and Docker starts it again and again:"
+  sed 's/^/  /' <<<"$why" >&2
+  say "change what it says (a setting in .env, then ./jukecord up), or stop it with ./jukecord down; ./jukecord logs shows its console"
+}
+
+# The time zone the container runs in (compose.yaml passes TZ on): the shell's, else TZ in .env, else this machine's,
+# so "today" in the statistics and the time of day of scheduled backups are the host's rather than UTC.
+if [ -z "${TZ:-}" ]; then TZ=$(setting TZ); fi
+TZ=${TZ:-$(timezone)}
+export TZ
+
+command=${1:-help}
+# Every command but help and doctor needs Docker and readable settings; doctor reports on both instead of stopping.
+case "$command" in
+  help | -h | --help | doctor) ;;
+  *) preflight ;;
+esac
+case "$command" in
+  up)
+    # Settings start from the example, readable by this user only (the bot's token goes in there).
+    if [ ! -f .env ]; then
+      cp .env.example .env
+      chmod 600 .env
+      say "made .env from .env.example; put the bot's token in it to use Discord (browser-only until then)"
+    fi
+    # Two words of the front door's own, for the systemd unit's start at boot: --no-build starts the image that is
+    # there, building nothing (Compose is given it too), and --no-wait returns once the container is started, without
+    # waiting for jukecord to answer. A rebuild after a git pull, or a wait for a database still coming up, made the
+    # unit's start fail, and a unit whose start failed never runs its stop, the one before Docker's at shutdown. The
+    # other words go to Compose; written out without an empty list, which bash before 4.4 calls unset under set -u.
+    building=1
+    waiting=1
+    words=()
+    for word in "${@:2}"; do
+      case "$word" in
+        --no-build)
+          building=0
+          words+=("$word")
+          ;;
+        --no-wait) waiting=0 ;;
+        *) words+=("$word") ;;
+      esac
+    done
+    if [ "$building" = 1 ]; then image_ready; else image_as_is; fi
+    if ! compose up -d ${words[@]+"${words[@]}"}; then
+      unstarted
+      unhealthy
+      exit 1
+    fi
+    if [ "$waiting" = 0 ]; then
+      printf 'jukecord is starting: %s\n' "$(panel_url)"
+      exit 0
+    fi
+    wait_ready
+    printf 'jukecord is up: %s\n' "$(panel_url)"
+    printf 'Log in with: ./jukecord open\n'
+    ;;
+  down)
+    compose down "${@:2}"
+    ;;
+  restart)
+    # Only a container that exists can be restarted: after ./jukecord down there is none, and compose would say nothing.
+    if [ -z "$(compose ps -a -q "$service" 2>/dev/null)" ]; then
+      say "jukecord is not running here (./jukecord up)"
+      exit 1
+    fi
+    compose restart "$service"
+    wait_ready
+    ;;
+  open)
+    # The container makes the link from the public address when there is one. Without it the container knows only its
+    # own port (8795), not the one published here (JUKECORD_PORT), so the link is rebuilt on this machine's address.
+    url=$(inside link | tail -n 1)
+    if [ -z "$(setting JUKECORD_PUBLIC_URL)" ]; then
+      url="$(panel_url)/auth/link/${url##*/}"
+    fi
+    open_url "$url"
+    ;;
+  status)
+    # Stopping at each start: said with why, where the table read "Up 1 second (health: starting)" or nothing ran.
+    if looping; then
+      stops
+      exit 1
+    fi
+    if running; then
+      # The container's line first, unless the answer is JSON, which a script reads whole. Its image by the name it
+      # runs under here, where Docker names it by its sha256 alone: once the same build is made again (an update with
+      # nothing new), the name goes to the new copy and the running container keeps the old one.
+      if [[ " ${*:2} " != *' --json '* ]]; then
+        table=$(compose ps "$service")
+        name=''
+        if [[ $table == *'  sha256:'* ]]; then
+          name=$(local_image)
+          [ -n "$name" ] || name=$(jukecord_image)
+          # The name only when the container runs that image; else the sha256 stays, and what it means is said.
+          if [ -n "$name" ] && same_image "$(container)" "$name"; then
+            table=$(sed "s|  sha256:[0-9a-f]\{64\}|  $(printf '%-71s' "$name")|" <<<"$table")
+            name=''
+          fi
+        fi
+        printf '%s\n' "$table"
+        if [ -n "$name" ]; then
+          say "the container runs an older image than $name, which was built since: ./jukecord up starts it on that one"
+        fi
+      fi
+      # The words after status (--json, --guild ...) are the command's.
+      inside status "${@:2}"
+    else
+      say "jukecord is not running (./jukecord up)"
+      exit 1
+    fi
+    ;;
+  logs)
+    if [ "${2:-}" = "-f" ] || [ "${2:-}" = "--follow" ]; then
+      compose logs -f --tail 100 "$service"
+    elif [ $# -eq 1 ] && [ -n "$(container)" ] && { ! running || looping; }; then
+      # Not running, or stopping at each start: its console's last lines, which say why (jukecord's own log is read by
+      # the command inside, which needs it running). It refused, and only logs -f showed the reason.
+      compose logs --tail 100 "$service"
+    else
+      inside logs "${@:2}"
+    fi
+    ;;
+  doctor)
+    # Each line says what was checked; a failure shows the tool's own words, and doctor ends with 1 when any failed.
+    failed=0
+    if ! command -v docker >/dev/null 2>&1; then
+      printf 'docker: missing (https://docs.docker.com/get-docker/)\n'
+      failed=1
+    elif out=$(docker info --format '{{.ServerVersion}} ({{.OSType}}/{{.Architecture}})' 2>/dev/null); then
+      printf 'docker: %s\n' "$out"
+    else
+      # Asked again for its error alone, on one line.
+      out=$(docker info --format '{{.ServerVersion}}' 2>&1 >/dev/null) || true
+      out=$(tr '\n' ' ' <<<"$out")
+      if refused "$out"; then
+        printf 'docker: this user may not use it: %s; %s\n' "${out% }" "$(let_in)"
+      else
+        printf 'docker: not answering: %s\n' "${out% }"
+      fi
+      failed=1
+    fi
+    if command -v docker >/dev/null 2>&1 && out=$(docker compose version --short 2>&1); then
+      printf 'compose: %s\n' "$out"
+      # The settings as Compose reads them: a line it cannot read stops every other command.
+      if out=$(docker compose config -q 2>&1); then
+        printf 'settings: %s\n' "$([ -f .env ] && echo ".env ($(stat -c %a .env 2>/dev/null || stat -f %Lp .env 2>/dev/null || echo '?'))" || echo 'no .env (defaults)')"
+      else
+        printf 'settings: Compose cannot read them: %s\n' "$out"
+        failed=1
+      fi
+    else
+      printf 'compose: missing (https://docs.docker.com/compose/install/)\n'
+      failed=1
+    fi
+    if [ "$failed" = 0 ] && looping; then
+      # Stopping at each start: why, in its console's words, rather than "not running".
+      stops
+      failed=1
+    elif [ "$failed" = 0 ] && running; then
+      # The checks inside the container; their own failures count too.
+      inside doctor || failed=1
+    elif [ "$failed" = 0 ]; then
+      say "jukecord is not running, so only this machine was checked (./jukecord up)"
+      failed=1
+    fi
+    exit "$failed"
+    ;;
+  update)
+    # This checkout's image built again, or the released images pulled; either one that fails says what to check.
+    if [ -n "$(local_image)" ]; then
+      # Said first: an update builds the source as it is here, and a newer jukecord comes into a clone with git pull
+      # (an update rebuilt the same version for minutes, with no word of why nothing changed).
+      if [ -n "$(source_revision)" ]; then
+        say "building this checkout as it is ($(source_said)); a newer jukecord comes into it with git pull, before ./jukecord update"
+      else
+        say "building this checkout as it is ($(source_said))"
+      fi
+      build --pull || unbuilt
+    else
+      pull_images
+    fi
+    if ! compose up -d; then
+      unstarted
+      unhealthy
+      exit 1
+    fi
+    wait_ready
+    inside status
+    ;;
+  backup)
+    # Written inside the volume by jukecord itself (a consistent copy while it runs), then copied out here. Asked in
+    # the command's own words, not its JSON: a refusal reaches this terminal as the command says it to people (on
+    # stderr; under --json it was a JSON blob), and the front door ends with the command's exit code (3 when jukecord
+    # did not answer, 4 when it said to try again later).
+    made=$(inside backup) || exit
+    # Done, it prints "<file> (<size> KiB)", as every version since 0.1.0 has: the file is what comes before the size.
+    file=${made% (*}
+    mkdir -p backups
+    compose cp "$service:$file" "backups/$(basename "$file")"
+    # The whole path: restore takes a relative one from where it is typed, which need not be this folder.
+    printf '%s/backups/%s\n' "$here" "$(basename "$file")"
+    ;;
+  restore)
+    file=${2:-}
+    # A relative name is taken from where the command was typed, as any other program would.
+    case "$file" in '' | /*) ;; *) file="$caller/$file" ;; esac
+    if [ -z "$file" ]; then
+      say "restore needs a backup file: ./jukecord restore backups/jukecord-<time>.db"
+      exit 2
+    fi
+    if [ ! -f "$file" ]; then
+      say "$file is not there; nothing was changed"
+      exit 2
+    fi
+    # Checked before anything is stopped: an SQLite database starts with these 15 bytes (tr drops any NUL byte, which
+    # the shell would warn about).
+    if [ "$(head -c 15 "$file" | LC_ALL=C tr -d '\000')" != "SQLite format 3" ]; then
+      say "$file is not a jukecord backup (not an SQLite database); nothing was changed"
+      exit 2
+    fi
+    # The image the check runs in, made ready first and said (image_ready, above): on a new machine the check built it
+    # without a word, its output kept back below.
+    image_ready
+    # Read whole, before anything is stopped, by the SQLite in the image (Node's), in a container of its own: a backup
+    # cut short has the right first bytes, and swapped in it would leave jukecord unable to start. The copy it reads
+    # goes into the data volume beside the database, where the restore needs the room anyway (the container's /tmp is
+    # a small tmpfs, which a backup of 300 MB did not fit), under a name of its own, streamed rather than held in
+    # memory, and removed whatever the verdict. The verdict is one line, marked "restore-check:" when it is about the
+    # backup and "restore-copy:" when the copy could not be made (a full volume), which is what is shown.
+    check='import fs from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { pipeline } from "node:stream/promises";
+const copy = path.join(process.argv[1], "jukecord.db.restore-check");
+let verdict;
+let copied = false;
+try {
+  await pipeline(process.stdin, fs.createWriteStream(copy, { mode: 0o600 }));
+  copied = true;
+  const db = new DatabaseSync(copy, { readOnly: true });
+  try {
+    verdict = db.prepare("PRAGMA quick_check").get().quick_check;
+    const tracks = db.prepare("SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?").get("table", "tracks");
+    if (verdict === "ok" && !tracks) verdict = "it has no jukecord tables";
+  } finally {
+    db.close();
+  }
+} catch (error) {
+  verdict = error.message;
+} finally {
+  for (const part of ["", "-wal", "-shm", "-journal"]) fs.rmSync(copy + part, { force: true });
+}
+if (verdict !== "ok") {
+  console.error((copied ? "restore-check: " : "restore-copy: ") + verdict);
+  process.exitCode = 2;
+}'
+    if ! problem=$(compose run --rm --no-deps -T --entrypoint node "$service" --disable-warning=ExperimentalWarning --input-type=module -e "$check" /data <"$file" 2>&1); then
+      # The check's own line when it said one; else the first line of an error (Docker's, or Node's), else the last.
+      # (Each read from a here-string, not a pipe: a reader that stops at its first line would leave the writer on a
+      # closed pipe, which pipefail counts as a failure.)
+      reason=$(sed -n '/^restore-check: /{s///p;q;}' <<<"$problem")
+      if [ -n "$reason" ]; then
+        say "$file is not a whole jukecord backup ($reason); nothing was changed"
+        exit 2
+      fi
+      reason=$(sed -n '/^restore-copy: /{s///p;q;}' <<<"$problem")
+      [ -n "$reason" ] || reason=$(sed -n '/Error/{p;q;}' <<<"$problem")
+      [ -n "$reason" ] || reason=${problem##*$'\n'}
+      say "$file could not be checked in the data volume ($reason); nothing was changed"
+      exit 1
+    fi
+    stamp=$(date -u +%Y%m%dT%H%M%SZ)
+    # However it ends, jukecord runs again afterwards: with the restored database, or the old one when a step failed.
+    # (up, not start: after ./jukecord down there is no container to start.)
+    trap start_again EXIT
+    # Stopped first: the database must not change while it is replaced.
+    compose stop "$service"
+    if configured_database; then
+      # The database .env names: the backup goes into the volume, what the database holds now is saved beside it as a
+      # backup file (so a wrong file can be undone), and the backup is copied into the database in one transaction
+      # (jukecord db copy --replace: all of it, or nothing changed). Each step in a container of its own, as jukecord's
+      # user. A database with no jukecord data yet has nothing to save.
+      restoring="restore-$stamp.db"
+      saved="jukecord-before-restore-$stamp.db"
+      # The file goes in on stdin: a mounted file would keep this machine's owner and mode, which that user cannot read.
+      # shellcheck disable=SC2016
+      if ! compose run --rm --no-deps -T -e "FILE=$restoring" --entrypoint sh "$service" -c 'umask 077 && cat > "/data/$FILE"' <"$file"; then
+        say "the backup could not be copied into the volume (is it full?); nothing was changed"
+        exit 1
+      fi
+      # Removes the copy of the backup from the volume, whatever happened.
+      clear_restoring() { compose run --rm --no-deps -T --entrypoint rm "$service" -f "/data/$restoring" >/dev/null 2>&1 || true; }
+      if ! out=$(compose run --rm --no-deps -T "$service" jukecord db copy configured "sqlite:/data/$saved" 2>&1); then
+        if [[ $out == *'holds no jukecord data'* ]]; then
+          saved=''
+        else
+          printf '%s\n' "$out" >&2
+          clear_restoring
+          say "what the database holds now could not be saved first; nothing was changed"
+          exit 1
+        fi
+      fi
+      if ! compose run --rm --no-deps -T "$service" jukecord db copy "sqlite:/data/$restoring" --replace; then
+        clear_restoring
+        say "the backup was not copied into the database (the line above says why); it holds what it held"
+        exit 1
+      fi
+      clear_restoring
+      if [ -n "$saved" ]; then
+        printf 'restored %s into the database (what it held before: %s in the volume)\n' "$file" "$saved"
+      else
+        printf 'restored %s into the database\n' "$file"
+      fi
+      exit 0
+    fi
+    # Done inside the volume as jukecord's own user, with the backup on stdin: a mounted file would keep this
+    # machine's owner and mode (0600), which that user cannot read. Every step must work (set -e) or nothing changes.
+    # The file is checked again as it arrived, before the current one is touched. The current one is folded into one
+    # file (what its write-ahead log still holds included) and kept beside the new one, so a wrong file can be undone.
+    # Single quotes on purpose: the script runs in the container, where its own variables expand.
+    # shellcheck disable=SC2016
+    swap='set -e
+umask 077
+cd /data
+if ! cat > jukecord.db.restoring; then
+  rm -f jukecord.db.restoring
+  echo "jukecord: the backup could not be copied into the volume (is it full?); nothing was changed" >&2
+  exit 1
+fi
+if [ "$(head -c 15 jukecord.db.restoring)" != "SQLite format 3" ]; then
+  rm -f jukecord.db.restoring
+  echo "jukecord: that file is not a jukecord backup (not an SQLite database); nothing was changed" >&2
+  exit 2
+fi
+if [ -f jukecord.db ]; then
+  node -e "const { DatabaseSync } = require(\"node:sqlite\"); const db = new DatabaseSync(\"jukecord.db\"); db.exec(\"PRAGMA wal_checkpoint(TRUNCATE)\"); db.close()" 2>/dev/null || true
+  echo "jukecord.db.before-restore-$STAMP"
+fi
+for part in jukecord.db jukecord.db-wal jukecord.db-shm; do
+  if [ -f "$part" ]; then mv "$part" "$part.before-restore-$STAMP"; fi
+done
+mv jukecord.db.restoring jukecord.db'
+    # What it moved aside comes on its output: the database before it, when there was one (none before a first start).
+    kept=$(compose run --rm --no-deps -T -e "STAMP=$stamp" --entrypoint sh "$service" -c "$swap" <"$file")
+    if [ -n "$kept" ]; then
+      printf 'restored %s (the database before it: %s in the volume)\n' "$file" "${kept##*$'\n'}"
+    else
+      printf 'restored %s\n' "$file"
+    fi
+    ;;
+  version)
+    inside status "${@:2}"
+    ;;
+  db)
+    # The database itself (db status, db copy), in jukecord's container or a new one: it works while jukecord is
+    # stopped. A SQLite file named in an address is a path inside the container (/data/... is the volume).
+    database_command "$@"
+    ;;
+  help | -h | --help)
+    # Help with a command of the jukecord command's own (./jukecord help add): that command's help, from the command
+    # that runs it, when it is running to ask (the whole list was printed instead). The front door's own words, and
+    # anything while it is not running, get the list below.
+    case "${2:-}" in
+      '' | up | down | restart | open | status | logs | doctor | update | backup | restore | version | help) ;;
+      *)
+        if docker compose version >/dev/null 2>&1 && running; then
+          inside help "$2"
+          exit
+        fi
+        ;;
+    esac
+    # The comment block at the top of this file, by its full path: the directory changed above, so a relative $0
+    # would point nowhere.
+    awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$here/${BASH_SOURCE[0]##*/}"
+    # The jukecord command's own list, when it is running to ask (and without stopping here when Docker is missing).
+    if docker compose version >/dev/null 2>&1 && running; then
+      printf '\n'
+      inside --help
+    fi
+    ;;
+  playlist | settings | auth | --*)
+    # The playlist commands, the host's settings and the logins' tests, and the jukecord command's options typed
+    # before its command: an import's file, or the authorities a test trusts, go over on the standard input (pass_on
+    # above).
+    pass_on "$@"
+    ;;
+  *)
+    # Running, the jukecord command inside judges every word itself (the image can be newer than this checkout, and
+    # know commands the checkout does not). Not running, a word that is not one of its commands in the checkout beside
+    # this file is a typing mistake, said as one rather than as "not running" (a name's first word, dashes and all:
+    # stop-after). Options (--json ...) and a checkout without the source go to the command as they are.
+    if ! running && [ -f "$here/src/cli/commands.ts" ] && [ "${1#-}" = "$1" ] && ! known "$1"; then
+      say "there is no command \"$1\" (./jukecord help)"
+      exit 2
+    fi
+    inside "$@"
+    ;;
+esac

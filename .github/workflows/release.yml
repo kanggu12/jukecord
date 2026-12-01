@@ -1,0 +1,244 @@
+# A version tag (v1.2.3) publishes a release: the image for linux/amd64 and linux/arm64 to the GitHub Container
+# Registry (each built on its own processor's runner, then joined under one tag), the Helm chart as an OCI artifact,
+# signed build provenance, and the GitHub release whose notes are the version's CHANGELOG.md section. Attached to it,
+# under names that say what each is, for which version, system and processor: the programs for Linux, macOS and
+# Windows on x64 and arm64 (bundles.yml: jukecord-1.2.3-linux-x64.tar.gz ... jukecord-1.2.3-windows-arm64.zip), the
+# chart (jukecord-1.2.3-helm-chart.tgz) and the checksums of them all (jukecord-1.2.3-checksums.txt). A tag with a
+# pre-release part (v1.2.3-rc.1) publishes as a pre-release, without the `latest` tag.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  # What a tag must have before anything is built: one version in the tag, src/version.ts, package.json and the
+  # chart, and this version's section of CHANGELOG.md.
+  notes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: One version in the tag, the code, the chart and the guides
+        run: node scripts/check-version.ts "$GITHUB_REF_NAME"
+      - name: The release notes, from CHANGELOG.md
+        # Written to a file first: through a pipe the step would pass even when the script fails.
+        run: node scripts/release-notes.ts "$GITHUB_REF_NAME" > release-notes.md && cat release-notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 7
+
+  # A release is made only from a commit that passes every check, on Linux, macOS and Windows.
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  chart:
+    uses: ./.github/workflows/chart-e2e.yml
+
+  platforms:
+    uses: ./.github/workflows/platforms.yml
+
+  # The programs for each system and processor, each run on its own before the release takes them.
+  programs:
+    uses: ./.github/workflows/bundles.yml
+
+  # Each architecture on its own runner, pushed by digest; the next job puts them under the tags. Nothing is pushed
+  # before every check has passed.
+  image:
+    needs: [notes, checks, chart, platforms, programs]
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux/amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux/arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Names
+        id: v
+        run: |
+          # The base the image is built on, from the Dockerfile's base stage (node:<tag>@sha256:<digest>).
+          base=$(sed -n 's/^FROM \(node:[^ ]*@sha256:[0-9a-f]*\) AS base$/\1/p' deploy/docker/Dockerfile)
+          test -n "$base"
+          {
+            echo "owner=${GITHUB_REPOSITORY_OWNER,,}"
+            echo "arch=${{ matrix.platform }}" | sed 's#linux/##'
+            # The image's version label is the version itself (1.2.3), as in the chart, not the tag (v1.2.3).
+            echo "version=${GITHUB_REF_NAME#v}"
+            # When it was built: the tagged commit's time, the same on both runners, so a rebuild labels it alike.
+            echo "created=$(date -u -d "@$(git log -1 --format=%ct)" +%Y-%m-%dT%H:%M:%SZ)"
+            # A fully qualified name, as the OCI annotations ask, and the multi-platform index digest it is pinned by.
+            echo "base_name=docker.io/library/${base%@*}"
+            echo "base_digest=${base#*@}"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            VERSION=${{ steps.v.outputs.version }}
+            REVISION=${{ github.sha }}
+          # Labels only a release knows. They go into the image's settings, not its layers, so the cache still holds.
+          labels: |
+            org.opencontainers.image.created=${{ steps.v.outputs.created }}
+            org.opencontainers.image.base.name=${{ steps.v.outputs.base_name }}
+            org.opencontainers.image.base.digest=${{ steps.v.outputs.base_digest }}
+          outputs: type=image,name=ghcr.io/${{ steps.v.outputs.owner }}/jukecord,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
+      - name: The digest, for the next job
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ steps.v.outputs.arch }}
+          path: /tmp/digests/*
+          retention-days: 1
+
+  release:
+    needs: [image, programs]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the GitHub release and its files
+      packages: write # the image tags and the chart in ghcr.io
+      id-token: write # the build provenance, signed through GitHub's OIDC token
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version and names
+        id: v
+        run: |
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+          case "$GITHUB_REF_NAME" in *-*) echo "pre=true" >> "$GITHUB_OUTPUT" ;; *) echo "pre=false" >> "$GITHUB_OUTPUT" ;; esac
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          path: /tmp/digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: One tag for both architectures
+        id: image
+        run: |
+          image=ghcr.io/${{ steps.v.outputs.owner }}/jukecord
+          tags=(-t "$image:${{ steps.v.outputs.version }}")
+          if [ "${{ steps.v.outputs.pre }}" = false ]; then tags+=(-t "$image:latest"); fi
+          sources=()
+          for digest in /tmp/digests/*; do sources+=("$image@sha256:$(basename "$digest")"); done
+          # The index that joins the two architectures has no labels of its own; GitHub's package page reads the
+          # description and the repository from these annotations.
+          docker buildx imagetools create "${tags[@]}" \
+            --annotation "index:org.opencontainers.image.description=A self-hosted Discord music bot: one queue, heard in a voice channel and in the browser" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            "${sources[@]}"
+          docker buildx imagetools inspect "$image:${{ steps.v.outputs.version }}"
+          echo "digest=$(docker buildx imagetools inspect "$image:${{ steps.v.outputs.version }}" --format '{{json .Manifest}}' | jq -r .digest)" >> "$GITHUB_OUTPUT"
+      - name: Where the image was built, signed by GitHub
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ghcr.io/${{ steps.v.outputs.owner }}/jukecord
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+      # By commit, as is the release action below: both run where this job's token may write the release and the
+      # packages. Dependabot moves the commit and the version beside it together.
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.16.4
+      - name: The Helm chart, pointing at this release's image
+        env:
+          # Through the environment, not written into the script's text.
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # values.yaml names the image this workflow publishes, so the chart in the checkout installs as it is; a fork
+          # that releases under another owner changes it there, and this stops a chart that points elsewhere.
+          test "$(sed -n 's/^  repository: //p' deploy/helm/jukecord/values.yaml)" = "ghcr.io/${{ steps.v.outputs.owner }}/jukecord"
+          helm lint --strict deploy/helm/jukecord
+          helm package deploy/helm/jukecord --version "${{ steps.v.outputs.version }}" \
+            --app-version "${{ steps.v.outputs.version }}" --destination dist
+          printf '%s' "$TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push "dist/jukecord-${{ steps.v.outputs.version }}.tgz" "oci://ghcr.io/${{ steps.v.outputs.owner }}/charts"
+      # The programs, as the job before ran each of them on its own system.
+      - uses: actions/download-artifact@v8
+        with:
+          name: jukecord-programs
+          path: dist
+      # The files attached to the release, named for what they are and their version: Helm's own name for the chart
+      # (jukecord-1.2.3.tgz, as helm pull writes it) read on a release page as an archive of jukecord itself, and a
+      # bare SHA256SUMS said nothing of which release it checks. The programs come named so (scripts/bundle.ts).
+      - name: The release's files
+        run: |
+          cd dist
+          cp "jukecord-${{ steps.v.outputs.version }}.tgz" "jukecord-${{ steps.v.outputs.version }}-helm-chart.tgz"
+          # One for each system and processor, or the release stops here.
+          for target in linux-x64 linux-arm64 macos-arm64 macos-x64; do test -f "jukecord-${{ steps.v.outputs.version }}-$target.tar.gz"; done
+          for target in windows-x64 windows-arm64; do test -f "jukecord-${{ steps.v.outputs.version }}-$target.zip"; done
+          sha256sum "jukecord-${{ steps.v.outputs.version }}-"*.tar.gz "jukecord-${{ steps.v.outputs.version }}-"*.zip \
+            "jukecord-${{ steps.v.outputs.version }}-helm-chart.tgz" > "jukecord-${{ steps.v.outputs.version }}-checksums.txt"
+          cat "jukecord-${{ steps.v.outputs.version }}-checksums.txt"
+          # The six programs and the chart: the attestation below signs what this file lists, and it signs an empty
+          # list without a word.
+          test "$(wc -l < "jukecord-${{ steps.v.outputs.version }}-checksums.txt")" -eq 7
+      # A signed statement of where and from what each file in the checksums was built: `gh attestation verify FILE
+      # --repo kanggu12/jukecord` checks a download against it. The chart is the same bytes as the one pushed above,
+      # so it answers for both.
+      - name: Where the programs and the chart were built, signed by GitHub
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: dist/jukecord-${{ steps.v.outputs.version }}-checksums.txt
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: dist
+      - name: GitHub release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          name: ${{ github.ref_name }}
+          prerelease: ${{ steps.v.outputs.pre == 'true' }}
+          body_path: dist/release-notes.md
+          # The notes are the version's CHANGELOG.md section alone, not followed by GitHub's list of pull requests.
+          generate_release_notes: false
+          files: |
+            dist/jukecord-${{ steps.v.outputs.version }}-*.tar.gz
+            dist/jukecord-${{ steps.v.outputs.version }}-*.zip
+            dist/jukecord-${{ steps.v.outputs.version }}-helm-chart.tgz
+            dist/jukecord-${{ steps.v.outputs.version }}-checksums.txt
+
+  # The release's files as people download them, from the release just published, each run on its own system and
+  # processor. A release made by this workflow starts no other workflow by itself, so it calls this one.
+  downloads:
+    needs: release
+    # Reading the release's signed records, as gh attestation verify does.
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/downloads.yml
+    with:
+      version: ${{ github.ref_name }}

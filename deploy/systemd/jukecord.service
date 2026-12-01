@@ -1,0 +1,38 @@
+# Starts jukecord's Compose project at every boot, after Docker, and stops it before Docker at shutdown. Docker's
+# restart policy already brings jukecord back after a restart of the machine; this unit also starts it after
+# ./jukecord down, and stops it in time when Docker's live-restore keeps containers running past Docker itself.
+# docs/INSTALL.md has the commands.
+[Unit]
+Description=jukecord (Docker Compose)
+# Docker must run first, and is started for this unit when it is not set to start at boot.
+Requires=docker.service
+# After Docker, and after the network is up: jukecord connects to Discord as soon as it starts.
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+# One command that returns once jukecord's container is started, or has said why it could not be (journalctl -u
+# jukecord shows it); the unit then stays active until it is stopped. Its state is what systemd did, not whether
+# jukecord runs now: after ./jukecord down it still reads "active (exited)". ./jukecord status says whether jukecord
+# runs, and systemctl restart jukecord starts it again.
+Type=oneshot
+RemainAfterExit=yes
+# The folder of the jukecord checkout (where compose.yaml and .env are); the install command fills it in.
+WorkingDirectory=/opt/jukecord
+# The front door's up, as a person starts jukecord: it gives the container this machine's time zone, which a plain
+# docker compose up -d here, without one, replaced with UTC at every boot by making the container again (the daily
+# backup's time and "today" in the statistics moved with it). It starts the image that is there, building nothing
+# (--no-build: it says in the journal when the image is not this checkout's, and ./jukecord update builds it), and
+# does not wait for jukecord to answer (--no-wait): a rebuild after a git pull, or a wait for a database still coming
+# up, failed the unit, and a unit whose start failed never runs its stop below. Through sh, which hands the front door
+# to bash: the checkout's folder is named once, above, and may have a space in its name.
+ExecStart=/bin/sh ./jukecord up --no-build --no-wait
+# Stopped, not removed: the container and its console log are still there at the next start.
+ExecStop=/usr/bin/docker compose stop
+# A start that has to build the image first takes long; ./jukecord up once before enabling the unit builds it.
+TimeoutStartSec=600
+# jukecord itself takes at most 15 s to stop (stop_grace_period in compose.yaml).
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

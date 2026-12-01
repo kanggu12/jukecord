@@ -1,0 +1,260 @@
+{{- /* Values an upgrade carried over from an older release are completed first (jukecord.defaults, _helpers.tpl). */ -}}
+{{- include "jukecord.defaults" . -}}
+# jukecord: the bot, the panel and the API in one process (mode: single; split mode is core.yaml and edge.yaml).
+{{- include "jukecord.validate" . }}
+{{- if eq .Values.mode "single" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "jukecord.fullname" . }}
+  labels:
+    {{- include "jukecord.labels" . | nindent 4 }}
+spec:
+  # One: Discord allows one gateway session per bot token, and the data volume is ReadWriteOnce. Recreate stops the
+  # old pod before the new one logs in and mounts that volume.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "jukecord.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "jukecord.podLabels" . | nindent 8 }}
+      annotations:
+        # A changed token or secret in the values restarts the pod, which reads them only when it starts (each hash
+        # salted: see jukecord.checksumSalt).
+        checksum/secret: {{ include "jukecord.saltedSum" (list . (printf "%s/%s/%s/%s/%s" .Values.discord.token .Values.discord.clientSecret .Values.discord.existingSecret .Values.metrics.token .Values.metrics.existingSecret)) }}
+        # And a changed database, which it opens only when it starts, and changed logins (auth).
+        {{- include "jukecord.databaseChecksum" . | nindent 8 }}
+        {{- include "jukecord.authChecksum" . | nindent 8 }}
+        {{- include "jukecord.caChecksum" . | nindent 8 }}
+        {{- /* Where a Prometheus that finds its targets by annotation scrapes; one set in podAnnotations wins. */}}
+        {{- if .Values.metrics.podAnnotations }}
+        {{- range $key, $value := dict "prometheus.io/scrape" "true" "prometheus.io/port" "8795" "prometheus.io/path" "/metrics" }}
+        {{- if not (hasKey ($.Values.podAnnotations | default dict) $key) }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+        {{- end }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # Nothing in the pod talks to the Kubernetes API. And no Service variables: a Service called "jukecord" would add
+      # JUKECORD_PORT=tcp://..., which jukecord would read as its own setting.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # Time to save where every server was and leave voice (jukecord takes at most 10 s).
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: jukecord
+          image: {{ include "jukecord.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8795
+              protocol: TCP
+          env:
+            # The pod's namespace, for the kubectl commands jukecord names (the service account's file, which holds it
+            # too, is not mounted: automountServiceAccountToken above).
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: JUKECORD_HOST
+              value: "0.0.0.0"
+            - name: JUKECORD_PORT
+              value: "8795"
+            - name: JUKECORD_DATA_DIR
+              value: /data
+            {{- /* The public address, which login and the bot's links need (see jukecord.publicUrl); env or
+            extraEnv may set it themselves. */}}
+            {{- if not (include "jukecord.userSets" (list . "JUKECORD_PUBLIC_URL")) }}
+            {{- with include "jukecord.publicUrl" . }}
+            - name: JUKECORD_PUBLIC_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if and .Values.discord.clientId (not (include "jukecord.userSets" (list . "JUKECORD_DISCORD_CLIENT_ID"))) }}
+            - name: JUKECORD_DISCORD_CLIENT_ID
+              value: {{ .Values.discord.clientId | quote }}
+            {{- end }}
+            {{- /* The secrets as files from the Secret (the volume below), not as variables: yt-dlp and ffmpeg start
+            with jukecord's environment, and a file is not part of it. */}}
+            {{- if include "jukecord.readsToken" . }}
+            - name: JUKECORD_DISCORD_TOKEN_FILE
+              value: {{ include "jukecord.secretDir" . }}/token
+            {{- end }}
+            {{- if include "jukecord.readsClientSecret" . }}
+            - name: JUKECORD_DISCORD_CLIENT_SECRET_FILE
+              value: {{ include "jukecord.secretDir" . }}/clientSecret
+            {{- end }}
+            {{- if include "jukecord.readsMetricsToken" . }}
+            # The token a scraper from outside the cluster's network shows for /metrics (metrics.token).
+            - name: JUKECORD_METRICS_TOKEN_FILE
+              value: {{ include "jukecord.secretDir" . }}/metricsToken
+            {{- end }}
+            {{- if include "jukecord.readsDatabase" . }}
+            # The database's address as a file (it holds a password), from the Secret (the volume below).
+            - name: JUKECORD_DATABASE_URL_FILE
+              value: {{ include "jukecord.databaseDir" . }}/url
+            {{- end }}
+            {{- /* The host's certificate authorities (ca), when they are set. */}}
+            {{- with include "jukecord.caEnv" . | trim }}
+            {{- . | nindent 12 }}
+            {{- end }}
+            {{- /* Logging in through the identity provider and the directory (auth), when either is on. */}}
+            {{- with include "jukecord.authEnv" . | trim }}
+            {{- . | nindent 12 }}
+            {{- end }}
+            {{- if and .Values.ingress.enabled (not (include "jukecord.userSets" (list . "JUKECORD_TRUST_PROXY"))) }}
+            # Behind the Ingress controller: one proxy whose X-Forwarded-For is believed (for the login limiter).
+            - name: JUKECORD_TRUST_PROXY
+              value: "1"
+            {{- end }}
+            {{- range $name, $value := .Values.env }}
+            - name: {{ $name }}
+              value: {{ toString $value | quote }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            # extraEnv, as given.
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          # Started: the web server answers (a first start creates the database; a minute is plenty). Up to 3 s for each
+          # answer instead of Kubernetes' 1 s: a small or busy node can be slow to answer while jukecord starts.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 30
+          # Ready: it can serve the panel and the API (Discord connecting or not: browsers still play). 5 s for each
+          # answer and six misses in a row (a minute) before the Service stops sending people here: several downloads
+          # and encodes at once on a small node can hold an answer back for a few seconds while nothing is wrong.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          # Alive: the process answers at all.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            # The root filesystem is read-only; yt-dlp and ffmpeg write their scratch files here.
+            - name: tmp
+              mountPath: /tmp
+            {{- if include "jukecord.mountsSecrets" . }}
+            - name: discord
+              mountPath: {{ include "jukecord.secretDir" . }}
+              readOnly: true
+            {{- end }}
+            {{- if include "jukecord.readsDatabase" . }}
+            - name: database
+              mountPath: {{ include "jukecord.databaseDir" . }}
+              readOnly: true
+            {{- end }}
+            {{- with include "jukecord.caMount" . | trim }}
+            {{- . | nindent 12 }}
+            {{- end }}
+            {{- with include "jukecord.authMounts" . | trim }}
+            {{- . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (include "jukecord.fullname" .) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+        {{- if include "jukecord.mountsSecrets" . }}
+        # The token, the OAuth secret and the metrics token as files, readable by jukecord's group (the pod's fsGroup)
+        # only.
+        - name: discord
+          projected:
+            defaultMode: 0440
+            sources:
+              {{- if include "jukecord.readsToken" . }}
+              # Not optional: a Secret without the token (or a misspelt name) keeps the pod from starting, with an event
+              # that names the key, instead of letting it run browser-only by mistake.
+              - secret:
+                  name: {{ include "jukecord.secretName" . }}
+                  items:
+                    - key: token
+                      path: token
+                  optional: false
+              {{- end }}
+              {{- if include "jukecord.readsClientSecret" . }}
+              # Optional: an existing Secret may hold the token alone. With a client ID set, jukecord then says at start
+              # that it cannot read the OAuth secret's file.
+              - secret:
+                  name: {{ include "jukecord.secretName" . }}
+                  items:
+                    - key: clientSecret
+                      path: clientSecret
+                  optional: true
+              {{- end }}
+              {{- if include "jukecord.readsMetricsToken" . }}
+              # Not optional: a token asked for and not there keeps the pod from starting, with an event that names it.
+              - secret:
+                  name: {{ include "jukecord.metricsSecretName" . }}
+                  items:
+                    - key: metricsToken
+                      path: metricsToken
+                  optional: false
+              {{- end }}
+        {{- end }}
+        {{- if include "jukecord.readsDatabase" . }}
+        # The database's address as a file (jukecord.databaseVolume, the same in split mode).
+        {{- include "jukecord.databaseVolume" . | nindent 8 }}
+        {{- end }}
+        {{- with include "jukecord.caVolume" . | trim }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- with include "jukecord.authVolumes" . | trim }}
+        {{- . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

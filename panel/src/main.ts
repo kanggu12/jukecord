@@ -1,0 +1,739 @@
+/**
+ * The panel's start: who is logged in, which server to show, the frame (the bar, the page, the listening bar), the
+ * live connection, and the keyboard shortcuts.
+ *
+ * Pages: / (the player), /stats, /stats/wrapped, /logs (the host only) and /login. Moving between them keeps the player screen and
+ * the listening bar alive, so the music in this browser does not stop when someone looks at the statistics.
+ */
+import {
+  ApiError,
+  api,
+  authMethods,
+  coverUrl,
+  isWayOff,
+  joinListen,
+  loggingOut,
+  type Player,
+  setCsrf,
+  whenLoggedOut,
+} from './api.ts';
+import { avatarUrl, cssUrl, face, fill, guildIconUrl, h, icon, refill } from './dom.ts';
+import { Live } from './live.ts';
+import { logoMark } from './logo.ts';
+import {
+  collect,
+  hostLike,
+  isPerson,
+  keep,
+  liveWhy,
+  lookOnlyWhy,
+  mayControl,
+  maySkip,
+  NO_VOTES,
+  PLAIN,
+  positionNow,
+  state,
+  t,
+  update,
+  watch,
+} from './state.ts';
+import { closeSheets, goTo, layerBack, layerOpen, messageOf, problem, toast } from './ui/layers.ts';
+import { guestCard } from './views/guest.ts';
+import { lightField } from './views/light.ts';
+import { listenBar } from './views/listen.ts';
+import { lyricsView } from './views/lyrics.ts';
+import { applyLook, menuSheet, serversSheet, shortcutsDialog } from './views/menu.ts';
+import { loginPage, logsPage, statsPage, waitingPage } from './views/pages.ts';
+import { act, addCard, historyCard, nowCard, queueCard, refreshLikes, skipOrVote, voiceCard } from './views/player.ts';
+import { settingsPage } from './views/settings.ts';
+import { addPage } from './views/shared.ts';
+import { wrappedPage } from './views/wrapped.ts';
+
+const root = document.getElementById('app') as HTMLElement;
+
+type Route = 'player' | 'stats' | 'logs' | 'wrapped' | 'add' | 'settings';
+
+// The page a path shows; the log is the host's only.
+function routeOf(path: string): Route {
+  // A guest has the player alone (and the page of what another app shared, which says a guest only listens).
+  if (state.me?.kind === 'guest') return path.startsWith('/add') ? 'add' : 'player';
+  // Wrapped is a page under the statistics: its own address, before the statistics' own.
+  if (path.startsWith('/stats/wrapped')) return 'wrapped';
+  if (path.startsWith('/stats')) return 'stats';
+  // What another app shared (the installed panel is a share target).
+  if (path.startsWith('/add')) return 'add';
+  if (path.startsWith('/logs') && hostLike()) return 'logs';
+  // jukecord's own settings are the host's alone: its token or its own login link, never a member's admin level.
+  if (path.startsWith('/settings') && state.me?.kind === 'host') return 'settings';
+  return 'player';
+}
+
+/**
+ * Goes to the login page (the login is gone or never was): a guest's, because its listening link has ended; a login
+ * the panel had, because it has ended (the host ended it, or every other login, or it ran out), which the page says
+ * (it showed the login page with no word of why). Never logged in here: the page as it is.
+ */
+function toLogin(error?: string, reason = ''): void {
+  const next = location.pathname === '/login' ? '/' : `${location.pathname}${location.search}`;
+  // A logout of this page's own says nothing on the login page: the 4401 and the 401s it brings are expected. A login
+  // whose way in is off (SSO turned off for a while) is kept by jukecord and lets in again once it is back: said so,
+  // at the first visit too (where nothing was known of it), not "Your login has ended".
+  const lost = isWayOff(reason)
+    ? 'way-off'
+    : state.me?.kind === 'guest'
+      ? 'listen-ended'
+      : state.me
+        ? 'ended'
+        : undefined;
+  const why = error ?? (loggingOut() ? undefined : lost);
+  location.assign(`/login?${new URLSearchParams({ ...(why ? { error: why } : {}), next })}`);
+}
+
+/**
+ * A listening link opened (/listen#<code>): the code after the "#" goes to jukecord from here (it never reaches a
+ * server otherwise, so no log or proxy sees it) and leaves the address at once. In: the panel opens as usual, as the
+ * guest (or as the login this browser has already). Not in: the login page says why.
+ */
+async function join(): Promise<boolean> {
+  const code = location.hash.slice(1);
+  history.replaceState(null, '', '/');
+  fill(root, waitingPage(state.status, t().joining));
+  try {
+    await joinListen(code);
+    return true;
+  } catch (error) {
+    const reason =
+      error instanceof ApiError && error.status === 429
+        ? 'too-many'
+        : error instanceof ApiError && error.status === 409
+          ? 'listen-full'
+          : 'listen-link';
+    // Held back: with when to try again, which the page says (it said ten minutes, whatever was left of them).
+    const retry = error instanceof ApiError && error.status === 429 ? error.retryAfter : null;
+    location.assign(`/login?${new URLSearchParams({ error: reason, ...(retry ? { retry: String(retry) } : {}) })}`);
+    return false;
+  }
+}
+
+async function boot(): Promise<void> {
+  applyLook();
+  try {
+    update({ status: await api.status() });
+  } catch {
+    // jukecord not answering: the login page and the frame say so through the live connection below.
+  }
+  if (location.pathname === '/login') {
+    // The ways in that are set up here; without an answer, the page shows what the status says (Discord, the host's).
+    const methods = await authMethods().catch(() => null);
+    fill(root, loginPage(state.status, methods, new URLSearchParams(location.search).get('error')));
+    return;
+  }
+  if (location.pathname === '/listen' && !(await join())) return;
+  whenLoggedOut((reason) => toLogin(undefined, reason));
+  // Who is logged in. jukecord not answering, or answering with a failure (busy, an error of its own): the page says
+  // so and asks again (1 s, doubling up to 10 s), as for the servers below, instead of staying blank.
+  let me: Awaited<ReturnType<typeof api.me>> | null = null;
+  for (let wait = 1000; me === null; wait = Math.min(10_000, wait * 2)) {
+    try {
+      me = await api.me();
+    } catch (error) {
+      // The request went to the login page itself, with jukecord's reason (a login whose way in is off is told so):
+      // going again here, with no reason, took that page's place and its words.
+      if (error instanceof ApiError && error.status === 401) return;
+      // A request that never got an answer is jukecord not answering; an answer that is a failure is its own.
+      fill(root, waitingPage(state.status, error instanceof ApiError ? t().startFailed : t().offline));
+      await new Promise((resolve) => window.setTimeout(resolve, wait));
+    }
+  }
+  setCsrf(me.csrf);
+  update({ me });
+  // Just after a start jukecord may not know its Discord servers yet (503), or may not answer at all: the page says
+  // so and asks again (1 s, doubling up to 10 s) instead of staying blank.
+  let guilds: Awaited<ReturnType<typeof api.guilds>> | null = null;
+  for (let wait = 1000; guilds === null; wait = Math.min(10_000, wait * 2)) {
+    try {
+      guilds = await api.guilds();
+    } catch (error) {
+      // The request went to the login page itself, with jukecord's reason (a login whose way in is off is told so):
+      // going again here, with no reason, took that page's place and its words.
+      if (error instanceof ApiError && error.status === 401) return;
+      // 503: jukecord answers but cannot list them yet. Said as jukecord says why, in the panel's language: still
+      // connecting to Discord (the panel's own words for it), or a split's core starting, restarting or away for a
+      // while ("the core has not answered for 3 minutes; check that it is running"). Every 503 read as "connecting to
+      // Discord", with its spinner, even where there is no Discord at all and the core had stopped.
+      const why =
+        !(error instanceof ApiError) || error.status !== 503
+          ? t().offline
+          : /connecting to Discord/.test(error.message)
+            ? t().connectingDiscord
+            : messageOf(error);
+      fill(root, waitingPage(state.status, why));
+      await new Promise((resolve) => window.setTimeout(resolve, wait));
+    }
+  }
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem('jukecord.guild');
+  } catch {
+    saved = null;
+  }
+  const guild = guilds.find((entry) => entry.id === saved) ?? guilds[0] ?? null;
+  update({ guilds, guild });
+  frame();
+}
+
+// The live connection, made once the frame is up.
+let live: Live;
+// Whether it has been open for the server shown: until then the bar says "Connecting", after that "Reconnecting" (a
+// server switch starts again from "Connecting", as the card does: nothing was lost).
+let everOpen = false;
+
+function frame(): void {
+  live = new Live({
+    status: (status) => update({ live: status }),
+    outdated: () => toast(t().reload, 'pause', 'refresh-cw'),
+    message: (message) => receive(message),
+    // 1013, jukecord asks to be tried again later: why is said now (in the person's language), and stays in the
+    // bar's label (its title) and on the playing card until a connection is taken.
+    waiting: (reason) => {
+      update({ liveWaiting: reason });
+      const why = liveWhy();
+      if (why) toast(why, 'bad', 'wifi-off');
+    },
+    // 4401, the login is gone: to the login page. 4410, the server shown is closed to this login now: start again
+    // with the servers it can open. 4403, this page's address is not the one jukecord expects: said on the page.
+    ended: (code, reason) => {
+      if (code === 4401) toLogin(undefined, reason);
+      else if (code === 4410) location.reload();
+      else {
+        // Said now, and for as long as it lasts in the bar's label (whose title gives the reason) and on the playing
+        // card, whole.
+        update({ live: 'refused' });
+        problem(t().wrongAddress);
+      }
+    },
+  });
+
+  // Open for the server shown: a drop from now on is a reconnection.
+  watch(['live'], () => {
+    if (state.live === 'open') everOpen = true;
+  });
+
+  // The bar.
+  const version = h('span', { class: 'version' });
+  const brand = h(
+    'a',
+    // Named in words: on a phone the name beside the mark is hidden, and the link would have no name.
+    { class: 'brand', href: '/', 'data-route': 'player', 'aria-label': 'jukecord' },
+    logoMark(26),
+    // The name and the version, one group on one baseline, centred beside the mark.
+    h('span', { class: 'wordmark' }, h('b', null, 'jukecord'), version),
+  );
+  const serverIcon = h('span', { class: 'guild-icon' });
+  const serverName = h('span', { class: 'label' });
+  // Its name cut short when long, given whole in its title (the mark for the layout's instrument).
+  const server = h(
+    'button',
+    { class: 'server', type: 'button', 'data-clip': 'ok' },
+    serverIcon,
+    serverName,
+    icon('chevron-down'),
+  );
+  const pill = h('span', { class: 'pill' });
+  const toasts = h('div', { class: 'toasts', 'aria-live': 'polite' });
+  // The room between the bar's parts, where the toasts live.
+  const spacer = h('div', { class: 'spacer' }, toasts);
+  const nav = h('nav', { class: 'nav' });
+  const account = h('button', { class: 'account', type: 'button', 'data-act': 'menu' });
+  const bar = h('header', { class: 'bar' }, brand, h('span', { class: 'divider' }), server, pill, spacer, nav, account);
+  // The pages keep their words in the bar while they fit beside its other parts with room left for a toast (a toast
+  // lives in the bar, on two lines where it needs them): tried with the words, and their icons alone where they do not
+  // fit. The window's width alone could not say it (the language, the pages a login has, a server's name change what
+  // fits): from 901 to 1100 px the pages were four bare icons beside about 450 px of empty bar.
+  const TOAST_ROOM = 200;
+  const fitNav = () => {
+    bar.classList.remove('nav-icons');
+    // The spacer gets what the other parts leave (nothing of its own): its width is the room left with the words.
+    if (!nav.hidden && nav.getClientRects().length > 0 && spacer.clientWidth < TOAST_ROOM)
+      bar.classList.add('nav-icons');
+  };
+  // Again whenever the bar's width changes (its own size never follows the words, so this does not run in turn), and
+  // once a font has come in (the words measured in the one standing in for it).
+  new ResizeObserver(() => fitNav()).observe(bar);
+  document.fonts.addEventListener('loadingdone', () => fitNav());
+
+  // The pages. The player screen is built once and kept; the others are built on each visit.
+  // Each page has one level-one heading: the player's is for screen readers (the cards carry their own titles).
+  const playerTitle = h('h1', { class: 'sr' });
+  watch(['lang'], () => {
+    playerTitle.textContent = t().player;
+  });
+  playerTitle.textContent = t().player;
+  // A guest sees the player and the queue (and the lyrics beside them while open); everyone else the whole screen. On a
+  // window with two columns a guest's are one, in the middle, until the lyrics open beside it (style.css, .main.guest).
+  const guest = state.me?.kind === 'guest';
+  const playerScreen = h(
+    'main',
+    { class: guest ? 'main guest' : 'main' },
+    playerTitle,
+    // Adding comes right under what plays, above the queue: at the bottom of the queue it was a screen down on short
+    // windows and phones, and far from "add a track" on an empty queue. A guest adds nothing.
+    h('div', { class: 'col' }, nowCard(live), guest ? null : addCard(), queueCard()),
+    // The right column also holds the lyrics, in place of the cards above them while they are open; a guest's has the
+    // people listening and its link, as the voice channel and the history are not a guest's to see. That card shows on
+    // one column only (a phone's listening bar has no room for the faces); on two, the bar and the menu say the same.
+    guest
+      ? h('div', { class: 'col side' }, guestCard(), lyricsView(live))
+      : h('div', { class: 'col side' }, voiceCard(), historyCard(), lyricsView(live)),
+  );
+  // The cards rise into place once, when the panel opens; coming back from another page they are simply there.
+  window.setTimeout(() => playerScreen.classList.add('risen'), 1200);
+  const page = h('div', { class: 'page-slot', style: 'min-height:0;display:contents' });
+  const listen = listenBar(live);
+  fill(root, h('div', { class: 'app' }, bar, playerScreen, page, listen));
+
+  let leave: (() => void) | null = null;
+  const show = () => {
+    const route = routeOf(location.pathname);
+    leave?.();
+    leave = null;
+    playerScreen.hidden = route !== 'player';
+    if (route === 'player') {
+      fill(page);
+    } else {
+      const built = collect(() =>
+        route === 'stats'
+          ? statsPage()
+          : route === 'wrapped'
+            ? wrappedPage()
+            : route === 'add'
+              ? addPage(navigate, () => serversSheet(choose))
+              : route === 'settings'
+                ? settingsPage()
+                : logsPage(),
+      );
+      leave = built.dispose;
+      fill(page, built.value);
+    }
+    drawBar();
+  };
+  const navigate = (path: string) => {
+    // The sheet first: its history entry, when it is the newest, becomes the new page's (see goTo).
+    closeSheets();
+    goTo(path);
+    show();
+  };
+  // Back and Forward: a layer's own entry closes the layer on top (or was the panel's own); any other is a page.
+  window.onpopstate = (event) => {
+    if (!layerBack(event.state)) show();
+  };
+  // Links inside the panel move between pages without reloading (which would stop the music here).
+  document.addEventListener('click', (event) => {
+    const link = (event.target as Element).closest('a[data-route]') as HTMLAnchorElement | null;
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    // With what it asks of the page (/settings?change=discord opens the bot's setup there).
+    const to = new URL(link.href);
+    navigate(`${to.pathname}${to.search}`);
+  });
+
+  const drawBar = () => {
+    const words = t();
+    const route = routeOf(location.pathname);
+    version.textContent = state.status ? `v${state.status.version}` : '';
+    const guild = state.guild;
+    const iconUrl = guild ? guildIconUrl(guild.id, guild.icon) : null;
+    refill(
+      serverIcon,
+      `${iconUrl}|${guild?.name}`,
+      iconUrl ? h('img', { src: iconUrl, alt: '' }) : (guild?.name ?? '?').slice(0, 1),
+    );
+    serverName.textContent = guild?.name ?? '';
+    // A long name is cut short in the bar: the key's title gives it whole (and says what the key opens).
+    server.title = guild ? `${words.servers}: ${guild.name}` : words.servers;
+    server.setAttribute('aria-label', `${words.servers}: ${guild?.name ?? ''}`);
+    // Browser-only has one local queue (the bar's state says so); one server needs no chooser.
+    server.hidden = state.status?.mode === 'browser-only';
+    server.disabled = state.guilds.length <= 1;
+    (server.querySelector('.icon:last-child') as SVGElement | null)?.toggleAttribute(
+      'hidden',
+      state.guilds.length <= 1,
+    );
+    // One label for the state of the connection, then whether this login may only look. A guest's is the connection's
+    // alone: its account key and menu say it is a guest ("Guest" here as well made three in the bar, beside a lamp
+    // that told no state). Someone without the DJ role whose Skip is a vote may do more than look: the label says that
+    // (it said "View only" beside a Skip key that worked). What a login may do is no state of the music or the
+    // connection: its lamp is unlit, as Browser only's is (in the pause colour it read as "paused").
+    const guestLogin = state.me?.kind === 'guest';
+    const limited = Boolean(guild) && !mayControl();
+    const voter = limited && maySkip();
+    const [tone, label] =
+      state.live === 'refused'
+        ? ['bad', words.refused]
+        : state.live !== 'open'
+          ? ['pause', everOpen ? words.reconnecting : words.connectingLive]
+          : guestLogin
+            ? ['play', words.connected]
+            : state.status?.mode === 'browser-only'
+              ? ['idle', words.browserOnly]
+              : state.status && !state.status.discord
+                ? ['bad', words.discordDown]
+                : limited
+                  ? ['idle', voter ? words.skipByVote : words.lookOnly]
+                  : ['play', words.connected];
+    pill.className = `pill tone-${tone}`;
+    pill.title =
+      state.live === 'refused'
+        ? words.wrongAddress
+        : state.live !== 'open' && state.liveWaiting !== null
+          ? (liveWhy() ?? '')
+          : !guestLogin && limited
+            ? voter
+              ? words.skipByVoteHint
+              : lookOnlyWhy()
+            : '';
+    // Its word cut short on a phone's bar, where the version beside the mark and the server's name share its room (the
+    // whole word is its title).
+    refill(
+      pill,
+      label,
+      h('span', { class: 'dot' }),
+      h('span', { class: 'pill-word', title: label, 'data-clip': 'ok' }, label),
+    );
+    // The links and the account key are rebuilt only when what they show changes: a click or the focus on them
+    // must survive the status and guild updates.
+    const host = hostLike();
+    // jukecord's own settings, the host's alone (not a member's admin level): a page of the bar's on a wide window.
+    const owner = state.me?.kind === 'host';
+    // A guest has the player alone: no pages to move between.
+    nav.hidden = guestLogin;
+    refill(
+      nav,
+      `${route}|${state.lang}|${host}|${owner}`,
+      ...(
+        [
+          ['/', 'player', 'music-2', words.player],
+          ['/stats', 'stats', 'chart-column', words.stats],
+          ...(host ? [['/logs', 'logs', 'scroll-text', words.logs]] : []),
+          ...(owner ? [['/settings', 'settings', 'settings', words.settings]] : []),
+        ] as [string, Route, 'music-2', string][]
+      ).map(([path, name, iconName, text]) =>
+        h(
+          'a',
+          {
+            href: path,
+            'data-route': name,
+            // Wrapped is under the statistics: their link stays the current one there.
+            'aria-current': route === name || (name === 'stats' && route === 'wrapped') ? 'page' : null,
+            title: text,
+          },
+          icon(iconName),
+          h('span', { class: 'label' }, text),
+        ),
+      ),
+    );
+    const me = state.me;
+    // The host has no Discord name: "Host" in the panel's language; a friend and a guest neither.
+    const name =
+      me?.kind === 'host'
+        ? words.host
+        : me?.kind === 'friend'
+          ? words.friend
+          : me?.kind === 'guest'
+            ? words.guest
+            : (me?.name ?? '');
+    if (me)
+      refill(
+        account,
+        `${me.id}|${name}|${me.avatar}`,
+        // The host, a friend and a guest have no account: a person in their face, not the letter of a word. A member
+        // has one (at the host's identity provider or directory): their initials.
+        face(name, avatarUrl(me.id, me.avatar), 'sm', !isPerson()),
+        // Cut short when long (a Discord name can be 32 letters), with the whole name as its title.
+        h('span', { class: 'name', title: name, 'data-clip': 'ok' }, name),
+        icon('menu'),
+      );
+    // The name the key shows, then what it opens (a screen reader hears what is on the key). Its title says the same:
+    // on a phone the key is a face and the menu's icon alone, its name hidden for the bar's room, as the server's key
+    // has its title.
+    const accountName = name ? `${name}, ${words.menu}` : words.menu;
+    account.setAttribute('aria-label', accountName);
+    account.title = accountName;
+    // The words may fit now, or no longer (another language, the server's name, the pages this login has).
+    fitNav();
+  };
+  server.onclick = () => serversSheet(choose);
+  // The key says whether its menu is open (screen readers, and the bar shows it held while it is).
+  account.setAttribute('aria-haspopup', 'dialog');
+  account.setAttribute('aria-expanded', 'false');
+  // The key opens the menu and closes it again (on a phone the menu covers the page, and this key stays above it).
+  const menuHooks = {
+    opened: () => account.setAttribute('aria-expanded', 'true'),
+    closed: () => account.setAttribute('aria-expanded', 'false'),
+  };
+  account.onclick = () => {
+    if (account.getAttribute('aria-expanded') === 'true') closeSheets();
+    else menuSheet(navigate, menuHooks);
+  };
+  watch(['status', 'guild', 'live', 'liveWaiting', 'lang', 'me', 'guilds', 'votes'], drawBar);
+  // The light behind the glass: the cover of the track playing, in two layers that take turns, so the old cover fades
+  // out while the new one fades in. Nothing playing: the last track played, at half the strength (the ambient's rest
+  // class), so the glass keeps a light behind it; with nothing played yet, the field's own white light alone.
+  const ambient = h('div', { class: 'ambient', 'aria-hidden': 'true' }, h('div'), h('div'));
+  document.body.prepend(ambient);
+  const layers = [...ambient.children] as HTMLElement[];
+  // A third layer of the same cover, unseen at rest, that brightens with the music's low end while this browser
+  // listens (light.ts).
+  const beat = h('div', { class: 'beat' });
+  ambient.append(beat);
+  lightField(beat);
+  // The cover asked for (the track playing now, or the last one played), the one on the top layer, and which layer is
+  // on top.
+  let ambientCover: string | null = null;
+  let shownCover: string | null = null;
+  let ambientTop = 0;
+  // While the layer that would take the next cover is still fading out its own, the change waits (a picture swapped
+  // under a half-faded layer shows as a cut, which quick skips made every other time).
+  let ambientWait = 0;
+  const light = () => {
+    ambientWait = 0;
+    const cover = ambientCover;
+    if (cover === shownCover) return;
+    const top = layers[ambientTop];
+    const free = layers[1 - ambientTop];
+    if (!top || !free) return;
+    if (!cover) {
+      // Nothing playing: the light fades out and the field rests.
+      top.classList.remove('on');
+      shownCover = null;
+      return;
+    }
+    // Still showing some of its old cover (its fade-out lasts 1.4 s): asked again in a moment, with whatever cover
+    // is the newest by then. With motion off it is clear at once.
+    if (Number(getComputedStyle(free).opacity) > 0.01) {
+      ambientWait = window.setTimeout(light, 150);
+      return;
+    }
+    free.style.backgroundImage = cssUrl(cover);
+    beat.style.backgroundImage = cssUrl(cover);
+    // The new cover fades in over the old one, which fades out.
+    free.classList.add('on');
+    top.classList.remove('on');
+    ambientTop = 1 - ambientTop;
+    shownCover = cover;
+  };
+  watch(['player', 'history'], () => {
+    // The cover from jukecord's own address (see coverUrl): the track playing (or paused), else the newest played.
+    const playing = state.player;
+    const last = state.history[0];
+    const guild = state.guild?.id;
+    const resting = !playing?.track;
+    const cover = playing?.track
+      ? coverUrl(playing.guildId, playing.track)
+      : last && guild
+        ? coverUrl(guild, last.track)
+        : null;
+    ambient.classList.toggle('rest', resting);
+    if (cover === ambientCover) return;
+    ambientCover = cover;
+    // A change already waiting takes the newest cover when its turn comes.
+    if (!ambientWait) light();
+  });
+  // The tab shows what plays; on its own watch, so player snapshots do not redraw the bar.
+  watch(['player'], () => {
+    document.title = state.player?.track ? `${state.player.track.title} · jukecord` : 'jukecord';
+  });
+
+  show();
+  if (state.guild) live.show(state.guild.id);
+  // At once on opening; later refreshes wait a moment for the server to write the entry.
+  void refreshHistory(0);
+  // This login's likes, for the hearts and the liked list.
+  void refreshLikes();
+  shortcuts();
+  // Whether Discord is connected is asked again now and then (it is not part of the live updates).
+  window.setInterval(async () => {
+    try {
+      const next = await api.status();
+      const before = state.status;
+      // Only a change of what the panel shows counts (the uptime changes every time and would redraw for nothing).
+      const same =
+        before !== null &&
+        before.version === next.version &&
+        before.discord === next.discord &&
+        before.mode === next.mode &&
+        before.login.discord === next.login.discord;
+      if (!same) update({ status: next });
+    } catch {
+      // The live connection's state already says jukecord is away.
+    }
+  }, 30_000);
+}
+
+// Switches to another server.
+function choose(id: string): void {
+  const guild = state.guilds.find((entry) => entry.id === id);
+  if (!guild || guild.id === state.guild?.id) return;
+  keep('guild', guild.id);
+  // An open sheet (the menu with the old server's DJ role) belongs to the server it was opened for.
+  closeSheets();
+  everOpen = false;
+  update({
+    guild,
+    player: null,
+    queue: null,
+    voice: null,
+    listeners: { people: [], count: 0 },
+    history: [],
+    votes: NO_VOTES,
+    sound: PLAIN,
+  });
+  live.show(guild.id);
+  void refreshHistory();
+  void refreshLikes();
+}
+
+// Messages from the live connection.
+function receive(message: Record<string, unknown>): void {
+  if (message.type === 'error') {
+    problem(String(message.message ?? 'error'));
+    return;
+  }
+  if (typeof message.guild === 'string' && message.guild !== state.guild?.id) return;
+  switch (message.type) {
+    case 'state':
+      update({
+        player: message.player as Player,
+        queue: message.queue as typeof state.queue,
+        voice: message.voice as typeof state.voice,
+        listeners: message.listeners as typeof state.listeners,
+        // A jukecord from before votes sends none: none open, and Skip is not a vote.
+        votes: (message.votes as typeof state.votes | undefined) ?? NO_VOTES,
+        // Nor, before the sound, a sound: the track as it is.
+        sound: (message.sound as typeof state.sound | undefined) ?? PLAIN,
+      });
+      // A whole state comes after (re)connecting: tracks may have played while this page was away, and likes may have
+      // changed in another tab or in Discord.
+      void refreshHistory(0);
+      void refreshLikes();
+      return;
+    case 'player': {
+      const next = message.player as Player;
+      const before = state.player;
+      // Snapshots can arrive out of order on a busy connection; an older one is dropped.
+      if (before && before.track?.id === next.track?.id && next.version < before.version) return;
+      update({ player: next });
+      // A track that ended or changed went into the history.
+      if (before && (before.track?.id !== next.track?.id || (next.status === 'idle' && before.status !== 'idle'))) {
+        void refreshHistory();
+      }
+      return;
+    }
+    case 'queue':
+      update({ queue: message.queue as typeof state.queue });
+      return;
+    case 'voice':
+      update({ voice: message.voice as typeof state.voice });
+      return;
+    case 'listeners':
+      update({ listeners: message.listeners as typeof state.listeners });
+      return;
+    case 'votes':
+      update({ votes: message.votes as typeof state.votes });
+      return;
+    case 'sound':
+      update({ sound: message.sound as typeof state.sound });
+      return;
+  }
+}
+
+// The recent plays, asked again after a track changes (a short wait lets the server write the entry first).
+let historyTimer = 0;
+async function refreshHistory(wait = 400): Promise<void> {
+  // A guest has no history to show (and may not ask for it).
+  if (state.me?.kind === 'guest') return;
+  window.clearTimeout(historyTimer);
+  historyTimer = window.setTimeout(async () => {
+    const guild = state.guild?.id;
+    if (!guild) return;
+    try {
+      const history = await api.history(guild, 50);
+      // An answer for a server no longer shown is dropped.
+      if (state.guild?.id === guild) update({ history });
+    } catch (error) {
+      if (state.guild?.id === guild) problem(error);
+    }
+  }, wait);
+}
+
+// Space plays or pauses, the arrows seek, N skips, / goes to the add field, ? lists these.
+function shortcuts(): void {
+  document.addEventListener('keydown', (event) => {
+    const target = event.target as HTMLElement;
+    // Typing in a field, or a key with Ctrl/Cmd/Alt, is not a shortcut.
+    // Nor is a key pressed while a sheet or a dialog is open: arrows there move between its choices.
+    if (
+      layerOpen() ||
+      target.closest('input, textarea, [contenteditable], .dialog, .sheet') ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    )
+      return;
+    const guild = state.guild?.id;
+    const player = state.player;
+    // The character the key types; in an input mode that types no Latin letters (Hangul reports "ㅜ" for N, or
+    // "Process"), the one its place types on a US keyboard instead. Only then: on Dvorak or Colemak the place of N types
+    // another letter (B, K), which must not skip the track for the whole server.
+    const typed = /^[\x20-\x7e]$/.test(event.key) ? event.key : placed(event.code, event.shiftKey);
+    if (typed === '?') {
+      event.preventDefault();
+      shortcutsDialog();
+      return;
+    }
+    if (!guild || routeOf(location.pathname) !== 'player') return;
+    if (typed === '/') {
+      event.preventDefault();
+      (document.getElementById('add-input') as HTMLInputElement | null)?.focus();
+      return;
+    }
+    // N is Skip (read by its place too, see typed above), which someone without the DJ role may press as a vote where
+    // Skip is one.
+    if ((typed === 'n' || typed === 'N') && maySkip() && player?.track) {
+      event.preventDefault();
+      void skipOrVote(null);
+      return;
+    }
+    if (!mayControl() || !player?.track) return;
+    // Space on a key the keyboard reached presses that key (as everywhere); on a key last clicked with the mouse it
+    // plays or pauses, rather than pressing Skip or Shuffle again.
+    const keyboardKey = target.closest('button, a, [role="slider"]')?.matches(':focus-visible') ?? false;
+    if (event.key === ' ' && !keyboardKey) {
+      event.preventDefault();
+      // The track getting ready: nothing to pause yet, as the main key (at work then) says.
+      if (player.status === 'loading') return;
+      void act(null, () => (player.status === 'paused' ? api.resume(guild) : api.pause(guild)));
+    } else if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && !target.closest('[role="slider"]')) {
+      event.preventDefault();
+      const step = event.key === 'ArrowRight' ? 10_000 : -10_000;
+      void act(null, () => api.seek(guild, Math.max(0, positionNow(player, live.now()) + step)));
+    }
+  });
+}
+
+// What a key types on a US keyboard, by its place (event.code), for the shortcuts' keys: N, / and ?. Hangul input
+// types / and ? as they are; N is the one it changes, but all three are here for any other input mode that does.
+function placed(code: string, shift: boolean): string | null {
+  if (code === 'KeyN') return shift ? 'N' : 'n';
+  if (code === 'Slash') return shift ? '?' : '/';
+  return null;
+}
+
+void boot();
+// Installable as an app: the service worker keeps the panel's own files for when jukecord cannot be reached (never the
+// API or the audio). Browsers allow one on https and on this machine only; elsewhere the panel works as before.
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {
+    // Not installed (a browser that refuses it): the panel works the same without it.
+  });
+}
