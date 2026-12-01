@@ -59,7 +59,8 @@ const ERRORS: Readonly<Record<string, string>> = {
   '404': 'No such server, queue item, playlist or token (code "not-found")',
   '409': 'Not possible now: nothing is playing, the queue is full (code "conflict")',
   '429': 'Too many failed logins from this address (code "too-many")',
-  '503': 'A part jukecord needs is missing: no bot, Discord not answering (code "unavailable")',
+  '503':
+    'A part jukecord needs is missing (no bot, a yt-dlp too old), or a moment\'s trouble with Retry-After: a lookup past its time limit, the network, Discord (code "unavailable"); jukecord behind (code "busy")',
 };
 
 /** The OpenAPI document. `serverUrl` is where the API is reached (the public address, or a relative one). */
@@ -89,7 +90,8 @@ export function openApiDocument(serverUrl = API_PREFIX): Json {
     };
     if (spec.body) {
       operation.requestBody = {
-        required: true,
+        // A request without a body is taken as {} (src/web/server.ts): one is needed only for a field that is.
+        required: ((spec.body as { required?: readonly string[] }).required ?? []).length > 0,
         content: { 'application/json': { schema: referenced(spec.body, components) } },
       };
     }
@@ -114,6 +116,7 @@ export function openApiDocument(serverUrl = API_PREFIX): Json {
         '206': { description: 'Part of the audio (Range)' },
         '404': { description: 'The track is not playing or queued in this server' },
         '409': { description: 'The track is not prepared yet' },
+        '416': { description: 'The Range is past the end of the file; Content-Range says its size' },
         '503': { description: 'Too many MP3 copies are being made; try again in a moment' },
       },
     },

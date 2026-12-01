@@ -5,7 +5,9 @@ and the Discord bot calls the same actions inside the process, so the four alway
 
 - Every path is under `/api/v1`.
 - The whole API is described as OpenAPI 3.1 at `/api/v1/openapi.json` (any OpenAPI viewer or client generator reads it).
-- Requests and answers are JSON. Fields an operation does not know are ignored.
+- Requests and answers are JSON. A change's options are fields of a JSON object in its body; a field the operation
+  does not take is refused (`400`, "positon is not a field of this operation"), and nothing is done. A change sent
+  with no body sets no field: it is taken as `{}`.
 
 ## Logging in
 
@@ -33,7 +35,10 @@ lost token cannot be shown again; revoke it and make another.
 user only), which is how `./jukecord <command>` works without logging in. The host may do everything, including the
 operations marked "the host" below, which span every server: the log, login links, backups and the self-check. A token
 the host makes is the host's too (`GET /api/v1/me` says `kind: "host"`), with the scope it was made with: the
-operations of the host need the `admin` scope, and a smaller one is told so ("this needs an admin token").
+operations of the host need the `admin` scope, and a smaller one is told so ("this needs an admin token"). For the
+rates, busy moments and the caps of live connections below, such a token is a login of its own (each token apart),
+whatever its scope: only the host itself, its token in the data directory and the browsers it logged in with a link,
+is held to none of them.
 
 **The panel** logs in with a cookie: from Discord, the host's identity provider (SSO), a directory account, or a
 one-time link from `jukecord link` ([the browser's logins](#the-browsers-logins)). A cookie alone changes nothing: every
@@ -91,18 +96,24 @@ Every error is the same shape, with the HTTP status that matches its code:
 { "error": { "code": "conflict", "message": "nothing is playing" } }
 ```
 
-| Status | Code           | Means                                                                                        |
-| -----: | :------------- | :------------------------------------------------------------------------------------------- |
-|    400 | `invalid`      | the request is not valid (a missing field, a value out of its range)                         |
-|    401 | `unauthorized` | no login, or a token that is not valid                                                       |
-|    403 | `forbidden`    | not allowed: the DJ role, the token's scope, the host only, no CSRF header                   |
-|    404 | `not-found`    | no such server, queue item, playlist or token                                                |
-|    409 | `conflict`     | not possible now: nothing is playing, the queue is full, a playlist name that is taken       |
-|    429 | `too-many`     | too many failed logins from this address; `Retry-After` says when the block ends             |
-|    429 | `rate-limited` | changes faster than the rates below; `Retry-After` says when to try again                    |
-|    503 | `unavailable`  | a part jukecord needs is missing: no bot (browser-only), a feature turned off                |
-|    503 | `unavailable`  | a moment's trouble: lookups all taken, Discord, LRCLIB or the database silent; `Retry-After` |
-|    503 | `busy`         | jukecord has fallen behind and turns away what can wait; `Retry-After` too                   |
+| Status | Code           | Means                                                                                           |
+| -----: | :------------- | :---------------------------------------------------------------------------------------------- |
+|    400 | `invalid`      | the request is not valid (a missing field, a field it does not take, a value out of range)      |
+|    401 | `unauthorized` | no login, or a token that is not valid                                                          |
+|    403 | `forbidden`    | not allowed: the DJ role, the token's scope, the host only, no CSRF header                      |
+|    404 | `not-found`    | no such server, queue item, playlist or token; nothing to play at an address                    |
+|    409 | `conflict`     | not possible now: nothing is playing, the queue is full, a playlist name that is taken          |
+|    416 | `invalid`      | the audio's `Range` is past the end of its file; `Content-Range` says its size                  |
+|    429 | `too-many`     | too many failed logins from this address; `Retry-After` says when the block ends                |
+|    429 | `rate-limited` | changes faster than the rates below; `Retry-After` says when to try again                       |
+|    503 | `unavailable`  | a part jukecord needs is missing: no bot (browser-only), a feature turned off, a yt-dlp too old |
+|    503 | `unavailable`  | a moment's trouble (below); `Retry-After` says when to try again                                |
+|    503 | `busy`         | jukecord has fallen behind and turns away what can wait; `Retry-After` too                      |
+
+A moment's trouble is every lookup slot taken, Discord, LRCLIB or the database not answering, or a lookup on a site
+that met its time limit, no network, a proxy's refusal, YouTube's check for bots or the site's own trouble (`429`,
+`5xx`). Nothing found, no such site or a video unavailable is `404`, and a yt-dlp too old for YouTube is `503` with
+no `Retry-After`: it waits for the host to update it.
 
 ### Rates and busy moments
 
@@ -113,9 +124,10 @@ lookup (a search that found nothing) does not. Reads (`GET`) are held to thirty 
 (every login and token of one Discord user together), or per address without a login. A request over its rate is
 answered with `429` (`rate-limited`) and `Retry-After` in seconds. While jukecord has fallen behind (its event loop
 more than 0.2 s late over the last second), audio and changes are answered with `503` (`busy`) and `Retry-After`,
-until it has caught up. The host (its command line and the browsers it logged in with a link) is held to neither
-rate, and its changes go through while jukecord is behind; its audio waits like everyone's, as sending audio is the
-work that can wait.
+until it has caught up. The host itself (its token in the data directory, so its command line, and the browsers it
+logged in with a link) is held to neither rate, and its changes go through while jukecord is behind; its audio waits
+like everyone's, as sending audio is the work that can wait. A token the host made for something else (a dashboard, an
+overlay, a friend's script) is held to every rate and waits while jukecord is behind, as a login of its own.
 
 `search`, which starts yt-dlp, is held to a rate of its own as well: one a second with five at once, counted as reads
 are (per person, or per address without a login), the host apart.
@@ -144,8 +156,12 @@ can use. Without a bot, jukecord has one queue of its own, called `local`.
 ## Operations
 
 Each operation, the request, who may call it, and the same thing on the command line and in Discord. Operations that
-change something are `POST`, `PUT`, `PATCH` or `DELETE`; the answer is the new state (the player, the queue, the
-playlist) so a program does not need to ask again.
+change something are `POST`, `PUT`, `PATCH` or `DELETE`. Most answer the new state of what they changed (the player,
+the playlist, the voice channel, the server's settings, the tracks they added), so a program does not need to ask
+again. A few answer only that it was done: `remove`, `move`, `shuffle`, `playlist-delete`, `unlike`, `token-revoke`,
+`session-end` and `listen-link-revoke` answer `{"ok": true}`, `clear` and `dedupe` `{"removed": n}`, `turns-now`
+`{"moved": n}` and `sessions-end` `{"ended": n}`; the queue as it is then comes with the live updates, or from
+`GET .../queue`.
 
 <!-- operations:start -->
 
@@ -280,6 +296,10 @@ began playing at once. That one is the current track then, out of the queue. Eac
 once the player has started, which takes the queue's first track off it (the first item added, or the one at the front
 of a queue a stopped player left).
 
+`login-link` takes whom the link logs in as `scope`, in the body (`{"scope": "read"}`) or in the query
+(`?scope=read`): `admin` (the host itself, the default), or a friend who may `read` or `control`. The query's wins when
+both say one, and the answer says the `scope` the link has.
+
 `auth-test-oidc`, `auth-test-ldap` and `auth-test-discord` check the logins' settings and log nobody in.
 `{"settings": {...}}` tests values not saved yet, by their environment names (`JUKECORD_OIDC_ISSUER`,
 `JUKECORD_LDAP_URL` ...), in place of the ones in use: the host's alone, as an admin member tests the saved ones. A
@@ -363,7 +383,8 @@ milliseconds, a size in bytes (`300000`, `2147483648`). The page and `jukecord s
   copies what changed since, saves the address and starts again on it; `DELETE` stops the copy and forgets the move,
   and answers `{"ok": true, "stopped"}`: `false` when no move was under way.
 - `POST /api/v1/restart` and the switch answer `{"supervisor", "restarts"}`, and refuse with `409` where nothing would
-  start jukecord again, and while the other is under way (a restart asked drops no switch, a switch no restart).
+  start jukecord again, and while the other is under way (a restart asked drops no switch, a switch no restart). Where
+  nothing would, the move's start is refused with `409` too, before it copies a row: a move ends in a restart.
 
 `GET /api/v1/doctor` answers `ok`, the `checks` (each `name`, `status`: `ok`, `warn` or `fail`, and `detail`) and the
 `settings` in effect. In a split, each check's `service` says whether it is the core's or the answering edge's own (its
@@ -385,19 +406,23 @@ lets in again once it is"); its cookie stays, and it counts as no failed login.
 panel's cookie; a cookie is accepted from the panel's own pages only). Every message is JSON with `v`, the protocol
 version (now `1`), and `type`:
 
-| From jukecord | When                                                                    | Carries                                                                |
-| :------------ | :---------------------------------------------------------------------- | :--------------------------------------------------------------------- |
-| `hello`       | on connecting                                                           | `serverTime`, `you` (the login's name)                                 |
-| `state`       | after `subscribe`                                                       | the server's `player`, `queue`, `voice` and `listeners`                |
-| `player`      | every change of the player                                              | `player` (the same shape as `GET .../player`)                          |
-| `queue`       | a change of the queue, at most four times a second                      | `queue`: the whole queue as it is now (as `GET .../queue`)             |
-| `voice`       | joining or leaving voice                                                | `voice` (as `GET .../voice`)                                           |
-| `listeners`   | a browser starts or stops playing along, at most once a second          | `listeners`: `people` (the first twenty) and `count` (every browser)   |
-| `pong`        | answer to `ping`                                                        | `t` (yours) and `serverTime`                                           |
-| `error`       | a refused `subscribe`                                                   | `code` and `message`                                                   |
+| From jukecord | When                                                                               | Carries                                                                               |
+| :------------ | :--------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------ |
+| `hello`       | on connecting                                                                      | `serverTime`, `you` (the login's name)                                                |
+| `state`       | after `subscribe`                                                                  | the server's `player`, `queue`, `voice`, `listeners`, `votes` and `sound`             |
+| `player`      | every change of the player                                                         | `player` (the same shape as `GET .../player`)                                         |
+| `queue`       | a change of the queue, at most four times a second                                 | `queue`: the whole queue as it is now (as `GET .../queue`)                            |
+| `voice`       | joining or leaving voice                                                           | `voice` (as `GET .../voice`)                                                          |
+| `listeners`   | a browser starts or stops playing along, at most once a second                     | `listeners`: `people` (the first twenty; none to a guest) and `count` (every browser) |
+| `votes`       | a vote to skip, or a change of whether Skip is a vote, at most four times a second | `votes`: `on` (Skip is a vote here), `votes`, `needed`, `voted` (this person voted)   |
+| `sound`       | a change of the voice channel's volume or sound                                    | `sound` (as `PUT .../voice/sound` answers: `volume`, `preset`)                        |
+| `pong`        | answer to `ping`                                                                   | `t` (yours) and `serverTime`                                                          |
+| `error`       | a refused `subscribe`                                                              | `code` and `message`                                                                  |
 
 Changes made close together come as one `queue` message with the queue as it is after the last of them, so its `version`
-can jump by more than one: keep the message with the highest `version`, there is nothing to fetch.
+can jump by more than one: keep the message with the highest `version`, there is nothing to fetch. The queue's and the
+player's versions count on from a number jukecord takes from its clock when it starts, so they only grow, across a
+restart too; a `state` replaces all a client holds of the server either way.
 
 Add `gzip=1` to the address (`/api/v1/events?gzip=1`) when the client can decompress gzip: messages over 2 KiB (a
 `queue` or `state` with more than a few tracks) then come as binary frames holding the JSON as gzip, the same bytes for
@@ -416,11 +441,16 @@ cookie comes from a page that is not the panel's (the panel's address differs fr
 when the login may no longer open the server it shows. Any other close is worth reconnecting after. `1013` (try again
 later) comes at once, with the reason, when a connection would be one too many: jukecord has as many as
 `JUKECORD_LIVE_MAX` allows (1000 by default), or ten are open from the same login, or twenty from the same address
-(the host's own count in the total only); or the address failed to log in too often. The connections holding the
+(the host itself counts in the total only; each token it made is a login of its own); or the address failed to log in
+too often. The connections holding the
 places are pinged then, and the ones that do not answer within 15 s are closed. Wait longer before trying again:
 the panel waits 15 s, doubling up to a minute. `voice` lists the
 channels the connection's own person can see in Discord (the host sees them all); when the bot is in a channel that
 person cannot see, `current` has its ID and an empty `name`.
+
+A guest of a listening link gets no Discord ID or picture of anyone, asked (`GET .../player`, `GET .../queue`) or live:
+`addedBy` is `"someone"` where a person added the track (their name stays in `addedByName`; the host's is still null,
+autoplay's `"autoplay"`), `listeners` has the `count` alone, and `voice` says only whether the bot is in a channel.
 
 The player is the clock. A snapshot says where the track was (`positionMs`) at server time `at`; while `status` is
 `playing`, the place now is `positionMs + (server time now - at)`. Use `pong` to learn the difference between your
@@ -432,7 +462,9 @@ clock and the server's: `serverTime - (t + time the pong arrived) / 2`, from the
 Ogg Opus, or with `?format=mp3` an MP3 copy (made the first time someone asks, for browsers without Opus; two at a
 time, `503` past that). A request waits up to 5 s for its copy; a longer one (a long track) answers `503` with
 `Retry-After` while the copy goes on, and the same address sends it once it is made. Range requests work, so a player
-can start in the middle. Any other track answers `404`, and one not prepared yet `409`.
+can start in the middle: a Range with no byte of the file in it answers `416` with the file's size
+(`Content-Range: bytes */<size>`), and one that does not parse is ignored (the whole file, `200`). Any other track
+answers `404`, and one not prepared yet `409`.
 
 ## Covers
 
@@ -443,8 +475,8 @@ most 2 MiB within ten seconds, and keeps it only when its own bytes say it is a 
 It is kept in the media cache beside the track's audio, counts towards `JUKECORD_CACHE_MAX`, and is sent from there
 with a day's caching and an ETag. A track without a picture, or whose picture cannot be had, answers `404` (and is not
 asked of the site again for an hour). Covers that must be fetched first are held to ten a second per login and per
-address (sixty at once; the host is not held), and are not fetched while jukecord is behind (`503`); four are fetched
-at once, and past a line of 32 waiting the answer is `503` too.
+address (sixty at once; the host itself is not held, a token it made is), and are not fetched while jukecord is
+behind (`503`); four are fetched at once, and past a line of 32 waiting the answer is `503` too.
 
 `GET /api/v1/guilds/{guild}/search/cover?url=<address>` sends the picture of a search's result before it is added, the
 same way: `url` is a result's `url`, from a search made in the last half hour (any other address answers `404`), for

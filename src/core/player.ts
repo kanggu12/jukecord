@@ -26,7 +26,7 @@ import type { Logger } from '../log.ts';
 import type { Outage } from '../store/outage.ts';
 import type { AutoplayMode, HistoryRepository, PlayerStateRepository, RepeatMode } from '../store/store.ts';
 import type { Bus } from './bus.ts';
-import type { Clock, TimerHandle } from './clock.ts';
+import { type Clock, firstVersion, type TimerHandle } from './clock.ts';
 import { type GuildLanes, timerFailure } from './lanes.ts';
 import type { QueueService } from './queue.ts';
 import { permanentFailure, plainReason } from './reasons.ts';
@@ -46,6 +46,11 @@ export interface PreparedMedia {
    * the site works (a looping queue counts only tracks really fetched, see Player.failed).
    */
   readonly fromCache?: boolean;
+  /**
+   * The track as its site says it, when the one asked for was a playlist file's description (core/types.ts
+   * isDescribed), looked up to be got ready: the player plays it as that track from then on.
+   */
+  readonly track?: Track;
 }
 
 /** Gets a track ready (fetch, convert, measure). Implemented by the media module; faked in tests. */
@@ -95,7 +100,10 @@ export interface PlayerSnapshot {
   readonly repeat: RepeatMode;
   /** How much of the current track is downloaded (0 to 1) while it is loading; null otherwise or when unknown. */
   readonly progress: number | null;
-  /** Grows by one with every snapshot, so clients can ignore one that arrives out of order. */
+  /**
+   * Grows by one with every snapshot, so clients can ignore one that arrives out of order; from the clock when the
+   * player is made, so a later start's are higher.
+   */
   readonly version: number;
   /**
    * What the player did by itself that people would not see otherwise ("Title: taken out of the looping queue"), in
@@ -143,9 +151,21 @@ export interface PlayerOptions {
  */
 export const DATABASE_WAIT = 'the database does not answer; the next track starts once it does';
 
-// A track counts as listened to (and goes into the history) once it has played this long; a skip right after the
-// start is a "not this one", not a listen.
-const MIN_HISTORY_MS = 1000;
+// A play counts as a listen (and goes into the history, which the statistics, Wrapped and autoplay's past plays are
+// counted from) once it has played this long, or half of a track shorter than twice this: a skip in its first seconds
+// is a "not this one", not a listen. It was a second, so a track skipped after two counted as played.
+const LISTENED_MS = 30_000;
+
+/**
+ * Whether a play that reached `playedMs` of a track `durationMs` long (null: not known) counts as a listen: 30 s, or
+ * half of a track shorter than a minute (a jingle of 20 s counts at 10 s).
+ */
+export function listened(playedMs: number, durationMs: number | null): boolean {
+  // Half of a short track, so one that plays to its end always counts; 30 s for every other, and for a length not
+  // known (a live stream, a site that does not say).
+  const needed = durationMs !== null && durationMs > 0 && durationMs < 2 * LISTENED_MS ? durationMs / 2 : LISTENED_MS;
+  return playedMs >= needed;
+}
 
 // Seeking to the very end would start a stream that ends at once; the last half second is the latest place allowed.
 const SEEK_END_MARGIN_MS = 500;
@@ -165,7 +185,8 @@ const FAILURES_BEFORE_STOP = 3;
 
 // The track currently held by the player, with when it started for the history.
 interface Current {
-  readonly track: Track;
+  // The track a playlist file described becomes the one its site says once it is got ready (see PreparedMedia.track).
+  track: Track;
   readonly addedBy: string | null;
   /** When it first started playing; null while it is still loading for the first time. */
   startedAt: number | null;
@@ -218,7 +239,9 @@ export class Player {
   private anchor = 0;
   // Bumped on every start of the outputs and every change of track; see the module comment.
   private session = 0;
-  private version = 0;
+  // The snapshots' counter: from the clock when the player is made (see firstVersion), so it only grows, across
+  // restarts too.
+  private version: number;
   private error: string | null = null;
   // See PlayerSnapshot.notice: set by the player itself, cleared by any change a person makes.
   private notice: string | null = null;
@@ -273,11 +296,16 @@ export class Player {
   private held: Held | null = null;
   private unsaved = false;
 
+  // Whether jukecord is stopping and the play current then was handed over to the next start (see checkpoint): the end
+  // of its track no longer moves on here, nor writes it into the history.
+  private handedOver = false;
+
   constructor(options: PlayerOptions) {
     this.options = options;
     this.guildId = options.guildId;
     this.seekCooldownMs = options.seekCooldownMs ?? 400;
     this.endGraceMs = options.endGraceMs ?? 5000;
+    this.version = firstVersion(options.clock.now());
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -363,6 +391,9 @@ export class Player {
   stop(): Promise<boolean> {
     return this.turn(async () => {
       if (this.status === 'idle') return false;
+      // With the queue on repeat, a stopped track stays in the loop: it goes back to the end, as a skipped one and one
+      // stopped after does. It left the loop for good before, neither current nor queued.
+      await this.loopBack();
       // Its play goes into the history first; then the player lets it go and goes idle, in one step.
       await this.record();
       this.failedInRow = [];
@@ -567,11 +598,19 @@ export class Player {
   }
 
   /**
-   * Writes the current position, so a restart comes back here. Called on shutdown; a database that does not answer
-   * then is said (store/outage.ts), and the stop goes on without it.
+   * Writes the current position, so a restart comes back here. Called on shutdown (and on a crash), as the player's last
+   * word: the play current now is the next start's, which brings it back from this place and plays the rest of it, so
+   * its end no longer moves on here. It did, in the moments a stop takes: the play went into the history, the next
+   * start brought it back from the place saved before, and its end wrote it again. A database that does not answer then
+   * is said (store/outage.ts), and the stop goes on without it.
    */
   checkpoint(): Promise<void> {
-    return this.turn(() => this.save());
+    return this.turn(async () => {
+      this.handedOver = true;
+      // The end of the track by the clock, which would have moved on; an output's own end report is ignored below.
+      this.cancelEndTimer();
+      await this.save();
+    });
   }
 
   /**
@@ -669,6 +708,8 @@ export class Player {
   // A track ended by itself: moves on (ended). While the database does not answer, the player holds at the end of the
   // track instead (holdAtEnd), and moves on once it answers (databaseBack).
   private async endOrHold(): Promise<void> {
+    // Stopping, its play handed over to the next start (see checkpoint): that start plays the rest and writes it.
+    if (this.handedOver) return;
     try {
       await this.ended();
     } catch (error) {
@@ -735,13 +776,15 @@ export class Player {
     current.looped = true;
   }
 
-  // Writes the current track into the history if it was listened to (see MIN_HISTORY_MS); once for its play (see
-  // Current).
+  // Writes the current track into the history if it was listened to (see listened); once for its play (see Current).
+  // How far it played is its place in the track, which a play brought back after a restart keeps: the listen before
+  // the restart counts, and the play is one row, written when it ends (nothing is written at jukecord's stop).
   private async record(): Promise<void> {
     const current = this.current;
     if (!current || current.startedAt === null || current.recorded) return;
     const playedMs = Math.round(this.position());
-    if (playedMs < MIN_HISTORY_MS) return;
+    // Against the length of the file it plays, or the site's figure while there is none.
+    if (!listened(playedMs, this.media?.durationMs ?? current.track.durationMs)) return;
     await this.options.history.add({
       guildId: this.guildId,
       trackId: current.track.id,
@@ -900,6 +943,9 @@ export class Player {
   private async ready(media: PreparedMedia): Promise<void> {
     this.cancelLoad();
     this.media = media;
+    // A track a playlist file described was looked up on its site to be got ready: it plays as the track the site says
+    // it is (its title, its picture, its length), which the history, a looping queue, the votes and the lyrics read.
+    if (media.track && this.current && media.track.id !== this.current.track.id) this.current.track = media.track;
     // A track got ready: the count of failures in a row starts again, and a failure of this one on an earlier pass of
     // a looping queue is forgotten.
     this.failedInRow = [];
@@ -1083,7 +1129,8 @@ export class Player {
   // clock), or a grace period later with outputs, whose own end report is more accurate.
   private scheduleEnd(): void {
     this.cancelEndTimer();
-    if (!this.media) return;
+    // Stopping (see checkpoint): nothing ends the track here any more; leaving voice at the stop asked for a timer again.
+    if (!this.media || this.handedOver) return;
     const remaining = Math.max(0, this.media.durationMs - this.position());
     const grace = this.outputs.size > 0 ? this.endGraceMs : 0;
     const session = this.session;

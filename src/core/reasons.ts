@@ -25,6 +25,9 @@ export const REASONS = {
   offline: 'jukecord cannot reach the internet',
   // A yt-dlp too old for YouTube whose version is not known (one that is, is named by it: YTDLP_TOO_OLD).
   ytdlpTooOld: 'this yt-dlp is too old for YouTube; update it, or name a newer one in JUKECORD_YTDLP',
+  // A track a playlist file described, longer than the limit once its site said its real length (it is held to the
+  // limit as every track added is, by the real length rather than the file's).
+  overLimit: 'it is longer than Settings › Longest track allows',
 } as const;
 
 /**
@@ -74,6 +77,8 @@ export function plainReason(message: string): string {
   if (old)
     return `yt-dlp ${old[1]} is too old for YouTube, which needs ${old[2]} or newer; update it (yt-dlp -U, pipx upgrade yt-dlp or the system's package), or name a newer one in JUKECORD_YTDLP`;
   if (/too old for YouTube/i.test(message)) return REASONS.ytdlpTooOld;
+  // Longer than the limit of tracks, by the length its site says (jukecord's own words, see REASONS.overLimit).
+  if (message.includes(REASONS.overLimit)) return REASONS.overLimit;
   if (BOT_CHECK.test(message)) return REASONS.botCheck;
   if (/private network/i.test(message)) return REASONS.privateNetwork;
   // Nothing jukecord can play there: a page it does not know, no sound in it, or sound locked by DRM. Before the
@@ -116,6 +121,27 @@ export function plainReason(message: string): string {
 }
 
 /**
+ * Whether a failure is a moment's trouble, which asking again a little later may well get past: the time limit, the
+ * network or a proxy not carrying the request, YouTube's check for bots, a site that asked jukecord to slow down or had
+ * trouble of its own (429, 5xx). Not one about the address itself (nothing there, no such site, a video unavailable),
+ * nor a yt-dlp too old for YouTube, which only its update changes.
+ */
+export function momentaryFailure(message: string): boolean {
+  const reason = plainReason(message);
+  if (reason === REASONS.tooLong || reason === REASONS.offline || reason === REASONS.botCheck) return true;
+  // The proxy that carries everything here refused, or did not answer.
+  if (PROXY_ANSWERED.test(reason) || PROXY_AWAY.test(reason)) return true;
+  // The site's own answer: too many requests, or its servers' trouble.
+  return /^the site answered (429|5\d\d)$/.test(reason);
+}
+
+/** Whether a failure is a yt-dlp too old for YouTube (by its version or not): the host's to update, not a moment's. */
+export function ytdlpTooOld(message: string): boolean {
+  const reason = plainReason(message);
+  return reason === REASONS.ytdlpTooOld || YTDLP_TOO_OLD.test(reason);
+}
+
+/**
  * Whether a failure says something about the track itself that trying again will not change: removed, private,
  * members-only, age-restricted, blocked, an address with nothing playable, a file too large, a page that is gone (404,
  * 410) or withheld for legal reasons (451), an address refused as private. A failure of the network, the site's
@@ -125,6 +151,7 @@ export function permanentFailure(message: string): boolean {
   const reason = plainReason(message);
   // The short reasons that describe the track; everything else describes the moment.
   const forGood: readonly string[] = [
+    REASONS.overLimit,
     REASONS.unavailable,
     REASONS.nothingToPlay,
     REASONS.privateNetwork,

@@ -15,6 +15,7 @@ import zlib from 'node:zlib';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { Type } from 'typebox';
 import { hostLike, personOf } from '../app/access.ts';
 import { ActionError } from '../app/actions.ts';
 import type { Health } from '../app/health.ts';
@@ -47,6 +48,7 @@ import {
   cookie,
   DiscordLoginError,
   entryFailures,
+  hostItself,
   memberKey,
   nameFailures,
   notLoggedIn,
@@ -187,6 +189,9 @@ interface LiveQuery {
 // The changes that start a fetch somebody waits for (yt-dlp and ffmpeg, at once): the tighter rate applies to them.
 const FETCHING: ReadonlySet<OperationName> = new Set(['skip', 'play-now', 'jump', 'remove-current']);
 
+// The body of a change that takes no fields: an empty object, and no field beside it (see the routes below).
+const NO_FIELDS = Type.Object({}, { additionalProperties: false });
+
 // What a guest of a listening link may ask for: the player and the queue of its server and the lyrics of what plays,
 // who it is and which server it opens, and the status. Anything else is refused before it is looked at, whatever its
 // access would allow a login; the audio and the live updates check the guest's server on their own.
@@ -232,7 +237,17 @@ function unfit(error: Unfit, request: FastifyRequest): string {
   const first = error.validation?.[0];
   if (!first) return error.message;
   if (first.keyword === 'required') return `${String(first.params.missingProperty)} is missing`;
+  // A field the operation does not take, named with where it sits (a field inside a field by both, with a dot): it was
+  // dropped without a word, so a typo ran the operation with its defaults, and a login link's scope sent in the body
+  // made a link for the host.
+  if (first.keyword === 'additionalProperties') {
+    const inside = first.instancePath.split('/').filter(Boolean);
+    return `${[...inside, String(first.params.additionalProperty)].join('.')} is not a field of this operation`;
+  }
   const where = error.validationContext === 'querystring' ? 'querystring' : (error.validationContext ?? 'body');
+  // The body as a whole is not an object (an array, a text, a number): there is no field to name. It was told
+  // " must be object", a sentence with no subject.
+  if (where === 'body' && first.instancePath === '') return 'the body must be a JSON object';
   const name = first.instancePath.split('/').find(Boolean) ?? '';
   const schema = (
     request.routeOptions.schema as Record<string, { properties?: Record<string, FieldSchema> }> | undefined
@@ -355,8 +370,9 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       connectionsCheckingInterval: timeouts.checkEveryMs ?? 5_000,
     },
     ajv: {
-      // Unknown body fields are dropped (the schemas say additionalProperties: false); query strings become numbers.
-      customOptions: { removeAdditional: true, coerceTypes: 'array', useDefaults: true, allErrors: false },
+      // Unknown body fields are refused (the schemas say additionalProperties: false), never dropped: a dropped field
+      // let a typo or a field in the wrong place pass as set. Query strings become numbers.
+      customOptions: { removeAdditional: false, coerceTypes: 'array', useDefaults: true, allErrors: false },
     },
   });
   // At most this many connections at once, of every kind (requests, audio, WebSockets): one more is closed as it
@@ -697,6 +713,9 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
   for (const name of OPERATIONS) {
     const spec: OperationSpec = API[name];
     const handler = HANDLERS[name] as (input: HandlerInput<OperationSpec>) => unknown;
+    // What the body may hold: the operation's fields, or, for a change that takes none, nothing at all, so a field sent
+    // to it is refused as any unknown field is rather than ignored. A read takes no body to check.
+    const body = spec.body ?? (spec.method === 'GET' ? undefined : NO_FIELDS);
     app.route({
       method: spec.method,
       url: routePath(spec),
@@ -705,9 +724,19 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       schema: {
         ...(spec.params ? { params: plain(spec.params) } : {}),
         ...(spec.query ? { querystring: plain(spec.query) } : {}),
-        ...(spec.body ? { body: plain(spec.body) } : {}),
+        ...(body ? { body: plain(body) } : {}),
         response: { 200: plain(spec.response) },
       },
+      // A request without a body (or with JSON's null) is one that sets no field: checked as {}, so an operation whose
+      // fields are all optional takes it, and one that needs a field says which ("input is missing"); it was told
+      // " must be object".
+      ...(body
+        ? {
+            preValidation: async (request: FastifyRequest) => {
+              if (request.body === undefined || request.body === null) request.body = {};
+            },
+          }
+        : {}),
       handler: async (request, reply) => {
         const { caller, blocked, waitMs, refused } = await identify(request, reply);
         if (blocked) return tooMany(reply, waitMs);
@@ -724,15 +753,16 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
         ) {
           return failure(reply, 'forbidden', "the change came without the panel's CSRF token; reload the panel");
         }
-        // A change from anyone but the host waits while jukecord is behind, and is held to the rates: one token from
-        // its login's bucket and one from its address's (and from the tighter buckets for a change that starts a
-        // fetch). Nothing is taken from any bucket unless every one has a token, so a refusal costs nothing.
+        // A change from anyone but the host itself (its token, its browsers: a token it made counts as a login of its
+        // own, see hostItself) waits while jukecord is behind, and is held to the rates: one token from its login's
+        // bucket and one from its address's (and from the tighter buckets for a change that starts a fetch). Nothing
+        // is taken from any bucket unless every one has a token, so a refusal costs nothing.
         // A change the actions then refuse (no DJ role, an item gone) gives its address's token back: the others behind
         // that address (a household, an office) are not held back by one person's refusals; that person's login still is.
         // A refusal after a lookup on the site (a search that found nothing) cost a lookup, and keeps it spent: a person
         // with several logins or tokens behind one address otherwise had no brake from the address at all.
         let giveBack: (() => Promise<void>) | null = null;
-        if (spec.method !== 'GET' && caller && caller.principal.kind !== 'host') {
+        if (spec.method !== 'GET' && caller && !hostItself(caller)) {
           if (behind()) return later(reply, 'busy', BUSY, 2000);
           const keys = [`login ${loginKey(caller)}`, `address ${addressKey(request.ip)}`];
           const fetching = FETCHING.has(name);
@@ -752,11 +782,12 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
             if (fetching) await fetches.refund(address);
           };
         }
-        // A read from anyone but the host is held to the wider rate of reads: a logged-in one by the person behind it
-        // alone, whatever login or token they use; one without a login by its address. Many people share an address
+        // A read from anyone but the host itself is held to the wider rate of reads: a logged-in one by the person
+        // behind it alone, whatever login or token they use (a token the host made, by itself); one without a login by
+        // its address. Many people share an address
         // (a household, an office, Docker's bridge, a proxy not trusted): counted by it, fifteen panels opening at
         // once behind one were refused, and a refused /me shows the panel's start-failed page.
-        if (spec.method === 'GET' && caller?.principal.kind !== 'host') {
+        if (spec.method === 'GET' && !(caller && hostItself(caller))) {
           const person = caller ? personOf(caller.principal) : null;
           const keys = caller
             ? [person !== null ? `person ${person}` : `login ${loginKey(caller)}`]
@@ -821,10 +852,10 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     },
   );
 
-  // The keys a caller's covers are counted under when jukecord must fetch one first; none for the host, who is not
-  // held to a rate, as for every other request.
+  // The keys a caller's covers are counted under when jukecord must fetch one first; none for the host itself, which
+  // is not held to a rate, as for every other request (a token it made is).
   const coverKeys = (request: FastifyRequest, caller: Caller): string[] | null =>
-    caller.principal.kind === 'host' ? null : [`login ${loginKey(caller)}`, `address ${addressKey(request.ip)}`];
+    hostItself(caller) ? null : [`login ${loginKey(caller)}`, `address ${addressKey(request.ip)}`];
 
   // A track's cover, from jukecord itself: only for a track the server shows somewhere (playing, queued, in its
   // history or in one of its playlists), to a login that can open that server.

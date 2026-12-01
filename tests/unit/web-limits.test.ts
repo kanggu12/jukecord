@@ -107,6 +107,55 @@ describe('the rates of changes and shedding when behind', () => {
     }
   });
 
+  it('holds a token the host made to every rate and to busy moments, as a login of its own; the host itself to none', async () => {
+    let now = 2_500_000;
+    let behind = false;
+    const server = await testServer({ rates: { now: () => now }, behind: () => behind });
+    try {
+      const inject = (options: InjectOptions) => server.web.app.inject({ remoteAddress: '10.4.0.1', ...options });
+      // Two tokens the host made, for a dashboard and a script: each is the host's in what it may do (/me says so).
+      const made = async (name: string, scope: 'read' | 'control') => {
+        const answer = await inject({ method: 'POST', url: api('/tokens'), headers: asHost, payload: { name, scope } });
+        return { authorization: `Bearer ${answer.json().token as string}` };
+      };
+      const dashboard = await made('dashboard', 'read');
+      const script = await made('script', 'control');
+      assert.equal((await inject({ method: 'GET', url: api('/me'), headers: dashboard })).json().kind, 'host');
+      const read = (headers: Record<string, string>) =>
+        inject({ method: 'GET', url: api(`/guilds/${GUILD}/queue`), headers });
+      const change = (headers: Record<string, string>) =>
+        inject({ method: 'POST', url: api(`/guilds/${GUILD}/queue/shuffle`), headers });
+      // Reads: sixty at once pass (the /me above was one of them), the next is refused, as for any login.
+      for (let i = 0; i < 59; i += 1) assert.equal((await read(dashboard)).statusCode, 200);
+      const refused = await read(dashboard);
+      assert.deepEqual(
+        [refused.statusCode, refused.json().error.code, refused.headers['retry-after']],
+        [429, 'rate-limited', '1'],
+      );
+      // Each token is a login of its own, with a share of its own.
+      for (let i = 0; i < 60; i += 1) assert.equal((await read(script)).statusCode, 200);
+      // Changes: twenty at once, then refused.
+      now += 10_000;
+      for (let i = 0; i < 20; i += 1) assert.equal((await change(script)).statusCode, 200);
+      assert.equal((await change(script)).statusCode, 429);
+      // While jukecord is behind, its changes wait like everyone's.
+      now += 10_000;
+      behind = true;
+      const busy = await change(script);
+      assert.deepEqual([busy.statusCode, busy.json().error.code], [503, 'busy']);
+      // The host itself is held to none of it: its token, and a browser it logged in with a link.
+      assert.equal((await change(asHost)).statusCode, 200);
+      behind = false;
+      for (let i = 0; i < 100; i += 1) assert.equal((await read(asHost)).statusCode, 200);
+      const link = await server.auth.createLink();
+      const used = await inject({ method: 'GET', url: `/auth/link/${link.code}` });
+      const cookie = String(used.headers['set-cookie']).split(';')[0] ?? '';
+      for (let i = 0; i < 100; i += 1) assert.equal((await read({ cookie })).statusCode, 200);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("leaves a refused change's share of the address to the others there", async () => {
     const server = await testServer({ rates: { now: () => 7_000 } });
     try {

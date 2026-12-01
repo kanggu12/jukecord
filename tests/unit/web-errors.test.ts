@@ -52,4 +52,43 @@ describe('the API, when a request meets trouble', () => {
     assert.equal(down.statusCode, 503);
     assert.equal(down.json().error.code, 'unavailable');
   });
+
+  it("answers a lookup that met a moment's trouble 503 with when to ask again, one about the address 404", async () => {
+    // What yt-dlp (or the address guard) says, by the input whose lookup it ends.
+    const failing = {
+      'http://slow.example/a.ogg': 'yt-dlp took longer than 10 s',
+      'http://offline.example/a':
+        'ERROR: [generic] Unable to download webpage: <urlopen error [Errno -3] Temporary failure in name resolution>',
+      'http://proxied.example/a':
+        'the proxy http://proxy.example:3128 answered 407 Proxy Authentication Required for proxied.example',
+      'https://youtu.be/aaaaaaaaaaa': "ERROR: [youtube] aaaaaaaaaaa: Sign in to confirm you're not a bot",
+      'https://youtu.be/bbbbbbbbbbb': 'ERROR: [youtube] bbbbbbbbbbb: HTTP Error 503: Service Unavailable',
+      'https://youtu.be/ccccccccccc':
+        'yt-dlp 2025.04.30 is too old for YouTube, which needs 2025.11.12 or newer; it said: ERROR: no such option',
+      'https://youtu.be/ddddddddddd': 'ERROR: [youtube] ddddddddddd: Video unavailable',
+      'http://nowhere.example/a': 'ERROR: getaddrinfo ENOTFOUND nowhere.example',
+      'gone words': 'nothing was found',
+    };
+    const server = await testServer({ browserOnly: true, failing });
+    servers.push(server);
+    const add = async (input: string) => {
+      const answer = await server.web.app.inject({
+        method: 'POST',
+        url: '/api/v1/guilds/local/queue',
+        headers: asHost,
+        payload: { input },
+      });
+      return [answer.statusCode, answer.json().error.code, answer.headers['retry-after'] ?? null];
+    };
+    // A moment's trouble: the time limit, no network, a proxy's refusal, YouTube's check for bots, the site's own.
+    for (const input of Object.keys(failing).slice(0, 5)) {
+      assert.deepEqual(await add(input), [503, 'unavailable', '30'], input);
+    }
+    // A yt-dlp too old for YouTube: unavailable until the host updates it, with no time to ask again.
+    assert.deepEqual(await add('https://youtu.be/ccccccccccc'), [503, 'unavailable', null]);
+    // About the address itself: not found, as before.
+    for (const input of ['https://youtu.be/ddddddddddd', 'http://nowhere.example/a', 'gone words']) {
+      assert.deepEqual(await add(input), [404, 'not-found', null], input);
+    }
+  });
 });

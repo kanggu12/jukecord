@@ -396,6 +396,94 @@ describe('a revoked or expired listening link', () => {
   });
 });
 
+describe('what a guest is told of the server’s people', () => {
+  // Every message a live connection gets, in order, as JSON.
+  function listen(url: string, headers: Record<string, string>) {
+    const socket = new WebSocket(url, { headers } as unknown as string[]);
+    const messages: Record<string, unknown>[] = [];
+    socket.addEventListener('message', (event) => messages.push(JSON.parse(String(event.data))));
+    // The newest message of a type, waited for up to three seconds.
+    const newest = async (type: string, after = 0): Promise<Record<string, unknown>> => {
+      const until = Date.now() + 3000;
+      for (;;) {
+        const found = messages.slice(after).findLast((message) => message.type === type);
+        if (found) return found;
+        if (Date.now() > until) throw new Error(`no "${type}" message within 3 s`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    return { socket, messages, newest };
+  }
+
+  it('says who added a track by name only, and how many listen, never an ID or a picture, asked or live', async () => {
+    const server = await testServer({
+      listen: true,
+      found: { two: [exampleTrack('ga'), exampleTrack('gb')], one: [exampleTrack('gc')] },
+    });
+    try {
+      server.directory.join(GUILD, ALICE);
+      await server.store.users.upsert({ id: ALICE, name: 'Alice', avatar: 'a1b2c3' });
+      const alice = { guildId: GUILD, userId: ALICE, mayControl: true, mayManage: false };
+      // Alice's two tracks: one plays, one is queued.
+      await server.actions.add(alice, 'two');
+      const guest = await guestOf(server, (await newLink(server)).code);
+      // What a guest asks for: the player and the queue, with Alice's name and no ID of hers.
+      const asGuest = (route: string) =>
+        server.web.app.inject({ method: 'GET', url: api(route), headers: { cookie: guest.cookie } });
+      const player = (await asGuest(`/guilds/${GUILD}/player`)).json();
+      assert.deepEqual([player.addedBy, player.addedByName], ['someone', 'Alice']);
+      const queue = (await asGuest(`/guilds/${GUILD}/queue`)).json();
+      assert.deepEqual(
+        queue.items.map((item: { addedBy: string; addedByName: string }) => [item.addedBy, item.addedByName]),
+        [['someone', 'Alice']],
+      );
+      // The host still sees whose it is.
+      const hosts = await server.web.app.inject({ method: 'GET', url: api(`/guilds/${GUILD}/queue`), headers: asHost });
+      assert.equal(hosts.json().items[0].addedBy, ALICE);
+      // Live: Alice listens in her browser, the guest watches.
+      const base = `${server.url.replace('http', 'ws')}/api/v1/events?guild=${GUILD}`;
+      const her = await sessionFor(server, ALICE);
+      const member = listen(base, { cookie: her.cookie, origin: server.url });
+      await member.newest('state');
+      member.socket.send(JSON.stringify({ type: 'listening', on: true }));
+      // Counted once the hub has heard it (a slow machine takes a while).
+      for (let waited = 0; server.web.hub.listeners(GUILD).count < 1; waited += 20) {
+        assert.ok(waited < 3000, 'the listener was not counted');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const watcher = listen(base, { cookie: guest.cookie, origin: server.url });
+      const state = await watcher.newest('state');
+      assert.equal((state.player as { addedBy: string }).addedBy, 'someone');
+      assert.equal((state.queue as { items: { addedBy: string }[] }).items[0]?.addedBy, 'someone');
+      assert.deepEqual(state.listeners, { people: [], count: 1 });
+      // Changes: a track added, the player moving on, who listens. The member's messages name Alice by her ID; the
+      // guest's never.
+      const seen = watcher.messages.length;
+      await server.actions.add(alice, 'one');
+      await server.actions.skip(alice);
+      member.socket.send(JSON.stringify({ type: 'listening', on: false }));
+      // Whichever queue message has come by now (the add's, the skip's), Alice's tracks are someone's.
+      const queued = (await watcher.newest('queue', seen)).queue as { items: { addedBy: string }[] };
+      assert.ok(queued.items.length > 0);
+      assert.ok(queued.items.every((item) => item.addedBy === 'someone'));
+      assert.equal(((await watcher.newest('player', seen)).player as { addedBy: string }).addedBy, 'someone');
+      assert.deepEqual((await watcher.newest('listeners', seen)).listeners, { people: [], count: 0 });
+      assert.equal(
+        ((await member.newest('queue', 0)).queue as { items: { addedBy: string }[] }).items[0]?.addedBy,
+        ALICE,
+      );
+      // Nothing the guest got carries her ID or her picture.
+      const told = JSON.stringify(watcher.messages);
+      assert.ok(!told.includes(ALICE), told);
+      assert.ok(!told.includes('a1b2c3'), told);
+      member.socket.close();
+      watcher.socket.close();
+    } finally {
+      await server.close();
+    }
+  });
+});
+
 describe('a friend the host lets in with a login link', () => {
   // A friend's session cookie, through a login link the host made for that scope.
   async function friend(server: TestServer, scope: 'read' | 'control') {

@@ -42,6 +42,17 @@ export interface Caller {
   readonly tokenId: number | null;
 }
 
+/**
+ * Whether a caller is the host itself: the host token in the data folder (a token with no row) or a browser the host
+ * logged in with a link. Those are the machine's own, held to no rate, no busy refusal and no cap of live connections
+ * but the total. A token the host made for something else (a dashboard, a friend's script) is the host's in what it
+ * may do, but a login of its own for every limit, whatever its scope: one leaked or looping was held to nothing.
+ */
+export function hostItself(caller: Caller): boolean {
+  // No token row: the host token's file, or a session (a host's session never names a token).
+  return caller.principal.kind === 'host' && (caller.tokenId ?? null) === null;
+}
+
 /** The session cookie's name, prefixed so it cannot clash with other programs on the same host name. */
 export const SESSION_COOKIE = 'jukecord_session';
 // The OAuth state cookie, alive only between leaving for Discord and coming back.

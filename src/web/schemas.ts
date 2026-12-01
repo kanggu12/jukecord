@@ -38,13 +38,28 @@ export function misfit(schema: FieldSchema | undefined, value: unknown): string 
   const choices = (schema.anyOf ?? []).flatMap((option) => (option.const === undefined ? [] : [String(option.const)]));
   if (choices.length > 0) return choices.includes(String(value)) ? null : `is ${listed(choices)}`;
   if (schema.type === 'integer' || schema.type === 'number') {
-    const number = Number(value);
+    // Text that is no number at all ("abc" in a path) is not taken for zero: Number('') is 0, and a blank is no 0.
+    const number = typeof value === 'string' && value.trim() === '' ? Number.NaN : Number(value);
     const low = schema.minimum ?? Number.NEGATIVE_INFINITY;
     const high = schema.maximum ?? Number.POSITIVE_INFINITY;
     const whole = schema.type === 'number' || Number.isInteger(number);
     if (Number.isFinite(number) && whole && number >= low && number <= high) return null;
-    if (Number.isFinite(low) && Number.isFinite(high)) return `is ${low} to ${high}`;
-    return Number.isFinite(low) ? `is ${low} or more` : `is ${high} or less`;
+    // The range in words: both ends, or the one there is ("1 to 200", "0 or more").
+    const range =
+      Number.isFinite(low) && Number.isFinite(high)
+        ? `${low} to ${high}`
+        : Number.isFinite(low)
+          ? `${low} or more`
+          : Number.isFinite(high)
+            ? `${high} or less`
+            : '';
+    // A value that is no number, or no whole number where one is needed, is told what kind of number it takes, with
+    // the range: "1.5" was told "is 0 or more", which 1.5 is, and "abc" "is 1 or more", which says nothing of letters.
+    if (!Number.isFinite(number) || !whole) {
+      const kind = schema.type === 'integer' ? 'a whole number' : 'a number';
+      return range ? `is ${kind}, ${range}` : `is ${kind}`;
+    }
+    return `is ${range}`;
   }
   if (schema.maxLength !== undefined && String(value).length > schema.maxLength)
     return `is at most ${schema.maxLength} characters`;
@@ -79,7 +94,10 @@ export const QueueItemSchema = Type.Object(
     position: Type.Integer({ description: '0 is next' }),
     track: TrackSchema,
     addedBy: Nullable(
-      Type.String({ description: 'Discord user ID; "autoplay" for what autoplay queued; null for the host' }),
+      Type.String({
+        description:
+          'Discord user ID; "autoplay" for what autoplay queued; null for the host; "someone" for anyone else, to a guest of a listening link, who is given names, not IDs',
+      }),
     ),
     addedByName: Nullable(Type.String()),
     addedAt: Type.Integer(),
@@ -90,7 +108,10 @@ export const QueueItemSchema = Type.Object(
 export const QueueSchema = Type.Object(
   {
     items: Type.Array(QueueItemSchema),
-    version: Type.Integer({ description: 'Grows by one with every change of the queue' }),
+    version: Type.Integer({
+      description:
+        'Grows by one with every change of the queue; starts from the clock when jukecord starts, so it only grows',
+    }),
   },
   { title: 'Queue' },
 );
@@ -105,7 +126,12 @@ export const PlayerSchema = Type.Object(
       Type.Literal('paused'),
     ]),
     track: Nullable(TrackSchema),
-    addedBy: Nullable(Type.String()),
+    addedBy: Nullable(
+      Type.String({
+        description:
+          'Who added the track, as a queue item says it ("someone" for anyone but the host and autoplay, to a guest)',
+      }),
+    ),
     addedByName: Nullable(Type.String()),
     positionMs: Type.Number({ description: 'Where the track was at time "at"; while playing, add the time since' }),
     at: Type.Integer({ description: 'Server time of positionMs, in milliseconds since the epoch' }),
@@ -113,7 +139,10 @@ export const PlayerSchema = Type.Object(
     error: Nullable(Type.String()),
     repeat: Type.Union([Type.Literal('off'), Type.Literal('track'), Type.Literal('queue')]),
     progress: Nullable(Type.Number({ description: 'Download progress (0 to 1) while loading' })),
-    version: Type.Integer(),
+    version: Type.Integer({
+      description:
+        'Grows with every change of the player; starts from the clock when jukecord starts, so it only grows',
+    }),
     notice: Nullable(
       Type.String({
         description: 'What the player did by itself ("Title: taken out of the looping queue"); kept until a change',

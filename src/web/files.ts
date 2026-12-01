@@ -7,6 +7,7 @@
  * caller is and what they may open is decided before (web/server.ts): these take the server and, for a cover, what the
  * caller's context says and the keys its cover rate counts under (none for the host).
  */
+import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
@@ -79,6 +80,81 @@ export interface MediaFilesOptions {
   readonly mp3WaitMs?: number;
 }
 
+/** What a Range past the end of a track's audio is told (416), beside the size in Content-Range. */
+export const PAST_THE_END = 'that range is past the end of the audio';
+
+/** One range of a Range header: from `first` to `last` (null: the end), or the last `suffix` bytes. */
+export type ByteRange = { readonly first: number; readonly last: number | null } | { readonly suffix: number };
+
+/**
+ * The byte ranges a Range header asks for (RFC 9110 14.1.2), or null for one that does not parse: another unit than
+ * bytes, a range whose last byte comes before its first, or anything that is no range at all.
+ */
+export function parseRange(header: string): ByteRange[] | null {
+  const asked = /^\s*bytes\s*=(.*)$/i.exec(header)?.[1];
+  if (asked === undefined) return null;
+  const ranges: ByteRange[] = [];
+  // A list's empty elements count for nothing (RFC 9110 5.6.1), as in "bytes=0-1,,5-6".
+  for (const part of asked
+    .split(',')
+    .map((piece) => piece.trim())
+    .filter(Boolean)) {
+    const span = /^(\d+)-(\d*)$/.exec(part);
+    if (span) {
+      const first = Number(span[1]);
+      const last = span[2] ? Number(span[2]) : null;
+      if (last !== null && last < first) return null;
+      ranges.push({ first, last });
+      continue;
+    }
+    const suffix = /^-(\d+)$/.exec(part);
+    if (!suffix) return null;
+    ranges.push({ suffix: Number(suffix[1]) });
+  }
+  return ranges.length > 0 ? ranges : null;
+}
+
+// Whether a range has at least one byte of a file of `size` bytes in it.
+function satisfiable(range: ByteRange, size: number): boolean {
+  return 'suffix' in range ? range.suffix > 0 && size > 0 : range.first < size;
+}
+
+/**
+ * The Range of an audio request, before the file is sent: one that does not parse is ignored, as RFC 9110 says, and the
+ * file goes whole (it was refused with 416); one with no byte of the file in it is answered 416 here with the file's
+ * size in Content-Range, which a player reads it by, and nothing kept by a cache (the refusal had no size and was kept
+ * for a day, and a split jukecord's core answered it 500). With If-Range, which a refusal could not satisfy anyway, the
+ * Range is let go of and the file goes whole, as a server may. The answer when it was refused, else null.
+ */
+async function pastTheEnd(request: FastifyRequest, reply: FastifyReply, file: string): Promise<FastifyReply | null> {
+  const asked = request.headers.range;
+  if (typeof asked !== 'string') return null;
+  const ranges = parseRange(asked);
+  // What does not parse is no Range: the file sender does not see it.
+  if (ranges === null) {
+    delete request.raw.headers.range;
+    return null;
+  }
+  let size: number;
+  try {
+    size = (await fs.promises.stat(file)).size;
+  } catch {
+    // Gone meanwhile (evicted): the file sender says so as for any file it does not find.
+    return null;
+  }
+  if (ranges.some((range) => satisfiable(range, size))) return null;
+  if (request.headers['if-range'] !== undefined) {
+    delete request.raw.headers.range;
+    return null;
+  }
+  return reply
+    .code(416)
+    .header('content-range', `bytes */${size}`)
+    .header('accept-ranges', 'bytes')
+    .header('cache-control', 'no-store')
+    .send({ error: { code: 'invalid', message: PAST_THE_END } });
+}
+
 /** The files of this process's own media cache. */
 export class MediaFiles implements Files {
   private readonly options: MediaFilesOptions;
@@ -88,7 +164,7 @@ export class MediaFiles implements Files {
   }
 
   async audio(
-    _request: FastifyRequest,
+    request: FastifyRequest,
     reply: FastifyReply,
     guildId: string,
     trackId: number,
@@ -125,6 +201,9 @@ export class MediaFiles implements Files {
       if (!made) return failure(reply, 'conflict', 'the track is not prepared yet');
       file = made;
     }
+    // A Range past the end of the file is answered here, with its size; one that does not parse is let go of.
+    const refused = await pastTheEnd(request, reply, file);
+    if (refused) return refused;
     // A track's file does not change once made; the browser may keep it for a day.
     return reply.header('cache-control', 'private, max-age=86400').sendFile(path.basename(file), path.dirname(file));
   }

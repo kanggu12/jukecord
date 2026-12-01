@@ -297,7 +297,8 @@ describe('the search action', () => {
     const finding = code(() => actions.search(DJ, 'failing words'));
     await flush();
     calls[0]?.fail(new Error('yt-dlp failed: ERROR: Sign in to confirm you’re not a bot'));
-    assert.equal(await finding, 'not-found: YouTube is refusing this server for now');
+    // A moment's trouble, which asking again later may get past: unavailable (503 with Retry-After), not "not found".
+    assert.equal(await finding, 'unavailable: YouTube is refusing this server for now');
     assert.equal(
       await code(async () => (await setup(false)).actions.search(DJ, 'any words')),
       'unavailable: searching is not set up here',

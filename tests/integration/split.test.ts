@@ -200,6 +200,13 @@ for (const { name, make } of testBuses()) {
         assert.equal(part.status, 206);
         assert.equal(part.headers.get('content-range'), `bytes 5-14/${'OggS-0123456789-the-rest-of-the-file'.length}`);
         assert.equal(await part.text(), '0123456789');
+        // Past the end: the core's 416 with the size, as in one process (the core's port answered it 500).
+        const past = await fetch(`${edge.url}/api/v1/guilds/${GUILD}/tracks/${track.id}/audio`, {
+          headers: { ...host, range: 'bytes=9999-' },
+        });
+        assert.equal(past.status, 416);
+        assert.equal(past.headers.get('content-range'), `bytes */${'OggS-0123456789-the-rest-of-the-file'.length}`);
+        assert.equal(((await past.json()) as { error: { code: string } }).error.code, 'invalid');
       }
       // The MP3 copy: none is made in these tests, which the core says as one process does.
       const mp3 = await fetch(`${one.url}/api/v1/guilds/${GUILD}/tracks/${track.id}/audio?format=mp3`, {

@@ -758,12 +758,12 @@ export async function run(
         return 1;
       }
       // jukecord's refusal of a change of the database's address names the move with a bare jukecord, as the API's
-      // words do ("jukecord settings move-database <address>"): said as the command is typed here (./jukecord with the
-      // front door and the programs). The panel offers only the move, so the API's words stay as they are.
-      const message = (error instanceof Error ? error.message : String(error)).replace(
-        'jukecord settings move-database',
-        () => `${word} settings move-database`,
-      );
+      // words do ("jukecord settings move-database <address>"), and a move refused where nothing would start jukecord
+      // again names the copy ("jukecord db copy"): said as the command is typed here (./jukecord with the front door and
+      // the programs). The panel offers only the move, so the API's words stay as they are.
+      const message = (error instanceof Error ? error.message : String(error))
+        .replace('jukecord settings move-database', () => `${word} settings move-database`)
+        .replace(/jukecord db copy$/, () => `${word} db copy`);
       // jukecord's own sentences start with its name ("jukecord runs without a Discord bot here ..."): not twice.
       failed(
         error instanceof ApiError ? error.code : 'failed',
