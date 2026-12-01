@@ -36,7 +36,7 @@ import { ConnectionError, pause } from '../store/network.ts';
 import { openExecutor } from '../store/open.ts';
 import { databaseRefusal } from '../store/refusals.ts';
 import { TABLES } from '../store/schema.ts';
-import { type SqlExecutor, StoreError } from '../store/sql.ts';
+import { type DatabaseServer, type SqlExecutor, StoreError } from '../store/sql.ts';
 import { SqliteExecutor } from '../store/sqlite.ts';
 import { fileIdentity, healthOf, identityOf, LATEST_SCHEMA, Store, schemaVersionOf, sizeOf } from '../store/store.ts';
 import { counted } from '../util/count.ts';
@@ -317,8 +317,18 @@ async function takeTarget(to: DatabaseAddress) {
   }
 }
 
+/**
+ * An address named as its server says what it is, once it answers: a MariaDB reached by mysql:// was MariaDB in db
+ * status and MySQL in db copy and restore. A SQLite file is named by its address alone.
+ */
+export function namedByServer(address: DatabaseAddress, server: DatabaseServer): DatabaseAddress {
+  if (address.kind === 'sqlite' || server.product === 'SQLite') return address;
+  return { ...address, product: server.product };
+}
+
 // The copy itself, once the target is had (see copy).
-async function copyHeld(from: DatabaseAddress, to: DatabaseAddress, replace: boolean, dataDir: string, json: boolean) {
+async function copyHeld(asked: DatabaseAddress, to: DatabaseAddress, replace: boolean, dataDir: string, json: boolean) {
+  let from = asked;
   const same = new StoreError('the source and the target are the same database');
   const options = { waitMs: WAIT_MS, pool: 2 };
   // The source as it is: at this jukecord's schema, or (a SQLite file of an older jukecord, an old backup) a copy of
@@ -326,6 +336,8 @@ async function copyHeld(from: DatabaseAddress, to: DatabaseAddress, replace: boo
   const { store: source, done } = await openSource(from, options, dataDir).catch((error: unknown) => {
     throw about(`the source, ${describeAddress(from)}`, error);
   });
+  // Named from here on as its server says it is.
+  from = namedByServer(from, source.sql.server);
   // A SQLite target this copy makes is removed again when the copy fails, with its log files: no half-made database
   // is left behind (one that was there is left as it was, since the copy is one transaction).
   const made = to.kind === 'sqlite' && !fs.existsSync(to.file) ? to.file : null;
@@ -337,6 +349,8 @@ async function copyHeld(from: DatabaseAddress, to: DatabaseAddress, replace: boo
     let opened: Store | null = null;
     try {
       const sql = await openExecutor(to, options);
+      // Named from here on as its server says it is (see namedByServer).
+      to = namedByServer(to, sql.server);
       // What each server says it is, before anything is made in the target: emptying it for the copy would empty the
       // source.
       const theirs = to.kind === 'sqlite' || to.kind !== from.kind ? null : await identityOf(sql);
