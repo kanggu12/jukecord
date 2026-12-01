@@ -281,6 +281,13 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
     for (const hash of ended) live.endSession(hash, 'the host ended this login');
     return OK;
   },
+  // Every login but the caller's own (a browser of the host's stays in; a token is no login to keep): one by one, each
+  // said "Done", was the way before.
+  'sessions-end': async ({ caller, deps, live }) => {
+    const ended = await deps.auth.endEverySession(caller?.sessionHash ?? null);
+    for (const hash of ended) live.endSession(hash, 'the host ended this login');
+    return { ended: ended.length };
+  },
 
   logs: async ({ query, deps }) => {
     const asked = {

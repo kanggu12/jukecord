@@ -206,7 +206,7 @@ describe('the host’s settings in the API', () => {
       assert.equal(refused.status, 409);
       assert.equal(
         (refused.json.error as { message: string }).message,
-        'JUKECORD_LOG_LEVEL is set by the environment (JUKECORD_LOG_LEVEL)',
+        'JUKECORD_LOG_LEVEL is set in the environment jukecord starts with; change it there, then start jukecord again',
       );
     } finally {
       await server.close();
@@ -533,6 +533,59 @@ describe('the host’s settings in the jukecord command', () => {
         view,
       }),
       'JUKECORD_BACKUP_AT: 04:30 -> off, applied\nJUKECORD_LYRICS: off -> on, applied',
+    );
+  });
+
+  it('puts several settings back in one go, checked together, and one alone as before', async () => {
+    const words = (args: string[]) => ({ args, flags: new Map<string, string | true>() });
+    const reset = COMMANDS['host-setting-reset'];
+    // One: its own operation, as before.
+    assert.equal(reset.operation?.(words(['log-level'])) ?? 'host-setting-reset', 'host-setting-reset');
+    assert.deepEqual(await reset.request(words(['log-level']), {} as never), {
+      params: { name: 'JUKECORD_LOG_LEVEL' },
+    });
+    // Several (SSO taken off): one change of them all to their defaults, which their rules check together. Each alone
+    // was refused by the others', and the names after the first were left out unsaid.
+    assert.equal(reset.operation?.(words(['oidc-issuer', 'oidc-client-id'])), 'host-settings-change');
+    assert.deepEqual(await reset.request(words(['oidc-issuer', 'oidc-client-id']), {} as never), {
+      body: { values: { JUKECORD_OIDC_ISSUER: null, JUKECORD_OIDC_CLIENT_ID: null } },
+    });
+    assert.match(reset.usage, /<name> \[<name> \.\.\.\]/);
+  });
+
+  it('says a change that waited for a restart, put back, waits no more', () => {
+    const view = {
+      groups: [{ id: 'server', label: { en: 'Server and network' } }],
+      settings: [
+        {
+          name: 'JUKECORD_PORT',
+          group: 'server',
+          kind: 'integer',
+          value: '8795',
+          secret: false,
+          set: true,
+          shown: null,
+          source: 'default',
+          variable: null,
+          applies: 'restart',
+          // Nothing waits any more: the value saved for the next start is gone.
+          pending: false,
+          running: null,
+          refused: null,
+          defaultNote: null,
+          off: null,
+          words: null,
+        },
+      ],
+      restart: { pending: [], supervisor: 'docker', refusal: null },
+    };
+    // "8796 -> 8795, after a restart" said something waited.
+    assert.equal(
+      COMMANDS['host-setting-reset'].show({
+        changed: [{ name: 'JUKECORD_PORT', from: '8796', to: '8795', applies: 'restart' }],
+        view,
+      }),
+      'JUKECORD_PORT: back to 8795, as in use; nothing waits for a restart',
     );
   });
 

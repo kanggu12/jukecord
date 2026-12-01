@@ -51,6 +51,12 @@ export interface Command {
   /** The answer for people, as the options typed ask for it (none given: as plain as it comes); --json prints the JSON
    * as it came instead. */
   show(answer: unknown, words?: Words): string;
+  /**
+   * The operation these words run, when it is another than the command's own: a form of the command another operation
+   * answers (`settings reset` of several names is one change of them all; `session end --all` ends every login). The
+   * command builds the request for it and shows its answer. None, or null: the command's own.
+   */
+  operation?(words: Words): OperationName | null;
 }
 
 /** A mistake in what was typed; the CLI prints it with the command's usage and exits with 2. */
@@ -260,6 +266,12 @@ function showAdded(answer: unknown): string {
 }
 
 const showOk = () => 'Done';
+
+// How many logins an end of every login ended.
+function showEnded(answer: unknown): string {
+  const ended = (answer as { ended: number }).ended;
+  return ended === 0 ? 'There was no other login to end' : `Ended ${counted(ended, 'login', 'logins')}`;
+}
 const showRemoved = (answer: unknown) => `Removed ${(answer as { removed: number }).removed}`;
 
 function showVoice(answer: unknown): string {
@@ -587,6 +599,10 @@ function showChanged(answer: unknown): string {
     // that is off): saved all the same, and said as such, where "false -> false, applied" read as a change.
     if (entry.from === entry.to && setting)
       return `${entry.name}: ${settingValue(setting)} [${settingSource(setting)}]; in use as before`;
+    // A change that waited for a restart, undone: what is in use stays, and nothing waits ("true -> false, after a
+    // restart" said something did).
+    if (entry.applies === 'restart' && setting && !setting.pending && !setting.secret)
+      return `${entry.name}: back to ${inUse(setting, entry.to)}, as in use; nothing waits for a restart`;
     // In the setting's unit, as the values in use come (milliseconds, bytes), and a yes or no in its words.
     return `${entry.name}: ${inUse(setting, entry.from)} -> ${inUse(setting, entry.to)}${when}`;
   });
@@ -1048,6 +1064,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
         seenAt: number;
         expiresAt: number;
         current: boolean;
+        wayOff?: boolean;
       }[];
       if (sessions.length === 0) return 'No logins';
       const whose = (session: (typeof sessions)[number]) =>
@@ -1055,21 +1072,35 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       return sessions
         .map(
           (session) =>
-            `${session.id}  ${whose(session)} (${session.way}, ${session.scope}), seen ${localTime(session.seenAt)}, ends ${localTime(session.expiresAt)}${session.current ? ' (this one)' : ''}`,
+            `${session.id}  ${whose(session)} (${session.way}, ${session.scope}), seen ${localTime(session.seenAt)}, ends ${localTime(session.expiresAt)}${session.current ? ' (this one)' : ''}${session.wayOff ? ' (its way of logging in is off: it logs nobody in)' : ''}`,
         )
         .join('\n');
     },
   },
   'session-end': {
     name: 'session end',
-    usage: '<login ID>',
-    summary: 'End a panel login (its browser is logged out)',
+    usage: '<login ID | --all>',
+    summary: 'End a panel login (its browser is logged out); --all: every one but this',
+    // --all: every login at once (one by one, each said "Done", was the way).
+    operation: (words) => (words.flags.has('all') ? 'sessions-end' : null),
     request: (words) => {
+      if (words.flags.has('all')) {
+        if (words.args.length > 0) throw new UsageError('say a login ID or --all, not both');
+        return {};
+      }
       const id = words.args[0] ?? '';
       if (!/^[0-9a-f]{16}$/.test(id)) throw new UsageError('say the login ID, from jukecord session list');
       return { params: { id } };
     },
-    show: showOk,
+    show: (answer, words) => (words?.flags.has('all') ? showEnded(answer) : showOk()),
+  },
+  // Also typed "jukecord session end --all", which the command above runs.
+  'sessions-end': {
+    name: 'session end --all',
+    usage: '',
+    summary: 'End every panel login but this one (their browsers are logged out)',
+    request: () => ({}),
+    show: (answer) => showEnded(answer),
   },
   logs: {
     name: 'logs',
@@ -1514,9 +1545,15 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   },
   'host-setting-reset': {
     name: 'settings reset',
-    usage: '<name>',
-    summary: 'Put a jukecord setting back to its default',
-    request: (words) => ({ params: { name: settingName(words.args[0]) } }),
+    usage: '<name> [<name> ...]',
+    summary: 'Put jukecord settings back to their defaults, several checked together',
+    // Several names: one change of them all to their defaults, checked together (the names after the first were left
+    // out, and SSO could not be taken off: each of its settings alone was refused by the others' rules).
+    operation: (words) => (words.args.length > 1 ? 'host-settings-change' : null),
+    request: (words) => {
+      if (words.args.length <= 1) return { params: { name: settingName(words.args[0]) } };
+      return { body: { values: Object.fromEntries(words.args.map((word) => [settingName(word), null])) } };
+    },
     show: showChanged,
   },
   'settings-test-database': {

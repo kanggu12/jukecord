@@ -117,6 +117,18 @@ describe('sayError', () => {
       kept('친구 로그인으로는 서버 설정이나 토큰을 바꿀⍽수⍽없음'),
     );
     assert.equal(sayError('no such address: GET /api/v1/nothing', 'ko'), '없는 주소: GET /api/v1/nothing');
+    // Where a setting the environment sets is set, and the way out of a reset refused alone.
+    assert.equal(
+      sayError(
+        'JUKECORD_DISCORD_TOKEN is set by JUKECORD_DISCORD_TOKEN_FILE in the environment jukecord starts with; change it there, then start jukecord again',
+        'ko',
+      ),
+      'JUKECORD_DISCORD_TOKEN: jukecord를 시작하는 환경 변수 JUKECORD_DISCORD_TOKEN_FILE로 정해짐. 거기서 바꾸고 jukecord를 다시 시작하세요',
+    );
+    assert.equal(
+      sayError('reset them together: JUKECORD_OIDC_ISSUER, JUKECORD_OIDC_CLIENT_ID', 'ko'),
+      '함께 기본값으로 되돌리세요: JUKECORD_OIDC_ISSUER, JUKECORD_OIDC_CLIENT_ID',
+    );
     // A limit of one track per person, in the singular, and in Korean as the plural is.
     assert.equal(
       sayError('each person may have 1 track in the queue here', 'ko'),

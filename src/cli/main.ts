@@ -68,6 +68,8 @@ export const SWITCHES: ReadonlySet<string> = new Set([
   'synced',
   'after-track',
   'replace',
+  // session end --all: every login at once.
+  'all',
 ]);
 
 // What people type from Discord's names, to the command it means here.
@@ -456,9 +458,11 @@ export async function run(
       },
     };
     const request = await command.request({ args: rest, flags: words.flags }, lookups);
-    checkOptions(operation, request, words.flags);
-    if (needsGuild(operation)) await guildOf();
-    const answer = await client.call(operation, {
+    // The operation the words run: the command's own, or the one a form of it names (settings reset of several names).
+    const target = command.operation?.({ args: rest, flags: words.flags }) ?? operation;
+    checkOptions(target, request, words.flags);
+    if (needsGuild(target)) await guildOf();
+    const answer = await client.call(target, {
       ...request,
       params: { ...(guild ? { guild } : {}), ...(request.params ?? {}) },
     });

@@ -248,6 +248,7 @@ playlist) so a program does not need to ask again.
 | :-- | :-- | :-- | :-- | :-- |
 | `sessions` Every panel login that has not ended, the most recently seen first (the guests of listening links apart: they end with their link) | `GET /api/v1/sessions` | the host | `jukecord session list` |  |
 | `session-end` End a panel login: its browser is logged out at once | `DELETE /api/v1/sessions/{id}` | the host | `jukecord session end` |  |
+| `sessions-end` End every panel login but the one asking: their browsers are logged out at once | `DELETE /api/v1/sessions` | the host | `jukecord session end --all` |  |
 | `logs` The newest log records, oldest first | `GET /api/v1/logs` | the host | `jukecord logs` |  |
 | `login-link` Make a one-time link that logs a browser in (valid for 10 minutes): as the host, or as a friend who may only look (read) or also change the music (control) | `POST /api/v1/login-links` | the host | `jukecord link` |  |
 | `backup` Write a copy of the database to the backups folder of the data directory | `POST /api/v1/backups` | the host | `jukecord backup` |  |
@@ -301,6 +302,8 @@ logged in with `jukecord open`); a member at the admin level gets `403` there.
   whether it has one), its `value`, its `source` (`environment`, `saved`, `default`) with the `variable` that sets it,
   `locked` (`environment`, `split` for what each service of a split reads from its own environment, `start` for the
   data folder), its saved `revision`, and `pending` with the `running` value while a change waits for a restart.
+  `savedUnder` is a value saved under the environment's, which the environment hides and which applies again once it
+  no longer sets the setting: `{"value": "warn"}` (`value` null for a secret), or null.
 - `restart`: the settings that wait for one, the `supervisor` that would start jukecord again (`docker`, `kubernetes`,
   `systemd`, `launcher` or `none`) and, with `none`, why a restart is refused.
 - `move`: a database move under way and the last switch that did not finish; `authorities`: the certificate
@@ -316,9 +319,12 @@ logged in with `jukecord open`); a member at the admin level gets `403` there.
 { "values": { "JUKECORD_QUEUE_MAX": "2000", "JUKECORD_LOG_LEVEL": null }, "revisions": { "JUKECORD_QUEUE_MAX": 3 } }
 ```
 
-`null` puts a setting back to its default (as does `DELETE /api/v1/settings/{name}?revision=3`). With `revisions`, a
-setting saved since that revision is a `409` (`conflict`), and nothing is changed. A refusal is a `400` (`invalid`)
-whose error also lists each problem with the settings it is about:
+`null` puts a setting back to its default (as does `DELETE /api/v1/settings/{name}?revision=3`); several `null`s are
+checked together, as `jukecord settings reset` with several names does, so a way of logging in comes off whole. A
+setting the environment sets is not changed here (`409`, saying where it is set), but a reset takes away a value saved
+under it. With `revisions`, a setting saved since that revision is a `409` (`conflict`), and nothing is changed. A
+refusal is a `400` (`invalid`) whose error also lists each problem with the settings it is about; a reset refused alone
+ends with the way out, the settings to put back with it (`"reset them together: ..."`, naming them all):
 
 ```json
 {
@@ -362,10 +368,13 @@ milliseconds, a size in bytes (`300000`, `2147483648`). The page and `jukecord s
 `settings` in effect. In a split, each check's `service` says whether it is the core's or the answering edge's own (its
 data folder and its connection to the database), and `edge` carries that edge's `name` and its own `settings`.
 
-`GET /api/v1/sessions` lists every panel login that has not ended, the most recently seen first: its `id`, the `way`
-it logged in (`link`, `discord`, `oidc`, `ldap`), who, its scope, and when it began, was last seen and ends. A
+`GET /api/v1/sessions` lists every panel login that has not ended, the most recently seen first: its `id`, the `way` it
+logged in (`link`, `discord`, `oidc`, `ldap`), who, its scope, and when it began, was last seen and ends; `wayOff` says
+its way of logging in is no longer set up here, so it logs nobody in (it lets in again once the way is back). A
 listening link's guests are not in it: they end with their link. `DELETE /api/v1/sessions/{id}` ends one, and its
-browser's live connection closes at once.
+browser's live connection closes at once; `DELETE /api/v1/sessions` ends every one but the caller's own and answers
+`{"ended"}`, how many. A browser whose login has ended is answered `401` with "the login has ended; log in again", where
+a request with no login at all is told to log in first, and a token that does not work that it is not valid.
 
 ## Live updates
 

@@ -562,8 +562,8 @@ Someone who logs in this way is a **member**, at the level their groups give the
   not see jukecord's settings.
 - A member's login lasts eight hours, and a level changes at the person's next login. The host and `admin` members
   see every login under the menu's **Logins** (or with `jukecord session list`) and end any of them there (or with
-  `jukecord session end <ID>`): its browser is logged out at once. A member's login also ends when its way of logging
-  in is turned off.
+  `jukecord session end <ID>`, or every one with `--all`): its browser is logged out at once. A member's login also
+  ends when its way of logging in is turned off, and the list says so.
 - What a member adds, likes and saves shows their name. jukecord keeps that name and the time of their last login,
   nothing else of theirs.
 - Members make no API tokens, since a token would outlast what their groups say at the next login. An admin member

@@ -414,6 +414,10 @@ export const SessionSchema = Type.Object(
     seenAt: Type.Integer(),
     expiresAt: Type.Integer(),
     current: Type.Boolean({ description: 'Whether it is the login that asks' }),
+    wayOff: Type.Boolean({
+      description:
+        'Whether its way of logging in (SSO, the directory) is no longer set up here: it logs nobody in while so, and lets in again once the way is back',
+    }),
   },
   { title: 'Session' },
 );
@@ -562,6 +566,9 @@ export const OkSchema = Type.Object({ ok: Type.Literal(true) }, { title: 'Ok' })
 
 /** How many things a change removed. */
 export const RemovedSchema = Type.Object({ removed: Type.Integer() }, { title: 'Removed' });
+
+/** How many logins an end of them ended. */
+export const EndedSchema = Type.Object({ ended: Type.Integer() }, { title: 'Ended' });
 
 /** The lyrics of the track playing. */
 export const LyricsSchema = Type.Object(

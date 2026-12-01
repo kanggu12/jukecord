@@ -338,7 +338,25 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['say which settings to change', '바꿀 설정을 정하세요'],
   [/^(JUKECORD_\w+) is not a jukecord setting$/, '$1: jukecord 설정이 아님'],
   [/^(JUKECORD_\w+) is set where jukecord starts, not here$/, '$1: jukecord를 시작하는 곳에서 정함'],
-  [/^(JUKECORD_\w+) is set by the environment \((JUKECORD_\w+)\)$/, '$1: 환경 변수($2)로 정해짐'],
+  // A setting the environment sets (src/settings/service.ts setInEnvironment): where, and what to do.
+  [
+    /^(JUKECORD_\w+) is set in the environment jukecord starts with; change it there, then start jukecord again$/,
+    '$1: jukecord를 시작하는 환경 변수로 정해짐. 거기서 바꾸고 jukecord를 다시 시작하세요',
+  ],
+  [
+    /^(JUKECORD_\w+) is set by (JUKECORD_\w+) in the environment jukecord starts with; change it there, then start jukecord again$/,
+    '$1: jukecord를 시작하는 환경 변수 $2로 정해짐. 거기서 바꾸고 jukecord를 다시 시작하세요',
+  ],
+  [
+    /^(JUKECORD_\w+) is set in this edge's environment; change it there, then start this edge again$/,
+    '$1: 이 엣지의 환경 변수로 정해짐. 거기서 바꾸고 이 엣지를 다시 시작하세요',
+  ],
+  [
+    /^(JUKECORD_\w+) is set by (JUKECORD_\w+) in this edge's environment; change it there, then start this edge again$/,
+    '$1: 이 엣지의 환경 변수 $2로 정해짐. 거기서 바꾸고 이 엣지를 다시 시작하세요',
+  ],
+  // The way out of a reset refused alone: the settings to put back with it.
+  [/^reset them together: (.+)$/, '함께 기본값으로 되돌리세요: $1'],
   [
     /^(JUKECORD_\w+) comes from each service's environment in a split jukecord$/,
     '$1: 나눠 띄운 jukecord에서는 서비스마다 환경 변수로 정함',

@@ -148,6 +148,21 @@ All notable changes to jukecord are documented here. The format is based on
   check that it is running. An edge also refused a server's playlists, which only read the database every service
   shares: it answers them itself, without the core, to the logins whose rights are not Discord's word (the host,
   friends, members).
+- A value saved under the environment's could not be put back: `settings reset` was refused ("set by the environment")
+  and the value came back unseen once the environment no longer set it. A reset takes it away, and the API shows it
+  while it is there (`savedUnder`: the saved value, or that a secret is saved).
+- SSO (or a directory) could not be taken off with `settings reset`: each of its settings alone was refused by the
+  others' rules, and the names after the first were left out unsaid. `jukecord settings reset` takes several names and
+  checks them together (one change of them all to their defaults, as `PATCH /api/v1/settings` with nulls), and a reset
+  refused alone ends with the settings to put back with it.
+- A change refused because the environment sets the setting said "JUKECORD_LOG_LEVEL is set by the environment
+  (JUKECORD_LOG_LEVEL)", the name twice: it says where it is set and what to do. A reset of a change that waited for a
+  restart said "true -> false, after a restart" though nothing waited: the command says it is back to the value in use,
+  with nothing waiting.
+- Ending every panel login took one `session end` per login. `jukecord session end --all` (and `DELETE
+  /api/v1/sessions`) ends every one but the host's own. A login through SSO or a directory that has since been turned
+  off was refused but listed for its eight hours as any other: `session list` says it logs nobody in (`wayOff`), and it
+  lets in again once its way is back.
 
 ## [0.4.0] - 2026-11-26
 

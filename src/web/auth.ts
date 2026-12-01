@@ -309,6 +309,8 @@ export interface SessionInfo {
   readonly expiresAt: number;
   /** Whether it is the login of the caller. */
   readonly current: boolean;
+  /** Whether its way of logging in (SSO, the directory) is no longer set up here: it logs nobody in while so. */
+  readonly wayOff: boolean;
 }
 
 // How many hex digits of a login's hash make its ID in the API.
@@ -614,6 +616,9 @@ export class Auth {
         seenAt: row.seenAt,
         expiresAt: row.expiresAt,
         current: row.idHash === caller.sessionHash,
+        // A login through a way that is no longer set up logs nobody in, though it is kept for its hours (the way set up
+        // again lets it in again): said, where it was listed as any other.
+        wayOff: principal !== null && !this.wayIsOn(principal),
       };
     });
   }
@@ -625,6 +630,13 @@ export class Auth {
   async endSessions(id: string): Promise<string[]> {
     if (!new RegExp(`^[0-9a-f]{${SESSION_ID_DIGITS}}$`).test(id)) return [];
     const rows = await this.options.store.sessions.withPrefix(id);
+    for (const row of rows) await this.options.store.sessions.remove(row.idHash);
+    return rows.map((row) => row.idHash);
+  }
+
+  /** Ends every panel login but `except` (the caller's own, when it is one): the hashes of those ended. */
+  async endEverySession(except: string | null): Promise<string[]> {
+    const rows = (await this.options.store.sessions.list()).filter((row) => row.idHash !== except);
     for (const row of rows) await this.options.store.sessions.remove(row.idHash);
     return rows.map((row) => row.idHash);
   }
