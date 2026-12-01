@@ -187,6 +187,21 @@ export interface StartContext {
   readonly ports: ReadonlyMap<number, string>;
   /** The jukecord command as the host types it here ("./jukecord", "node src/cli/main.ts"). */
   readonly command: string;
+  /** The settings of where it listens whose value is the one saved from the panel or `settings set` (settings.json). */
+  readonly saved?: ReadonlySet<string>;
+  /** Where the host gives jukecord a value that wins over a saved one: ".env or the environment" with the launcher. */
+  readonly environment?: string;
+}
+
+/**
+ * The way out of a value saved from the panel or `settings set` that keeps jukecord from starting, said after the
+ * sentence of what it keeps from working; empty for a setting that is not saved. Neither can change it while jukecord
+ * does not start, so the start said only "set JUKECORD_PORT to a free port", which nothing reachable could do: a value
+ * of the environment's (or of .env, read by the release's launcher) wins over the saved one, and works at once.
+ */
+export function savedWayOut(setting: string, context: StartContext | null): string {
+  if (!context?.saved?.has(setting)) return '';
+  return `; ${setting} is saved from the panel or settings set, which cannot change it while jukecord does not start: set it in ${context.environment ?? 'the environment'}, which wins over the saved value`;
 }
 
 /**
@@ -202,23 +217,24 @@ export function startFailure(error: unknown, context: StartContext | null): stri
   const setting = (port !== null ? context?.ports.get(port) : undefined) ?? 'JUKECORD_PORT';
   if (fields.syscall === 'listen' && address !== null && port !== null) {
     const where = hostAndPort(address, port);
+    // Each with the way out of a value saved from the panel that brought it (savedWayOut).
     switch (fields.code) {
       case 'EADDRINUSE':
-        return `${where} is in use by another program${context ? ` (another jukecord? ${context.command} status says)` : ''}; set ${setting} to a free port`;
+        return `${where} is in use by another program${context ? ` (another jukecord? ${context.command} status says)` : ''}; set ${setting} to a free port${savedWayOut(setting, context)}`;
       case 'EADDRNOTAVAIL':
-        return `JUKECORD_HOST ${address} is not an address of this machine; 0.0.0.0 listens on all of them, 127.0.0.1 on this machine alone`;
+        return `JUKECORD_HOST ${address} is not an address of this machine; 0.0.0.0 listens on all of them, 127.0.0.1 on this machine alone${savedWayOut('JUKECORD_HOST', context)}`;
       case 'EAFNOSUPPORT':
-        return `this machine has no IPv6, which JUKECORD_HOST ${address} asks for; 0.0.0.0 listens on every IPv4 address`;
+        return `this machine has no IPv6, which JUKECORD_HOST ${address} asks for; 0.0.0.0 listens on every IPv4 address${savedWayOut('JUKECORD_HOST', context)}`;
       case 'EACCES':
       case 'EPERM':
-        return `port ${port} is one only the system's administrator may open (below 1024); set ${setting} to 1024 or above`;
+        return `port ${port} is one only the system's administrator may open (below 1024); set ${setting} to 1024 or above${savedWayOut(setting, context)}`;
     }
   }
   // A JUKECORD_HOST that is a name nothing can look up (a typing mistake, no name server answering): listen asked for
   // its addresses first. It ended on Node's stack trace.
   if (fields.syscall === 'getaddrinfo' && (fields.code === 'ENOTFOUND' || fields.code === 'EAI_AGAIN')) {
     const name = typeof fields.hostname === 'string' ? fields.hostname : 'its name';
-    return `JUKECORD_HOST ${name} names nothing this machine can look up; write one of its addresses (0.0.0.0 listens on all of them, 127.0.0.1 on this machine alone)`;
+    return `JUKECORD_HOST ${name} names nothing this machine can look up; write one of its addresses (0.0.0.0 listens on all of them, 127.0.0.1 on this machine alone)${savedWayOut('JUKECORD_HOST', context)}`;
   }
   const file = typeof fields.path === 'string' ? fields.path : null;
   switch (fields.code) {

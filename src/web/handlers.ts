@@ -379,8 +379,13 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
     return plainSetting(found);
   },
   'host-settings-change': async ({ caller, body, deps }) => {
-    const { changed, view } = await hostSettings(deps, caller).change(body.values, body.revisions);
-    return { changed: changed.map((entry) => ({ ...entry })), view: plainView(view) };
+    const { changed, view, refused } = await hostSettings(deps, caller).change(body.values, body.revisions);
+    return {
+      changed: changed.map((entry) => ({ ...entry })),
+      view: plainView(view),
+      // The names a reset of several left out, with why (none when it left out none).
+      ...(refused ? { refused: refused.map((entry) => ({ ...entry })) } : {}),
+    };
   },
   'host-setting-reset': async ({ caller, params, query, deps }) => {
     const revisions = query.revision === undefined ? undefined : { [params.name]: query.revision };

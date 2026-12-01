@@ -2,19 +2,29 @@
  * The proxy the environment names (src/media/proxy.ts), read as curl reads it, and jukecord's requests through it: the
  * address guard's tunnels and plain requests for yt-dlp, the covers, the links: each still checked first (an address
  * on a private network refused before the proxy hears of it), a name this machine cannot look up asked of the proxy,
- * a host NO_PROXY names reached directly, and a proxy's refusal said as one.
+ * a host NO_PROXY names reached directly, and a proxy's refusal said as one; a proxy that does not answer said by a
+ * lookup its time limit ends, and by doctor.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { runDoctor } from '../../src/app/doctor.ts';
+import { loadConfig } from '../../src/config.ts';
 import { plainReason } from '../../src/core/reasons.ts';
 import { createLogger } from '../../src/log.ts';
 import { NoAnswerError } from '../../src/media/address.ts';
+import type { MediaCache } from '../../src/media/cache.ts';
 import { fetchPicture } from '../../src/media/covers.ts';
 import { type EgressGuard, startEgressGuard } from '../../src/media/egress.ts';
 import { publicFetch } from '../../src/media/fetch.ts';
+import type { Ffmpeg } from '../../src/media/ffmpeg.ts';
 import { proxyRules } from '../../src/media/proxy.ts';
+import { YtDlp } from '../../src/media/ytdlp.ts';
+import { memoryStore } from '../support/store.ts';
 
 // A PNG's first bytes, which the covers take for a picture.
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
@@ -267,5 +277,127 @@ describe('jukecord’s requests through the proxy', () => {
     const picture = await fetchPicture('http://covers.test/cover.png', { lookup, allowed, proxy: rules });
     assert.equal(picture.type, 'png');
     assert.match(String(asked.at(-1)), /^GET http:\/\/covers\.test\/cover\.png /);
+  });
+});
+
+describe('a proxy that does not answer', () => {
+  // A proxy at an address that takes connections and never says a word, as one on a network that drops them does: each
+  // tunnel through it ends at the guard's time limit for a connection.
+  let silent: net.Server;
+  let guard: EgressGuard;
+  let proxyUrl = '';
+  const held = new Set<net.Socket>();
+  // A folder of this test's own, for the stand-in of yt-dlp.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-proxy-away-'));
+
+  before(async () => {
+    silent = net.createServer((socket) => {
+      held.add(socket);
+      socket.on('close', () => held.delete(socket));
+    });
+    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+    proxyUrl = `http://127.0.0.1:${(silent.address() as net.AddressInfo).port}`;
+    guard = await startEgressGuard({
+      log: createLogger({ level: 'error', sinks: [] }),
+      // Every name on the internet, none looked up for real.
+      lookup: async () => ['203.0.113.10'],
+      allowed: () => true,
+      proxy: proxyRules({ HTTPS_PROXY: proxyUrl }),
+      connectMs: 500,
+    });
+  });
+
+  after(async () => {
+    await guard.close();
+    for (const socket of held) socket.destroy();
+    silent.close();
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+
+  it('is kept by the guard, and said by a lookup its time limit ends meanwhile, where it was "took too long"', {
+    skip: process.platform === 'win32',
+  }, async () => {
+    const began = Date.now();
+    // yt-dlp's stand-in: it says its version, and otherwise asks the guard for a tunnel to YouTube again and again
+    // (yt-dlp tries again, quietly), as long as it is let run.
+    const program = path.join(folder, 'yt-dlp');
+    fs.writeFileSync(
+      program,
+      [
+        '#!/usr/bin/env node',
+        "const net = require('node:net');",
+        "if (process.argv.includes('--version')) { console.log('2026.11.23'); process.exit(0); }",
+        "const proxy = new URL(process.argv[process.argv.indexOf('--proxy') + 1]);",
+        'const again = () => {',
+        '  const socket = net.connect(Number(proxy.port), proxy.hostname, () =>',
+        "    socket.write('CONNECT www.youtube.com:443 HTTP/1.1\\r\\nHost: www.youtube.com:443\\r\\n\\r\\n'));",
+        '  socket.on("data", () => socket.destroy());',
+        '  socket.on("close", () => setTimeout(again, 100));',
+        '  socket.on("error", () => {});',
+        '};',
+        'again();',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    const ytdlp = new YtDlp({
+      binary: program,
+      jsRuntime: `node:${process.execPath}`,
+      timeoutMs: 4_000,
+      maxPlaylist: 10,
+      proxy: guard.url,
+      proxyTrouble: (since) => guard.troubleSince(since),
+    });
+    const failed = await ytdlp.lookup({ kind: 'search', query: 'some words' }).then(
+      () => assert.fail('the lookup did not fail'),
+      (error: unknown) => error as Error,
+    );
+    // The proxy named, and that it did not answer, where the time limit said only that it took too long.
+    assert.match(failed.message, / took longer than 4 s, while the proxy http:\/\/127\.0\.0\.1:\d+ did not answer/);
+    assert.equal(plainReason(failed.message), `the proxy at ${new URL(proxyUrl).host} did not answer`);
+    // What the guard keeps: the proxy's words since the lookup began, none for a time after them.
+    assert.match(guard.troubleSince(began) ?? '', /^the proxy http:\/\/127\.0\.0\.1:\d+ did not answer \(/);
+    assert.equal(guard.troubleSince(Date.now() + 60_000), null);
+  });
+
+  it('fails doctor, asked with a short limit, where doctor found nothing wrong', async () => {
+    const report = await runDoctor({
+      config: loadConfig({ JUKECORD_DATA_DIR: folder }, folder),
+      store: await memoryStore(),
+      cache: { count: () => 0, size: () => 0 } as unknown as MediaCache,
+      ytdlp: { version: async () => '2026.11.23' } as YtDlp,
+      ffmpeg: { about: async () => ({ version: 'ffmpeg version 7.1.2', opus: true, mp3: true }) } as Ffmpeg,
+      discordReady: () => false,
+      directory: () => null,
+      discordLogin: false,
+      latestYtDlp: async () => null,
+      proxies: proxyRules({ HTTPS_PROXY: proxyUrl }),
+      proxyMs: 500,
+    });
+    const check = report.checks.find((each) => each.name === 'proxy');
+    assert.equal(check?.status, 'fail');
+    assert.match(
+      check?.detail ?? '',
+      new RegExp(
+        `^the proxy ${proxyUrl.replaceAll('.', '\\.')} did not answer \\(.+\\); every fetch of yt-dlp goes through it: check HTTPS_PROXY$`,
+      ),
+    );
+    assert.equal(report.ok, false);
+    // No proxy named for https: no such check.
+    const direct = await runDoctor({
+      config: loadConfig({ JUKECORD_DATA_DIR: folder }, folder),
+      store: await memoryStore(),
+      cache: { count: () => 0, size: () => 0 } as unknown as MediaCache,
+      ytdlp: { version: async () => '2026.11.23' } as YtDlp,
+      ffmpeg: { about: async () => ({ version: 'ffmpeg version 7.1.2', opus: true, mp3: true }) } as Ffmpeg,
+      discordReady: () => false,
+      directory: () => null,
+      discordLogin: false,
+      latestYtDlp: async () => null,
+    });
+    assert.equal(
+      direct.checks.some((each) => each.name === 'proxy'),
+      false,
+    );
   });
 });

@@ -598,19 +598,31 @@ export function summaryOf(
       const published = textOf(named, 'JUKECORD_PUBLISHED_PORT') ?? port;
       const address = textOf(named, 'JUKECORD_PUBLIC_URL');
       const proxy = (textOf(named, 'JUKECORD_TRUST_PROXY') ?? 'false').trim();
+      // Where it is reached on its machine: where Docker Compose publishes it (127.0.0.1 unless the host opens it
+      // wider), else where it listens. Under Compose the tile said the container's own every network and port 8795.
+      const reach = view.published
+        ? { host: view.published.address, port: String(view.published.port) }
+        : { host, port };
+      // This machine's own loopback: nothing else reaches it there.
+      const alone = reach.host === '127.0.0.1' || reach.host === 'localhost' || reach.host === '::1';
       // Where it listens, in words: every network, this machine alone, or the address it was given.
       const listens =
-        host === '0.0.0.0' || host === '::'
-          ? words.listenAll(port)
-          : host === '127.0.0.1' || host === 'localhost' || host === '::1'
-            ? words.listenLocal(port)
-            : words.listenOn(host, port);
+        reach.host === '0.0.0.0' || reach.host === '::'
+          ? words.listenAll(reach.port)
+          : alone
+            ? words.listenLocal(reach.port)
+            : words.listenOn(reach.host, reach.port);
       // The reverse proxy in front: none, how many, every one, or their addresses.
       const proxies = proxyWords(proxy, words);
       return {
         ...base,
         lamp,
-        sentence: address ? words.areaServerAt(hostOf(address)) : words.areaServerLocal(published),
+        // On this machine alone, people open it there and nowhere else ("at this machine's address" read as any).
+        sentence: address
+          ? words.areaServerAt(hostOf(address))
+          : alone
+            ? words.areaServerHere(published)
+            : words.areaServerLocal(published),
         facts: [
           [words.factListens, listens],
           [words.factProxy, proxies],

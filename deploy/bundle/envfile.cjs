@@ -2,7 +2,8 @@
 // would read otherwise than written puts the data in a folder nobody named, or loses a setting without a word: a #
 // inside a value (Node.js ends the value there, a secret cut short), a ~ or a $HOME in a path (nothing expands them),
 // spaces alone after the = (the next line becomes the value), a file saved as UTF-16 (Windows PowerShell 5 writes one
-// with >) or with a byte-order mark before its first setting (an editor's "UTF-8 with BOM"). Each such line is said by
+// with >). A byte-order mark before the first setting (an editor's "UTF-8 with BOM") is read as Compose reads it: the
+// first name without it (lib/defaults.cjs puts it back under that name). Each such line is said by
 // its number with what to change, and the launcher stops (exit 2). A line read as written that may not be what was
 // meant (a Windows path in double quotes, where \n is a line break) is said the same way, and nothing stops. This is
 // the reader of the launcher for Linux and macOS (envfile in deploy/bundle/jukecord, in awk) line for line, in the same
@@ -52,8 +53,6 @@ function misread(bytes) {
   // The line a value in double quotes opened when it runs over several lines (0: none), and the setting's name.
   let opened = 0;
   let name = '';
-  // Whether the first line began with a byte-order mark.
-  let marked = false;
   for (const [index, whole] of lines.entries()) {
     const at = index + 1;
     // A carriage return before the line break (a file saved on Windows) is not part of the line.
@@ -69,11 +68,9 @@ function misread(bytes) {
         problem(at, 'the file is saved as UTF-16: save it as UTF-8');
         return said;
       }
-      // A byte-order mark: Node.js reads it as part of the first name, which then names nothing.
-      if (line.startsWith('\xef\xbb\xbf')) {
-        line = line.slice(3);
-        marked = true;
-      }
+      // A byte-order mark: left out, as Compose leaves it out. Node.js reads it as part of the first name, which
+      // lib/defaults.cjs and jukecord put back under that name before anything reads it.
+      if (line.startsWith('\xef\xbb\xbf')) line = line.slice(3);
     }
     // Blank lines and comments.
     if (/^[ \t]*$/.test(line) || /^[ \t]*#/.test(line)) continue;
@@ -96,12 +93,6 @@ function misread(bytes) {
     if (sign !== '=') {
       problem(at, 'it is not NAME=value');
       continue;
-    }
-    if (marked && at === 1) {
-      problem(
-        at,
-        `the file starts with a byte-order mark, which hides ${name} from jukecord: save it as UTF-8 without one`,
-      );
     }
     const raw = rest.slice(1);
     const text = raw.replace(/^[ \t]+/, '');

@@ -13,6 +13,18 @@ const util = require('node:util');
 // The start of the names of the variables that carry the launcher's values. Windows compares names without case.
 const carrier = 'jukecord.default.';
 
+// A byte-order mark at the start of .env (an editor's UTF-8 with one, Windows PowerShell 5.1's Set-Content -Encoding
+// utf8): Node.js read it as part of the first name. Read as Compose reads it, first: the value under the name without
+// the mark, unless the environment gives that name (it wins over .env), the marked name gone (as jukecord's own
+// src/env-mark.ts does, for the launcher for Linux and macOS).
+const mark = '\uFEFF';
+for (const key of Object.keys(process.env)) {
+  if (!key.startsWith(mark)) continue;
+  const name = key.slice(mark.length);
+  if (process.env[name] === undefined) process.env[name] = process.env[key];
+  delete process.env[key];
+}
+
 // Whether a value is none: missing, empty, or only spaces.
 const blank = (value) => (value ?? '').trim() === '';
 
@@ -26,7 +38,9 @@ const fromFiles = (name) => {
     for (const option of process.execArgv) {
       if (!option.startsWith('--env-file=')) continue;
       try {
-        Object.assign(files, util.parseEnv(fs.readFileSync(option.slice('--env-file='.length), 'utf8')));
+        // Without a byte-order mark at its start, which would hide the first name (see above).
+        const text = fs.readFileSync(option.slice('--env-file='.length), 'utf8').replace(/^\uFEFF/, '');
+        Object.assign(files, util.parseEnv(text));
       } catch {
         // Gone or unreadable since Node.js read it: nothing from it.
       }

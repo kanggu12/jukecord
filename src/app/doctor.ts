@@ -14,6 +14,7 @@ import { type Config, describeConfig, timeOfDay } from '../config.ts';
 import type { MediaCache } from '../media/cache.ts';
 import type { PublicFetch } from '../media/fetch.ts';
 import type { Ffmpeg } from '../media/ffmpeg.ts';
+import { type ProxyRules, shownProxy, tunnel } from '../media/proxy.ts';
 import { tooOldForYouTube, type YtDlp } from '../media/ytdlp.ts';
 import { LATEST_SCHEMA, type Store } from '../store/store.ts';
 import { formatSize } from '../util/units.ts';
@@ -58,7 +59,14 @@ export interface DoctorOptions {
   readonly latestYtDlp?: () => Promise<string | null>;
   /** The daily backup's last failure since it last worked (see BackupSchedule); null or absent when none. */
   readonly backupFailure?: () => { at: number; reason: string } | null;
+  /** The proxy the environment names (proxy.ts), tried when it names one for https; none when absent. */
+  readonly proxies?: ProxyRules;
+  /** How long the proxy may take to carry a connection (five seconds; tests shorten it). */
+  readonly proxyMs?: number;
 }
+
+// Where the proxy is asked to carry a connection to: YouTube's, the site yt-dlp reaches most (no byte is sent there).
+const PROXY_PROBE = { host: 'www.youtube.com', port: 443 } as const;
 
 // Below this much free space the cache cannot take new tracks for long.
 const LOW_DISK = 1024 ** 3;
@@ -275,6 +283,26 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
       detail: latest ? `${installed} (the newest)` : `${installed} (could not check for a newer one)`,
     };
   });
+
+  // The proxy the environment names for https, which every fetch of yt-dlp goes through: asked to carry a connection,
+  // with a short limit. One that does not answer was found by nothing here, while every track took a minute to fail as
+  // too long to get.
+  const proxy = options.proxies?.forTarget('https:', PROXY_PROBE.host, PROXY_PROBE.port) ?? null;
+  if (proxy) {
+    await check('proxy', async () => {
+      const limit = options.proxyMs ?? 5_000;
+      try {
+        // Its tunnel taken and closed at once: the proxy answered, and carries connections out.
+        const socket = await tunnel(proxy, PROXY_PROBE.host, PROXY_PROBE.port, { timeoutMs: limit });
+        socket.destroy();
+        return { status: 'ok', detail: `${shownProxy(proxy)} carries connections (HTTPS_PROXY)` };
+      } catch (error) {
+        // Its own words ("did not answer (it did not answer in time)", "answered 407 ..."), and what goes through it.
+        const said = error instanceof Error ? error.message : String(error);
+        return { status: 'fail', detail: `${said}; every fetch of yt-dlp goes through it: check HTTPS_PROXY` };
+      }
+    });
+  }
 
   await check('media cache', () => {
     const tracks = options.cache.count();

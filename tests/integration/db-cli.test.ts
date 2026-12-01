@@ -72,6 +72,10 @@ describe('jukecord db', () => {
     assert.match(said.out, /^Database: SQLite \(.*status\.db\)\nServer: SQLite \d+\.\d+/);
     assert.match(said.out, new RegExp(`Schema: ${MIGRATIONS.at(-1)?.version}, this jukecord's`));
     assert.match(said.out, /Rows: \d+ \(4 tracks, 4 plays, 5 queued, 3 playlists\)/);
+    // The install guide's example of the answer names this jukecord's schema as the command does (it named an older
+    // one, which reads as a database not brought up to date).
+    const guide = fs.readFileSync(path.resolve('docs/INSTALL.md'), 'utf8');
+    assert.match(guide, new RegExp(`\nSchema: ${MIGRATIONS.at(-1)?.version}, this jukecord's\n`));
     const json = JSON.parse((await db(['status', '--json', `sqlite:${file}`])).out);
     const latest = MIGRATIONS.at(-1)?.version;
     assert.deepEqual([json.backend, json.schema, json.latestSchema, json.rows.likes], ['sqlite', latest, latest, 2]);

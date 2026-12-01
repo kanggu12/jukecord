@@ -1021,6 +1021,34 @@ describe('the jukecord command as its host types it', () => {
   });
 });
 
+describe('a reset of several settings', () => {
+  it('puts back the ones it may, says the one it left out with the command that changes it, and fails', async () => {
+    const server = await testServer({ listen: true, hostSettings: {} });
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-reset-'));
+    const env = { JUKECORD_SUPERVISOR: 'launcher', JUKECORD_DATA_DIR: dataDir, JUKECORD_URL: server.url };
+    const word = commandWord(env);
+    try {
+      fs.writeFileSync(path.join(dataDir, 'host-token'), `${HOST_TOKEN}\n`);
+      const quiet = () => {};
+      assert.equal(await run(['settings', 'set', 'log-level', 'warn'], env, quiet), 0);
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await run(['settings', 'reset', 'database-url', 'log-level'], env, (text, error) =>
+        (error ? err : out).push(text),
+      );
+      // The level put back, the database's address said as left out (it failed them all), and a refusal's exit code.
+      assert.equal(code, 1);
+      assert.match(out.join('\n'), /^JUKECORD_LOG_LEVEL: /);
+      assert.deepEqual(err, [
+        `jukecord: not reset: JUKECORD_DATABASE_URL changes by moving the database, which copies its rows there first: ${word} settings move-database <address>, or POST /api/v1/settings/database-move`,
+      ]);
+    } finally {
+      await server.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the jukecord command without a Discord bot', () => {
   it("says jukecord's own refusals once, without its name twice", async () => {
     const server = await testServer({ listen: true, browserOnly: true });

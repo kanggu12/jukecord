@@ -88,6 +88,28 @@ describe('a failed start, in a sentence', () => {
     assert.match(startFailure(listenError('EACCES', '0.0.0.0', 80), context) ?? '', /^port 80 .+ 1024 or above$/);
   });
 
+  it('says where a value saved from the panel is changed while jukecord does not start: the environment, or .env', () => {
+    // The port and the address saved from the panel (or settings set), which no command can change before a start.
+    const saved = { ...context, saved: new Set(['JUKECORD_PORT', 'JUKECORD_HOST']) };
+    const wayOut = (name: string, where: string) =>
+      `; ${name} is saved from the panel or settings set, which cannot change it while jukecord does not start: set it in ${where}, which wins over the saved value`;
+    assert.equal(
+      startFailure(listenError('EADDRINUSE', '127.0.0.1', 8795), { ...saved, environment: '.env or the environment' }),
+      `127.0.0.1:8795 is in use by another program (another jukecord? ./jukecord status says); set JUKECORD_PORT to a free port${wayOut('JUKECORD_PORT', '.env or the environment')}`,
+    );
+    // Where the start does not say where the environment is given, the environment it starts with.
+    assert.ok(
+      startFailure(listenError('EACCES', '127.0.0.1', 80), saved)?.endsWith(wayOut('JUKECORD_PORT', 'the environment')),
+    );
+    assert.ok(
+      startFailure(listenError('EADDRNOTAVAIL', '192.0.2.1', 8795), saved)?.endsWith(
+        wayOut('JUKECORD_HOST', 'the environment'),
+      ),
+    );
+    // A core's internal port is never saved: its sentence is as it was.
+    assert.ok(!startFailure(listenError('EADDRINUSE', '127.0.0.1', 8796), saved)?.includes('saved'));
+  });
+
   it('names a JUKECORD_HOST that nothing can look up, where it ended on a stack trace', () => {
     // As Node's listen says a name it could not look up (no such name, or no name server answering).
     for (const code of ['ENOTFOUND', 'EAI_AGAIN']) {

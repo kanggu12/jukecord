@@ -15,6 +15,8 @@
  */
 // First of all: an older Node.js than jukecord needs is told so and stops here, before any other module runs.
 import './node-version.ts';
+// Then the first name of a .env saved with a byte-order mark, put back under itself before anything reads it.
+import './env-mark.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,7 +79,7 @@ import { applyLive, type LiveParts } from './settings/apply.ts';
 import { announceOnBus, announceRestart, edgeSettings, remoteSettings, takeInFromBus } from './settings/bus.ts';
 import { findDefinition } from './settings/definitions.ts';
 import { type FileSettings, readSettingsFile, SettingsFile, SettingsFileError } from './settings/file.ts';
-import { type LayerRules, rulesFor } from './settings/layers.ts';
+import { type LayerRules, rulesFor, sourceOf } from './settings/layers.ts';
 import { DatabaseMove } from './settings/move.ts';
 import { RESTART_EXIT_CODE, supervisorOf } from './settings/restart.ts';
 import { HostSettings } from './settings/service.ts';
@@ -169,8 +171,24 @@ async function main(): Promise<number> {
     [boot.port, 'JUKECORD_PORT'],
     ...(boot.role === 'core' ? ([[boot.internal.port, 'JUKECORD_INTERNAL_PORT']] as const) : []),
   ]);
-  // What a failure from here on is said with: the ports by their setting, and the command.
-  startContext = { ports, command: commandHere({ supervisor: supervisorOf(boot.supervisor, env) }).command };
+  // What a failure from here on is said with: the ports by their setting, the command, and which of where it listens
+  // is a value saved from the panel or `settings set` (one the saved layer gave, not left out as refused), with where
+  // the host gives one that wins over it: no command can change a saved value while jukecord does not start.
+  const supervisor = supervisorOf(boot.supervisor, env);
+  const layers = { file: fileSettings, database: new Map() };
+  const saved = new Set(
+    ['JUKECORD_HOST', 'JUKECORD_PORT'].filter((name) => {
+      const setting = findDefinition(name);
+      return setting && sourceOf(setting, env, layers, rules).kind === 'saved' && !first.refused.has(name);
+    }),
+  );
+  startContext = {
+    ports,
+    command: commandHere({ supervisor }).command,
+    saved,
+    // The release's launcher reads .env beside it for every start; anything else, its own environment.
+    environment: supervisor === 'launcher' ? '.env or the environment' : 'the environment jukecord starts with',
+  };
   // Its ports, tried before anything is made, said or opened (start-failure.ts): one taken ends the start in the
   // sentence a taken port always had, with nothing made of a first start (its data folder, jukecord.lock and logs/
   // were left), and the database neither opened nor brought up to date (it was found taken only once all of that was
@@ -472,6 +490,8 @@ async function main(): Promise<number> {
   // yt-dlp runs YouTube's scripts with this very Node binary (the image has no other JavaScript runtime).
   const ytdlp = new YtDlp({
     proxy: egress?.url ?? null,
+    // A run cut off at its time limit while the proxy did not carry its connections says so (egress.ts).
+    ...(egress ? { proxyTrouble: (since: number) => egress.troubleSince(since) } : {}),
     cookies,
     binary: config.media.ytdlp,
     jsRuntime: `node:${process.execPath}`,
@@ -739,6 +759,8 @@ async function main(): Promise<number> {
       backupFailure: () => schedule?.lastFailure() ?? null,
       // yt-dlp's newest release, asked of GitHub through jukecord's own requests (the proxy, when there is one).
       latestYtDlp: () => latestYtDlpRelease(fetchOut),
+      // The proxy the environment names, tried with a short limit.
+      proxies,
     });
   // Listening on every address with no public address, and not in a container: the panel's addresses on this machine's
   // networks, which the start's line and each login link name besides localhost (another machine cannot open that).

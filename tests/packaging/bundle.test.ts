@@ -152,15 +152,17 @@ describe('the launcher for Linux and macOS', () => {
   fs.mkdirSync(path.join(dir, 'lib', 'node', 'bin'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'lib', 'app', 'src', 'cli'), { recursive: true });
   fs.symlinkSync(process.execPath, path.join(dir, 'lib', 'node', 'bin', 'node'));
-  const said = (kind: string) =>
-    `const e = process.env; const args = process.argv.slice(2);
+  // Each imports jukecord's own reading of a .env saved with a byte-order mark first, as jukecord and its command do.
+  const said = (kind: string, mark: string) =>
+    `import '${mark}';
+     const e = process.env; const args = process.argv.slice(2);
      if (args[0] === 'link') console.log('http://localhost:8795/auth/link/abc');
      else console.log(JSON.stringify({ kind: '${kind}', args, data: e.JUKECORD_DATA_DIR, ffmpeg: e.JUKECORD_FFMPEG,
        ytdlp: e.JUKECORD_YTDLP, port: e.JUKECORD_PORT, mode: e.NODE_ENV }));`;
-  fs.writeFileSync(path.join(dir, 'lib', 'app', 'src', 'cli', 'main.js'), said('command'));
-  fs.writeFileSync(path.join(dir, 'lib', 'app', 'src', 'main.js'), said('server'));
+  fs.writeFileSync(path.join(dir, 'lib', 'app', 'src', 'cli', 'main.js'), said('command', '../env-mark.js'));
+  fs.writeFileSync(path.join(dir, 'lib', 'app', 'src', 'main.js'), said('server', './env-mark.js'));
   // The program's own runner of `start` (src/launcher.ts), as the bundle writes it: the types out, the imports .js.
-  for (const file of ['launcher.ts', 'launched.ts', 'settings/restart.ts']) {
+  for (const file of ['launcher.ts', 'launched.ts', 'settings/restart.ts', 'env-mark.ts']) {
     const into = path.join(dir, 'lib', 'app', 'src', file.replace(/\.ts$/, '.js'));
     fs.mkdirSync(path.dirname(into), { recursive: true });
     const text = stripTypeScriptTypes(read(`src/${file}`)).replaceAll(/(from '\.{1,2}\/[^']+)\.ts'/g, "$1.js'");
@@ -492,19 +494,32 @@ describe('the launcher for Linux and macOS', () => {
       assert.equal(json(outcome("export JUKECORD_DATA_DIR='/srv/quoted' # here\n").stdout).data, '/srv/quoted');
       // Quotes with nothing in them are no value, and the system's folder is the one.
       assert.equal(json(outcome('JUKECORD_DATA_DIR=""\n').stdout).data, path.join(home, '.local', 'share', 'jukecord'));
-      // A folder named ~ under the release's folder, and the first setting lost to a byte-order mark: said, and
-      // nothing runs (start no more than a command).
+      // A folder named ~ under the release's folder: said, and nothing runs (start no more than a command).
       for (const args of [['start'], ['status']]) {
-        const stopped = outcome('﻿JUKECORD_PORT=8801\n# data\nJUKECORD_DATA_DIR=~/jukecord\n', args);
+        const stopped = outcome('\ufeffJUKECORD_PORT=8801\n# data\nJUKECORD_DATA_DIR=~/jukecord\n', args);
         assert.equal(stopped.status, 2);
         assert.equal(stopped.stdout, '');
         assert.equal(
           stopped.stderr,
           `jukecord: some lines of ${settings} would not be read as written:\n` +
-            '- line 1: the file starts with a byte-order mark, which hides JUKECORD_PORT from jukecord: save it as UTF-8 without one\n' +
             '- line 3: ~ is not expanded in JUKECORD_DATA_DIR: write the whole path, or put the value in single quotes when the ~ is part of it\n',
         );
       }
+      // A byte-order mark and Windows line endings, as Windows PowerShell 5.1 saves a file (Set-Content -Encoding
+      // utf8), which Compose reads as written: read so, the first setting too, by jukecord and by its command (the
+      // launcher refused the file, and Node.js alone hid the first name behind the mark).
+      for (const args of [['start'], ['status']]) {
+        const marked = outcome('\ufeffJUKECORD_PORT=8801\r\nJUKECORD_DATA_DIR=/srv/marked\r\n', args);
+        assert.equal(marked.status, 0, marked.stderr);
+        assert.equal(marked.stderr, '');
+        assert.deepEqual([json(marked.stdout).port, json(marked.stdout).data], ['8801', '/srv/marked'], args.join(' '));
+      }
+      // The environment still wins over the file's first setting.
+      const over = spawnSync(launcher, ['status'], {
+        env: { PATH: process.env.PATH ?? '', HOME: home, JUKECORD_PORT: '8802' },
+        encoding: 'utf8',
+      });
+      assert.equal(json(over.stdout).port, '8802');
       // The help still helps.
       assert.equal(outcome('JUKECORD_DATA_DIR=~/jukecord\n', ['help']).status, 0);
       // A Windows path in double quotes that holds \n: said, and the command runs with the value as Node.js reads it.
@@ -680,11 +695,6 @@ const misread: [string | Buffer, RegExp][] = [
   ],
   ['JUKECORD_DATA_DIR=/home/$USER/jukecord\n', /^line 1: \$ is not expanded in JUKECORD_DATA_DIR/],
   ['JUKECORD_DATABASE_URL=sqlite:~/music.db\n', /^line 1: ~ is not expanded in JUKECORD_DATABASE_URL/],
-  // Its first setting hidden by a byte-order mark (an editor's), the rest read.
-  [
-    '\ufeffJUKECORD_DATA_DIR=/srv/jukecord\n',
-    /^line 1: the file starts with a byte-order mark, which hides JUKECORD_DATA_DIR/,
-  ],
   // As Windows PowerShell 5 writes a file with >.
   [Buffer.from('\ufeffJUKECORD_PORT=8801\r\n', 'utf16le'), /^line 1: the file is saved as UTF-16: save it as UTF-8$/],
   // A value cut at a # that was part of it (a secret, a label).
@@ -886,7 +896,8 @@ describe('the launcher for Windows', () => {
     // or only spaces is none (in the environment too, where Node.js would keep it over .env's).
     const blank = (value: string | undefined) => (value ?? '').trim() === '';
     const expected = (text: string | null, env: Record<string, string>, name: string) => {
-      const read = text === null ? {} : util.parseEnv(text);
+      // The file as Compose reads it, a byte-order mark at its start left out.
+      const read = text === null ? {} : util.parseEnv(text.replace(/^\ufeff/, ''));
       if (!blank(env[name])) return env[name];
       if (!blank(read[name])) return read[name];
       return defaults[name];
@@ -907,6 +918,9 @@ describe('the launcher for Windows', () => {
       ['JUKECORD_DATA_DIR=D:\\music\n', { JUKECORD_DATA_DIR: 'E:\\jukecord' }],
       ['JUKECORD_DATA_DIR=D:\\music\n', { JUKECORD_DATA_DIR: ' ' }],
       ['JUKECORD_SUPERVISOR=\nJUKECORD_FFMPEG="D:\\ffmpeg\\ffmpeg.exe"\nJUKECORD_YTDLP=\n'],
+      // Saved by Windows PowerShell 5.1 (Set-Content -Encoding utf8): a byte-order mark before the first setting.
+      ['\ufeffJUKECORD_DATA_DIR=D:\\music\r\nJUKECORD_FFMPEG=D:\\ffmpeg.exe\r\n'],
+      ['\ufeffJUKECORD_DATA_DIR=D:\\music\r\n', { JUKECORD_DATA_DIR: 'E:\\jukecord' }],
     ];
     try {
       for (const [text, env = {}] of cases) {
@@ -914,9 +928,9 @@ describe('the launcher for Windows', () => {
         for (const name of Object.keys(defaults)) {
           assert.equal(got[name], expected(text, env, name), `${JSON.stringify(text)} ${JSON.stringify(env)}: ${name}`);
         }
-        // The variables that carried the values are gone before jukecord starts.
+        // The variables that carried the values are gone before jukecord starts, and so is a name with the mark.
         assert.deepEqual(
-          Object.keys(got).filter((key) => key.startsWith('jukecord.default.')),
+          Object.keys(got).filter((key) => key.startsWith('jukecord.default.') || key.startsWith('\ufeff')),
           [],
         );
       }
@@ -986,7 +1000,7 @@ describe('the launcher for Windows', () => {
     }
   });
 
-  it('says when .env is UTF-16, or has a byte-order mark before a setting, in the words of the launcher for Linux', () => {
+  it('says when .env is UTF-16, in the words of the launcher for Linux, and reads a byte-order mark as Compose does', () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cmd-env-'));
     const checked = (bytes: Buffer) => {
       const file = path.join(folder, '.env');
@@ -1000,29 +1014,23 @@ describe('the launcher for Windows', () => {
         utf16.stderr,
         `jukecord: some lines of ${utf16.file} would not be read as written:\n- line 1: the file is saved as UTF-16: save it as UTF-8\n`,
       );
-      const marked = checked(Buffer.from('\ufeffJUKECORD_DATA_DIR=D:\\music\r\nJUKECORD_PORT=8801\r\n'));
-      assert.equal(marked.status, 2);
-      assert.equal(
-        marked.stderr,
-        `jukecord: some lines of ${marked.file} would not be read as written:\n` +
-          '- line 1: the file starts with a byte-order mark, which hides JUKECORD_DATA_DIR from jukecord: save it as UTF-8 without one\n',
-      );
-      // The same lines as the launcher for Linux and macOS says them, for the same files.
+      // The same line as the launcher for Linux and macOS says it, for the same file.
       const reader = path.join(folder, 'envfile.sh');
       fs.writeFileSync(reader, envfileOf('deploy/bundle/jukecord'));
-      for (const each of [utf16, marked]) {
-        fs.writeFileSync(
-          each.file,
-          each === utf16
-            ? Buffer.from('\ufeffJUKECORD_DISCORD_TOKEN=abc\r\n', 'utf16le')
-            : Buffer.from('\ufeffJUKECORD_DATA_DIR=D:\\music\r\nJUKECORD_PORT=8801\r\n'),
-        );
-        const sh = spawnSync('sh', ['-c', '. "$0"; envfile node "$1"', reader, each.file], { encoding: 'utf8' });
-        assert.equal(`- ${sh.stdout}`, each.stderr.split('\n').slice(1).join('\n'));
+      fs.writeFileSync(utf16.file, Buffer.from('\ufeffJUKECORD_DISCORD_TOKEN=abc\r\n', 'utf16le'));
+      const sh = spawnSync('sh', ['-c', '. "$0"; envfile node "$1"', reader, utf16.file], { encoding: 'utf8' });
+      assert.equal(`- ${sh.stdout}`, utf16.stderr.split('\n').slice(1).join('\n'));
+      // A byte-order mark before a setting or a comment (Windows PowerShell 5.1's Set-Content -Encoding utf8), with
+      // Windows line endings: read as Compose reads it, nothing said; a file without one is read as it is.
+      for (const text of [
+        '\ufeffJUKECORD_DATA_DIR=D:\\music\r\nJUKECORD_PORT=8801\r\n',
+        '\ufeff# settings\r\nJUKECORD_PORT=8801\r\n',
+        'JUKECORD_PORT=8801\n',
+      ]) {
+        const read = checked(Buffer.from(text));
+        assert.equal(read.status, 0, JSON.stringify(text));
+        assert.equal(read.stderr, '', JSON.stringify(text));
       }
-      // A mark before a comment hides nothing; a file without one is read as it is.
-      assert.equal(checked(Buffer.from('\ufeff# settings\r\nJUKECORD_PORT=8801\r\n')).status, 0);
-      assert.equal(checked(Buffer.from('JUKECORD_PORT=8801\n')).status, 0);
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });
     }

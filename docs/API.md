@@ -329,6 +329,8 @@ logged in with `jukecord open`); a member at the admin level gets `403` there.
   `systemd`, `launcher` or `none`) and, with `none`, why a restart is refused.
 - `move`: a database move under way and the last switch that did not finish; `authorities`: the certificate
   authorities in use; `services`: the core and each edge of a split, with their version and readiness.
+- `published`: where Docker Compose publishes jukecord on its machine, `{"address": "127.0.0.1", "port": 8795}`
+  (`JUKECORD_BIND` and the port outside), which is where people reach it; null where nothing publishes it.
 - In a split, each setting's `service` says whose value it is: `edge` for the answering edge's own (what each edge
   reads from its own environment: everything `settings.json` would hold, and any edge setting its environment sets,
   such as `JUKECORD_PUBLISHED_PORT`), locked; `core` for the rest. `edge` names the edge that answered. Both are null
@@ -341,9 +343,11 @@ logged in with `jukecord open`); a member at the admin level gets `403` there.
 ```
 
 `null` puts a setting back to its default (as does `DELETE /api/v1/settings/{name}?revision=3`); several `null`s are
-checked together, as `jukecord settings reset` with several names does, so a way of logging in comes off whole. A
-setting the environment sets is not changed here (`409`, saying where it is set), but a reset takes away a value saved
-under it. With `revisions`, a setting saved since that revision is a `409` (`conflict`), and nothing is changed. A
+checked together, as `jukecord settings reset` with several names does, so a way of logging in comes off whole. A name
+among them that cannot be put back by itself (`JUKECORD_DATABASE_URL`, or one set only where jukecord starts) is left
+out and listed in the answer's `refused` (`name`, `message`), and the others are put back; one alone is a `409` as
+before. A setting the environment sets is not changed here (`409`, saying where it is set), but a reset takes away a
+value saved under it. With `revisions`, a setting saved since that revision is a `409` (`conflict`), and nothing is changed. A
 refusal is a `400` (`invalid`) whose error also lists each problem with the settings it is about; a reset refused alone
 ends with the way out, the settings to put back with it (`"reset them together: ..."`, naming them all):
 

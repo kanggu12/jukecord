@@ -34,7 +34,7 @@ docker buildx prune --filter description~=jukecord
 | Command                     | Does                                                                                                     |
 | :-------------------------- | :------------------------------------------------------------------------------------------------------- |
 | `./jukecord status`         | whether it runs, the version, the database, whether Discord is connected (`./jukecord version` too)      |
-| `./jukecord logs`           | jukecord's log; `-f` follows it                                                                          |
+| `./jukecord logs`           | jukecord's log (its console's last lines while it does not run); `-f` follows it                         |
 | `./jukecord doctor`         | checks Docker, the settings, the database, ffmpeg, yt-dlp, the cache and Discord; exits 1 when one fails |
 | `./jukecord update`         | rebuilds the image from this checkout, or pulls a released image, and restarts                           |
 | `./jukecord restart`        | stops and starts it; a changed `.env` needs `./jukecord up` instead                                      |
@@ -327,7 +327,8 @@ NO_PROXY=localhost,127.0.0.1,.example.internal,10.0.0.0/8
   through a proxy of its own: `proxies` in `/etc/docker/daemon.json` on Linux, then `sudo systemctl restart docker`, or
   Docker Desktop's **Settings**, **Resources**, **Proxies**.
 - What goes through it: yt-dlp's fetches, the covers, the lyrics, other services' links, and `doctor`'s look at
-  yt-dlp's releases. The start says `jukecord reaches the internet through a proxy`, with which.
+  yt-dlp's releases. The start says `jukecord reaches the internet through a proxy`, with which, and `doctor` asks
+  the https one for a connection with a short limit (one that does not answer fails it).
 - Each address is checked first, as without a proxy: one on a private network, or a name this machine's name servers
   place on one, is refused before the proxy hears of it. A name they cannot look up goes to the proxy by its name.
 - `NO_PROXY` takes names (each with the names under it: `.example.internal` and `example.internal` alike), addresses
@@ -353,10 +354,11 @@ Each setting is taken from the first of three places that has it:
 `.env` takes one setting a line, `NAME=value`; spaces around the `=` and an `export` before the name are fine. A line
 that starts with `#` is a comment, and so is the rest of a line after a space and a `#`. A value with `#` or `$` in it
 goes in single quotes (`'pa#ss$word'`), and a path is written whole: `~` and `$HOME` are not expanded. A Windows path
-goes unquoted or in single quotes (`D:\music`, `'D:\new folder'`): in double quotes, `\n` is a line break. The
-release's programs stop at a line Node.js would read otherwise than written (a `#` inside a value, a `~`, a file saved
-with a byte-order mark), and say its number and what to change; a Windows path in double quotes that holds `\n` they
-say without stopping.
+goes unquoted or in single quotes (`D:\music`, `'D:\new folder'`): in double quotes, `\n` is a line break. A
+byte-order mark at the start and Windows line endings (Windows PowerShell 5.1's `Set-Content -Encoding utf8`) are
+read as Compose reads them. The release's programs stop at a line Node.js would read otherwise than written (a `#`
+inside a value, a `~`, a file saved as UTF-16), and say its number and what to change; a Windows path in double quotes
+that holds `\n` they say without stopping.
 
 The saved values jukecord needs before its database opens (where it listens, the database's address and pool, the
 shared cache, the certificate authorities) are kept in `settings.json` in the data folder, and so is every saved
@@ -628,7 +630,7 @@ was.
 ```
 Database: PostgreSQL (database:5432, database jukecord, without TLS)
 Server: PostgreSQL 18.7
-Schema: 10, this jukecord's
+Schema: 11, this jukecord's
 Size: 3.3 MiB
 Round trip: 0.85 ms
 Rows: 12571 (1000 tracks, 10000 plays, 1000 queued, 3 playlists)

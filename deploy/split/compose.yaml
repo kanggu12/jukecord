@@ -85,6 +85,8 @@ x-edge: &edge
     JUKECORD_TRUST_PROXY: "1"
     # The port outside, for links and the Discord login when there is no public address.
     JUKECORD_PUBLISHED_PORT: "${JUKECORD_PORT:-8795}"
+    # And the address the front is published on, for the settings page to say where jukecord is reached.
+    JUKECORD_BIND: "${JUKECORD_BIND:-127.0.0.1}"
   tmpfs:
     # Its data folder lasts as long as the container: its host token (for the jukecord command run inside it) and its
     # log, which the console shows too.
