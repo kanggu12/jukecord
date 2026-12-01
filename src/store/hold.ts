@@ -9,8 +9,10 @@
  * The acting hold, which one jukecord at a time has: the one that plays, restores the players from the database and
  * writes their state, the queues and the history (one process, or a split's core; an edge never acts). Two jukecords
  * on one database (a second checkout or bundle started with the same address, an old container left running beside a
- * new one) both played, each writing over the other's state, without a word. A second one process is refused at its
- * start; a second core waits, as it waits for the lease on the bus. A copy is refused while a jukecord acts there too.
+ * new one) both played, each writing over the other's state, without a word. A second one process run by hand is
+ * refused at its start; one a supervisor runs (a container's restart policy, a pod, a service manager, the launcher),
+ * which would only start it again and again, waits, as a second core does (src/main.ts says so on its port meanwhile).
+ * A copy is refused while a jukecord acts there too.
  *
  * - PostgreSQL: advisory locks of the session, on connections of their own kept for as long as the service runs: the
  *   running one shared by the services and taken alone by a copy, the acting one alone. Per schema, since a schema is
@@ -145,8 +147,8 @@ function held(address: DatabaseAddress): StoreError {
 }
 
 /**
- * Another jukecord acts on the database (it holds the acting hold): a second one process is refused with it, in words
- * that name the database and say what to do. A SQLite file is one process's; a server's database also
+ * Another jukecord acts on the database (it holds the acting hold): a second one process run by hand is refused with
+ * it, in words that name the database and say what to do. A SQLite file is one process's; a server's database also
  * takes the edges of a split beside the jukecord that acts.
  */
 export class ActingElsewhere extends Error {
@@ -236,6 +238,11 @@ export interface HoldEvents {
    * database (the running hold), or another jukecord acting on it (the acting hold). Said once; the service stops.
    */
   readonly taken?: () => void;
+  /**
+   * A start begins to wait for the acting hold, or stops waiting (null): another jukecord acts on the database, or this
+   * jukecord's own earlier session still holds it. Said again only when the reason changes.
+   */
+  readonly waiting?: (why: 'another' | 'own' | null) => void;
   /** How long the server waits for a word on the hold's connection before it ends it, in seconds (a minute). */
   readonly silentForS?: number;
   /** How many names of the running hold a service tries on MySQL and MariaDB (HOLDERS). */
@@ -453,16 +460,18 @@ const ACTING: Words = {
 /**
  * Takes the acting hold of a database (see the module comment), for the jukecord that plays on it, until release.
  * Another holding it: refused at once with ActingElsewhere, or, with `wait` (a split's core, which waits for the one
- * before it as it waits for its lease), waited for, said when the wait begins and every half minute after. One that
- * cannot be had at all (the database does not answer it) is tried again in the background, said once. `record` is the
- * file in the data folder that keeps which session holds it (ACTING_RECORD): one held by this jukecord's own earlier
- * session, which the server keeps after a cut on the way, is waited for until the server ends that session, said once.
+ * before it as it waits for its lease, or one process a supervisor runs), waited for, said when the wait begins and
+ * every half minute after. One that cannot be had at all (the database does not answer it) is tried again in the
+ * background, said once. `record` is the file in the data folder that keeps which session holds it (ACTING_RECORD): one
+ * held by this jukecord's own earlier session, which the server keeps after a cut on the way, is waited for until the
+ * server ends that session, said once. The wait is said in a core's words, unless `core` is false.
  */
 export async function holdActing(
   address: DatabaseAddress,
   log: Logger,
   options: {
     readonly wait: boolean;
+    readonly core?: boolean;
     readonly retryMs?: number;
     readonly events?: HoldEvents;
     readonly record?: string;
@@ -484,40 +493,58 @@ export async function holdActing(
   let toldAt = Number.NEGATIVE_INFINITY;
   // Since when the start has found its own earlier session holding the lock (null: not yet), said as it is first found.
   let ownSince: number | null = null;
-  for (;;) {
-    let taken: Try;
-    try {
-      taken = await kept.first();
-    } catch (error) {
-      // As the running hold: started without it, and held once the database answers it (nothing is written until).
-      log.warn('could not take the hold that keeps a second jukecord from acting on the database; trying again', {
-        reason: error instanceof Error ? error.message : String(error),
-      });
-      kept.later();
-      return kept;
-    }
-    if (taken) return kept;
-    // Held by this jukecord's own earlier session (a restart soon after its connection was cut on the way): waited for
-    // until the server ends it, for its idle limit and a margin, rather than refused as another jukecord's.
-    if (await ownEarlier(kind, options.record)) {
-      if (ownSince === null) {
-        ownSince = Date.now();
+  // What the start waits for now, as told to `waiting` (null: it does not wait).
+  let waitingFor: 'another' | 'own' | null = null;
+  const wait = (why: 'another' | 'own' | null): void => {
+    if (why === waitingFor) return;
+    waitingFor = why;
+    events.waiting?.(why);
+  };
+  try {
+    for (;;) {
+      let taken: Try;
+      try {
+        taken = await kept.first();
+      } catch (error) {
+        // As the running hold: started without it, and held once the database answers it (nothing is written until).
+        log.warn('could not take the hold that keeps a second jukecord from acting on the database; trying again', {
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        kept.later();
+        return kept;
+      }
+      if (taken) return kept;
+      // Held by this jukecord's own earlier session (a restart soon after its connection was cut on the way): waited
+      // for until the server ends it, for its idle limit and a margin, rather than refused as another jukecord's.
+      if (await ownEarlier(kind, options.record)) {
+        if (ownSince === null) {
+          ownSince = Date.now();
+          log.warn(
+            'this jukecord’s own earlier connection to the database still holds it (cut on the way; the server ends it once it has heard nothing on it for a while); jukecord waits for that, then starts',
+            { seconds: silentForS },
+          );
+        }
+        if (Date.now() - ownSince < silentForS * 1000 + OWN_WAIT_MARGIN_MS) {
+          wait('own');
+          await pause(Math.min(options.retryMs ?? 1000, 1000));
+          continue;
+        }
+      }
+      if (!options.wait) throw new ActingElsewhere(address);
+      wait('another');
+      if (Date.now() - toldAt >= 30_000) {
+        toldAt = Date.now();
         log.warn(
-          'this jukecord’s own earlier connection to the database still holds it (cut on the way; the server ends it once it has heard nothing on it for a while); jukecord waits for that, then starts',
-          { seconds: silentForS },
+          options.core === false
+            ? 'another jukecord acts on this database; this jukecord waits until it stops (only one may act on it)'
+            : 'another jukecord acts on this database; this core waits until it stops (only one may act on it)',
         );
       }
-      if (Date.now() - ownSince < silentForS * 1000 + OWN_WAIT_MARGIN_MS) {
-        await pause(Math.min(options.retryMs ?? 1000, 1000));
-        continue;
-      }
+      await pause(options.retryMs ?? 2000);
     }
-    if (!options.wait) throw new ActingElsewhere(address);
-    if (Date.now() - toldAt >= 30_000) {
-      toldAt = Date.now();
-      log.warn('another jukecord acts on this database; this core waits until it stops (only one may act on it)');
-    }
-    await pause(options.retryMs ?? 2000);
+  } finally {
+    // Had, refused, or failed: no longer waiting.
+    wait(null);
   }
 }
 
