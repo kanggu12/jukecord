@@ -140,6 +140,12 @@ All notable changes to jukecord are documented here. The format is based on
 - The login page's way in for the host named Compose's `./jukecord open` and, for Kubernetes and the source alike,
   `jukecord link`, which a checkout has no program for. It names the release's programs beside Compose, `jukecord
   link` in a Kubernetes pod, and `node src/cli/main.ts link` from source.
+- Behind a proxy that is the only way out, no track could be added ("jukecord cannot reach the internet"): jukecord
+  ignored `HTTPS_PROXY`, and only turning off the address guard (private addresses allowed) let yt-dlp use it.
+  jukecord reads `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY` as curl does: yt-dlp's fetches go through
+  the address guard and on through the proxy, each still checked first; the covers, the lyrics, other services'
+  links and `doctor`'s look at yt-dlp's releases go through it too. A proxy's refusal is said with its answer, and
+  the guide has a section on it (Discord's bot and voice need a way out of their own).
 
 ## [0.4.0] - 2026-11-26
 

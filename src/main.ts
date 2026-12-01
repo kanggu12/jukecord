@@ -21,7 +21,7 @@ import { Actions, type Directory } from './app/actions.ts';
 import { type AlertSink, Alerts, leftLoopAlert, restartedAlert, turnedAwayAlert } from './app/alerts.ts';
 import { Autoplay } from './app/autoplay.ts';
 import { BackupSchedule, makeBackup } from './app/backups.ts';
-import { runDoctor } from './app/doctor.ts';
+import { latestYtDlpRelease, runDoctor } from './app/doctor.ts';
 import { busPart, cachePart, databasePart, discordPart, Health, toolPart } from './app/health.ts';
 import { Rest } from './app/rest.ts';
 import { SkipVotes } from './app/votes.ts';
@@ -56,6 +56,7 @@ import { LrclibClient, Lyrics } from './media/lyrics.ts';
 import { outbound } from './media/outbound.ts';
 import { Prefetcher } from './media/prefetch.ts';
 import { Media } from './media/preparer.ts';
+import { proxyRules } from './media/proxy.ts';
 import { Resolver } from './media/resolver.ts';
 import { Search } from './media/search.ts';
 import { tooOldForYouTube, YtDlp } from './media/ytdlp.ts';
@@ -392,8 +393,16 @@ async function main(): Promise<number> {
     fs.copyFileSync(config.media.cookies, cookies);
     fs.chmodSync(cookies, 0o600);
   }
-  // Every connection yt-dlp makes goes through the address guard, unless private addresses are allowed (egress.ts).
-  const egress = config.media.allowPrivate ? null : await startEgressGuard({ log: log.child('egress') });
+  // The proxy the environment names (HTTPS_PROXY, HTTP_PROXY, NO_PROXY, as curl reads them) for jukecord's requests
+  // to the internet: said once, with what jukecord cannot use of it (media/proxy.ts).
+  const proxies = proxyRules(env);
+  if (proxies.described) log.info('jukecord reaches the internet through a proxy', { proxy: proxies.described });
+  for (const problem of proxies.problems) log.warn(problem);
+  // Every connection yt-dlp makes goes through the address guard, unless private addresses are allowed (egress.ts);
+  // the guard goes through the proxy, after its checks. Without the guard, yt-dlp reads the proxy itself.
+  const egress = config.media.allowPrivate
+    ? null
+    : await startEgressGuard({ log: log.child('egress'), proxy: proxies });
   // Every run of yt-dlp and ffmpeg is counted, and tells whether the program is there (/readyz says so).
   const tools = new ToolWatch(registry);
   // yt-dlp runs YouTube's scripts with this very Node binary (the image has no other JavaScript runtime).
@@ -467,8 +476,9 @@ async function main(): Promise<number> {
     recent: async (source) => (await search?.recent(source)) ?? null,
   });
   search = new Search({ ytdlp, slots: resolver, log: log.child('search'), cache: sharedCache });
-  // jukecord's own requests (Deezer, Spotify, Apple Music, a file attached in Discord): public addresses only.
-  const fetchOut = publicFetch({ allowPrivate: config.media.allowPrivate });
+  // jukecord's own requests (Deezer, Spotify, Apple Music, a file attached in Discord): public addresses only, through
+  // the environment's proxy.
+  const fetchOut = publicFetch({ allowPrivate: config.media.allowPrivate, proxy: proxies });
   // Lookups that come in lists (an imported playlist, a link's tracks), three at a time across every list.
   const batch = new BatchLookups();
   const links = new Links({
@@ -496,7 +506,12 @@ async function main(): Promise<number> {
     trackMaxMs: config.media.trackMaxMs,
   });
   // The tracks' covers, fetched once into the cache by the same address rule as yt-dlp's (src/media/covers.ts).
-  const covers = new Covers({ cache, log: log.child('covers'), allowPrivate: config.media.allowPrivate });
+  const covers = new Covers({
+    cache,
+    log: log.child('covers'),
+    allowPrivate: config.media.allowPrivate,
+    proxy: proxies,
+  });
   // Lyrics from LRCLIB, unless turned off: its requests go through the same address guard as yt-dlp's, and say what
   // asks (LRCLIB wants a client's name, version and home). Made either way (it asks nothing until a track's lyrics are
   // asked for), so turning them on in the settings has them at once.
@@ -504,7 +519,7 @@ async function main(): Promise<number> {
     lyrics: store.lyrics,
     music: store.music,
     lookup: new LrclibClient({
-      get: outbound({ proxy: egress?.url ?? null }),
+      get: outbound({ proxy: egress?.url ?? null, upstream: proxies }),
       userAgent: `jukecord/${VERSION} (https://github.com/kanggu12/jukecord)`,
     }),
     log: log.child('lyrics'),
@@ -648,6 +663,8 @@ async function main(): Promise<number> {
       discordLogin,
       // Asked when doctor runs, long after the schedule below is made.
       backupFailure: () => schedule?.lastFailure() ?? null,
+      // yt-dlp's newest release, asked of GitHub through jukecord's own requests (the proxy, when there is one).
+      latestYtDlp: () => latestYtDlpRelease(fetchOut),
     });
   // Listening on every address with no public address, and not in a container: the panel's addresses on this machine's
   // networks, which the start's line and each login link name besides localhost (another machine cannot open that).

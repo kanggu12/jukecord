@@ -124,6 +124,12 @@ another for the fetch. A proxy that yt-dlp must use sees every connection and co
 covers all of them with one rule and no change to yt-dlp. For a media server on the local network,
 `JUKECORD_ALLOW_PRIVATE_ADDRESSES` turns the rule off.
 
+Behind a proxy the host names (`HTTPS_PROXY`, `NO_PROXY`), that guard checks each connection as before and then asks
+the proxy for it by name, so domain rules of the proxy's still apply; a name only the proxy can look up goes to it
+unchecked by address, as the proxy's network decides it. jukecord reads the variables itself, for its own requests
+alone: Node's `NODE_USE_ENV_PROXY` sent every request of the process through the proxy, the command's to 127.0.0.1
+and an edge's to its core among them unless `NO_PROXY` named them, and connected past the address jukecord checked.
+
 ## Debian, not Alpine
 
 The image is Node 26 on Debian 13, pinned by digest. Alpine would be smaller, but musl's resolver has failed name

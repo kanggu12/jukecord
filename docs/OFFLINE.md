@@ -10,7 +10,9 @@ and the data in.
 | the queue, history, playlists and statistics           | thumbnails and avatars (they come from the sites)              |
 | the host's login links                                 | checking for a newer yt-dlp (`doctor` says it could not check) |
 
-Without a bot token jukecord runs browser-only and needs no Discord at all, which is also how its tests run. A database
+A network whose only way out is a proxy is not without the internet: give jukecord the proxy
+([behind a proxy](INSTALL.md#behind-a-proxy)). Without a bot token jukecord runs browser-only and needs no Discord at
+all, which is also how its tests run. A database
 server, Redis or Valkey, and an identity provider or directory for logins all work on your own network, without the
 internet.
 

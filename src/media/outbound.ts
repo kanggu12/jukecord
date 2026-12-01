@@ -13,6 +13,7 @@ import https from 'node:https';
 import type net from 'node:net';
 import { type Duplex, PassThrough } from 'node:stream';
 import tls from 'node:tls';
+import { type ProxyRules, requestThrough } from './proxy.ts';
 
 /** An answer as it came: its status, its headers and its body as text. */
 export interface OutboundAnswer {
@@ -27,6 +28,11 @@ export type OutboundGet = (url: URL, headers: Readonly<Record<string, string>>) 
 export interface OutboundOptions {
   /** The address guard (http://127.0.0.1:port), or null to connect straight out. */
   readonly proxy: string | null;
+  /**
+   * Straight out (no guard), the proxy the environment names for the site (proxy.ts); none by default. Through the
+   * guard, the guard goes through it.
+   */
+  readonly upstream?: ProxyRules;
   /** How long a whole request may take, from asking to the last byte (default 15 s). */
   readonly timeoutMs?: number;
   /** The most bytes an answer may have (default 1 MiB). */
@@ -113,6 +119,22 @@ export function outbound(options: OutboundOptions): OutboundGet {
       // Asked for as it is: no compression to undo, and the site closes the connection after the answer.
       const ask = { ...headers, 'accept-encoding': 'identity', connection: 'close' };
       let request: http.ClientRequest;
+      // Straight out behind the environment's proxy: through it (the guard, when there is one, goes through it).
+      const upstream =
+        proxy === null && (url.protocol === 'https:' || url.protocol === 'http:')
+          ? (options.upstream?.forTarget(url.protocol, url.hostname.replace(/^\[|\]$/g, ''), port) ?? null)
+          : null;
+      if (upstream) {
+        request = requestThrough(
+          upstream,
+          url,
+          { headers: ask, signal, ...(options.ca ? { ca: options.ca } : {}) },
+          read,
+        );
+        request.once('error', fail);
+        request.end();
+        return;
+      }
       if (url.protocol === 'https:') {
         request = https.request(url, {
           headers: ask,

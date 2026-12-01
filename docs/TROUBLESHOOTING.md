@@ -81,6 +81,10 @@ Adding or playing a track says so when the machine reaches no site: no name serv
 a proxy refuses the connection. `./jukecord doctor` fails the same way on yt-dlp's release on GitHub. Once the network
 is back, adding works again; a track that failed in a looping queue stays in it.
 
+On a network whose only way out is a proxy, give jukecord the proxy ([behind a proxy](INSTALL.md#behind-a-proxy)): the
+start then says `jukecord reaches the internet through a proxy`. A proxy that refuses a site is said with its own
+answer, `the proxy ... answered 403 Forbidden for <site>`: its rules leave that site out.
+
 ## jukecord does not start
 
 It prints every settings problem at once and exits with code 2. "the database is at schema N, newer than this jukecord

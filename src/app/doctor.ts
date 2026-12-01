@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { AuthSettings } from '../auth/settings.ts';
 import { type Config, describeConfig, timeOfDay } from '../config.ts';
 import type { MediaCache } from '../media/cache.ts';
+import type { PublicFetch } from '../media/fetch.ts';
 import type { Ffmpeg } from '../media/ffmpeg.ts';
 import { tooOldForYouTube, type YtDlp } from '../media/ytdlp.ts';
 import { LATEST_SCHEMA, type Store } from '../store/store.ts';
@@ -66,16 +67,26 @@ const LOW_DISK = 1024 ** 3;
 // over: it works, but slowly.
 const SLOW_DATABASE_MS = 100;
 
-/** Asks GitHub for the newest yt-dlp release tag; null when offline or rate-limited. */
-export async function latestYtDlpRelease(): Promise<string | null> {
+/**
+ * Asks GitHub for the newest yt-dlp release tag; null when offline or rate-limited. With `get`, through jukecord's
+ * own requests (main.ts gives its public fetch, which goes through the environment's proxy); Node's fetch otherwise.
+ */
+export async function latestYtDlpRelease(get?: PublicFetch): Promise<string | null> {
+  const address = 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest';
+  // GitHub asks every client to name itself; the program's name is enough.
+  const headers = { accept: 'application/vnd.github+json', 'user-agent': 'jukecord' };
   try {
-    const response = await fetch('https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest', {
-      // GitHub asks every client to name itself; the program's name is enough.
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'jukecord' },
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (!response.ok) return null;
-    const body = (await response.json()) as { tag_name?: unknown };
+    let text: string;
+    if (get) {
+      const answer = await get(address, { headers, timeoutMs: 5_000 });
+      if (answer.status !== 200) return null;
+      text = answer.text;
+    } else {
+      const response = await fetch(address, { headers, signal: AbortSignal.timeout(5_000) });
+      if (!response.ok) return null;
+      text = await response.text();
+    }
+    const body = JSON.parse(text) as { tag_name?: unknown };
     return typeof body.tag_name === 'string' ? body.tag_name : null;
   } catch {
     return null;

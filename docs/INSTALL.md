@@ -1,8 +1,8 @@
 # Installing jukecord
 
 For the person who hosts jukecord: Docker Compose step by step, an address for friends, logging in with Discord,
-starting with the machine, a Raspberry Pi, the release's programs without Docker, running from source, settings and
-restarts, the database, logins through your own accounts, your own certificate authorities, a split into services,
+starting with the machine, a Raspberry Pi, the release's programs without Docker, running from source, behind a
+proxy, settings and restarts, the database, logins through your own accounts, your own certificate authorities, a split into services,
 monitoring, updates and backups. [Kubernetes](KUBERNETES.md) has the Helm chart.
 
 ## Docker Compose
@@ -295,6 +295,32 @@ its own Node. A distribution's package is often older (Debian 13 has 2025.04.30,
 direct links and the other sites, and `node src/cli/main.ts doctor` and the start say it is too old for YouTube. A
 newer one comes from `pipx install yt-dlp`, or as yt-dlp's own program from its
 [releases](https://github.com/yt-dlp/yt-dlp/releases) (`JUKECORD_YTDLP` names it when it is not on the `PATH`).
+
+## Behind a proxy
+
+On a network whose way out is a proxy (a school's, an office's), jukecord reads it from its environment as curl does:
+`HTTPS_PROXY` for https addresses, `HTTP_PROXY` for http ones (in lowercase too), `ALL_PROXY` for either, and
+`NO_PROXY` for the hosts it reaches directly. Set them in `.env` with Compose and the release's programs, in the
+environment from source, and in the chart's `env` on Kubernetes:
+
+```bash
+HTTPS_PROXY=http://proxy.example.internal:3128
+HTTP_PROXY=http://proxy.example.internal:3128
+NO_PROXY=localhost,127.0.0.1,.example.internal,10.0.0.0/8
+```
+
+- What goes through it: yt-dlp's fetches, the covers, the lyrics, other services' links, and `doctor`'s look at
+  yt-dlp's releases. The start says `jukecord reaches the internet through a proxy`, with which.
+- Each address is checked first, as without a proxy: one on a private network, or a name this machine's name servers
+  place on one, is refused before the proxy hears of it. A name they cannot look up goes to the proxy by its name.
+- `NO_PROXY` takes names (each with the names under it: `.example.internal` and `example.internal` alike), addresses
+  and ranges (`10.0.0.0/8`), a port after a name, and `*` for every host.
+- The proxy is an `http://` or `https://` address, with a user and password in it when it asks for them
+  (`http://user:password@proxy.example.internal:3128`, percent-encoded as in any address). A SOCKS proxy is not one
+  jukecord speaks: the start says so, and connects directly.
+- Discord does not go through it: the bot's connection and its voice (UDP, which an HTTP proxy cannot carry) need a
+  way out of their own, and so does logging in with Discord or with an identity provider outside. Browser-only,
+  jukecord needs no more than the proxy.
 
 ## Settings and restarts
 
