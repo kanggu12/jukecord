@@ -151,7 +151,7 @@ describe('live updates', () => {
     const latest = (await added).queue as { items: { addedByName: string }[]; version: number };
     assert.equal(latest.items.length, 1);
     assert.equal(latest.items[0]?.addedByName, 'Alice');
-    assert.equal(latest.version, 2);
+    assert.equal(latest.version, (state.queue as { version: number }).version + 2);
     const player = (await playerEvent).player as { status: string; track: { title: string } };
     assert.equal(player.status, 'loading');
     assert.equal(player.track.title, 'Track a');

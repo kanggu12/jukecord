@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Bus } from '../../src/core/bus.ts';
+import { firstVersion } from '../../src/core/clock.ts';
 import { GuildLanes } from '../../src/core/lanes.ts';
 import { fetchLimitMs, listened, Player, type PlayerSnapshot } from '../../src/core/player.ts';
 import { QueueService } from '../../src/core/queue.ts';
@@ -76,12 +77,35 @@ describe('Player', () => {
     ]);
     await context.clock.advance(10_000);
     assert.equal(context.player.snapshot().positionMs, 10_000);
-    // Each change produced one snapshot with a growing version.
+    // Each change produced one snapshot with a growing version, counted from the clock when the player was made.
     const versions = context.snapshots.map((snapshot) => snapshot.version);
+    const first = firstVersion(Date.UTC(2026, 10, 11)) + 1;
     assert.deepEqual(
       versions,
-      versions.map((_, index) => index + 1),
+      versions.map((_, index) => first + index),
     );
+  });
+
+  it("counts its snapshots from the clock, so a later start's are above an earlier one's", async () => {
+    const context = await setup();
+    await startPlaying(context);
+    for (let i = 0; i < 20; i += 1) await context.player.seek(i * 1000);
+    const before = context.player.snapshot().version;
+    // jukecord starts again a second later: a new player of the same server.
+    await context.clock.advance(1000);
+    const again = new Player({
+      lanes: context.lanes,
+      guildId: GUILD,
+      queue: context.queue,
+      media: new FakeMedia(),
+      history: context.store.history,
+      state: context.store.playerState,
+      bus: context.bus,
+      clock: context.clock,
+      log: createLogger({ level: 'error', sinks: [] }),
+      fetchTimeoutMs: 60_000,
+    });
+    assert.equal(again.snapshot().version > before, true);
   });
 
   it('moves on by the clock at the end when no output is attached (browser-only)', async () => {

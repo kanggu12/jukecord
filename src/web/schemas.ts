@@ -105,7 +105,10 @@ export const QueueItemSchema = Type.Object(
 export const QueueSchema = Type.Object(
   {
     items: Type.Array(QueueItemSchema),
-    version: Type.Integer({ description: 'Grows by one with every change of the queue' }),
+    version: Type.Integer({
+      description:
+        'Grows by one with every change of the queue; starts from the clock when jukecord starts, so it only grows',
+    }),
   },
   { title: 'Queue' },
 );
@@ -128,7 +131,10 @@ export const PlayerSchema = Type.Object(
     error: Nullable(Type.String()),
     repeat: Type.Union([Type.Literal('off'), Type.Literal('track'), Type.Literal('queue')]),
     progress: Nullable(Type.Number({ description: 'Download progress (0 to 1) while loading' })),
-    version: Type.Integer(),
+    version: Type.Integer({
+      description:
+        'Grows with every change of the player; starts from the clock when jukecord starts, so it only grows',
+    }),
     notice: Nullable(
       Type.String({
         description: 'What the player did by itself ("Title: taken out of the looping queue"); kept until a change',

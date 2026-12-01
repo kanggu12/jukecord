@@ -26,7 +26,7 @@ import type { Logger } from '../log.ts';
 import type { Outage } from '../store/outage.ts';
 import type { AutoplayMode, HistoryRepository, PlayerStateRepository, RepeatMode } from '../store/store.ts';
 import type { Bus } from './bus.ts';
-import type { Clock, TimerHandle } from './clock.ts';
+import { type Clock, firstVersion, type TimerHandle } from './clock.ts';
 import { type GuildLanes, timerFailure } from './lanes.ts';
 import type { QueueService } from './queue.ts';
 import { permanentFailure, plainReason } from './reasons.ts';
@@ -95,7 +95,10 @@ export interface PlayerSnapshot {
   readonly repeat: RepeatMode;
   /** How much of the current track is downloaded (0 to 1) while it is loading; null otherwise or when unknown. */
   readonly progress: number | null;
-  /** Grows by one with every snapshot, so clients can ignore one that arrives out of order. */
+  /**
+   * Grows by one with every snapshot, so clients can ignore one that arrives out of order; from the clock when the
+   * player is made, so a later start's are higher.
+   */
   readonly version: number;
   /**
    * What the player did by itself that people would not see otherwise ("Title: taken out of the looping queue"), in
@@ -230,7 +233,9 @@ export class Player {
   private anchor = 0;
   // Bumped on every start of the outputs and every change of track; see the module comment.
   private session = 0;
-  private version = 0;
+  // The snapshots' counter: from the clock when the player is made (see firstVersion), so it only grows, across
+  // restarts too.
+  private version: number;
   private error: string | null = null;
   // See PlayerSnapshot.notice: set by the player itself, cleared by any change a person makes.
   private notice: string | null = null;
@@ -294,6 +299,7 @@ export class Player {
     this.guildId = options.guildId;
     this.seekCooldownMs = options.seekCooldownMs ?? 400;
     this.endGraceMs = options.endGraceMs ?? 5000;
+    this.version = firstVersion(options.clock.now());
   }
 
   // ---------------------------------------------------------------------------------------------------------------

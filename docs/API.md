@@ -413,7 +413,9 @@ version (now `1`), and `type`:
 | `error`       | a refused `subscribe`                                                   | `code` and `message`                                                   |
 
 Changes made close together come as one `queue` message with the queue as it is after the last of them, so its `version`
-can jump by more than one: keep the message with the highest `version`, there is nothing to fetch.
+can jump by more than one: keep the message with the highest `version`, there is nothing to fetch. The queue's and the
+player's versions count on from a number jukecord takes from its clock when it starts, so they only grow, across a
+restart too; a `state` replaces all a client holds of the server either way.
 
 Add `gzip=1` to the address (`/api/v1/events?gzip=1`) when the client can decompress gzip: messages over 2 KiB (a
 `queue` or `state` with more than a few tracks) then come as binary frames holding the JSON as gzip, the same bytes for

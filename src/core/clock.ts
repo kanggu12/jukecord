@@ -28,6 +28,16 @@ export interface Clock {
  */
 export const steadyNow = (): number => performance.now();
 
+/**
+ * Where a change counter starts (a queue's version, a player's snapshot's): the time now in microseconds, so a counter
+ * of a later start begins above any number an earlier one reached, unless that one made more than a thousand changes a
+ * millisecond. A client keeps the message with the highest version; counters that began again at 0 with every start
+ * had such a client drop every message after a restart until the new count passed the old.
+ */
+export function firstVersion(nowMs: number = Date.now()): number {
+  return Math.floor(nowMs) * 1000;
+}
+
 /** The real clock. Timers are unref'd: a pending end-of-track timer must not keep a stopping process alive. */
 export const systemClock: Clock = {
   now: () => Date.now(),

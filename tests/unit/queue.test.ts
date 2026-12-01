@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Bus, type QueueChanged } from '../../src/core/bus.ts';
+import { firstVersion } from '../../src/core/clock.ts';
 import { GuildLanes } from '../../src/core/lanes.ts';
 import { QueueService } from '../../src/core/queue.ts';
 import { addTracks, memoryStore } from '../support/store.ts';
@@ -21,6 +22,7 @@ async function setup(count: number) {
 describe('QueueService', () => {
   it('announces each change once with a growing version', async () => {
     const { queue, events, tracks } = await setup(3);
+    const start = queue.version(GUILD);
     const ids = tracks.map((track) => track.id);
     await queue.add(GUILD, ids, 'end', 'u1');
     await queue.add(GUILD, [], 'end', 'u1');
@@ -31,9 +33,24 @@ describe('QueueService', () => {
     await queue.remove(GUILD, first.id);
     assert.deepEqual(
       events.map((event) => event.version),
-      [1, 2],
+      [start + 1, start + 2],
     );
-    assert.equal(queue.version(GUILD), 2);
+    assert.equal(queue.version(GUILD), start + 2);
+  });
+
+  it("starts each server's count from the clock, so a later start's versions are above an earlier one's", async () => {
+    const { store, queue, tracks } = await setup(3);
+    // A count from the clock, not from 0.
+    assert.equal(queue.version(GUILD) >= firstVersion(Date.UTC(2026, 0, 1)), true);
+    for (const track of tracks) await queue.add(GUILD, [track.id], 'end', 'u1');
+    const before = queue.version(GUILD);
+    // jukecord starts again a moment later (a few milliseconds, which any clock tells apart): a new service over the
+    // same queue.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const again = new QueueService(store.queue, new Bus(), new GuildLanes());
+    assert.equal(again.version(GUILD) > before, true);
+    // The counts of two starts made at known times: a millisecond apart is room for a thousand changes.
+    assert.equal(firstVersion(1_000) + 999 < firstVersion(1_001), true);
   });
 
   it('adds next or at a position', async () => {
