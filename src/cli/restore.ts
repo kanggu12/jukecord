@@ -22,7 +22,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ConfigError } from '../config.ts';
 import { FolderHeld, holdDataFolder } from '../folder-hold.ts';
-import { commandHere } from '../reach.ts';
+import { commandHere, commandWord } from '../reach.ts';
 import { supervisorOf } from '../settings/restart.ts';
 import { dataFolderProblem } from '../start-failure.ts';
 import { type DatabaseAddress, describeAddress } from '../store/address.ts';
@@ -31,11 +31,16 @@ import { ConnectionError } from '../store/network.ts';
 import { StoreError } from '../store/sql.ts';
 import { copy, hostConfig } from './db.ts';
 
-/** The help of the command, as `jukecord help restore` prints it. */
-export const RESTORE_HELP = [
-  'Usage: jukecord restore <file>',
-  '  Put a backup back into the database jukecord uses, while jukecord is stopped (what it held is kept beside it).',
-].join('\n');
+/**
+ * The help of the command, as `jukecord help restore` prints it: `word` is the command as its host types it there
+ * (commandWord: ./jukecord with the front door and the programs), where a bare jukecord was written.
+ */
+export function restoreHelp(word = commandWord()): string {
+  return [
+    `Usage: ${word} restore <file>`,
+    '  Put a backup back into the database jukecord uses, while jukecord is stopped (what it held is kept beside it).',
+  ].join('\n');
+}
 
 /** A mistake in the words, or a file that is not a backup: exit code 2. */
 class Usage extends Error {
@@ -115,7 +120,7 @@ export async function runRestore(
 ): Promise<number> {
   const failed = (message: string): void => print(`jukecord restore: ${message}`, true);
   try {
-    if (args.length !== 1 || !args[0]) throw new Usage('which backup? jukecord restore <file>');
+    if (args.length !== 1 || !args[0]) throw new Usage(`which backup? ${commandWord(env)} restore <file>`);
     // A relative name is taken from where the command was typed, as any program takes one.
     const file = path.resolve(args[0]);
     if (!fs.existsSync(file) || !fs.statSync(file).isFile())

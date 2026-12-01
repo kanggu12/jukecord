@@ -7,7 +7,7 @@
  * Each run is a jukecord of its own on a free port and a throwaway data folder, browser-only (nothing reaches Discord).
  */
 import assert from 'node:assert/strict';
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -61,9 +61,17 @@ interface Run {
   readonly output: () => string;
   readonly exited: Promise<number | null>;
 }
-function launch(file: string, args: readonly string[], env: Record<string, string>, node: string[] = []): Run {
+function launch(
+  file: string,
+  args: readonly string[],
+  env: Record<string, string>,
+  node: string[] = [],
+  through: readonly string[] = [],
+): Run {
   let output = '';
-  const child = spawn(process.execPath, [...node, '--disable-warning=ExperimentalWarning', file, ...args], {
+  // Run through another program first when one is given (setpriv: see closedTo), Node after it.
+  const [program = process.execPath, ...before] = [...through, ...(through.length > 0 ? [process.execPath] : [])];
+  const child = spawn(program, [...before, ...node, '--disable-warning=ExperimentalWarning', file, ...args], {
     // A clean environment: no Discord token, no settings of the machine running the tests.
     env: { PATH: process.env.PATH ?? '', HOME: os.tmpdir(), ...env },
     cwd: ROOT,
@@ -123,6 +131,34 @@ function schemaOf(file: string): number {
   } finally {
     db.close();
   }
+}
+
+// What a service of a split is given besides its role: addresses where nothing answers, which it must not reach.
+async function split(role: 'core' | 'edge', bus: string | null): Promise<Record<string, string>> {
+  const nobody = await freePort();
+  return {
+    JUKECORD_ROLE: role,
+    JUKECORD_DATABASE_URL: `postgres://jukecord:jukecord@127.0.0.1:${nobody}/jukecord`,
+    JUKECORD_BUS_URL: bus ?? `redis://127.0.0.1:${nobody}`,
+    // A lease of its own on a bus other tests share.
+    JUKECORD_KEY_PREFIX: `jkt-first-${process.pid}`,
+    JUKECORD_INTERNAL_SECRET: 'made-up-internal-secret-of-32-characters',
+    JUKECORD_CORE_URL: `http://127.0.0.1:${nobody}`,
+  };
+}
+
+// How to run a jukecord as a user a folder of mode 000 is closed to, as a data volume another user made is (mode 700,
+// someone else's): as itself unless it is root, whom no mode stops; root without the powers that let it past a mode
+// (setpriv drops them). Null where that cannot be done: Windows, or root without setpriv.
+function closedTo(): string[] | null {
+  if (process.platform === 'win32') return null;
+  if (process.getuid?.() !== 0) return [];
+  try {
+    execFileSync('setpriv', ['--version'], { stdio: 'ignore' });
+  } catch {
+    return null;
+  }
+  return ['setpriv', '--inh-caps=-dac_override,-dac_read_search', '--bounding-set=-dac_override,-dac_read_search'];
 }
 
 // Whether this machine can listen on IPv6 at all (a container may have none).
@@ -205,6 +241,33 @@ describe('the first start', () => {
     assert.equal(await stop(again), 0);
   });
 
+  it('says a data folder this user may not open as the data folder, in each role, not as settings.json in it', {
+    timeout: LIMIT,
+    skip: closedTo() === null && 'no way to run jukecord as a user a folder is closed to',
+  }, async () => {
+    const dataDir = path.join(folder(), 'data');
+    fs.mkdirSync(dataDir);
+    // A volume another user made: not empty (its own settings.json), and closed to the one jukecord runs as.
+    fs.writeFileSync(path.join(dataDir, 'settings.json'), '{"version":1,"settings":{}}');
+    fs.chmodSync(dataDir, 0o000);
+    try {
+      for (const role of ['all', 'core', 'edge'] as const) {
+        const env = role === 'all' ? {} : await split(role, null);
+        const run = launch(MAIN, [], { JUKECORD_DATA_DIR: dataDir, ...env }, [], closedTo() ?? []);
+        assert.equal(await run.exited, 2, role);
+        // The data folder's sentence, with what to do; it was "…/settings.json cannot be read (EACCES: …)".
+        assert.equal(
+          run.output(),
+          `jukecord cannot start with these settings:\n- the user ${os.userInfo().username} may not open the data folder ${dataDir}; give it the folder (chown), or set JUKECORD_DATA_DIR to one it can write\n`,
+          role,
+        );
+      }
+    } finally {
+      // Open again, for the folder to be removed after the tests.
+      fs.chmodSync(dataDir, 0o700);
+    }
+  });
+
   it('says a data folder that is a file, a file that is no database and a port in use, each in a sentence', {
     timeout: LIMIT,
   }, async () => {
@@ -261,20 +324,6 @@ describe('a port another program holds', () => {
     new RegExp(
       `(^|\\n)jukecord could not start: 127\\.0\\.0\\.1:${port} is in use by another program \\(another jukecord\\? .+ status says\\); set ${setting} to a free port\\n$`,
     );
-  // What a service of a split is given besides its role: addresses where nothing answers, which it must not reach.
-  async function split(role: 'core' | 'edge', bus: string | null): Promise<Record<string, string>> {
-    const nobody = await freePort();
-    return {
-      JUKECORD_ROLE: role,
-      JUKECORD_DATABASE_URL: `postgres://jukecord:jukecord@127.0.0.1:${nobody}/jukecord`,
-      JUKECORD_BUS_URL: bus ?? `redis://127.0.0.1:${nobody}`,
-      // A lease of its own on a bus other tests share.
-      JUKECORD_KEY_PREFIX: `jkt-first-${process.pid}`,
-      JUKECORD_INTERNAL_SECRET: 'made-up-internal-secret-of-32-characters',
-      JUKECORD_CORE_URL: `http://127.0.0.1:${nobody}`,
-    };
-  }
-
   it('ends the start before the database is opened: an older jukecord’s, running there, stays as it was', {
     timeout: LIMIT,
   }, async () => {

@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readAuthorities, trustAuthorities, withAuthorityHint } from '../authorities.ts';
 import { holderOf } from '../folder-hold.ts';
-import { clusterLinkNote, commandWord, helpCommand } from '../reach.ts';
+import { clusterLinkNote, commandWord, helpCommand, startCommand } from '../reach.ts';
 import { quietWhenReaderGoes } from '../util/pipes.ts';
 import { VERSION } from '../version.ts';
 import { API, API_PREFIX, OPERATIONS, type OperationName, type OperationSpec } from '../web/api.ts';
@@ -44,9 +44,12 @@ class ApiError extends Error {
 class Unreachable extends Error {
   override name = 'Unreachable';
   readonly refused: boolean;
-  constructor(message: string, refused = false) {
+  /** Why, as the connection said it ("connect ECONNREFUSED 127.0.0.1:8795"). */
+  readonly reason: string;
+  constructor(message: string, refused = false, reason = message) {
     super(message);
     this.refused = refused;
+    this.reason = reason;
   }
 }
 
@@ -174,11 +177,14 @@ export function findCommand(
   return best;
 }
 
-/** One command's help: how it is typed, and what it does. */
-export function commandHelp(command: Command): string {
+/**
+ * One command's help: how it is typed, and what it does. `word` is the command as its host types it (commandWord:
+ * ./jukecord with the front door and the programs), where a bare jukecord was written.
+ */
+export function commandHelp(command: Command, word = commandWord()): string {
   // A command without arguments has no space after its name.
   const typed = command.usage ? `${command.name} ${command.usage}` : command.name;
-  return `Usage: jukecord ${typed}\n  ${command.summary}`;
+  return `Usage: ${word} ${typed}\n  ${command.summary}`;
 }
 
 /**
@@ -191,12 +197,16 @@ export function groupOf(typed: readonly string[]): OperationName[] {
   return OPERATIONS.filter((operation) => COMMANDS[operation].name.startsWith(start));
 }
 
-/** A group's help: how its commands are typed, then each with its arguments and what it does. */
-export function groupHelp(typed: readonly string[], operations: readonly OperationName[]): string {
+/** A group's help: how its commands are typed (`word`: as commandHelp's), then each with its arguments and what it does. */
+export function groupHelp(
+  typed: readonly string[],
+  operations: readonly OperationName[],
+  word = commandWord(),
+): string {
   // The words after the group's name, as the choice to make: "playlist <save|load|...> ...", each once ("ca",
   // "ca import" and "ca remove" made "ca|ca|ca").
   const choices = [...new Set(operations.map((operation) => COMMANDS[operation].name.split(' ')[typed.length]))];
-  return [`Usage: jukecord ${typed.join(' ')} <${choices.join('|')}> ...`, ...listing(operations)].join('\n');
+  return [`Usage: ${word} ${typed.join(' ')} <${choices.join('|')}> ...`, ...listing(operations)].join('\n');
 }
 
 // Commands with their arguments and summaries in two columns while they fit an 80-column terminal; a long command
@@ -217,15 +227,16 @@ function listing(operations: readonly OperationName[]): string[] {
 }
 
 // The refusal of words after a command that takes none, with what was likely meant where a word reads as an
-// argument: "stop after" stopped the music at once, and "skip 3" skipped one track instead of playing the third.
-function noWords(operation: OperationName, rest: readonly string[]): UsageError {
+// argument: "stop after" stopped the music at once, and "skip 3" skipped one track instead of playing the third. The
+// commands named as `word` types them (see commandHelp).
+function noWords(operation: OperationName, rest: readonly string[], word: string): UsageError {
   const hint =
     operation === 'stop' && rest[0] === 'after'
-      ? ' (to stop when this track ends: jukecord stop-after)'
+      ? ` (to stop when this track ends: ${word} stop-after)`
       : operation === 'skip' && /^\d+$/.test(rest[0] ?? '')
-        ? ` (to play number ${rest[0]} now: jukecord jump ${rest[0]})`
+        ? ` (to play number ${rest[0]} now: ${word} jump ${rest[0]})`
         : operation === 'settings'
-          ? ' (jukecord settings shows the server’s; the host’s are jukecord settings list, get, set and reset)'
+          ? ` (${word} settings shows the server’s; the host’s are ${word} settings list, get, set and reset)`
           : '';
   return new UsageError(`takes nothing after it${hint}`);
 }
@@ -243,12 +254,12 @@ function checkOptions(operation: OperationName, request: Request, flags: Readonl
   }
 }
 
-/** The help text: every command with its arguments, grouped as the API document groups them. */
-export function helpText(): string {
+/** The help text: every command with its arguments, grouped as the API document groups them (`word`: as commandHelp's). */
+export function helpText(word = commandWord()): string {
   const lines = [
     'jukecord: one queue, heard in a Discord voice channel and in the browser.',
     '',
-    'Usage: jukecord [--url URL] [--token TOKEN] [--guild ID] [--json] <command>',
+    `Usage: ${word} [--url URL] [--token TOKEN] [--guild ID] [--json] <command>`,
     '',
     ...listing(OPERATIONS),
   ];
@@ -256,7 +267,7 @@ export function helpText(): string {
     '',
     'A setting is named by its variable (JUKECORD_LOG_LEVEL), or without the prefix (log-level).',
     '',
-    'The database itself, from here (also while jukecord is stopped; jukecord help db says more):',
+    `The database itself, from here (also while jukecord is stopped; ${word} help db says more):`,
     '  db status [<address>]             The database: kind, version, schema, size, round trip',
     '  db copy <from> [<to>] [--replace] Every row of one database into another',
     '  restore <file>                    Put a backup back, while jukecord is stopped',
@@ -316,7 +327,7 @@ export class Client {
           : String(error);
       // Nothing listening there (refused): a jukecord that is starting looks like that until its port is open.
       const refused = (error as { cause?: { code?: unknown } } | null)?.cause?.code === 'ECONNREFUSED';
-      throw new Unreachable(`jukecord is not answering at ${this.base} (${reason})`, refused);
+      throw new Unreachable(`jukecord is not answering at ${this.base} (${reason})`, refused, reason);
     }
     const text = await response.text();
     let json: unknown = null;
@@ -384,6 +395,8 @@ export async function run(
     print(`jukecord ${VERSION}`);
     return 0;
   }
+  // The command as its host types it where it runs, for the usage lines and hints that name one of its commands.
+  const word = commandWord(env);
   // The database's own commands (jukecord db ...): run here on the database itself, not through jukecord's API, so they
   // work while it is stopped. Their module (and the drivers) are loaded only for them.
   if (words.args[0] === 'db' || (words.args[0] === 'help' && words.args[1] === 'db')) {
@@ -404,9 +417,9 @@ export async function run(
   // Putting a backup back (jukecord restore <file>): on the data folder and the database themselves, as the db commands
   // are, while jukecord is stopped (it is refused while one runs there).
   if (words.args[0] === 'restore' || (words.args[0] === 'help' && words.args[1] === 'restore')) {
-    const { runRestore, RESTORE_HELP } = await import('./restore.ts');
+    const { runRestore, restoreHelp } = await import('./restore.ts');
     if (words.args[0] === 'help' || words.flags.has('help')) {
-      print(RESTORE_HELP);
+      print(restoreHelp(word));
       return 0;
     }
     // It takes the file alone: any option is a typing mistake.
@@ -421,18 +434,22 @@ export async function run(
     // A group's name alone ("help playlist"): its commands, which "there is no command" hid.
     const group = groupOf(asked);
     if (!found && group.length > 0) {
-      print(groupHelp(asked, group));
+      print(groupHelp(asked, group, word));
       return 0;
     }
     if (!found) return mistake(`there is no command "${asked.join(' ')}" (see ${helpCommand(env)})`);
     // A command that is also a group's name ("help settings": the server's, and the host's settings list ...): its
     // own help, then its group's.
     const both = found.rest.length === 0 && group.length > 0;
-    print(both ? `${commandHelp(found.command)}\n\n${groupHelp(asked, group)}` : commandHelp(found.command));
+    print(
+      both
+        ? `${commandHelp(found.command, word)}\n\n${groupHelp(asked, group, word)}`
+        : commandHelp(found.command, word),
+    );
     return 0;
   }
   if (words.flags.has('help') || words.args.length === 0 || words.args[0] === 'help') {
-    print(helpText());
+    print(helpText(word));
     return words.args.length === 0 && !words.flags.has('help') ? 2 : 0;
   }
   // A mistyped option is said at once, not silently left out ("--jsno"); so is one that needs a value and has none.
@@ -448,7 +465,7 @@ export async function run(
     // A group's name with no command of it ("jukecord token"): which ones there are, as the mistake it is.
     const group = groupOf(words.args);
     if (group.length > 0) {
-      const lines = groupHelp(words.args, group).split('\n').slice(1);
+      const lines = groupHelp(words.args, group, word).split('\n').slice(1);
       // Under --json the message alone; the list is for people.
       if (words.flags.has('json')) return mistake(`${words.args.join(' ')}: say which one`);
       print([`jukecord ${words.args.join(' ')}: say which one`, ...lines].join('\n'), true);
@@ -484,7 +501,7 @@ export async function run(
   async function attempt(): Promise<number | null> {
     try {
       // Words after a command that takes none were left out, and the command did what it does alone.
-      if (command.usage === '' && rest.length > 0) throw noWords(operation, rest);
+      if (command.usage === '' && rest.length > 0) throw noWords(operation, rest, word);
       // The server is asked for only when something needs it, so a typing mistake is said before any connection.
       let guild: string | null = null;
       const guildOf = async (): Promise<string> => {
@@ -575,7 +592,7 @@ export async function run(
         failed(
           'usage',
           error.message,
-          `jukecord ${command.name}: ${error.message}\nUsage: jukecord ${command.name} ${command.usage}`.trimEnd(),
+          `jukecord ${command.name}: ${error.message}\nUsage: ${word} ${command.name} ${command.usage}`.trimEnd(),
         );
         return 2;
       }
@@ -594,6 +611,14 @@ export async function run(
         } else if (waited) {
           const trouble = lastTrouble(dataDir, null);
           message = `jukecord stopped before it answered${trouble ? `: ${trouble}` : ''} (its log: ${log})`;
+        } else if (error.refused && local(url) && holderOf(dataDir) === null) {
+          // Nothing listens on this machine's port and nothing holds its data folder: no jukecord runs here, not even
+          // one starting. Said so, with how its host starts it where this command runs (it was "not answering" alone,
+          // before the first start too); nothing to say in a pod, which its cluster starts. A connection that failed
+          // otherwise (a time limit, a port refused by fetch) is said as it was: something may be there.
+          const start = startCommand(env);
+          if (start)
+            message = `jukecord is not running here (nothing answers at ${url}: ${error.reason}); start it with ${start}`;
         }
         failed('unreachable', message, message);
         return 3;
@@ -602,7 +627,7 @@ export async function run(
       if (error instanceof ApiError && error.code === 'unauthorized') {
         const message = token
           ? 'the token was refused (revoked, or made for another jukecord)'
-          : 'needs a token: --token or JUKECORD_TOKEN (make one with jukecord token create <name>)';
+          : `needs a token: --token or JUKECORD_TOKEN (make one with ${word} token create <name>)`;
         failed(error.code, message, `jukecord: ${message}`);
         return 1;
       }

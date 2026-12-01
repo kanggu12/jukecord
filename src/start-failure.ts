@@ -26,16 +26,17 @@ function lastThere(dir: string): string {
   return at;
 }
 
-/** Why the data folder cannot be used, by the error of making or writing it. */
-function folderSays(error: unknown, dir: string, step: 'made' | 'written'): string {
+/** Why the data folder cannot be used, by the error of making, writing or reading it. */
+function folderSays(error: unknown, dir: string, step: 'made' | 'written' | 'read'): string {
   const fields = error as SystemError;
   switch (fields.code) {
     case 'EACCES':
     case 'EPERM':
-      // Made: the folder on the way that this user may not write in. Written: the data folder itself.
+      // Made: the folder on the way that this user may not write in. Written or read: the data folder itself, which
+      // read is also entered (another user's, mode 700: a volume another user made).
       return step === 'made'
         ? `the data folder ${dir} cannot be made: the user ${thisUser()} may not write in ${lastThere(dir)}; set JUKECORD_DATA_DIR to a folder it can write`
-        : `the user ${thisUser()} may not write in the data folder ${dir}; give it the folder (chown), or set JUKECORD_DATA_DIR to one it can write`;
+        : `the user ${thisUser()} may not ${step === 'read' ? 'open' : 'write in'} the data folder ${dir}; give it the folder (chown), or set JUKECORD_DATA_DIR to one it can write`;
     case 'EROFS':
       return `the data folder ${dir} is on a disk mounted read-only; set JUKECORD_DATA_DIR to a folder on one jukecord can write`;
     case 'EEXIST':
@@ -69,6 +70,24 @@ export function fileInTheWay(dir: string): string | null {
     if (stat)
       return folderSays(Object.assign(new Error('a file'), { code: at === dir ? 'EEXIST' : 'ENOTDIR' }), dir, 'made');
     if (path.dirname(at) === at) return null;
+  }
+}
+
+/**
+ * A data folder there that this user may not open (read and enter: another user's, mode 700, as a volume another user
+ * made is), said as the data folder with what to do; null when it can be opened, or is not there yet (made at the
+ * start). What reads settings.json in it asks this first when the read fails: it was "settings.json cannot be read
+ * (EACCES)". Nothing is made or changed.
+ */
+export function folderClosed(dir: string): string | null {
+  try {
+    fs.accessSync(dir, fs.constants.R_OK | fs.constants.X_OK);
+    return null;
+  } catch (error) {
+    const code = (error as SystemError).code;
+    // Not there, or not a folder: said where the folder is made (dataFolderProblem) or looked at (fileInTheWay).
+    if (code !== 'EACCES' && code !== 'EPERM') return null;
+    return folderSays(error, dir, 'read');
   }
 }
 

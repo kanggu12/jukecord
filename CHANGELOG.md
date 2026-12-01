@@ -328,9 +328,10 @@ All notable changes to jukecord are documented here. The format is based on
   8795`, and that through an Ingress its path goes after the Ingress's address; the start says the same.
 - An IPv6 address is written in brackets where jukecord says where it listens: `listen=[::]:8795`, not `:::8795`.
 - The commonest failed first starts end on a sentence that says what to do, where they ended on Node's stack trace: a
-  data folder this user may not make or write, or a file in its place (said as the data folder, not as settings.json
-  that cannot be read), a full disk, a `jukecord.db` that is no SQLite database or is damaged, a port another program
-  holds, a `JUKECORD_HOST` this machine does not have, a port below 1024. `JUKECORD_LOG_LEVEL=debug` adds the trace.
+  data folder this user may not make, open or write (a volume another user made, say), or a file in its place (said as
+  the data folder, not as settings.json that cannot be read), a full disk, a `jukecord.db` that is no SQLite database
+  or is damaged, a port another program holds, a `JUKECORD_HOST` this machine does not have, a port below 1024.
+  `JUKECORD_LOG_LEVEL=debug` adds the trace.
 - A start whose port was taken (by another program, or a jukecord still running) found it so only once it had opened
   its database and brought it up to date: this release, started on the port of a 0.4.0 still running on the same
   data folder, made SQLite's queue table again under it, then stopped. Each role tries its ports first now (a split's
@@ -366,7 +367,9 @@ All notable changes to jukecord are documented here. The format is based on
 - A `jukecord` command asked of a jukecord that was starting on this machine (a split's edge just after `up -d`, one
   waiting for its database) said only "not answering ... ECONNREFUSED". It waits up to half a minute for it, saying so
   once, and runs once it answers; one still starting is said to be, with what its log said last (the database that
-  does not answer yet, and why).
+  does not answer yet, and why). Asked where none runs, before the first start too, it said the same: it says that
+  jukecord is not running here and how to start it where the command runs (`./jukecord start` for the release's
+  programs, `./jukecord up` with Compose, `npm start` from source).
 - In Kubernetes, a database that never answered was said to be behind "a firewall, or the wrong address". It names the
   chart's NetworkPolicy first, which lets jukecord out only to what `networkPolicy.egressTo` names.
 - `JUKECORD_CA_FILE` naming a file that is not there was said as one that "cannot be read", and in Compose's
@@ -401,9 +404,12 @@ All notable changes to jukecord are documented here. The format is based on
 - A word the jukecord command does not know pointed at `jukecord --help`, which neither the front door nor the release's
   programs take that way. It points at the help as it is typed where the command runs: `./jukecord help` there,
   `node src/cli/main.ts help` from source, `jukecord help` in a pod.
-- The command's hints that name another command (a server's ID: see servers; a channel's, a role's, a listening
-  link's) name it as the host types it there, `./jukecord` with the front door and the release programs, as its
-  unknown-command line now does; they named a bare `jukecord`.
+- The command's usage lines (`Usage: jukecord add ...`, the help's, a group's, `db`'s and `restore`'s) and its hints
+  that name another command (a server's ID: see servers; a channel's, a role's, a listening link's; `stop-after` for
+  `stop after`, `jump 3` for `skip 3`, `help db`, `token create` for a token, `session list` for a login's ID,
+  `settings list` for a setting's name, `restart` and `settings move-switch`) name it as the host types it there,
+  `./jukecord` with the front door and the release programs, as its unknown-command line now does; they named a bare
+  `jukecord`.
 - A guest of a paused player saw "In sync" with no sound: the listening bar says paused, and the card that the music
   plays here again when it resumes.
 - With no public address, the Invite dialog showed a QR code and "scan it with a phone" for a link that opens on the

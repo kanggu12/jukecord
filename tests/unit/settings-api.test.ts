@@ -10,6 +10,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { InjectOptions } from 'fastify';
 import { COMMANDS, settingName } from '../../src/cli/commands.ts';
+import { commandWord } from '../../src/reach.ts';
 import { API_PREFIX } from '../../src/web/api.ts';
 import { CSRF_HEADER, memberKey } from '../../src/web/auth.ts';
 import { asHost, sessionFor, type TestServer, testServer } from '../support/web.ts';
@@ -475,7 +476,8 @@ describe('the host’s settings in the jukecord command', () => {
         'JUKECORD_VOICE_IDLE: 5 min -> off, applied',
         'JUKECORD_FETCH_TIMEOUT: 1 min -> 5 min, after a restart',
         '',
-        'Waiting for a restart: JUKECORD_FETCH_TIMEOUT (jukecord restart)',
+        // The command as its host types it (here a checkout's: node src/cli/main.ts).
+        `Waiting for a restart: JUKECORD_FETCH_TIMEOUT (${commandWord()} restart)`,
       ].join('\n'),
     );
     // Under the title and its group's name.
@@ -655,7 +657,7 @@ describe('the host’s settings in the jukecord command', () => {
         'Discord',
         '  JUKECORD_DISCORD_TOKEN  set  [environment (JUKECORD_DISCORD_TOKEN_FILE)]',
         '',
-        'Waiting for a restart: JUKECORD_PORT (jukecord restart)',
+        `Waiting for a restart: JUKECORD_PORT (${commandWord()} restart)`,
       ].join('\n'),
     );
   });
