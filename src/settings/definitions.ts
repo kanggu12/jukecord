@@ -183,8 +183,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     roles: EDGE,
     label: { en: 'Port on this machine', ko: '이 컴퓨터의 포트' },
     help: {
-      en: 'The port this machine reaches jukecord on, for links without a public address (Compose sets it)',
-      ko: '이 컴퓨터에서 jukecord에 닿는 포트. 공개 주소가 없을 때 링크에 쓰임(Compose가 정함)',
+      en: 'The port links use to reach jukecord when there is no public address; Compose sets it to the one it publishes',
+      ko: '공개 주소가 없을 때 링크에 쓰는 포트. Compose가 밖으로 연 포트로 정함',
     },
   },
   {
@@ -197,7 +197,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     roles: BOTH,
     label: { en: 'Public address', ko: '공개 주소' },
     help: {
-      en: 'The address people open the panel at, when it is not this machine; logins and links use it',
+      en: 'The address people open the panel at from other machines; logins and links use it',
       ko: '다른 컴퓨터에서 패널을 여는 주소. 로그인과 링크가 이 주소를 씀',
     },
   },
@@ -211,8 +211,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     roles: EDGE,
     label: { en: 'Reverse proxy', ko: '리버스 프록시' },
     help: {
-      en: 'Behind a reverse proxy: how many stand in front of jukecord, or their addresses, whose word on a browser’s address is taken',
-      ko: '리버스 프록시 뒤에서 jukecord 앞에 선 프록시 수나 그 주소. 브라우저 주소에 대한 그 말을 믿음',
+      en: 'How many reverse proxies stand in front of jukecord, or their addresses: jukecord reads each browser’s own address from what they pass on',
+      ko: 'jukecord 앞에 있는 리버스 프록시의 수나 주소. 이 프록시가 넘겨주는 브라우저 주소를 씀',
     },
   },
   {
@@ -225,10 +225,10 @@ export const SETTINGS: readonly SettingDefinition[] = [
     applies: 'now',
     layer: 'runtime',
     roles: EDGE,
-    label: { en: 'Open panels at most', ko: '동시에 열린 패널' },
+    label: { en: 'Panels open at once', ko: '동시에 열린 패널' },
     help: {
-      en: 'The most live connections at once (each open panel is one); also ten per login and twenty per address',
-      ko: '한꺼번에 받는 실시간 연결 수(열린 패널 하나가 하나). 로그인마다 10개, 주소마다 20개까지',
+      en: 'How many panels may be open at once; also ten for each login and twenty for each address',
+      ko: '한 번에 열어 둘 수 있는 패널 수. 로그인마다 10개, 주소마다 20개까지',
     },
   },
   {
@@ -291,7 +291,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     applies: 'now',
     layer: 'runtime',
     roles: CORE,
-    label: { en: 'Leave voice when alone after', ko: '혼자 남으면 나가기까지' },
+    label: { en: 'Leave voice when alone for', ko: '혼자 남은 봇이 나가기까지' },
     help: {
       en: 'How long the bot stays alone in a voice channel before it leaves; turned off, it stays',
       ko: '음성 채널에 혼자 남은 봇이 나가기까지 기다리는 시간. 끄면 나가지 않음',
@@ -346,7 +346,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     label: { en: 'Issuer', ko: '발급자 주소' },
     help: {
       en: "The identity provider's issuer address; SSO is on once it is set",
-      ko: 'ID 제공자의 발급자(issuer) 주소. 이 주소가 있으면 SSO가 켜짐',
+      ko: 'ID 공급자의 발급자(issuer) 주소. 이 주소가 있으면 SSO가 켜짐',
     },
   },
   {
@@ -360,7 +360,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     guarded: true,
     roles: EDGE,
     label: { en: 'Client ID', ko: '클라이언트 ID' },
-    help: { en: 'The client jukecord is at the provider', ko: '제공자에 등록한 jukecord 클라이언트의 ID' },
+    help: { en: 'jukecord’s client ID at the provider', ko: '공급자에 등록한 jukecord 클라이언트의 ID' },
   },
   {
     name: 'JUKECORD_OIDC_CLIENT_SECRET',
@@ -420,7 +420,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     label: { en: 'Host-level groups', ko: '호스트 권한 그룹' },
     help: {
       en: 'Groups whose people may do what the host may; * is everyone the provider lets in',
-      ko: '호스트와 같은 일을 할 수 있는 그룹. *는 제공자가 들여보내는 모든 사람',
+      ko: '호스트와 같은 일을 할 수 있는 그룹. *는 공급자가 들여보내는 모든 사람',
     },
   },
   {
@@ -460,8 +460,11 @@ export const SETTINGS: readonly SettingDefinition[] = [
     applies: 'restart',
     layer: 'runtime',
     roles: EDGE,
-    label: { en: 'Words on the login key', ko: '로그인 단추의 문구' },
-    help: { en: 'The words on the login page’s key for SSO', ko: '로그인 화면의 SSO 단추에 쓰는 문구' },
+    label: { en: 'Login button text', ko: '로그인 버튼 문구' },
+    help: {
+      en: 'What the login page’s button for SSO says, in your own words (“Log in with Keycloak”)',
+      ko: '로그인 화면의 SSO 버튼에 보일 문구. 예: Keycloak으로 로그인',
+    },
   },
   {
     name: 'JUKECORD_OIDC_DISCORD_CLAIM',
@@ -492,7 +495,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     roles: EDGE,
     label: { en: 'Directory address', ko: '디렉터리 주소' },
     help: {
-      en: "The directory's ldap:// or ldaps:// address; directory accounts are on once it is set",
+      en: "The directory's address, ldap:// or ldaps://; setting it turns directory logins on",
       ko: '디렉터리의 ldap:// 또는 ldaps:// 주소. 이 주소가 있으면 디렉터리 계정 로그인이 켜짐',
     },
   },
@@ -510,7 +513,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     label: { en: 'StartTLS', ko: 'StartTLS' },
     help: {
       en: 'Encrypts an ldap:// connection before anything is sent',
-      ko: 'ldap:// 연결을 무엇이든 보내기 전에 암호화함',
+      ko: 'ldap:// 연결을 처음부터 암호화함',
     },
   },
   {
@@ -528,8 +531,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     roles: EDGE,
     label: { en: 'CA certificates file', ko: 'CA 인증서 파일' },
     help: {
-      en: "A file of the certificates (PEM) the directory's own is checked against, in place of every connection's",
-      ko: '디렉터리 인증서를 확인할 CA 인증서(PEM) 파일. 다른 연결이 쓰는 인증 기관 대신 씀',
+      en: "A PEM file of the authorities that signed the directory's certificate, used for it in place of every connection's",
+      ko: '디렉터리 인증서를 확인할 인증 기관의 PEM 파일. 다른 연결이 쓰는 인증 기관 대신 이 파일을 씀',
     },
   },
   {
@@ -631,8 +634,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     roles: EDGE,
     label: { en: 'Nested groups', ko: '중첩 그룹' },
     help: {
-      en: "Groups through Active Directory's rule for groups in groups",
-      ko: 'Active Directory의 그룹 안 그룹 규칙으로 그룹을 읽음',
+      en: "Reads groups inside groups, by Active Directory's own rule",
+      ko: 'Active Directory 방식으로 그룹 안의 그룹까지 읽음',
     },
   },
   {
@@ -693,7 +696,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     roles: EDGE,
     label: { en: 'Time limit', ko: '제한 시간' },
     help: {
-      en: 'How long connecting, and each request after, may take',
+      en: 'How long connecting and each request after it may take',
       ko: '연결과 그 뒤의 요청마다 기다리는 가장 긴 시간',
     },
   },
@@ -708,10 +711,10 @@ export const SETTINGS: readonly SettingDefinition[] = [
     applies: 'restart',
     layer: 'runtime',
     roles: EDGE,
-    label: { en: 'Words on the login key', ko: '로그인 단추의 문구' },
+    label: { en: 'Login button text', ko: '로그인 버튼 문구' },
     help: {
-      en: 'The words on the login page’s key for directory accounts',
-      ko: '로그인 화면의 디렉터리 계정 단추에 쓰는 문구',
+      en: 'What the login page’s button for directory accounts says, in your own words',
+      ko: '로그인 화면의 디렉터리 계정 버튼에 보일 문구',
     },
   },
 
@@ -742,9 +745,9 @@ export const SETTINGS: readonly SettingDefinition[] = [
     applies: 'restart',
     layer: 'bootstrap',
     roles: BOTH,
-    label: { en: 'Connections at most', ko: '최대 연결 수' },
+    label: { en: 'Database connections', ko: '최대 연결 수' },
     help: {
-      en: 'The most connections jukecord opens to a database server (SQLite has its one)',
+      en: 'How many connections jukecord opens to a database server at most; SQLite uses one',
       ko: '데이터베이스 서버에 여는 연결의 최대 수(SQLite는 하나)',
     },
   },
@@ -794,8 +797,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     roles: BOTH,
     label: { en: 'Key prefix', ko: '키 접두어' },
     help: {
-      en: 'What every key and channel on that server goes under, so several jukecords can share one',
-      ko: '그 서버에 두는 모든 키와 채널의 앞머리. 여러 jukecord가 한 서버를 함께 쓸 수 있음',
+      en: 'Put before the name of every key and channel jukecord keeps on that server, so several jukecords can share one',
+      ko: '그 서버에 두는 키와 채널 이름 앞에 붙는 말. 여러 jukecord가 서버 하나를 함께 쓸 수 있음',
     },
   },
 
@@ -857,7 +860,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     applies: 'now',
     layer: 'runtime',
     roles: CORE,
-    label: { en: 'Pause with nobody listening after', ko: '아무도 안 들으면 멈추기까지' },
+    label: { en: 'Pause when nobody listens for', ko: '아무도 안 들으면 멈추기까지' },
     help: {
       en: 'How long a server nobody hears plays on before it pauses; turned off, it plays on',
       ko: '아무도 듣지 않는 서버가 멈추기 전까지 재생하는 시간. 끄면 계속 재생',
@@ -919,7 +922,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     label: { en: 'Private network addresses', ko: '사설망 주소' },
     help: {
       en: 'Also fetches from addresses on private networks (a media server on the local network)',
-      ko: '사설망 주소(로컬 네트워크의 미디어 서버)에서도 받음',
+      ko: '로컬 네트워크의 미디어 서버 같은 사설망 주소에서도 받음',
     },
   },
   {
@@ -1034,7 +1037,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     label: { en: 'Daily backup at', ko: '매일 백업하는 시각' },
     help: {
       en: 'A backup of the database every day at this time, in jukecord’s time zone; turned off, none is made',
-      ko: '매일 이 시각(jukecord의 시간대)에 데이터베이스를 백업함. 끄면 백업하지 않음',
+      ko: '매일 jukecord 시간대의 이 시각에 데이터베이스를 백업함. 끄면 백업하지 않음',
     },
   },
   {
@@ -1137,7 +1140,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     label: { en: 'Role', ko: '역할' },
     help: {
       en: 'One process does everything; or a core (Discord, the players and the media) and edges (the panel and the API)',
-      ko: '한 프로세스가 모두 맡거나, 코어(디스코드, 플레이어, 미디어)와 에지(패널과 API)로 나눔',
+      ko: '한 프로세스가 모두 맡거나, 디스코드·플레이어·미디어를 맡는 코어와 패널·API를 맡는 에지로 나눔',
     },
   },
   {
@@ -1153,7 +1156,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     label: { en: 'Internal port', ko: '내부 포트' },
     help: {
       en: "The core's port for its edges: the audio and the covers, for edges only",
-      ko: '코어가 엣지에게만 여는 포트: 음원과 커버 이미지',
+      ko: '코어가 에지에만 여는 포트. 음원과 커버 이미지를 보냄',
     },
   },
   {
@@ -1170,7 +1173,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     label: { en: 'Internal secret', ko: '내부 비밀 값' },
     help: {
       en: 'The secret the core and its edges share, 32 characters or more',
-      ko: '코어와 엣지가 함께 쓰는 32자 이상의 비밀 값',
+      ko: '코어와 에지가 함께 쓰는 32자 이상의 비밀 값',
     },
   },
   {
@@ -1184,7 +1187,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     label: { en: "Core's address", ko: '코어 주소' },
     help: {
       en: "Where an edge reaches the core's internal port (http://core:8796)",
-      ko: '엣지가 코어의 내부 포트에 닿는 주소(http://core:8796)',
+      ko: '에지가 코어의 내부 포트에 연결하는 주소(http://core:8796)',
     },
   },
 ];

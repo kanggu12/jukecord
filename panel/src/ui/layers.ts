@@ -273,9 +273,18 @@ let closeSheet: (() => void) | null = null;
  * Opens a sheet from under the bar; returns its body to fill and a way to close it. With a `head` (the menu's who is
  * logged in), the head and the close key are one band at the sheet's top that stays while the body scrolls under it:
  * the close key alone over the body covered whatever scrolled under it (the menu's Motion switch on a phone). Without
- * one (the lyrics, whose own head does not scroll), the key stands in the sheet's top corner.
+ * one (the lyrics, whose own head does not scroll), the key stands in the sheet's top corner. `leave`, when given, is
+ * asked before the person closes it (its close key, the scrim, Escape, Back): false keeps it open, and a promise is
+ * waited for (the settings page's sheet asks whether to drop changes it has not saved). The close returned here never
+ * asks.
  */
-export function sheet(options: { side?: 'left' | 'right'; label: string; head?: Node; onClose?: () => void }): {
+export function sheet(options: {
+  side?: 'left' | 'right';
+  label: string;
+  head?: Node;
+  onClose?: () => void;
+  leave?: () => boolean | Promise<boolean>;
+}): {
   body: HTMLElement;
   close: () => void;
 } {
@@ -309,9 +318,16 @@ export function sheet(options: { side?: 'left' | 'right'; label: string; head?: 
     options.onClose?.();
     refocus(previous);
   };
-  const off = push(panel, close);
-  shut.onclick = close;
-  scrim.onclick = close;
+  // The person's ways out ask the sheet first, when it has a question: yes at once closes it here and now (Back's turn
+  // takes its history entry away with it), a promise closes it when it says yes.
+  const leave = () => {
+    const answer = options.leave?.() ?? true;
+    if (answer === true) close();
+    else if (answer !== false) void answer.then((yes) => yes && close());
+  };
+  const off = push(panel, leave);
+  shut.onclick = leave;
+  scrim.onclick = leave;
   document.body.append(scrim, panel);
   closeSheet = close;
   // The first thing to press that is shown gets the focus (the close key comes last), so the keyboard continues

@@ -1,7 +1,16 @@
+/**
+ * The database's move, in the settings page's sheet (views/settings-sheet.ts), in four steps: the kind of database
+ * (a big choice for each), its address and its password, each a field with its name over it, tried before going on,
+ * the copy with its progress (jukecord plays on meanwhile; it can be stopped and copied again), and the switch, which
+ * restarts jukecord on the new database. Closing the sheet leaves a copy as it is: the tile's key goes on with it.
+ */
 import { api, type DatabaseTest, type HostSettingsView, type MoveState } from '../api.ts';
 import { fill, h, icon } from '../dom.ts';
+import { wholeEnd } from '../i18n.ts';
+import type { IconName } from '../icons.ts';
 import { t } from '../state.ts';
-import { foundText, messageOf, pagedDialog, problem, toast } from '../ui/layers.ts';
+import { foundText, messageOf, toast } from '../ui/layers.ts';
+import { type AreaSheet, addressField, footKey } from './settings-sheet.ts';
 
 // The kinds of database a move can go to, each with the address it is written as (the password in a field of its own)
 // and the word its description starts with (describeAddress: "SQLite (...)", "PostgreSQL (...)", "MariaDB (...)").
@@ -30,31 +39,30 @@ export async function waitForRestart(asked: number, still: () => boolean): Promi
   return false;
 }
 
+/** What the move needs of the page: the sheet's head, a way back to the details, and what to do once it ends. */
+export interface MoveOptions {
+  readonly icon: IconName;
+  readonly title: string;
+  /** Back from the first step to the details (null: the first step's left key cancels, out of the sheet). */
+  readonly back: (() => void) | null;
+  /** Runs when the sheet closes, or the switch is done (the page reads the settings again). */
+  readonly finished: () => void;
+}
+
 /**
- * Opens the move's dialog; `finished` runs when it closes (the page reads the settings again). `ca` gives the
- * authorities the page has not saved yet, which the test of an address trusts too.
+ * The move in the sheet. `ca` gives the authorities the page has not saved yet, which the test of an address trusts
+ * too (none from the page now: the database's own test step takes the address alone).
  */
-export function moveWizard(
-  view: HostSettingsView,
-  finished: () => void,
-  ca: () => string | undefined = () => undefined,
-): void {
+export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOptions): void {
   const words = t();
-  const content = h('div', { class: 'wizard' });
-  const { keys, close, done } = pagedDialog(words.move, content);
-  void done.then(() => {
-    stopped = true;
-    finished();
-  });
   // What the pages share: the kind chosen, the address typed and its test, whether to empty a database with data, the
-  // copy's state as last read, and whether the dialog is gone (its polling stops then).
+  // copy's state as last read, and whether the sheet is gone (its polling stops then).
   let kind: Kind | null = null;
   let address = '';
   let password = '';
   let tested: { url: string; password: string; result: DatabaseTest } | null = null;
   let replace = false;
   let move: MoveState | null = view.move.state;
-  let stopped = false;
   // A copy stopped from here: its page says so, with a key to copy again.
   let stoppedCopy = false;
   const shown = view.settings.find((setting) => setting.name === 'JUKECORD_DATABASE_URL')?.shown ?? '';
@@ -63,33 +71,27 @@ export function moveWizard(
   // move offers); a server of the same kind is another server, which can be.
   const inUse = KINDS.find((option) => option.said.test(shown))?.kind ?? null;
   const who = words.supervisors[view.restart.supervisor] ?? view.restart.supervisor;
-
-  // A page: its step's place among the four, its own content, and its keys (Back first, the step's key last).
-  const show = (step: number, body: Node[], back: (() => void) | null, next: HTMLButtonElement | null) => {
-    const steps = words.moveSteps;
-    fill(
-      content,
-      h(
-        'ol',
-        { class: 'wizard-steps', 'aria-label': words.moveStep(step, steps.length, steps[step - 1] ?? '') },
-        ...steps.map((name, index) =>
-          h('li', { 'aria-current': index + 1 === step ? 'step' : null, class: index + 1 < step ? 'done' : '' }, name),
-        ),
-      ),
-      ...body,
-    );
-    const backKey = h('button', { class: 'key', type: 'button' }, words.wizardBack);
-    backKey.onclick = () => back?.();
-    backKey.hidden = back === null;
-    const cancel = h('button', { class: 'key', type: 'button' }, words.cancel);
-    cancel.onclick = () => close();
-    fill(keys, cancel, backKey, next);
+  // Typed and not used yet: an address (and its password) before the copy starts. A copy under way is no change
+  // to lose: it goes on, and the tile's key comes back to it.
+  box.changes = () => (move === null && (address.trim() !== '' || password !== '') ? 1 : 0);
+  // The head and its four steps, the one shown marked.
+  const head = (step: number) => box.head(options.icon, options.title, words.moveSteps, step - 1);
+  // The key back a step (from the first: the details, or out of the sheet).
+  const backKey = (to: (() => void) | null): HTMLButtonElement => {
+    const key = footKey(to === null && options.back === null ? words.cancel : words.wizardBack);
+    key.onclick = () => {
+      if (to) to();
+      else if (options.back) options.back();
+      else void box.leave();
+    };
+    return key;
   };
 
-  // Step 1: which kind of database.
+  // Step 1: which kind of database, a big choice each, the kind in use said on its own.
   const chooseKind = () => {
-    const list = h('div', { class: 'menu-list', role: 'radiogroup', 'aria-label': words.moveKind });
-    const next = h('button', { class: 'key primary', type: 'button' }, words.wizardNext);
+    head(1);
+    const list = h('div', { class: 'set-choices', role: 'radiogroup', 'aria-label': words.moveKind });
+    const next = footKey(words.wizardNext, true, 'next');
     next.disabled = kind === null;
     next.onclick = () => enterAddress();
     for (const option of KINDS) {
@@ -102,16 +104,18 @@ export function moveWizard(
       const used = option.kind === inUse;
       const choice = h(
         'button',
-        { class: 'choice', type: 'button', role: 'radio', 'aria-checked': String(kind === option.kind) },
-        icon('database'),
+        { class: 'set-choice', type: 'button', role: 'radio', 'aria-checked': String(kind === option.kind) },
         h(
           'span',
-          { class: 'grow' },
-          h('span', { class: 'choice-name' }, name),
-          // The kind in use says so in its words, before what it is.
-          h('span', { class: 'choice-hint' }, used ? `${words.moveInUse}\u00a0· ${hint}` : hint),
+          { class: 'set-choice-text' },
+          h('span', { class: 'set-choice-name' }, name),
+          h('span', { class: 'set-choice-hint' }, hint),
         ),
-        icon('check', 'check'),
+        // The kind in use says so, as a lamp and its word.
+        used
+          ? h('span', { class: 'pill set-choice-state tone-play' }, h('span', { class: 'dot' }), words.moveInUse)
+          : null,
+        h('span', { class: 'set-choice-check', 'aria-hidden': 'true' }, icon('check', 'set-check-icon')),
       );
       // The data folder's SQLite file is the one in use: no other SQLite file to move to.
       if (used && option.kind === 'sqlite') {
@@ -130,31 +134,37 @@ export function moveWizard(
       };
       list.append(choice);
     }
-    show(1, [h('p', { class: 'wizard-note wizard-from faint' }, words.moveFrom(current)), list], null, next);
+    box.show(
+      h('h3', { class: 'set-question' }, words.moveKind),
+      h('p', { class: 'set-note' }, words.moveFrom(current)),
+      list,
+    );
+    box.keys(backKey(null), next);
+    (
+      list.querySelector<HTMLElement>('[aria-checked="true"]') ??
+      list.querySelector<HTMLElement>('.set-choice:not(:disabled)')
+    )?.focus({
+      preventScroll: true,
+    });
   };
 
-  // Step 2: its address, and a server's password in a field of its own (never in the address that is shown), tried
-  // before going on.
+  // Step 2: its address, and a server's password in a field of its own (never in the address that is shown), each
+  // with its name over it, tried before going on.
   const enterAddress = () => {
+    head(2);
     const example = KINDS.find((option) => option.kind === kind)?.example ?? '';
-    const input = h('input', {
-      type: 'text',
-      autocomplete: 'off',
-      spellcheck: 'false',
-      value: address,
-      placeholder: example,
-      'aria-label': words.moveAddress,
-    });
+    // The address in a field whose words wrap: a server's is long, and is read whole at every width.
+    const { box: addressBox, input } = addressField({ id: 'move-address', placeholder: example });
+    input.value = address;
     const secret = h('input', {
       type: 'password',
+      id: 'move-password',
       autocomplete: 'off',
       value: password,
-      placeholder: words.movePassword,
-      'aria-label': words.movePassword,
     });
-    const test = h('button', { class: 'key', type: 'button' }, words.setTest);
-    const found = h('div', { class: 'wizard-found', 'aria-live': 'polite' });
-    const next = h('button', { class: 'key primary', type: 'button' }, words.wizardNext);
+    const test = h('button', { class: 'key', type: 'button', dataset: { key: 'move-test' } }, words.setTest);
+    const found = h('div', { class: 'set-move-found', 'aria-live': 'polite' });
+    const next = footKey(words.wizardNext, true, 'next');
     // The address and password tried last are the ones in the fields.
     const same = () => tested !== null && tested.url === input.value.trim() && tested.password === secret.value;
     // On only for the address that was tried and found usable, a database with data only once emptying is chosen.
@@ -164,7 +174,8 @@ export function moveWizard(
     };
     const drawFound = () => {
       if (!tested || !same()) {
-        fill(found, h('p', { class: 'wizard-note faint' }, words.moveTestFirst));
+        // Its state (the screen says what is, not how to use it): Next waits for the test.
+        fill(found, h('p', { class: 'set-note' }, words.moveTestFirst));
         return;
       }
       const result = tested.result;
@@ -173,9 +184,9 @@ export function moveWizard(
           found,
           h(
             'p',
-            { class: 'test-verdict tone-bad' },
+            { class: 'set-verdict tone-bad' },
             icon('circle-alert'),
-            h('span', null, foundText(result.problem ?? '')),
+            h('span', null, wholeEnd(foundText(result.problem ?? ''))),
           ),
         );
         return;
@@ -191,8 +202,8 @@ export function moveWizard(
         class: 'switch',
         type: 'button',
         role: 'switch',
+        id: 'move-replace',
         'aria-checked': String(replace),
-        'aria-label': words.moveReplace,
       });
       toggle.onclick = () => {
         replace = !replace;
@@ -203,22 +214,22 @@ export function moveWizard(
         found,
         h(
           'p',
-          { class: 'test-verdict' },
-          icon('check'),
-          h('span', null, `${foundText(result.where)}${facts.length > 0 ? ` · ${facts.join(', ')}` : ''}`),
+          { class: 'set-verdict tone-play' },
+          icon('circle-check'),
+          h('span', null, wholeEnd(`${foundText(result.where)}${facts.length > 0 ? ` · ${facts.join(', ')}` : ''}`)),
         ),
-        h('p', { class: 'wizard-note faint' }, holds),
+        h('p', { class: 'set-note' }, holds),
         (result.rows ?? 0) > 0
           ? h(
               'div',
-              { class: 'line' },
+              { class: 'set-field' },
               h(
                 'div',
-                { class: 'grow' },
-                h('div', null, words.moveReplace),
-                h('div', { class: 'faint' }, words.moveReplaceHint),
+                { class: 'set-field-line inline' },
+                h('label', { class: 'set-field-name', for: 'move-replace' }, words.moveReplace),
+                toggle,
               ),
-              toggle,
+              h('p', { class: 'set-field-help' }, words.moveReplaceHint),
             )
           : null,
       );
@@ -235,26 +246,35 @@ export function moveWizard(
     };
     for (const field of [input, secret]) {
       field.onkeydown = (event) => {
-        // Enter tries the address (the dialog's own Next stays a key to press).
-        if (event.key !== 'Enter') return;
+        // Enter tries the address (the step's own Next stays a key to press once the test says so).
+        if (event.key !== 'Enter' || event.isComposing) return;
         event.preventDefault();
-        test.click();
+        event.stopPropagation();
+        if (next.disabled) test.click();
+        else next.click();
       };
     }
     test.onclick = async () => {
       const url = input.value.trim();
-      if (!url) return;
+      if (!url) {
+        input.focus();
+        return;
+      }
       test.disabled = true;
       fill(test, icon('loader-circle', 'spin'), words.setTesting);
       try {
         const given = secret.value;
-        tested = { url, password: given, result: await api['settings-test-database'](url, ca(), given || undefined) };
+        tested = {
+          url,
+          password: given,
+          result: await api['settings-test-database'](url, undefined, given || undefined),
+        };
         replace = false;
       } catch (error) {
         tested = null;
         fill(
           found,
-          h('p', { class: 'test-verdict tone-bad' }, icon('circle-alert'), h('span', null, messageOf(error))),
+          h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error)))),
         );
         return;
       } finally {
@@ -265,25 +285,36 @@ export function moveWizard(
       ready();
     };
     next.onclick = () => void startCopy();
-    // A SQLite file has no password: the field is a server's only.
-    show(
-      2,
-      [
+    // Each field with its name over it, across the sheet (the address is long); a SQLite file has no password.
+    box.show(
+      h(
+        'div',
+        { class: 'set-fields' },
         h(
           'div',
-          { class: 'wizard-fields' },
-          h('label', { class: 'field' }, input),
-          kind === 'sqlite' ? null : h('label', { class: 'field' }, secret),
-          test,
+          { class: 'set-field' },
+          h('label', { class: 'set-field-name', for: 'move-address' }, words.moveAddressLabel),
+          addressBox,
         ),
-        found,
-      ],
-      () => chooseKind(),
+        kind === 'sqlite'
+          ? null
+          : h(
+              'div',
+              { class: 'set-field' },
+              h('label', { class: 'set-field-name', for: 'move-password' }, words.movePassword),
+              h('span', { class: 'field set-input' }, secret),
+            ),
+        h('div', { class: 'set-inline end' }, test),
+      ),
+      found,
+    );
+    box.keys(
+      backKey(() => chooseKind()),
       next,
     );
     drawFound();
     ready();
-    input.focus();
+    input.focus({ preventScroll: true });
   };
 
   // Step 3: the copy, started here or under way already.
@@ -295,13 +326,22 @@ export function moveWizard(
         (tested?.password ?? password) || undefined,
       );
     } catch (error) {
-      problem(error);
+      // Said at the top of the page, as every problem of the sheet is (one at a time: a new one takes the last's place).
+      box.page.querySelector('.set-sheet-error')?.remove();
+      box.page.prepend(
+        h(
+          'div',
+          { class: 'set-sheet-error', role: 'alert' },
+          h('p', { class: 'set-problem' }, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error)))),
+        ),
+      );
       return;
     }
     stoppedCopy = false;
     copying();
   };
   const copying = () => {
+    head(3);
     const meter = h('div', {
       class: 'copy-meter',
       role: 'progressbar',
@@ -311,25 +351,35 @@ export function moveWizard(
     });
     const fillBar = h('div', { class: 'copy-meter-fill' });
     meter.append(fillBar);
-    const line = h('p', { class: 'wizard-note wizard-progress' });
+    const line = h('p', { class: 'set-progress-line' });
     // The keys by the copy's state: Stop alone while it runs; Back with Next once it is done, with Copy again once it
     // failed or was stopped.
-    const next = h('button', { class: 'key primary', type: 'button' }, words.wizardNext);
+    const next = footKey(words.wizardNext, true, 'next');
     next.onclick = () => switching();
-    const again = h('button', { class: 'key primary', type: 'button' }, words.moveCopyAgain);
+    const again = footKey(words.moveCopyAgain, true, 'copy-again');
     again.onclick = () => void startCopy();
     const stop = h('button', { class: 'key', type: 'button' }, icon('circle-stop'), words.moveStop);
-    const cancel = h('button', { class: 'key', type: 'button' }, words.cancel);
-    cancel.onclick = () => close();
-    const backKey = h('button', { class: 'key', type: 'button' }, words.wizardBack);
-    backKey.onclick = () => enterAddress();
+    const back = backKey(() => enterAddress());
     const stopCopy = async () => {
       stop.disabled = true;
+      let stopped = true;
       try {
-        await api['database-move-cancel']();
+        // `stopped` false: no copy was under way any more (it ended meanwhile); absent before 0.5.0, a stop.
+        stopped = (await api['database-move-cancel']()).stopped !== false;
       } catch (error) {
         stop.disabled = false;
-        problem(error);
+        fill(line, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error))));
+        return;
+      }
+      if (!stopped) {
+        // The copy ended before the stop reached it: its own end is said (copied, or failed), not a stop.
+        try {
+          move = (await api['database-move-status']()).state;
+        } catch {
+          // Not read this once: the page's next reading of it says it.
+        }
+        stop.disabled = false;
+        drawState();
         return;
       }
       // Said on the page itself, plainly, with the key to copy again.
@@ -341,10 +391,10 @@ export function moveWizard(
     // The keys put in place when the copy's state changes, not at every reading of it (a key drawn anew under the
     // pointer twice a second could not be pressed).
     let keysOf = '';
-    const setKeys = (state: string, ...list: HTMLButtonElement[]) => {
+    const setKeys = (state: string, left: HTMLButtonElement | null, main: HTMLButtonElement | null) => {
       if (keysOf === state) return;
       keysOf = state;
-      fill(keys, ...list);
+      box.keys(left, main);
     };
     const drawState = () => {
       const now = move;
@@ -353,47 +403,48 @@ export function moveWizard(
       fillBar.style.width = `${now?.phase === 'copied' ? 100 : share}%`;
       if (stoppedCopy) {
         fill(line, icon('circle-stop'), h('span', null, words.moveStopped));
-        line.className = 'wizard-note wizard-progress';
-        setKeys('stopped', cancel, backKey, again);
+        line.className = 'set-progress-line';
+        setKeys('stopped', back, again);
         return;
       }
       if (!now) return;
       if (now.phase === 'failed') {
         fill(line, icon('circle-alert'), h('span', null, words.moveFailed(foundText(now.error ?? ''))));
-        line.className = 'wizard-note wizard-progress tone-bad';
-        setKeys('failed', cancel, backKey, again);
+        line.className = 'set-progress-line tone-bad';
+        setKeys('failed', back, again);
       } else if (now.phase === 'copied') {
-        fill(line, icon('check'), h('span', null, words.moveCopied(now.rows, ((now.ms ?? 0) / 1000).toFixed(1))));
-        line.className = 'wizard-note wizard-progress';
-        setKeys('copied', cancel, backKey, next);
+        fill(
+          line,
+          icon('circle-check'),
+          h('span', null, words.moveCopied(now.rows, ((now.ms ?? 0) / 1000).toFixed(1))),
+        );
+        line.className = 'set-progress-line tone-play';
+        setKeys('copied', back, next);
       } else {
+        // What it copies now, in words (a table's name only where it has some).
+        const table = now.table ? words.moveTables[now.table] : undefined;
         fill(
           line,
           icon('loader-circle', 'spin'),
           h(
             'span',
             null,
-            `${words.moveCopying(now.rows, now.total)}${now.table ? ` · ${words.moveCopyingTable(now.table)}` : ''}`,
+            `${words.moveCopying(now.rows, now.total)}${table ? ` · ${words.moveCopyingTable(table)}` : ''}`,
           ),
         );
-        line.className = 'wizard-note wizard-progress';
-        setKeys('copying', stop);
+        line.className = 'set-progress-line';
+        setKeys('copying', null, stop);
       }
     };
-    show(
-      3,
-      [
-        h('p', { class: 'wizard-note wizard-where faint' }, foundText(move?.where ?? tested?.result.where ?? '')),
-        meter,
-        line,
-      ],
-      () => enterAddress(),
-      null,
+    box.show(
+      h('p', { class: 'set-note set-move-where' }, foundText(move?.where ?? tested?.result.where ?? '')),
+      meter,
+      line,
     );
     drawState();
-    // The copy's state read again every half second while it runs and the dialog is open.
+    // The copy's state read again every half second while it runs and the sheet is open.
     const poll = async () => {
-      while (!stopped && !stoppedCopy && move?.phase === 'copying' && content.isConnected) {
+      while (box.isOpen() && !stoppedCopy && move?.phase === 'copying' && meter.isConnected) {
         await new Promise((resolve) => setTimeout(resolve, 500));
         try {
           const read = (await api['database-move-status']()).state;
@@ -403,18 +454,21 @@ export function moveWizard(
         } catch {
           // Missed once: read again at the next turn.
         }
-        drawState();
+        if (meter.isConnected) drawState();
       }
     };
     void poll();
   };
 
-  // Step 4: the switch, and the restart on the new database.
+  // Step 4: the switch, and the restart on the new database: from where to where, what the copy holds, what the
+  // switch does (the music pauses meanwhile).
   const switching = () => {
-    const go = h('button', { class: 'key primary', type: 'button' }, icon('rotate-ccw'), words.moveSwitch);
+    head(4);
+    const go = footKey(words.moveSwitch, true, 'switch');
+    fill(go, icon('rotate-ccw'), words.moveSwitch);
     const refused = view.restart.refusal;
     go.disabled = refused !== null;
-    const said = h('div', { class: 'wizard-found', 'aria-live': 'polite' });
+    const said = h('div', { class: 'set-move-found', 'aria-live': 'polite' });
     go.onclick = async () => {
       const asked = Date.now();
       go.disabled = true;
@@ -422,36 +476,39 @@ export function moveWizard(
       try {
         await api['database-move-switch']();
       } catch (error) {
-        fill(said, h('p', { class: 'test-verdict tone-bad' }, icon('circle-alert'), h('span', null, messageOf(error))));
+        fill(
+          said,
+          h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error)))),
+        );
         fill(go, icon('rotate-ccw'), words.moveSwitch);
         go.disabled = false;
         return;
       }
-      // jukecord stops, copies the rest, and starts again on the new database: the dialog waits for it.
-      const back = await waitForRestart(asked, () => !stopped);
-      if (stopped) return;
+      // jukecord stops, copies the rest, and starts again on the new database: the sheet waits for it.
+      fill(said, h('p', { class: 'set-verdict' }, icon('loader-circle', 'spin'), h('b', null, words.setRestarting)));
+      const back = await waitForRestart(asked, () => box.isOpen());
+      if (!box.isOpen()) return;
+      box.close();
       if (back) toast(t().setRestarted);
       else toast(t().setStillDown, 'bad', 'circle-alert');
-      close();
+      options.finished();
     };
-    // From where to where, and what the copy holds; then what the switch does (the music pauses meanwhile).
     const copied = move?.rows ?? 0;
-    show(
-      4,
-      [
-        h(
-          'p',
-          { class: 'wizard-note wizard-route' },
-          h('span', { class: 'route' }, words.moveFromTo(current, foundText(move?.where ?? ''))),
-          h('span', { class: 'faint' }, words.moveRowsCopied(copied)),
-        ),
-        h('p', { class: 'wizard-note wizard-text' }, words.moveSwitchText(who)),
-        ...(refused
-          ? [h('p', { class: 'test-verdict tone-bad' }, icon('circle-alert'), h('span', null, words.moveNoRestart))]
-          : []),
-        said,
-      ],
-      () => copying(),
+    box.show(
+      h(
+        'div',
+        { class: 'set-route' },
+        h('b', { class: 'set-route-way' }, words.moveFromTo(current, foundText(move?.where ?? ''))),
+        h('span', { class: 'faint' }, words.moveRowsCopied(copied)),
+      ),
+      h('p', { class: 'set-note' }, words.moveSwitchText(who)),
+      refused
+        ? h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, words.moveNoRestart))
+        : null,
+      said,
+    );
+    box.keys(
+      backKey(() => copying()),
       go,
     );
   };

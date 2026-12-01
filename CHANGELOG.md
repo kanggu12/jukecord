@@ -57,6 +57,16 @@ All notable changes to jukecord are documented here. The format is based on
 - The panel's walk also looks at a fresh install, a guest's first Listen here in a browser that holds sound back until
   a tap, a paused player's guest, an invitation made on the machine itself, and toasts over a sheet, a list and a
   scrolled phone, with made-up lyrics, logs and addresses that read like real use.
+- The Settings page opens on a tile for each area (the server and its address, the bot, the logins, the database, the
+  cache and the bus, the certificate authorities, the media and its limits, the backups, the log, and a split's
+  services first): what is in use in a sentence, two or three facts, a lamp where the area has a state, and one key
+  that says what it does. Every setting, and where its value comes from, is behind **Details**. A change happens in a
+  sheet at the window's edge, rising from the bottom on a phone, in steps: a big choice where there is one, a few
+  fields with what holds now filled in, checks that run by themselves (the rules each value is held to, and the real
+  test of an address, a way of logging in or the bot's token), what will happen in words and units, and the save.
+- Where there is no bot yet, **Set up the bot** is the page's main key: it takes the token, reads the bot it names
+  (Discord is not asked), gives the link that adds the bot to a server with the permissions it needs, and restarts
+  jukecord, waiting until the bot is connected.
 
 ### Fixed
 
@@ -365,6 +375,38 @@ All notable changes to jukecord are documented here. The format is based on
 - The Lyrics key looked held down after a lookup that found none; it is on only while the lyrics are open.
 - On a phone the Invite dialog's Copy stood at the QR code's foot, apart from the words over it.
 - A search result's focus ring ran 9 pixels from the card's edge on a phone; it lines up with the field.
+- Settings: a change typed and not saved was lost without a word when the host left the page, and its Save was at the
+  foot of a long section, out of sight; Enter saved nothing. The sheet's main key is always in sight, Enter in a field
+  goes on to the next step, and leaving with changes (the sheet's close key, Escape, Back, a page of the bar) asks first
+  whether to keep editing or discard them.
+- Settings: the summary before a save said "false → true", and a value waiting for a restart "in use: false". Values
+  are said as On and Off and in their units, and a value going back to its default says so; each saved value has a
+  key back to its default, and an area's details **Back to every default**.
+- Settings: a value saved here under one the environment sets came back unseen once the environment stopped setting
+  it, and nothing on the page said it was there. The area's details say it ("saved Warnings, hidden by the
+  environment"), with **Remove the saved value**, and **Back to every default** takes such values away too.
+- Settings: putting back an identity provider's address alone was refused, with no way on from the page. The sheet
+  names the settings that go back to their defaults together and puts all of them back in the same change.
+- Settings: only text and number rows could go back to their default. A switch or a choice set back by hand was saved
+  as a copy of the default ("false", saved), which then stayed whatever the default became, and a switch's row did not
+  say its default. Every kind of setting now goes back to its default as `jukecord settings reset` does: by its key
+  (switches, choices, lists, the proxies in front, the shared cache's address back to memory), by **Back to every
+  default**, or by setting it to the default's own value, and every saved row says what its default is.
+- Settings: the index lit the section under the one chosen; the tiles need no index.
+- Settings: a secret not set had **Change**; it has **Set**. The restart's line named the authorities twice
+  ("Certificate authorities · Certificate authorities"). The move's reopening key said only **Open**, and its last
+  step's **Cancel** did not say what it ended: the key says **Continue the move**, and the last step goes **Back**.
+- Settings: the move's address field was too narrow for an address, and it and the password had no names over them;
+  the copy named its table in English on a Korean page. An address's field (the move's, the public address, an
+  identity provider's, a directory's, the shared cache's) now wraps its words and grows a line at a time, so a long
+  address is read whole on a phone too.
+- Settings: the certificate authorities' row changed its name with their state and showed the file name the page made
+  up. Its name stays, the line under it says where they come from, and its value what is trusted (so many
+  certificates, or the built-in ones alone); each certificate's name wraps instead of being cut short, and every
+  certificate is laid out alike.
+- Settings: words that read like a translation, in Korean and in English, are rewritten ("Port this machine reaches
+  jukecord on", "Words on the login key", "Set where jukecord starts", "Docker에서 다시 띄움" and more); Korean says
+  "ID 공급자" and "에지" throughout.
 
 ## [0.4.0] - 2026-11-26
 

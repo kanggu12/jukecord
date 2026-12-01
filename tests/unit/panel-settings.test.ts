@@ -1,0 +1,523 @@
+/**
+ * The settings page's reasoning (panel/src/views/settings-model.ts), without a browser: the words a change is said in
+ * before it is saved (On and Off, units, the default named), Enter pressing a sheet's main key and never a word an
+ * input method is still making, the question before leaving changes behind, a change that is no change, the checks a
+ * value passes before it is saved, the bot's token read without asking Discord, and each area's tile on a new
+ * jukecord. The 0.4.0 page said "false → true" and "in use: false", lost what was typed when the host left, and saved
+ * nothing on Enter.
+ */
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { HostSetting, HostSettingsView, Status } from '../../panel/src/api.ts';
+import { words } from '../../panel/src/i18n.ts';
+import {
+  areasOf,
+  botIdOf,
+  changeLines,
+  flowOf,
+  inviteAddress,
+  leaveAnswer,
+  ruleChecks,
+  runningWords,
+  savedUnderWords,
+  setDraft,
+  submitsOnEnter,
+  summaryOf,
+  valueWords,
+} from '../../panel/src/views/settings-model.ts';
+import { GROUPS, SETTINGS } from '../../src/settings/definitions.ts';
+
+// Where a no-break space stands in the panel's words (they keep a number with its unit), a plain one, to compare.
+const plain = (text: string | null) => (text ?? '').replaceAll(' ', ' ');
+
+// Each setting as the API shows it on a new jukecord: its default, nothing saved, nothing set by the environment but
+// what only the environment sets.
+function freshSettings(): HostSetting[] {
+  return SETTINGS.filter((setting) => setting.panel !== false).map((setting) => ({
+    name: setting.name,
+    group: setting.group,
+    part: setting.part ?? null,
+    kind: setting.kind,
+    label: setting.label,
+    help: setting.help,
+    default: setting.default,
+    defaultNote: setting.defaultNote ?? null,
+    min: setting.min ?? null,
+    max: setting.max ?? null,
+    choices: setting.choices ? [...setting.choices] : null,
+    separator: setting.separator ?? null,
+    off: setting.off ?? null,
+    words: setting.words ? [...setting.words] : null,
+    maxLength: setting.maxLength ?? null,
+    applies: setting.applies,
+    bootstrap: setting.layer === 'bootstrap',
+    secret: setting.secret === true,
+    roles: [...setting.roles],
+    value: setting.secret ? null : setting.default,
+    set: !setting.secret && setting.default !== null,
+    // The database's address and the shared cache say where they are, never who.
+    shown:
+      setting.name === 'JUKECORD_DATABASE_URL'
+        ? 'SQLite (/data/jukecord.db)'
+        : setting.name === 'JUKECORD_CACHE_URL'
+          ? 'memory'
+          : null,
+    source: 'default',
+    variable: null,
+    editable: setting.layer !== 'environment',
+    locked: setting.layer === 'environment' ? 'start' : null,
+    revision: 0,
+    pending: false,
+    running: null,
+    refused: null,
+  }));
+}
+
+// The page's answer on a new jukecord: one process, browser only, SQLite in the data folder, login links alone.
+function freshView(): HostSettingsView {
+  return {
+    groups: GROUPS.map((group) => ({
+      id: group.id,
+      label: group.label,
+      ...(group.parts ? { parts: group.parts.map((part) => ({ id: part.id, label: part.label })) } : {}),
+    })),
+    settings: freshSettings(),
+    restart: { pending: [], supervisor: 'docker', refusal: null },
+    role: 'all',
+    strays: [],
+    move: { state: null, lastFailure: null },
+    services: [],
+    authorities: {
+      file: null,
+      source: 'default',
+      variable: null,
+      locked: null,
+      kept: false,
+      certificates: [],
+      problem: null,
+      pending: false,
+      inUse: 0,
+      revision: 0,
+    },
+  };
+}
+
+// A setting of a view by its name (the tests name only settings that are there).
+function setting(view: HostSettingsView, name: string): HostSetting {
+  const found = view.settings.find((each) => each.name === name);
+  assert.ok(found, `${name} is a setting`);
+  return found;
+}
+
+const STATUS: Status = {
+  version: '0.4.1',
+  discord: false,
+  mode: 'browser-only',
+  uptimeMs: 1000,
+  login: { discord: false },
+  lyrics: true,
+};
+
+describe('a value in words', () => {
+  it('says yes or no as On and Off in both languages, whatever words the setting is written with', () => {
+    const view = freshView();
+    for (const [name, yes, no] of [
+      ['JUKECORD_LYRICS', 'on', 'off'],
+      ['JUKECORD_LDAP_STARTTLS', 'yes', 'no'],
+      ['JUKECORD_ALLOW_PRIVATE_ADDRESSES', 'true', 'false'],
+    ] as const) {
+      const each = setting(view, name);
+      assert.equal(valueWords(each, yes, words('en'), 'en'), 'On');
+      assert.equal(valueWords(each, no, words('en'), 'en'), 'Off');
+      assert.equal(valueWords(each, yes, words('ko'), 'ko'), '켜짐');
+      assert.equal(valueWords(each, no, words('ko'), 'ko'), '꺼짐');
+    }
+  });
+
+  it('says a size and a duration in their units, a choice by its name and an off duration as Off', () => {
+    const view = freshView();
+    assert.equal(plain(valueWords(setting(view, 'JUKECORD_CACHE_MAX'), '2GiB', words('en'), 'en')), '2 GiB');
+    assert.equal(plain(valueWords(setting(view, 'JUKECORD_CACHE_MAX'), '512MiB', words('ko'), 'ko')), '512MiB');
+    assert.equal(plain(valueWords(setting(view, 'JUKECORD_TRACK_MAX'), '3h', words('en'), 'en')), '3 h');
+    assert.equal(plain(valueWords(setting(view, 'JUKECORD_VOICE_IDLE'), '300', words('ko'), 'ko')), '5분');
+    assert.equal(valueWords(setting(view, 'JUKECORD_VOICE_IDLE'), '0', words('en'), 'en'), 'Off');
+    assert.equal(valueWords(setting(view, 'JUKECORD_LOG_LEVEL'), 'warn', words('en'), 'en'), 'Warnings');
+    assert.equal(
+      valueWords(setting(view, 'JUKECORD_LINK_SERVICES'), 'deezer, apple-music', words('en'), 'en'),
+      'Deezer, Apple Music',
+    );
+    assert.equal(valueWords(setting(view, 'JUKECORD_LINK_SERVICES'), 'none', words('en'), 'en'), 'Off');
+  });
+
+  it('says a value in use (what the running jukecord holds) the same way, never "true" or "false"', () => {
+    const view = freshView();
+    assert.equal(runningWords(setting(view, 'JUKECORD_ALLOW_PRIVATE_ADDRESSES'), 'false', words('en'), 'en'), 'Off');
+    assert.equal(runningWords(setting(view, 'JUKECORD_LDAP_STARTTLS'), 'true', words('ko'), 'ko'), '켜짐');
+    assert.equal(plain(runningWords(setting(view, 'JUKECORD_FETCH_TIMEOUT'), '60000', words('en'), 'en')), '1 min');
+    assert.equal(plain(runningWords(setting(view, 'JUKECORD_CACHE_MAX'), '536870912', words('en'), 'en')), '512 MiB');
+    assert.equal(runningWords(setting(view, 'JUKECORD_REST_AFTER'), '0', words('en'), 'en'), 'Off');
+  });
+});
+
+describe('the summary before a save', () => {
+  it('says each change from what it was to what it becomes, in words and units, with when it applies', () => {
+    const view = freshView();
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    const draft = new Map<string, string | null>([
+      ['JUKECORD_QUEUE_MAX', '250'],
+      ['JUKECORD_CACHE_MAX', '512MiB'],
+      ['JUKECORD_LYRICS', 'off'],
+      ['JUKECORD_ALLOW_PRIVATE_ADDRESSES', 'true'],
+    ]);
+    const lines = changeLines(view.settings, draft, words('en'), 'en', named);
+    const said = Object.fromEntries(lines.map((line) => [line.name, `${line.from} → ${line.to}`].map(plain)));
+    assert.equal(said.JUKECORD_QUEUE_MAX, '1000 → 250');
+    assert.equal(said.JUKECORD_CACHE_MAX, '2 GiB → 512 MiB');
+    assert.equal(said.JUKECORD_LYRICS, 'On → Off');
+    assert.equal(said.JUKECORD_ALLOW_PRIVATE_ADDRESSES, 'Off → On');
+    assert.deepEqual(
+      lines.map((line) => [line.name, line.when]),
+      [
+        ['JUKECORD_QUEUE_MAX', 'now'],
+        ['JUKECORD_CACHE_MAX', 'now'],
+        ['JUKECORD_ALLOW_PRIVATE_ADDRESSES', 'restart'],
+        ['JUKECORD_LYRICS', 'now'],
+      ],
+    );
+    assert.doesNotMatch(lines.map((line) => `${line.from} ${line.to}`).join(' '), /true|false/);
+  });
+
+  it('names the default a saved value goes back to, in both languages', () => {
+    const view = freshView();
+    Object.assign(setting(view, 'JUKECORD_QUEUE_MAX'), { value: '250', source: 'saved', revision: 3 });
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    const draft = new Map<string, string | null>([['JUKECORD_QUEUE_MAX', null]]);
+    const [english] = changeLines(view.settings, draft, words('en'), 'en', named);
+    const [korean] = changeLines(view.settings, draft, words('ko'), 'ko', named);
+    assert.equal(plain(`${english?.from} → ${english?.to}`), '250 → 1000 (default)');
+    assert.equal(plain(`${korean?.from} → ${korean?.to}`), '250 → 1000(기본값)');
+  });
+
+  it('says of a secret only that it is set, new or removed, and of a secret address where it goes', () => {
+    const view = freshView();
+    Object.assign(setting(view, 'JUKECORD_METRICS_TOKEN'), { set: true, source: 'saved' });
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    const draft = new Map<string, string | null>([
+      ['JUKECORD_DISCORD_TOKEN', 'a-made-up-token'],
+      ['JUKECORD_METRICS_TOKEN', null],
+      ['JUKECORD_CACHE_URL', 'redis://:made-up-password@cache.example.com:6379'],
+    ]);
+    const said = Object.fromEntries(
+      changeLines(view.settings, draft, words('en'), 'en', named).map((line) => [
+        line.name,
+        `${line.from} → ${line.to}`,
+      ]),
+    );
+    assert.equal(said.JUKECORD_DISCORD_TOKEN, 'Not set → Set');
+    assert.equal(said.JUKECORD_METRICS_TOKEN, 'Set → Removed');
+    assert.equal(said.JUKECORD_CACHE_URL, 'In memory → redis://cache.example.com:6379');
+    assert.doesNotMatch(JSON.stringify(said), /made-up-token|made-up-password/);
+  });
+
+  it("says a secret whose default is a value of its own going back to it, and that value's words", () => {
+    const view = freshView();
+    // The shared cache on a server, saved here: going back puts it in memory again, which is its default.
+    Object.assign(setting(view, 'JUKECORD_CACHE_URL'), {
+      set: true,
+      source: 'saved',
+      shown: 'redis://cache.example.com:6379',
+    });
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    const [line] = changeLines(view.settings, new Map([['JUKECORD_CACHE_URL', null]]), words('en'), 'en', named);
+    assert.equal(`${line?.from} → ${line?.to}`, 'redis://cache.example.com:6379 → In memory (default)');
+  });
+});
+
+describe('a change that is no change', () => {
+  it('holds nothing for a value put back as it was, the same duration or size in other words, or a default kept', () => {
+    const view = freshView();
+    const draft = new Map<string, string | null>();
+    setDraft(draft, setting(view, 'JUKECORD_QUEUE_MAX'), '1000');
+    setDraft(draft, setting(view, 'JUKECORD_VOICE_IDLE'), '300s');
+    setDraft(draft, setting(view, 'JUKECORD_CACHE_MAX'), '2048MiB');
+    setDraft(draft, setting(view, 'JUKECORD_LYRICS'), 'ON');
+    // Emptied where the default holds already: still the default.
+    setDraft(draft, setting(view, 'JUKECORD_PORT'), null);
+    assert.equal(draft.size, 0);
+    setDraft(draft, setting(view, 'JUKECORD_QUEUE_MAX'), '250');
+    setDraft(draft, setting(view, 'JUKECORD_LINK_SERVICES'), 'deezer,spotify');
+    assert.deepEqual([...draft.keys()], ['JUKECORD_QUEUE_MAX', 'JUKECORD_LINK_SERVICES']);
+    // Typed back: no change again.
+    setDraft(draft, setting(view, 'JUKECORD_QUEUE_MAX'), '1000');
+    assert.deepEqual([...draft.keys()], ['JUKECORD_LINK_SERVICES']);
+  });
+
+  it('takes a value set by hand to its default as the default itself, for every kind, never a saved copy', () => {
+    const view = freshView();
+    // Saved here, each away from its default: a switch, a guarded switch, a choice, a list of a few words, a
+    // duration, a number, a time that can be off, the proxies in front.
+    const saved: Record<string, string> = {
+      JUKECORD_LYRICS: 'off',
+      JUKECORD_ALLOW_PRIVATE_ADDRESSES: 'true',
+      JUKECORD_LOG_FORMAT: 'json',
+      JUKECORD_LINK_SERVICES: 'deezer',
+      JUKECORD_VOICE_IDLE: '10m',
+      JUKECORD_QUEUE_MAX: '250',
+      JUKECORD_BACKUP_AT: '04:00',
+      JUKECORD_TRUST_PROXY: '1',
+    };
+    for (const [name, value] of Object.entries(saved)) Object.assign(setting(view, name), { value, source: 'saved' });
+    // Each set back to its default's own value, in the words a control writes it with.
+    const draft = new Map<string, string | null>();
+    const byHand: Record<string, string> = {
+      JUKECORD_LYRICS: 'on',
+      JUKECORD_ALLOW_PRIVATE_ADDRESSES: 'false',
+      JUKECORD_LOG_FORMAT: 'text',
+      JUKECORD_LINK_SERVICES: 'deezer, spotify, apple-music',
+      JUKECORD_VOICE_IDLE: '300s',
+      JUKECORD_QUEUE_MAX: '1000',
+      JUKECORD_BACKUP_AT: 'off',
+      JUKECORD_TRUST_PROXY: 'false',
+    };
+    for (const [name, value] of Object.entries(byHand)) setDraft(draft, setting(view, name), value);
+    // Every one goes back to the default (what the API's DELETE does), none is saved as a copy of it.
+    assert.deepEqual(Object.fromEntries(draft), Object.fromEntries(Object.keys(saved).map((name) => [name, null])));
+    // And the summary says so, with the default in words.
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    const said = Object.fromEntries(
+      changeLines(view.settings, draft, words('en'), 'en', named).map((line) => [line.name, plain(line.to)]),
+    );
+    assert.equal(said.JUKECORD_LYRICS, 'On (default)');
+    assert.equal(said.JUKECORD_ALLOW_PRIVATE_ADDRESSES, 'Off (default)');
+    assert.equal(said.JUKECORD_LOG_FORMAT, 'Text (default)');
+    assert.equal(said.JUKECORD_VOICE_IDLE, '5 min (default)');
+    assert.equal(said.JUKECORD_TRUST_PROXY, 'None (default)');
+  });
+
+  it('holds a saved value going back to its default, and a secret typed or removed', () => {
+    const view = freshView();
+    Object.assign(setting(view, 'JUKECORD_BACKUP_KEEP'), { value: '14', source: 'saved' });
+    Object.assign(setting(view, 'JUKECORD_METRICS_TOKEN'), { set: true, source: 'saved' });
+    const draft = new Map<string, string | null>();
+    setDraft(draft, setting(view, 'JUKECORD_BACKUP_KEEP'), null);
+    setDraft(draft, setting(view, 'JUKECORD_METRICS_TOKEN'), null);
+    setDraft(draft, setting(view, 'JUKECORD_DISCORD_TOKEN'), 'a-made-up-token');
+    // A secret not set, removed: nothing to remove.
+    setDraft(draft, setting(view, 'JUKECORD_SPOTIFY_CLIENT_SECRET'), null);
+    assert.deepEqual(Object.fromEntries(draft), {
+      JUKECORD_BACKUP_KEEP: null,
+      JUKECORD_METRICS_TOKEN: null,
+      JUKECORD_DISCORD_TOKEN: 'a-made-up-token',
+    });
+  });
+});
+
+describe("a value saved under the environment's", () => {
+  it('says it, takes it away alone at once, and changes nothing the environment sets', () => {
+    const view = freshView();
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    // The log's level set by the environment (debug), with "warn" saved here under it; a secret saved under its own.
+    Object.assign(setting(view, 'JUKECORD_LOG_LEVEL'), {
+      value: 'debug',
+      source: 'environment',
+      variable: 'JUKECORD_LOG_LEVEL',
+      locked: 'environment',
+      editable: false,
+      savedUnder: { value: 'warn' },
+    });
+    Object.assign(setting(view, 'JUKECORD_METRICS_TOKEN'), {
+      set: true,
+      source: 'environment',
+      locked: 'environment',
+      editable: false,
+      savedUnder: { value: null },
+    });
+    const level = setting(view, 'JUKECORD_LOG_LEVEL');
+    assert.equal(plain(savedUnderWords(level, words('en'), 'en')), 'saved Warnings, hidden by the environment');
+    assert.equal(plain(savedUnderWords(level, words('ko'), 'ko')), '저장한 값 경고, 환경 변수에 가려짐');
+    // A secret's saved value is never said.
+    assert.equal(
+      savedUnderWords(setting(view, 'JUKECORD_METRICS_TOKEN'), words('en'), 'en'),
+      words('en').setSavedUnderSecret,
+    );
+    assert.equal(savedUnderWords(setting(view, 'JUKECORD_QUEUE_MAX'), words('en'), 'en'), null);
+    // The environment's value is not changed here: only the value under it is taken away (null).
+    const draft = new Map<string, string | null>();
+    setDraft(draft, level, 'info');
+    assert.equal(draft.size, 0);
+    setDraft(draft, level, null);
+    setDraft(draft, setting(view, 'JUKECORD_METRICS_TOKEN'), null);
+    assert.deepEqual(Object.fromEntries(draft), { JUKECORD_LOG_LEVEL: null, JUKECORD_METRICS_TOKEN: null });
+    // A locked setting with nothing under it has nothing to take away.
+    Object.assign(setting(view, 'JUKECORD_LOG_FORMAT'), { locked: 'environment', source: 'environment' });
+    setDraft(draft, setting(view, 'JUKECORD_LOG_FORMAT'), null);
+    assert.equal(draft.has('JUKECORD_LOG_FORMAT'), false);
+    // What will happen: the saved value goes, at once (nothing waits: the environment's stays in use).
+    const lines = changeLines(view.settings, draft, words('en'), 'en', named);
+    assert.deepEqual(
+      lines.map((line) => [line.name, plain(line.from), plain(line.to), line.when]),
+      [
+        ['JUKECORD_LOG_LEVEL', 'Saved: Warnings', 'Removed', 'now'],
+        ['JUKECORD_METRICS_TOKEN', 'Set', 'Removed', 'now'],
+      ],
+    );
+    const checks = ruleChecks(view.settings, draft, words('en'), 'en', named);
+    assert.deepEqual(
+      checks.map((check) => [check.setting, check.status]),
+      [
+        ['JUKECORD_LOG_LEVEL', 'ok'],
+        ['JUKECORD_METRICS_TOKEN', 'ok'],
+      ],
+    );
+  });
+});
+
+describe('the checks before a save', () => {
+  it('passes a value in its limits and refuses one outside them, by name, with the limits in words', () => {
+    const view = freshView();
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    const checks = ruleChecks(
+      view.settings,
+      new Map<string, string | null>([
+        ['JUKECORD_QUEUE_MAX', '5'],
+        ['JUKECORD_BACKUP_KEEP', '14'],
+        ['JUKECORD_TRACK_MAX', '30s'],
+        ['JUKECORD_FETCH_TIMEOUT', 'soon'],
+        ['JUKECORD_BACKUP_AT', '25:00'],
+        ['JUKECORD_PUBLIC_URL', 'music.example.com'],
+        ['JUKECORD_OIDC_LABEL', 'x'.repeat(41)],
+      ]),
+      words('en'),
+      'en',
+      named,
+    );
+    const by = Object.fromEntries(checks.map((check) => [check.setting, [check.status, plain(check.detail)]]));
+    assert.deepEqual(by.JUKECORD_QUEUE_MAX, ['fail', '10 to 100000, not 5']);
+    assert.deepEqual(by.JUKECORD_BACKUP_KEEP, ['ok', '14']);
+    assert.deepEqual(by.JUKECORD_TRACK_MAX, ['fail', '1 min to 24 h, not 30 s']);
+    assert.deepEqual(by.JUKECORD_FETCH_TIMEOUT, ['fail', 'A length of time, like 30s, 5m or 1h']);
+    assert.deepEqual(by.JUKECORD_BACKUP_AT, ['fail', 'A time of day, like 04:30']);
+    assert.deepEqual(by.JUKECORD_PUBLIC_URL, ['fail', 'An address that starts with https://, http://']);
+    assert.deepEqual(by.JUKECORD_OIDC_LABEL, ['fail', '40 characters at most']);
+  });
+
+  it('asks for a saved secret again when its way somewhere changes, as the start would refuse it', () => {
+    const view = freshView();
+    Object.assign(setting(view, 'JUKECORD_LDAP_BIND_PASSWORD'), { set: true, source: 'saved' });
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    const moved = new Map<string, string | null>([['JUKECORD_LDAP_URL', 'ldaps://directory.example.com']]);
+    const checks = ruleChecks(view.settings, moved, words('en'), 'en', named);
+    assert.ok(checks.some((check) => check.setting === 'JUKECORD_LDAP_BIND_PASSWORD' && check.status === 'fail'));
+    moved.set('JUKECORD_LDAP_BIND_PASSWORD', 'a-made-up-password');
+    const again = ruleChecks(view.settings, moved, words('en'), 'en', named);
+    assert.ok(!again.some((check) => check.status === 'fail'));
+  });
+});
+
+describe('the keyboard in the sheet', () => {
+  it('presses the main key on Enter in a field, never while an input method makes a word', () => {
+    const field = { tagName: 'INPUT', type: 'text' };
+    assert.equal(submitsOnEnter({ key: 'Enter' }, field), true);
+    assert.equal(submitsOnEnter({ key: 'Enter' }, { tagName: 'INPUT', type: 'password' }), true);
+    // Korean (and every input method) ends a syllable or a word with Enter: that press is the word's.
+    assert.equal(submitsOnEnter({ key: 'Enter', isComposing: true }, field), false);
+    assert.equal(submitsOnEnter({ key: 'Enter', keyCode: 229 }, field), false);
+    assert.equal(submitsOnEnter({ key: 'Enter', shiftKey: true }, field), false);
+    assert.equal(submitsOnEnter({ key: 'Enter', ctrlKey: true }, field), false);
+    assert.equal(submitsOnEnter({ key: 'a' }, field), false);
+    // A text area takes the line break; a key presses itself; a box to tick is no line of words.
+    assert.equal(submitsOnEnter({ key: 'Enter' }, { tagName: 'TEXTAREA' }), false);
+    // An address's field is a text area of one line, whose words wrap: Enter goes on from it as from any field.
+    assert.equal(submitsOnEnter({ key: 'Enter' }, { tagName: 'TEXTAREA', line: true }), true);
+    assert.equal(submitsOnEnter({ key: 'Enter', isComposing: true }, { tagName: 'TEXTAREA', line: true }), false);
+    assert.equal(submitsOnEnter({ key: 'Enter', shiftKey: true }, { tagName: 'TEXTAREA', line: true }), false);
+    assert.equal(submitsOnEnter({ key: 'Enter' }, { tagName: 'BUTTON' }), false);
+    assert.equal(submitsOnEnter({ key: 'Enter' }, { tagName: 'INPUT', type: 'checkbox' }), false);
+  });
+});
+
+describe('leaving the sheet', () => {
+  it('closes with nothing typed, asks first with changes, and takes the question back when asked again', () => {
+    assert.equal(leaveAnswer(0, false), 'close');
+    assert.equal(leaveAnswer(0, true), 'close');
+    assert.equal(leaveAnswer(2, false), 'ask');
+    assert.equal(leaveAnswer(2, true), 'keep');
+  });
+});
+
+describe("the bot's token", () => {
+  it('reads the bot it names from the token itself, and refuses what is not written as one', () => {
+    // A made-up token: the made-up ID 100000000000000009 in base 64, then two made-up parts.
+    const token = `${Buffer.from('100000000000000009').toString('base64url')}.Gm4dE2.made-up-made-up-made-up`;
+    assert.equal(botIdOf(token), '100000000000000009');
+    assert.equal(botIdOf(` ${token} `), '100000000000000009');
+    assert.equal(botIdOf('not-a-token'), null);
+    assert.equal(botIdOf(`${Buffer.from('mina').toString('base64url')}.a.b`), null);
+    assert.equal(botIdOf(`${token}.extra`), null);
+  });
+
+  it('makes the link that adds the bot to a server with the permissions jukecord needs', () => {
+    const link = new URL(inviteAddress('100000000000000009'));
+    assert.equal(link.origin + link.pathname, 'https://discord.com/oauth2/authorize');
+    assert.equal(link.searchParams.get('client_id'), '100000000000000009');
+    assert.equal(link.searchParams.get('scope'), 'bot applications.commands');
+    // View Channels, Connect and Speak.
+    assert.equal(link.searchParams.get('permissions'), String(1024 + 1048576 + 2097152));
+  });
+});
+
+describe('the tiles of a new jukecord', () => {
+  it('says what is in use in every area, with a key each, and leads to the bot first', () => {
+    const view = freshView();
+    for (const lang of ['en', 'ko'] as const) {
+      for (const area of areasOf(view)) {
+        const summary = summaryOf(view, area, STATUS, words(lang), lang);
+        assert.ok(summary.sentence.trim() !== '', `${area} has no sentence in ${lang}`);
+        assert.ok(summary.key, `${area} has no key in ${lang}`);
+        for (const [name, value] of summary.facts) assert.ok(name && value, `${area}'s fact "${name}" is empty`);
+      }
+    }
+    const discord = summaryOf(view, 'discord', STATUS, words('en'), 'en');
+    assert.deepEqual(discord.lamp, { tone: 'idle', word: 'Browser only' });
+    assert.equal(discord.key?.words, 'Set up the bot');
+    assert.equal(summaryOf(view, 'logins', STATUS, words('en'), 'en').lamp?.word, 'Host only');
+    // (A sentence's last words are kept together by a no-break space: compared as plain words.)
+    assert.equal(
+      plain(summaryOf(view, 'database', STATUS, words('en'), 'en').sentence),
+      'jukecord keeps its data in SQLite',
+    );
+    assert.equal(summaryOf(view, 'backups', STATUS, words('ko'), 'ko').lamp?.word, '꺼짐');
+    // One process has no services' tile.
+    assert.ok(!areasOf(view).includes('services'));
+  });
+
+  it('shows the details of a bot whose token the environment sets, where nothing sets it up', () => {
+    const view = freshView();
+    // Each service's own environment, in a split; the environment of the one process, else.
+    for (const locked of ['split', 'environment'] as const) {
+      Object.assign(setting(view, 'JUKECORD_DISCORD_TOKEN'), { locked, editable: false });
+      const discord = summaryOf(view, 'discord', STATUS, words('en'), 'en');
+      assert.deepEqual(discord.key, { words: 'Details', opens: 'details' });
+    }
+  });
+
+  it('sets the bot up from its token on a new jukecord, and asks where the music plays once there is one', () => {
+    const view = freshView();
+    const first = flowOf(view, 'discord', words('en'), 'en');
+    assert.equal(first?.step, null);
+    assert.deepEqual(
+      first?.choices.map((choice) => choice.pages.map((page) => page.fields)),
+      [[['JUKECORD_DISCORD_TOKEN']]],
+    );
+    Object.assign(setting(view, 'JUKECORD_DISCORD_TOKEN'), { set: true, source: 'saved' });
+    const again = flowOf(view, 'discord', words('en'), 'en');
+    assert.equal(again?.step, 'Where');
+    assert.deepEqual(
+      again?.choices.map((choice) => [choice.id, choice.current]),
+      [
+        ['bot', true],
+        ['browsers', false],
+      ],
+    );
+  });
+});

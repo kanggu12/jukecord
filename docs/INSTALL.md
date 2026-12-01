@@ -19,8 +19,9 @@ git clone https://github.com/kanggu12/jukecord.git && cd jukecord
    compiles FFmpeg: about two minutes on a fast desktop, six on four cores, longer on a small machine.
 2. `./jukecord open` makes a login link and opens the panel, on this machine only until you give it
    [an address for friends](#friends-on-other-machines).
-3. For Discord, put the bot's token in `.env` as `JUKECORD_DISCORD_TOKEN`
-   ([making the bot](../README.md#the-discord-bot)), then run `./jukecord up` again.
+3. For Discord, make the bot ([making the bot](../README.md#the-discord-bot)), then in the panel open **Settings** and
+   **Set up the bot**: it takes the token, checks it, gives the link that adds the bot to your server and restarts
+   jukecord. Or put the token in `.env` as `JUKECORD_DISCORD_TOKEN` and run `./jukecord up` again.
 
 The build leaves about 800 MB of build cache (FFmpeg's compilers, the panel's build tools) for the next
 `./jukecord update`. To see it, then remove it without touching other projects' cache:
@@ -147,7 +148,7 @@ The host logs in with `./jukecord open`. For everyone else:
 3. Run `./jukecord up`.
 
 `./jukecord auth test-discord` tries the application's ID and secret at Discord and says the address it must list,
-logging nobody in (the panel's **Settings** page has the same test under **Logins**).
+logging nobody in (the panel's **Settings** page runs the same test when Discord's login is set up under **Logins**).
 
 jukecord asks Discord for the `identify` scope only; who is in which server is asked through the bot. A login page
 can offer your own identity provider or directory as well ([your own accounts](#logging-in-through-your-own-accounts)).
@@ -334,8 +335,8 @@ NO_PROXY=localhost,127.0.0.1,.example.internal,10.0.0.0/8
 Each setting is taken from the first of three places that has it:
 
 1. **The environment**: `.env` with Compose and with the release's programs, a systemd unit's `Environment=`, a pod's
-   variables. The panel's **Settings** page shows such a setting with its variable and does not change it. An empty
-   variable (`NAME=`, as `.env.example` leaves the defaults) counts as unset.
+   variables. The panel's **Settings** page shows such a setting locked, with its variable, and does not change it. An
+   empty variable (`NAME=`, as `.env.example` leaves the defaults) counts as unset.
 2. **A saved value**, from the **Settings** page ([the guide](README.md#the-settings-page)), `jukecord settings set`
    or the API.
 3. **Its default** ([every setting](README.md#every-setting)).
@@ -771,11 +772,13 @@ with the certificates of one or more authorities, and every TLS connection jukec
 ones Node.js ships with. The file is read when jukecord starts, so a change applies at the next start. `jukecord db`
 trusts the same file, wherever it was set (the environment, or the page's `settings.json`).
 
-- **The panel**, in one process: **Settings**, **Certificate authorities**, takes a PEM pasted or from a file and
-  shows each certificate in it: whom it names, who signed it, until when. A private key is refused. jukecord keeps it
-  as a file of the data folder that only its user may read (0600), names that file in `settings.json` and trusts it
-  after a restart. `jukecord settings ca import ca.pem` does the same, `jukecord settings ca` shows what is trusted,
-  and `jukecord settings ca remove` puts it away.
+- **The panel**, in one process: **Settings**, **Certificate authorities**, **Add authorities** takes a PEM pasted or
+  from a file and checks it, and the area's details show each certificate in it: whom it names, who signed it, until
+  when. A private key is refused. A test on the page that meets a certificate jukecord does not trust offers a place
+  for its authority, saved with the change it tested. jukecord keeps it as a file of the data folder that only its
+  user may read (0600), names that file in `settings.json` and trusts it after a restart.
+  `jukecord settings ca import ca.pem` does the same, `jukecord settings ca` shows what is trusted, and
+  `jukecord settings ca remove` puts it away.
 - **Docker Compose**: the file goes into the volume, readable, before the first start too (`docker compose create`
   makes jukecord's container and its volume without starting it, and changes nothing after a start):
   `chmod 644 ca.pem && docker compose create jukecord && docker compose cp ca.pem jukecord:/data/ca.pem`, then

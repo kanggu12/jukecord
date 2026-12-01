@@ -310,38 +310,57 @@ than a line: [the database](INSTALL.md#the-database),
 
 ### The settings page
 
-**Settings**, a page of the host itself (a login link from `jukecord open`, or the host's token), shows every setting
-of jukecord, one section to a group: Server and network, Discord, Logins, Database, Cache and bus, Certificate
-authorities, Media and limits, Backups, and Logging and monitoring. A member at the admin level does not see it. The
-index beside the sections marks the one being read; on a narrow window, keys under the title go to each section.
+**Settings**, a page of the host itself (a login link from `jukecord open`, or the host's token), opens on a tile for
+each area of jukecord's settings: Server and network, Discord, Logins, Database, Cache and bus, Certificate
+authorities, Media and limits, Backups, and Logging and monitoring (in a split, Services first). A member at the admin
+level does not see it.
 
-- **Each row** is a setting: its name, what it does, and a line that says where its value comes from (the default, a
-  saved value, or the environment, with the variable's name), its limits in its unit, and whether a change applies at
-  once or after a restart; a saved change that waits for one says so, with the value in use until then. A value the
-  environment sets is locked, with its variable; so are the data folder and the **Services** group's settings, which
-  only the start can set.
-- **Secrets** show as set or not set, never as their value, with **Change** and **Remove**.
-- **Saving**: a section shows **Undo** and **Save** while it holds a change. **Save** lists what changes and when each
-  applies, then saves that section alone, all of it or none. A value the start would refuse is refused at its row,
-  by the setting's name, with the reason, and the first such row comes into sight; a setting someone changed
-  meanwhile is refused too, and the page shows the new values.
-- **Logins** has three parts, Discord login, SSO (OIDC) and Directory (LDAP, Active Directory), each with **Test**,
-  which logs nobody in. **Cache and bus** tries an address before it is saved.
-- **The restart bar**: while a saved change waits for a restart, a bar under the title says how many do and what starts
-  jukecord again (Docker, Kubernetes, systemd or the program's launcher), with **Restart**, and a key to each row that
-  waits. jukecord stops as it does on SIGTERM, the music stops for a few seconds, and the page waits for jukecord and
-  comes back with it. Where nothing would start jukecord again, the bar says so and offers no restart.
-- **The database**: its row names the database in use, and **Move to another database** opens a dialog of four
-  steps. **Kind**: SQLite, PostgreSQL, or MySQL and MariaDB (the kind in use marked). **Address**: a server's
-  password in a field of its own, tested before going on; a database that already holds jukecord's data is emptied
-  first only when asked, and one holding another program's tables is refused. **Copy**: every row, while jukecord
-  plays on, with the copy's progress, which can be stopped and started again. **Switch**: jukecord stops, copies
-  what changed since, saves the new address and starts again on it, the music pausing meanwhile; the old database
-  stays as it was. Where nothing would start jukecord again, the switch is refused, as a restart is.
-- **Certificate authorities**: the file every TLS connection trusts besides the built-in ones, where it comes from, and
-  each certificate in it (who it is, who signed it, until when). A PEM pasted or picked there is checked, kept as a file
-  of the data folder (0600) and applied at the next restart; **Remove** puts it away. The page's tests trust what is
-  pasted before it is saved.
+- **Each tile** says what is in use in a sentence, with two or three facts, a lamp where the area has a state (the bot
+  connected, the database in use, a change waiting for a restart), and one key that says what it does: **Set up the
+  bot**, **Change the address**, **Move to another database** and so on. Where there is no bot yet, **Set up the bot**
+  is the page's main key and its tile is marked as the next thing to set up (while a change waits for a restart,
+  **Restart** is the main key).
+- **Details** lists every setting of an area: its value in words and units, where it comes from (its default, saved
+  here with what its default is, or the environment with the variable's name, locked), and whether a change applies at
+  once or after a restart; a saved change that waits for one says so, with the value in use until then. A row opens the
+  change of that setting alone, and **Back to every default** puts back every value saved in the area in one change.
+  A value saved here under one the environment sets (it would come back once the environment no longer set it) is
+  said too, with **Remove the saved value**. Settings that go back to their defaults only together (an identity
+  provider's address and its client) are named when one is put back alone, with a key that puts them all back.
+- **A change** happens in a sheet at the window's edge (rising from the bottom on a phone), in steps: a big choice
+  first where there is one (how people open the panel, where the music plays, which way of logging in, where the cache
+  is kept), then a few fields with what holds now filled in, the rest behind **More settings** and each saved value
+  with a key back to its default. **Check** runs by itself: the rules jukecord holds each value to, and the real test
+  where there is one (the shared cache's address, a way of logging in, the bot's token read for the bot it names).
+  Under it, what will happen: each change from what it was to what it becomes, in words and units, and whether it
+  applies at once or after a restart. **Save** saves it all or none; a value jukecord refuses is said at its field,
+  and a setting someone changed meanwhile is refused too, the page reading the new values. Enter in a field goes on to
+  the next step. Leaving with changes not saved (the sheet's close key, Escape, Back, a page of the bar) asks first
+  whether to keep editing or discard them.
+- **The bot**: **Set up the bot** takes the bot's token, checks it, gives the link that adds the bot to a server with
+  the permissions it needs (View Channels, Connect and Speak), and restarts jukecord, waiting until the bot is
+  connected.
+- **Secrets** show as set or not set, never as their value, with **Set** (**Change** once set) and **Remove**.
+- **Logins** has three ways, Discord, an identity provider (SSO through OpenID Connect) and a directory (LDAP, Active
+  Directory), each tested before it is saved, logging nobody in. A test that finds a certificate signed by an authority
+  jukecord does not trust offers a place for that authority's certificate, which the test trusts at once and the save
+  keeps.
+- **The restart**: while a saved change waits for a restart, a line under the title says how many do, with a key to
+  each and **Restart**, and the last step of a change offers the restart too. jukecord stops as it does on SIGTERM, the
+  music stops for a few seconds, and the page waits for jukecord and comes back with it. Where nothing would start
+  jukecord again (Docker, Kubernetes, systemd or the program's launcher), the page says so and offers no restart.
+- **The database**: its tile names the database in use, and **Move to another database** takes four steps in the
+  sheet. **Kind**: SQLite, PostgreSQL, or MySQL and MariaDB (the kind in use marked). **Address**: the address and a
+  server's password, each a field with its name, tested before going on; a database that already holds jukecord's
+  data is emptied first only when asked, and one holding another program's tables is refused. **Copy**: every row,
+  while jukecord plays on, with the copy's progress, which can be stopped and started again; closing the sheet leaves
+  the copy going, and **Continue the move** comes back to it. **Switch**: jukecord stops, copies what changed since,
+  saves the new address and starts again on it, the music pausing meanwhile; the old database stays as it was. Where
+  nothing would start jukecord again, the switch is refused, as a restart is.
+- **Certificate authorities**: where the ones jukecord trusts besides the built-in ones come from (built in only, saved
+  here, or the environment's file) and each certificate (whom it names, who signed it, until when). A PEM pasted or
+  picked is checked (it holds certificates and no private key), kept as a file of the data folder (0600) and applied
+  at the next restart; **Remove them** puts it away.
 - **Services**, in a split only: the core and each edge, with its version, how long it has run and whether it is
   ready. What each service reads from its own environment (the addresses, the port, the secrets) is locked there, and
   shown with the value of the edge the page is served by.
@@ -388,10 +407,10 @@ The [API](API.md#the-hosts-settings) offers the same.
 | **Server and network**                                                  |                                |         |                                                                                                                                                                    |
 | `JUKECORD_HOST`                                                         |          `127.0.0.1`           | restart | The address the panel and the API listen on; 0.0.0.0 is every network                                                                                              |
 | `JUKECORD_PORT`                                                         |             `8795`             | restart | The port the panel and the API listen on                                                                                                                           |
-| `JUKECORD_PUBLISHED_PORT`                                               |            the port            | restart | The port this machine reaches jukecord on, for links without a public address (Compose sets it)                                                                    |
-| `JUKECORD_PUBLIC_URL`                                                   |                                | restart | The address people open the panel at, when it is not this machine; logins and links use it                                                                         |
-| `JUKECORD_TRUST_PROXY`                                                  |            `false`             | restart | Behind a reverse proxy: how many stand in front of jukecord, or their addresses, whose word on a browser’s address is taken                                        |
-| `JUKECORD_LIVE_MAX`                                                     |             `1000`             | at once | The most live connections at once (each open panel is one); also ten per login and twenty per address                                                              |
+| `JUKECORD_PUBLISHED_PORT`                                               |            the port            | restart | The port links use to reach jukecord when there is no public address; Compose sets it to the one it publishes                                                      |
+| `JUKECORD_PUBLIC_URL`                                                   |                                | restart | The address people open the panel at from other machines; logins and links use it                                                                                  |
+| `JUKECORD_TRUST_PROXY`                                                  |            `false`             | restart | How many reverse proxies stand in front of jukecord, or their addresses: jukecord reads each browser’s own address from what they pass on                          |
+| `JUKECORD_LIVE_MAX`                                                     |             `1000`             | at once | How many panels may be open at once; also ten for each login and twenty for each address                                                                           |
 | `JUKECORD_DATA_DIR`                                                     |            `./data`            | restart | Where the database, the media cache, the logs, the backups and settings.json are                                                                                   |
 | `JUKECORD_SUPERVISOR`                                                   |     found out at the start     | restart | What starts jukecord again when it restarts itself: docker, kubernetes, systemd, launcher or none                                                                  |
 | **Discord**                                                             |                                |         |                                                                                                                                                                    |
@@ -402,38 +421,38 @@ The [API](API.md#the-hosts-settings) offers the same.
 | `JUKECORD_DISCORD_CLIENT_SECRET`, `JUKECORD_DISCORD_CLIENT_SECRET_FILE` |                                | restart | The application's OAuth2 client secret, for logging in with Discord                                                                                                |
 | **Logins: SSO (OIDC)**                                                  |                                |         |                                                                                                                                                                    |
 | `JUKECORD_OIDC_ISSUER`                                                  |                                | restart | The identity provider's issuer address; SSO is on once it is set                                                                                                   |
-| `JUKECORD_OIDC_CLIENT_ID`                                               |                                | restart | The client jukecord is at the provider                                                                                                                             |
+| `JUKECORD_OIDC_CLIENT_ID`                                               |                                | restart | jukecord’s client ID at the provider                                                                                                                               |
 | `JUKECORD_OIDC_CLIENT_SECRET`, `JUKECORD_OIDC_CLIENT_SECRET_FILE`       |                                | restart | The client's secret; none for a public client, which proves itself with PKCE                                                                                       |
 | `JUKECORD_OIDC_SCOPES`                                                  |        `openid profile`        | restart | The scopes asked for; openid always, and first                                                                                                                     |
 | `JUKECORD_OIDC_GROUPS_CLAIM`                                            |            `groups`            | restart | Where the groups or roles are among the claims: a name, or a path like realm_access.roles                                                                          |
 | `JUKECORD_OIDC_ADMIN_GROUPS`                                            |                                | restart | Groups whose people may do what the host may; * is everyone the provider lets in                                                                                   |
 | `JUKECORD_OIDC_CONTROL_GROUPS`                                          |                                | restart | Groups whose people change the music in every server                                                                                                               |
 | `JUKECORD_OIDC_READ_GROUPS`                                             |                                | restart | Groups whose people look and listen                                                                                                                                |
-| `JUKECORD_OIDC_LABEL`                                                   |        Log in with SSO         | restart | The words on the login page’s key for SSO                                                                                                                          |
+| `JUKECORD_OIDC_LABEL`                                                   |        Log in with SSO         | restart | What the login page’s button for SSO says, in your own words (“Log in with Keycloak”)                                                                              |
 | `JUKECORD_OIDC_DISCORD_CLAIM`                                           |                                | restart | A claim with a Discord user ID: a login that has one is that Discord user                                                                                          |
 | **Logins: Directory (LDAP, Active Directory)**                          |                                |         |                                                                                                                                                                    |
-| `JUKECORD_LDAP_URL`                                                     |                                | restart | The directory's ldap:// or ldaps:// address; directory accounts are on once it is set                                                                              |
+| `JUKECORD_LDAP_URL`                                                     |                                | restart | The directory's address, ldap:// or ldaps://; setting it turns directory logins on                                                                                 |
 | `JUKECORD_LDAP_STARTTLS`                                                |              `no`              | restart | Encrypts an ldap:// connection before anything is sent                                                                                                             |
-| `JUKECORD_LDAP_CA_FILE`                                                 |  built-in and the host’s own   | restart | A file of the certificates (PEM) the directory's own is checked against, in place of every connection's                                                            |
+| `JUKECORD_LDAP_CA_FILE`                                                 |  built-in and the host’s own   | restart | A PEM file of the authorities that signed the directory's certificate, used for it in place of every connection's                                                  |
 | `JUKECORD_LDAP_BIND_DN`                                                 |      an anonymous search       | restart | The account that finds people: a DN, or name@domain for Active Directory                                                                                           |
 | `JUKECORD_LDAP_BIND_PASSWORD`, `JUKECORD_LDAP_BIND_PASSWORD_FILE`       |                                | restart | The service account's password                                                                                                                                     |
 | `JUKECORD_LDAP_BASE_DN`                                                 |                                | restart | Where people are looked for                                                                                                                                        |
 | `JUKECORD_LDAP_USER_FILTER`                                             |       `(uid={username})`       | restart | The filter that finds one person, {username} where the name typed goes (Active Directory's: (sAMAccountName={username}))                                           |
 | `JUKECORD_LDAP_GROUP_FILTER`                                            |            memberOf            | restart | A filter that finds a person's groups, with {dn} or {username}, in place of their memberOf                                                                         |
 | `JUKECORD_LDAP_GROUP_BASE_DN`                                           |          the base DN           | restart | Where groups are looked for                                                                                                                                        |
-| `JUKECORD_LDAP_NESTED_GROUPS`                                           |              `no`              | restart | Groups through Active Directory's rule for groups in groups                                                                                                        |
+| `JUKECORD_LDAP_NESTED_GROUPS`                                           |              `no`              | restart | Reads groups inside groups, by Active Directory's own rule                                                                                                         |
 | `JUKECORD_LDAP_ADMIN_GROUPS`                                            |                                | restart | Groups (DNs or names) whose people may do what the host may; * is everyone the directory knows                                                                     |
 | `JUKECORD_LDAP_CONTROL_GROUPS`                                          |                                | restart | Groups (DNs or names) whose people change the music in every server                                                                                                |
 | `JUKECORD_LDAP_READ_GROUPS`                                             |                                | restart | Groups (DNs or names) whose people look and listen                                                                                                                 |
-| `JUKECORD_LDAP_TIMEOUT`                                                 |             `10s`              | restart | How long connecting, and each request after, may take                                                                                                              |
-| `JUKECORD_LDAP_LABEL`                                                   |        the panel’s own         | restart | The words on the login page’s key for directory accounts                                                                                                           |
+| `JUKECORD_LDAP_TIMEOUT`                                                 |             `10s`              | restart | How long connecting and each request after it may take                                                                                                             |
+| `JUKECORD_LDAP_LABEL`                                                   |        the panel’s own         | restart | What the login page’s button for directory accounts says, in your own words                                                                                        |
 | **Database**                                                            |                                |         |                                                                                                                                                                    |
 | `JUKECORD_DATABASE_URL`, `JUKECORD_DATABASE_URL_FILE`                   |           `sqlite:`            | restart | Where the data is: sqlite: (the data folder’s file), sqlite:/a/file.db, postgres://… or mysql://…                                                                  |
-| `JUKECORD_DATABASE_POOL`                                                |              `10`              | restart | The most connections jukecord opens to a database server (SQLite has its one)                                                                                      |
+| `JUKECORD_DATABASE_POOL`                                                |              `10`              | restart | How many connections jukecord opens to a database server at most; SQLite uses one                                                                                  |
 | **Cache and bus**                                                       |                                |         |                                                                                                                                                                    |
 | `JUKECORD_BUS_URL`, `JUKECORD_BUS_URL_FILE`                             |                                | restart | The Redis or Valkey server the services of a split jukecord talk through (redis://, rediss:// for TLS)                                                             |
 | `JUKECORD_CACHE_URL`, `JUKECORD_CACHE_URL_FILE`                         |            `memory`            | restart | Where the rates, logins and searches are kept between requests: in memory, or on a Redis or Valkey server                                                          |
-| `JUKECORD_KEY_PREFIX`                                                   |           `jukecord`           | restart | What every key and channel on that server goes under, so several jukecords can share one                                                                           |
+| `JUKECORD_KEY_PREFIX`                                                   |           `jukecord`           | restart | Put before the name of every key and channel jukecord keeps on that server, so several jukecords can share one                                                     |
 | **Certificate authorities**                                             |                                |         |                                                                                                                                                                    |
 | `JUKECORD_CA_FILE`                                                      |         built-in only          | restart | A PEM file of certificate authorities every TLS connection trusts besides the built-in ones: the database, the bus and cache, the identity provider, the directory |
 | **Media and limits**                                                    |                                |         |                                                                                                                                                                    |
