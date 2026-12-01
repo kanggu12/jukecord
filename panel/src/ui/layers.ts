@@ -134,11 +134,15 @@ export function layerOpen(): boolean {
   return layers.length > 0;
 }
 
-// What the keyboard can reach in a layer: enabled, and shown (a section hidden at this width is skipped).
+// What the keyboard can reach in a layer: enabled, shown (a section hidden at this width is skipped), and not in a part
+// made inert (a sheet's page while its question is asked: Tab went round to the close key the question stands for).
 function reachable(root: HTMLElement): HTMLElement[] {
   return [
     ...root.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])'),
-  ].filter((element) => !element.hasAttribute('disabled') && element.getClientRects().length > 0);
+  ].filter(
+    (element) =>
+      !element.hasAttribute('disabled') && element.getClientRects().length > 0 && element.closest('[inert]') === null,
+  );
 }
 
 document.addEventListener('keydown', (event) => {

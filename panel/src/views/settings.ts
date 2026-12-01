@@ -423,6 +423,11 @@ export function settingsPage(): HTMLElement {
     const shown = view;
     if (!shown) return;
     open?.sheet.close();
+    // Whether the page has a scrollbar that takes room (not one drawn over the page, as a phone's or a Mac's), read
+    // before the sheet holds the page still: its room is kept meanwhile (style.css), so nothing under the scrim moves
+    // sideways and the sheet's edge stays in its gap.
+    const root = document.documentElement;
+    root.classList.toggle('still-gutter', innerWidth > root.clientWidth);
     const box = areaSheet(areaTitle(shown, area, state.lang), edge, () => {
       if (open?.sheet === box) open = null;
       // The tiles read again once it closes: a copy goes on after its sheet closes, a test may have changed nothing,
@@ -857,6 +862,12 @@ export function settingsPage(): HTMLElement {
     steps.push({ kind: 'finish' });
     return steps;
   };
+
+  // The step of the page of fields that holds a setting, by its place among the steps (-1: no page holds it).
+  const pageOf = (change: Run, name: string): number =>
+    stepsOf(change).findIndex(
+      (step) => step.kind === 'fields' && [...step.page.fields, ...step.page.more].includes(name),
+    );
 
   // The names of the steps, for the head's step bar.
   const stepNames = (change: Run): string[] => {
@@ -1669,6 +1680,19 @@ export function settingsPage(): HTMLElement {
         rules.some((check) => check.status === 'fail') ||
         refused !== null ||
         tested.some((check) => check.name === 'bot' && check.status === 'fail');
+      // The step bar again, the steps whose values a check refused marked so: the done check stood beside a failed
+      // check of the token's own step. A failure names its setting's page; a test of the way as a whole (its
+      // connection, its application) names none, and is each of its pages'.
+      const steps = stepsOf(change);
+      const failedSteps = new Set<number>();
+      for (const check of [...rules, ...tested]) {
+        if (check.status !== 'fail') continue;
+        const at = check.setting ? pageOf(change, check.setting) : -1;
+        if (at >= 0) failedSteps.add(at);
+        else if (!check.setting)
+          for (const [index, step] of steps.entries()) if (step.kind === 'fields') failedSteps.add(index);
+      }
+      box.head(AREA_ICON[change.area], areaTitle(shown, change.area, lang), stepNames(change), change.at, failedSteps);
       const anyFailed = all.some((check) => check.status === 'fail');
       verdict.className = `set-verdict ${anyFailed ? 'tone-bad' : testing ? '' : 'tone-play'}`.trim();
       fill(
@@ -1817,11 +1841,8 @@ export function settingsPage(): HTMLElement {
   const checkLine = (box: AreaSheet, change: Run, check: Check): HTMLElement => {
     const words = t();
     const at = check.setting;
-    const steps = stepsOf(change);
     // The page that holds the setting a failure is about.
-    const page = at
-      ? steps.findIndex((step) => step.kind === 'fields' && [...step.page.fields, ...step.page.more].includes(at))
-      : -1;
+    const page = at ? pageOf(change, at) : -1;
     const fix =
       check.status === 'fail' && page >= 0
         ? h('button', { class: 'key sm set-fix', type: 'button' }, words.setChange)
@@ -1842,7 +1863,8 @@ export function settingsPage(): HTMLElement {
         h('b', { class: 'set-check-name' }, words.checkNames[check.name] ?? check.name),
         ' ',
         wholeEnd(labelled(foundText(check.detail))),
-        ...(fix ? [' ', fix] : []),
+        // The key back to its field, under the words (style.css .set-fix).
+        fix,
       ),
     );
   };
