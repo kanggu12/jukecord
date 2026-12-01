@@ -1,8 +1,9 @@
 /**
  * The first start as a host meets it, with jukecord itself (src/main.ts) and its command (src/cli/main.ts) run as
  * processes: an older Node.js is told so in one sentence, the start says how to log in and where it listens, a second
- * jukecord on the same data folder is refused, the commonest failures end on a sentence instead of a stack, a restore
- * is refused while jukecord runs and works once it stopped, and the command ends quietly when its reader goes away.
+ * jukecord on the same data folder is refused, the commonest failures end on a sentence instead of a stack, a port
+ * another program holds ends each role's start before its database is opened, a restore is refused while jukecord runs
+ * and works once it stopped, and the command ends quietly when its reader goes away.
  * Each run is a jukecord of its own on a free port and a throwaway data folder, browser-only (nothing reaches Discord).
  */
 import assert from 'node:assert/strict';
@@ -11,9 +12,12 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { openStore } from '../../src/store/open.ts';
+import { MIGRATIONS } from '../../src/store/schema.ts';
+import { TEST_BUS_URL } from '../support/bus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 // The longest one test may take: a start that never ends (a second jukecord that is not refused) fails, not hangs.
@@ -219,6 +223,100 @@ describe('the first start', () => {
       }
     } finally {
       holder.close();
+    }
+  });
+});
+
+describe('a port another program holds', () => {
+  // A port held by another program for as long as the test runs, as by a jukecord of an older release still running.
+  async function held(): Promise<{ readonly port: number; readonly close: () => void }> {
+    const port = await freePort();
+    const holder = net.createServer();
+    await new Promise<void>((resolve) => holder.listen(port, '127.0.0.1', () => resolve()));
+    return { port, close: () => holder.close() };
+  }
+  // The sentence a taken port has, naming the setting of that port: the last line of what the start says.
+  const taken = (port: number, setting = 'JUKECORD_PORT') =>
+    new RegExp(
+      `(^|\\n)jukecord could not start: 127\\.0\\.0\\.1:${port} is in use by another program \\(another jukecord\\? .+ status says\\); set ${setting} to a free port\\n$`,
+    );
+  // What a service of a split is given besides its role: addresses where nothing answers, which it must not reach.
+  async function split(role: 'core' | 'edge', bus: string | null): Promise<Record<string, string>> {
+    const nobody = await freePort();
+    return {
+      JUKECORD_ROLE: role,
+      JUKECORD_DATABASE_URL: `postgres://jukecord:jukecord@127.0.0.1:${nobody}/jukecord`,
+      JUKECORD_BUS_URL: bus ?? `redis://127.0.0.1:${nobody}`,
+      // A lease of its own on a bus other tests share.
+      JUKECORD_KEY_PREFIX: `jkt-first-${process.pid}`,
+      JUKECORD_INTERNAL_SECRET: 'made-up-internal-secret-of-32-characters',
+      JUKECORD_CORE_URL: `http://127.0.0.1:${nobody}`,
+    };
+  }
+
+  it('ends the start before the database is opened: an older jukecord’s, running there, stays as it was', {
+    timeout: LIMIT,
+  }, async () => {
+    const dataDir = folder();
+    const file = path.join(dataDir, 'jukecord.db');
+    // The database as 0.4.0 left it (schema 10), which takes no hold of its data folder: only its port is taken.
+    const old = new DatabaseSync(file);
+    for (const migration of MIGRATIONS.filter((entry) => entry.version <= 10)) old.exec(migration.sql);
+    old.exec('PRAGMA user_version = 10');
+    old.close();
+    const before = fs.readFileSync(file);
+    const port = await held();
+    try {
+      const run = jukecord(dataDir, port.port);
+      assert.equal(await run.exited, 1);
+      // Not a byte changed: it was brought to schema 11 first, its queue table made again under the jukecord using it.
+      assert.ok(fs.readFileSync(file).equals(before), 'the database was changed');
+      // Said alone, before the start's first line.
+      assert.match(run.output(), taken(port.port));
+      assert.ok(run.output().startsWith('jukecord could not start: '), run.output());
+    } finally {
+      port.close();
+    }
+  });
+
+  it('ends an edge’s start before it reaches its bus or its database', { timeout: LIMIT }, async () => {
+    const port = await held();
+    try {
+      const run = launch(MAIN, [], {
+        JUKECORD_DATA_DIR: folder(),
+        JUKECORD_PORT: String(port.port),
+        ...(await split('edge', null)),
+      });
+      assert.equal(await run.exited, 1);
+      // Said alone, before the start's first line: nothing was asked of the bus or the database (each waited for at
+      // an address where nothing answers).
+      assert.match(run.output(), taken(port.port));
+      assert.ok(run.output().startsWith('jukecord could not start: '), run.output());
+    } finally {
+      port.close();
+    }
+  });
+
+  it('ends a core’s start once it holds its lease, before its database is opened, naming its internal port', {
+    timeout: LIMIT,
+    skip: TEST_BUS_URL === null && 'a core needs a bus: JUKECORD_TEST_BUS_URL names none',
+  }, async () => {
+    const internal = await held();
+    try {
+      const run = launch(MAIN, [], {
+        JUKECORD_DATA_DIR: folder(),
+        JUKECORD_PORT: String(await freePort()),
+        JUKECORD_INTERNAL_PORT: String(internal.port),
+        ...(await split('core', TEST_BUS_URL)),
+      });
+      assert.equal(await run.exited, 1);
+      // Said once it holds the lease, after the start's first line: a second core waits for the first one's lease, not
+      // its ports. Its database (where nothing answers) was not asked: that was waited for a minute, and said.
+      assert.match(run.output(), /starting jukecord/);
+      assert.match(run.output(), taken(internal.port, 'JUKECORD_INTERNAL_PORT'));
+      assert.doesNotMatch(run.output(), /does not answer yet|cannot reach its database/);
+    } finally {
+      internal.close();
     }
   });
 });

@@ -5,6 +5,7 @@
  * the trace helps find), and after the sentence when JUKECORD_LOG_LEVEL is debug.
  */
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { hostAndPort } from './reach.ts';
 import { freeSpace, thisUser } from './store/refusals.ts';
@@ -104,6 +105,25 @@ export function dataFolderProblem(dir: string): FolderProblem | null {
     fs.rmSync(probe, { force: true });
   }
   return null;
+}
+
+/**
+ * Whether this process may listen where it will, tried before its database is opened: each port is bound on `host`
+ * as the web server binds it (Fastify's first binding, a plain listen) and let go at once. A port that cannot be had
+ * rejects with the listen's own error, which startFailure says as a taken port always was; nothing has been opened
+ * or brought up to date by then. A newer jukecord started on the port of an older one still running (one that holds
+ * no data folder) made SQLite's queue table again under it, and found the port taken only after.
+ */
+export async function portsFree(host: string, ports: Iterable<number>): Promise<void> {
+  for (const port of ports) {
+    await new Promise<void>((resolve, reject) => {
+      const server = net.createServer();
+      // Taken, an address this machine does not have, a port below 1024: the listen's error, said by the caller.
+      server.once('error', reject);
+      // Had: given back before the next is tried, so nothing is left listening (a listen never used leaves no wait).
+      server.listen({ host, port }, () => server.close(() => resolve()));
+    });
+  }
 }
 
 /** What a start that failed knew: the ports it listens on, and the command that asks a running jukecord. */

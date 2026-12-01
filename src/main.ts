@@ -6,10 +6,11 @@
  * is everything but the web server, with what its edges need of it instead (roles/core.ts), and an edge is the web
  * server over the core (roles/edge.ts). Each role starts what it needs and nothing else.
  *
- * This file only connects parts; each of them is tested on its own. The order matters in three places: a core takes
- * its lease on the bus before anything that only one core may do, the players are restored before the bot starts,
- * so a slash command never meets a half-restored player, and on shutdown the positions are saved before the database
- * closes.
+ * This file only connects parts; each of them is tested on its own. The order matters in four places: the ports are
+ * tried before the database is opened, so a start that cannot listen changes nothing in it, a core takes its lease on
+ * the bus before anything that only one core may do (its ports among them), the players are restored before the bot
+ * starts, so a slash command never meets a half-restored player, and on shutdown the positions are saved before the
+ * database closes.
  */
 // First of all: an older Node.js than jukecord needs is told so and stops here, before any other module runs.
 import './node-version.ts';
@@ -79,7 +80,7 @@ import { DatabaseMove } from './settings/move.ts';
 import { RESTART_EXIT_CODE, supervisorOf } from './settings/restart.ts';
 import { HostSettings } from './settings/service.ts';
 import { allSettings, dataFolderOf, firstSettings, settledProblems } from './settings/start.ts';
-import { dataFolderProblem, fileInTheWay, type StartContext, startFailure } from './start-failure.ts';
+import { dataFolderProblem, fileInTheWay, portsFree, type StartContext, startFailure } from './start-failure.ts';
 import { describeAddress } from './store/address.ts';
 import { holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
@@ -159,14 +160,13 @@ async function main(): Promise<number> {
     process.stderr.write(`jukecord could not start: ${folder.message}\n`);
     return 1;
   }
-  // What a failure from here on is said with: the ports this process listens on, by their setting, and the command.
-  startContext = {
-    ports: new Map([
-      [boot.port, 'JUKECORD_PORT'],
-      ...(boot.role === 'core' ? ([[boot.internal.port, 'JUKECORD_INTERNAL_PORT']] as const) : []),
-    ]),
-    command: commandHere({ supervisor: supervisorOf(boot.supervisor, env) }).command,
-  };
+  // The ports this process listens on, by their setting: the panel's and the API's, and a core's internal one.
+  const ports = new Map([
+    [boot.port, 'JUKECORD_PORT'],
+    ...(boot.role === 'core' ? ([[boot.internal.port, 'JUKECORD_INTERNAL_PORT']] as const) : []),
+  ]);
+  // What a failure from here on is said with: the ports by their setting, and the command.
+  startContext = { ports, command: commandHere({ supervisor: supervisorOf(boot.supervisor, env) }).command };
 
   // The two sinks are kept: their format and rotation change when the settings say so.
   const consoleSink = new ConsoleSink(boot.log.format);
@@ -201,6 +201,11 @@ async function main(): Promise<number> {
     process.stderr.write(`jukecord could not start: ${error.message}\n`);
     return 1;
   }
+  // Its ports, tried before anything is said or opened (start-failure.ts): one taken ends the start in the sentence a
+  // taken port always had, before the database is opened and brought up to date (it was found taken only once all of
+  // that was done, under an older jukecord still running there). A core tries its own once it holds its lease, below,
+  // so a second core waits for the first as it did.
+  if (boot.role !== 'core') await portsFree(boot.host, ports.keys());
   for (const warning of unknownVariables(env)) log.warn(warning);
   // The host's own certificate authorities (JUKECORD_CA_FILE, from the environment or settings.json), trusted from
   // here on by every TLS connection this process makes, in every role: the database's, the bus's, the identity
@@ -289,6 +294,15 @@ async function main(): Promise<number> {
       log: log.child('core'),
       lost: () => lostLease(),
     });
+    // Its two ports, now that it holds the lease, before its database is opened (as one process tries its port above).
+    try {
+      await portsFree(boot.host, ports.keys());
+    } catch (error) {
+      // Its lease given back first, as when its database cannot be had: another core need not wait for it to run out.
+      await beat.release();
+      await bus.close();
+      throw error;
+    }
   }
 
   // The database JUKECORD_DATABASE_URL names (the data folder's SQLite file by default); a server is waited for while it

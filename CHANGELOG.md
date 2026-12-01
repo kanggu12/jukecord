@@ -307,6 +307,11 @@ All notable changes to jukecord are documented here. The format is based on
   data folder this user may not make or write, or a file in its place (said as the data folder, not as settings.json
   that cannot be read), a full disk, a `jukecord.db` that is no SQLite database or is damaged, a port another program
   holds, a `JUKECORD_HOST` this machine does not have, a port below 1024. `JUKECORD_LOG_LEVEL=debug` adds the trace.
+- A start whose port was taken (by another program, or a jukecord still running) found it so only once it had opened
+  its database and brought it up to date: this release, started on the port of a 0.4.0 still running on the same
+  data folder, made SQLite's queue table again under it, then stopped. Each role tries its ports first now (a split's
+  core once it holds its lease, so a second core still waits for the first) and ends with the same sentence, its
+  database untouched.
 - A database user that may not make tables (on PostgreSQL 15 and newer, one that does not own the database may not use
   `public`) stopped the start on a stack trace. It is refused as the database's other refusals are, naming the user and
   the statement that gives the right; `jukecord db copy` into such a database says the same.
