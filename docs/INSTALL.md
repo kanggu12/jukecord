@@ -1028,7 +1028,8 @@ copy that file of the data folder too. To put one back:
 - A file that is not a whole jukecord backup (another file, or a backup cut short) is refused before anything stops,
   whatever its size.
 
-With the release's programs (and from source, `node src/cli/main.ts restore`), stop jukecord, then:
+With the release's programs (and from source, `node src/cli/main.ts restore`), stop jukecord (`./jukecord down`, or
+Ctrl+C where it runs), then:
 
 ```bash
 ./jukecord restore ~/.local/share/jukecord/backups/jukecord-<time>.db
@@ -1049,7 +1050,6 @@ snapshots) work beside it.
   `jukecord-before-restore-<time>.db`.
 - With the release's programs, stop jukecord, and `./jukecord restore <file>` does the same: what the database holds
   is saved in the data folder first, and the backup goes in in one transaction.
-
 - On Kubernetes, [backup and restore](KUBERNETES.md#backup-and-restore) has both kinds.
 
 ### Every day

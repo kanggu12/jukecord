@@ -242,7 +242,7 @@ describe('putting a backup back without Docker', () => {
       assert.match(
         refused.output(),
         new RegExp(
-          `^jukecord restore: jukecord runs \\(pid ${run.child.pid}\\) on the data folder .+: stop it first, then restore; nothing was changed\\n$`,
+          `^jukecord restore: jukecord runs \\(pid ${run.child.pid}\\) on the data folder .+: stop it first \\(Ctrl\\+C where it runs\\), then restore; nothing was changed\\n$`,
         ),
       );
     } finally {

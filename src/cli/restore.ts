@@ -20,6 +20,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ConfigError } from '../config.ts';
 import { FolderHeld, holdDataFolder } from '../folder-hold.ts';
+import { commandHere } from '../reach.ts';
+import { supervisorOf } from '../settings/restart.ts';
 import { type DatabaseAddress, describeAddress } from '../store/address.ts';
 import { takeDatabase } from '../store/hold.ts';
 import { ConnectionError } from '../store/network.ts';
@@ -128,7 +130,10 @@ export async function runRestore(
       const holder = error.holder;
       const who =
         holder?.what === 'restore' ? 'another restore runs' : `jukecord runs${holder ? ` (pid ${holder.pid})` : ''}`;
-      failed(`${who} on the data folder ${config.dataDir}: stop it first, then restore; nothing was changed`);
+      // How it is stopped where this runs: the release's launcher has a word for it, a terminal has Ctrl+C.
+      const typed = commandHere({ supervisor: supervisorOf(config.supervisor, env) });
+      const how = holder?.what === 'restore' ? '' : typed.open ? ` (${typed.command} down)` : ' (Ctrl+C where it runs)';
+      failed(`${who} on the data folder ${config.dataDir}: stop it first${how}, then restore; nothing was changed`);
       return 1;
     }
     try {
