@@ -10,7 +10,7 @@ import { AUTH_VARIABLES, type AuthSettings, describeAuth, readAuthSettings } fro
 import { type Authorities, describeAuthorities, readAuthorities } from './authorities.ts';
 import { LINK_SERVICES, type LinkService } from './media/links.ts';
 import { hostAndPort } from './reach.ts';
-import { definition, KNOWN_VARIABLES } from './settings/definitions.ts';
+import { COMMAND_VARIABLES, definition, KNOWN_VARIABLES } from './settings/definitions.ts';
 import { shellPath } from './settings/paths.ts';
 import { durationWords, sizeWords } from './settings/words.ts';
 import { type DatabaseAddress, defaultSqliteFile, describeAddress, parseDatabaseAddress } from './store/address.ts';
@@ -182,9 +182,10 @@ export class ConfigError extends Error {
 export const DEFAULT_PORT = Number(definition('JUKECORD_PORT').default);
 
 // Every variable jukecord reads (each setting of the table, the _FILE twins of the secrets, the login settings that
-// src/auth/settings.ts reads, and the two Compose reads alone). Anything else that starts with JUKECORD_ is reported as
-// a probable typo.
-const KNOWN = new Set([...KNOWN_VARIABLES, ...AUTH_VARIABLES]);
+// src/auth/settings.ts reads, and the two Compose reads alone), and the command's own, which the same .env holds (each
+// was said to be "not a jukecord setting" at every start, even left empty). Anything else that starts with JUKECORD_ is
+// reported as a probable typo.
+const KNOWN = new Set([...KNOWN_VARIABLES, ...AUTH_VARIABLES, ...COMMAND_VARIABLES]);
 
 // A setting's default as the table writes it (each of the settings read below has one).
 function defaultText(name: string): string {

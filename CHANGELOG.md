@@ -72,7 +72,8 @@ All notable changes to jukecord are documented here. The format is based on
 
 - The command line reaches jukecord when `.env` was copied from `.env.example`, as the guides say to: an empty
   `JUKECORD_PORT=` (or URL, token or data folder) counts as unset. It sent every command to port 80, so `open` and
-  `link` could not log the host in.
+  `link` could not log the host in. jukecord's start no longer warns that the command's own settings in the same `.env`
+  (`JUKECORD_URL`, `JUKECORD_TOKEN`, `JUKECORD_GUILD`) are "not a jukecord setting", empty or not.
 - A MariaDB 11 beside jukecord, set up as the guide said ("as `deploy/split/compose.mysql.yaml` has them"), never
   became healthy: its health check asked `mysqladmin`, which MariaDB 11 no longer has, and `./jukecord up` waited
   three minutes and ended on Compose's "is unhealthy". The check asks whichever of `mariadb-admin` and `mysqladmin`
