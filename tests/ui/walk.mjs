@@ -3042,10 +3042,12 @@ await sweep('failed', FEW, async (page) => {
     },
   });
   await page.waitForTimeout(200);
-  // One sentence that names the track and says why in words: 0.3.3 said "Could not play: Neon Rain: the
-  // site answered 404", two colons and a number.
+  // One sentence that names the track and says why in words: it read "Could not play: Neon Rain: the site answered
+  // 404", two colons and a number. Korean sets the title off by its one colon (no particle has to follow it), so
+  // what comes after the title has no colon in either language.
   const said = (await page.locator('.now .error').textContent()) ?? '';
-  if (!said.includes('Neon Rain') || said.includes(':') || /\d{3}/.test(said))
+  const after = said.slice(said.indexOf('Neon Rain') + 'Neon Rain'.length).replace(/^: /, '');
+  if (!said.includes('Neon Rain') || after.includes(':') || /\d{3}/.test(said))
     throw new Error(`the failed track reads "${said}"`);
 });
 // No live connection: before any state, the playing card's head says the connection's (connecting, in the colour of a

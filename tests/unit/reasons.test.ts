@@ -61,11 +61,11 @@ describe('plainReason behind a proxy that does not carry the request', () => {
     );
     assert.equal(
       sayFailure(`Neon Rain: ${answered}`, 'ko'),
-      '프록시(proxy.example:8889)가 407로 거절해서 Neon Rain 재생하지 못함',
+      'Neon Rain: 프록시(proxy.example:8889)가 407로 거절해서 재생하지 못함',
     );
     assert.equal(
       sayFailure(`Neon Rain: ${silent}`, 'ko'),
-      '프록시(proxy.example:9999)가 응답하지 않아서 Neon Rain 재생하지 못함',
+      'Neon Rain: 프록시(proxy.example:9999)가 응답하지 않아서 재생하지 못함',
     );
   });
 });
@@ -86,7 +86,7 @@ describe('plainReason for a yt-dlp too old for YouTube', () => {
     );
     assert.equal(
       plain(saidFailure(`Neon Rain: ${reason}`, 'ko')),
-      'yt-dlp(2025.04.30)가 YouTube에 쓰기에는 너무 오래돼서 Neon Rain 재생하지 못함',
+      'Neon Rain: yt-dlp(2025.04.30)가 YouTube에 쓰기에는 너무 오래돼서 재생하지 못함',
     );
     assert.equal(plain(saidFailure(`Neon Rain: ${reason}`, 'en')), `Could not play Neon Rain because ${reason}`);
   });
