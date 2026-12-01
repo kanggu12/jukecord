@@ -229,10 +229,11 @@ way: `./jukecord np`, `./jukecord add <address or words>`.
   `JUKECORD_DATA_DIR` puts them elsewhere, and `JUKECORD_DATABASE_URL` puts the database on a server
   ([the database](#the-database)). One jukecord runs on one data folder: a second copy on the same machine needs a
   `JUKECORD_DATA_DIR` and a `JUKECORD_PORT` of its own, or it is refused, naming the one that runs there.
-- **Updating**: first stop the jukecord that runs: Ctrl+C where it runs, `systemctl --user stop jukecord` for
-  [the service](#starting-with-the-machine-on-linux), or on Linux and macOS `./jukecord down` in its folder (0.4.0 has
-  none). Then unpack the newer release beside the folder, copy `.env` into it and start it there. It finds the same
-  data, and the database moves to the newer schema on the first start, as with Compose.
+- **Updating**: back up first (`./jukecord backup`), then stop the jukecord that runs: Ctrl+C where it runs,
+  `systemctl --user stop jukecord` for [the service](#starting-with-the-machine-on-linux), or on Linux and macOS
+  `./jukecord down` in its folder (0.4.0 has none). Then unpack the newer release beside the folder, copy `.env` into
+  it and start it there. It finds the same data, and the database moves to the newer schema on the first start, as
+  with Compose; the older release cannot use it again, so the backup is the way back.
 - **Downloaded with a browser**, macOS keeps the programs in the folder from starting until they are let through:
   `xattr -dr com.apple.quarantine jukecord-0.6.0-macos-arm64`. curl, as above, leaves no such mark.
 
@@ -1055,7 +1056,7 @@ PrometheusRule for the Prometheus Operator:
 | Change a setting     | the panel's **Settings** page, or `./jukecord settings set <name> <value>` | the same, or `.env` and a restart                                           |
 | Back up the database | `./jukecord backup`, into `./backups`                                      | `./jukecord backup`, into the data folder's `backups`                       |
 | Put a backup back    | `./jukecord restore <file>`                                                | `./jukecord restore <file>`, once jukecord is stopped                       |
-| Update               | `./jukecord backup && git pull && ./jukecord update`                       | stop it, then a newer release unpacked beside it ([above](#without-docker)) |
+| Update               | `./jukecord backup && git pull && ./jukecord update`                       | back up, stop it, then a newer release beside it ([above](#without-docker)) |
 | Stop                 | `./jukecord down`; the data stays                                          | `./jukecord down`, or Ctrl+C where it runs; the data stays                  |
 | Start over           | `./jukecord down -v`: the data volume goes too; the next `up` starts empty | stop it, and move the data folder away                                      |
 
@@ -1074,8 +1075,10 @@ through `kubectl exec`.
   name in front), and `./jukecord up` builds it again, saying so, when the one under that name is from another version
   or revision (after a `git pull` without `update`, say). Before 0.5.0 every copy built and ran `jukecord:local`, so an
   update in one copy changed what another ran: `docker image rm jukecord:local` removes it once no older copy runs it.
-- The database moves to a newer schema by itself on the first start of a newer jukecord. A database server is moved
-  under a lock, so the services of a split starting at once wait for the first.
+- The database moves to a newer schema by itself on the first start of a newer jukecord. A SQLite database is copied
+  first, as it was, into the data folder's `backups` (`jukecord-before-schema-<n>-<time>.db`), and the start says so;
+  a database server is not copied by jukecord: back it up first (`./jukecord backup`, or its own dump). A database
+  server is moved under a lock, so the services of a split starting at once wait for the first.
 - An older jukecord refuses a database a newer one has written: to go back, restore the backup made before the update.
   In a split, every service runs the same version.
 

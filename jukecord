@@ -1042,6 +1042,10 @@ case "$command" in
     exit "$failed"
     ;;
   update)
+    # Said first: a newer jukecord moves the database to its schema at its first start, one way (the older one cannot
+    # use it again). A SQLite database is copied aside by jukecord as it moves; a server's is not, nor any other way
+    # back than a backup made before.
+    say "a newer jukecord moves the database to its schema, which this one cannot use again: ./jukecord backup before an update is the way back"
     # This checkout's image built again, or the released images pulled; either one that fails says what to check.
     if [ -n "$(local_image)" ]; then
       # Said first: an update builds the source as it is here, and a newer jukecord comes into a clone with git pull
