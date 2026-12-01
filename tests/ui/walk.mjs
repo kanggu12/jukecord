@@ -2789,6 +2789,144 @@ await sweep('settings-leave', SET_TABLET, async (page) => {
   await asks('F5');
   if (!(await page.evaluate(() => window.walkStayed === true))) throw new Error('F5 reloaded the page');
 });
+// What a sheet holds unsaved, kept in the tab through a reload (views/settings-draft.ts), as the tab keeps it.
+const draftKept = (page) => page.evaluate(() => sessionStorage.getItem('jukecord.settings-draft'));
+// The media's limits, their page of fields in the sheet.
+async function limitsPage(page) {
+  await openArea(page, 'media');
+  await choose(page, 'limits');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input');
+}
+// Typed, then the page reloaded (the browser's own key, a phone's pull to refresh, a tab opened again): the sheet is
+// back at the page it stood on, each value in its field (one behind More settings, which stand open), with a quiet line
+// that says so. Saved first, then discarded, a change leaves nothing in the tab, so a reload after either opens no
+// sheet. The save is the walk's own answer (nothing is saved).
+await sweep('settings-draft', SET_SIZES, async (page) => {
+  page.saveAnswer = async () => {
+    const view = await api('GET', '/settings');
+    for (const edit of page.viewEdits ?? []) edit(view);
+    return { json: { changed: [{ name: 'JUKECORD_QUEUE_MAX', from: '1000', to: '250', applies: 'now' }], view } };
+  };
+  await settingsPage(page);
+  // Kept as it is typed; gone once saved.
+  await limitsPage(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input', '250');
+  if (!(await draftKept(page))) throw new Error('nothing was kept as it was typed');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="done"]');
+  if (await draftKept(page)) throw new Error('the change is still kept after its save');
+  await page.click('.set-sheet [data-key="done"]');
+  await page.waitForSelector('.set-sheet', { state: 'detached' });
+  // Gone once discarded at the question before leaving.
+  await limitsPage(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input', '250');
+  await page.click('.set-sheet .sheet-close');
+  await page.click('.set-sheet [data-key="discard"]');
+  await page.waitForSelector('.set-sheet', { state: 'detached' });
+  if (await draftKept(page)) throw new Error('the change is still kept after it was discarded');
+  // Typed again, one value behind More settings, and the page reloaded.
+  await limitsPage(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input', '250');
+  await page.click('.set-sheet .set-toggle');
+  await page.waitForSelector('.set-sheet .set-fields-more:not([hidden])');
+  await page.fill('.set-sheet [data-name="JUKECORD_FETCH_TIMEOUT"] input', '90');
+  await page.reload();
+  await page.waitForSelector('.set-sheet .set-resumed');
+  const back = await page.evaluate(() => ({
+    queue: document.querySelector('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input')?.value,
+    fetch: document.querySelector('.set-sheet [data-name="JUKECORD_FETCH_TIMEOUT"] input')?.value,
+    more: document.querySelector('.set-sheet .set-fields-more')?.hidden === false,
+    step: [...document.querySelectorAll('.set-sheet .set-steps li')].findIndex(
+      (step) => step.getAttribute('aria-current') === 'step',
+    ),
+    said: document.querySelector('.set-sheet .set-resumed')?.textContent ?? '',
+  }));
+  const problems = [];
+  if (back.queue !== '250') problems.push(`the queue's limit is "${back.queue}"`);
+  if (back.fetch !== '90') problems.push(`the time to get a track is "${back.fetch}"`);
+  if (!back.more) problems.push('More settings are closed over a value back');
+  if (back.step !== 1) problems.push(`the sheet is at step ${back.step + 1}, not the limits' page`);
+  if (!/changes are back|다시 채움/.test(back.said)) problems.push(`the line says "${back.said}"`);
+  if (problems.length > 0) throw new Error(problems.join('; '));
+  // Back, as the system's key or a phone's gesture: the sheet opened again asks first, as it does before a reload (it
+  // took the history's entry the reload left for another one, and Back drew the page and the sheet once more).
+  await page.evaluate(() => {
+    document.querySelector('.set-sheet').dataset.walkSheet = 'kept';
+  });
+  await page.evaluate(() => history.back());
+  await page.waitForSelector('.set-sheet[data-walk-sheet="kept"] .set-ask', { timeout: 3000 }).catch(() => {
+    throw new Error('Back did not ask in the sheet opened again');
+  });
+  await page.click('.set-sheet [data-key="keep-editing"]');
+  await page.waitForSelector('.set-sheet .set-ask', { state: 'detached' });
+  await sheetInPlace(page);
+});
+// A made-up client secret, put together from its parts so that nothing reads it as a real one.
+const WALK_CLIENT_SECRET = ['made', 'up', 'walk', 'client', 'secret'].join('-');
+// A secret typed is never kept in the tab: the provider's address and client ID come back after a reload, its client
+// secret does not, and its field stands open and empty, marked to be typed again, with the caret in it.
+await sweep('settings-draft-secret', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'logins');
+  await choose(page, 'sso');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_OIDC_ISSUER"] textarea');
+  await page.fill('.set-sheet [data-name="JUKECORD_OIDC_ISSUER"] textarea', 'https://sso.example.net/realms/music');
+  await page.fill('.set-sheet [data-name="JUKECORD_OIDC_CLIENT_ID"] input', 'jukecord');
+  await page.click('.set-sheet [data-name="JUKECORD_OIDC_CLIENT_SECRET"] [data-key="secret-set"]');
+  await page.fill('.set-sheet [data-name="JUKECORD_OIDC_CLIENT_SECRET"] input', WALK_CLIENT_SECRET);
+  const kept = (await draftKept(page)) ?? '';
+  if (!kept.includes('sso.example.net')) throw new Error('the address typed is not kept');
+  if (kept.includes(WALK_CLIENT_SECRET)) throw new Error('the client secret typed is kept in the tab');
+  await page.reload();
+  await page.waitForSelector('.set-sheet .set-resumed');
+  const back = await page.evaluate(() => {
+    const secret = document.querySelector('.set-sheet [data-name="JUKECORD_OIDC_CLIENT_SECRET"]');
+    return {
+      issuer: document.querySelector('.set-sheet [data-name="JUKECORD_OIDC_ISSUER"] textarea')?.value,
+      client: document.querySelector('.set-sheet [data-name="JUKECORD_OIDC_CLIENT_ID"] input')?.value,
+      secret: secret?.querySelector('input')?.value ?? null,
+      marked: secret?.querySelector('.set-problem:not([hidden])')?.textContent ?? '',
+      focused: document.activeElement?.id ?? '',
+    };
+  });
+  const problems = [];
+  if (back.issuer !== 'https://sso.example.net/realms/music') problems.push(`the address is "${back.issuer}"`);
+  if (back.client !== 'jukecord') problems.push(`the client ID is "${back.client}"`);
+  if (back.secret !== '') problems.push(`the client secret's field holds "${back.secret}"`);
+  if (!/Type it again|다시 입력/.test(back.marked)) problems.push(`the client secret says "${back.marked}"`);
+  if (back.focused !== 'field-JUKECORD_OIDC_CLIENT_SECRET')
+    problems.push(`the caret is in ${back.focused || 'nothing'}`);
+  if (problems.length > 0) throw new Error(problems.join('; '));
+});
+// A value changed elsewhere since it was typed (another browser saved the queue's limit meanwhile: its revision moved,
+// as the page reads it after the reload) is not put back over the new one: the sheet comes back with the other value,
+// the queue's field shows the new one, and the line says so.
+await sweep('settings-draft-moved', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await limitsPage(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input', '250');
+  await page.fill('.set-sheet [data-name="JUKECORD_TRACK_MAX"] input', '2');
+  editView(page, (view) => {
+    const queue = view.settings.find((setting) => setting.name === 'JUKECORD_QUEUE_MAX');
+    Object.assign(queue, { value: '400', source: 'saved', revision: queue.revision + 1 });
+  });
+  await page.reload();
+  await page.waitForSelector('.set-sheet .set-resumed');
+  const back = await page.evaluate(() => ({
+    queue: document.querySelector('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input')?.value,
+    track: document.querySelector('.set-sheet [data-name="JUKECORD_TRACK_MAX"] input')?.value,
+    said: document.querySelector('.set-sheet .set-resumed')?.textContent ?? '',
+  }));
+  const problems = [];
+  if (back.queue !== '400') problems.push(`the queue's limit is "${back.queue}", not the one saved meanwhile`);
+  if (back.track !== '2') problems.push(`the longest track is "${back.track}"`);
+  if (!/changed elsewhere|다른 곳에서 바뀐/.test(back.said)) problems.push(`the line says "${back.said}"`);
+  if (problems.length > 0) throw new Error(problems.join('; '));
+});
 // A split jukecord's page, made up over the walk's own answer as an edge gives it (a browser reaches an edge): what
 // settings.json would hold comes from each service's environment, and what an edge reads from its own (its port, its
 // published port, its core's address) is the answering edge's, locked; the services are a core and two edges.

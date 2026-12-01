@@ -170,7 +170,10 @@ document.addEventListener('keydown', (event) => {
 // layer's (the same address, marked in its state): Back takes it away and the panel closes the top layer, putting an
 // entry back if another layer is still open. A layer the panel closes itself (its key, Escape, a choice) takes its
 // entry away with a Back of its own, unless another layer opens in the same turn (the menu reopened in a new language).
-let armed = false;
+// A page loaded again on a layer's entry (reloaded while a layer was open, or come back to from elsewhere) starts on
+// it: a layer opened then (a settings sheet brought back with what was typed in it) takes that entry, as it would have
+// before the reload, rather than put a second one over it, which Back took for a page and drew the page once more.
+let armed = (history.state as { jukecordLayer?: boolean } | null)?.jukecordLayer === true;
 // A Back the panel asked for itself: its popstate is not the person's.
 let ownBack = false;
 // Closing the top layer because of the person's Back: its entry is gone already.

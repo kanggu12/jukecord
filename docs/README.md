@@ -350,7 +350,10 @@ level does not see it.
   one no field holds as a failed check (with the key that puts back together what goes back only together), and a
   setting someone changed meanwhile is refused too, the page reading the new values. Enter in a field goes on to the
   next step. Leaving with changes not saved (the sheet's close key, Escape, Back, a page of the bar, the keyboard's
-  reload) asks first whether to keep editing or discard them.
+  reload) asks first whether to keep editing or discard them. What is typed and not saved stays in the tab: after the
+  browser's own reload, a phone's pull to refresh, a tab closed and opened again, or Back out of the panel and Forward,
+  the sheet opens where it stood with the values back in their fields, and says so. Secrets are never kept in the
+  browser: their fields come back empty, to be typed again. A value someone changed meanwhile shows its new value.
 - **The bot**: **Set up the bot** takes the bot's token, asks Discord whether it takes it (and which bot it is), gives
   the link that adds the bot to a server with the permissions it needs (View Channels, Connect and Speak), and restarts
   jukecord, waiting until the bot is connected. The token goes to Discord's own address only, and nothing is saved by
