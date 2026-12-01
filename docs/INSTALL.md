@@ -627,7 +627,7 @@ was.
 ```
 Database: PostgreSQL (database:5432, database jukecord, without TLS)
 Server: PostgreSQL 18.7
-Schema: 10, this jukecord's
+Schema: 11, this jukecord's
 Size: 3.3 MiB
 Round trip: 0.85 ms
 Rows: 12571 (1000 tracks, 10000 plays, 1000 queued, 3 playlists)
