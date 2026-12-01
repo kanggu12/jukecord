@@ -346,9 +346,10 @@ level does not see it.
   jukecord does not trust offers a place for that authority's certificate, which the test trusts at once and the save
   keeps.
 - **The restart**: while a saved change waits for a restart, a line under the title says how many do, with a key to
-  each and **Restart**, and the last step of a change offers the restart too. jukecord stops as it does on SIGTERM, the
-  music stops for a few seconds, and the page waits for jukecord and comes back with it. Where nothing would start
-  jukecord again (Docker, Kubernetes, systemd or the program's launcher), the page says so and offers no restart.
+  each and **Restart**, and the last step of a change offers the restart too. jukecord stops as it does on SIGTERM and
+  what runs it starts it again (Docker, Kubernetes, systemd or the program's launcher): the music stops for a few
+  seconds, and the page waits for jukecord and comes back with it. Where nothing would start it again (jukecord run by
+  hand in a terminal), the page says so and offers no restart.
 - **The database**: its tile names the database in use, and **Move to another database** takes four steps in the
   sheet. **Kind**: SQLite, PostgreSQL, or MySQL and MariaDB (the kind in use marked). **Address**: the address and a
   server's password, each a field with its name, tested before going on; a database that already holds jukecord's
