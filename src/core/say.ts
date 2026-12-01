@@ -416,6 +416,15 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     'another jukecord acts on it; stop that one first, or move to another database',
     '다른 jukecord가 쓰고 있는 데이터베이스: 그 jukecord를 먼저 멈추거나 다른 데이터베이스로 옮기세요',
   ],
+  [
+    'a running jukecord uses it; stop it first, or move to another database',
+    '다른 jukecord가 돌아가고 있는 데이터베이스: 그 jukecord를 먼저 멈추거나 다른 데이터베이스로 옮기세요',
+  ],
+  // A copy of the move refused as it takes the target alone (src/store/copy-into.ts): a jukecord started there meanwhile.
+  [
+    /^a running jukecord uses (.+): stop it before copying into it$/,
+    '다른 jukecord가 돌아가고 있는 데이터베이스($1): 복사하기 전에 그 jukecord를 멈추세요',
+  ],
   [/^it holds tables that are not jukecord’s: (.+)$/, 'jukecord가 만들지 않은 테이블이 있음: $1'],
   [
     'jukecord is restarting; switch to the database once it is back',
