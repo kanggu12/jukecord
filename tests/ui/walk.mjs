@@ -1607,6 +1607,15 @@ await sweep(
     if ((await page.locator('.login-plate .key.primary').count()) !== 1) throw new Error('not one main key');
     const first = await page.locator('.login-plate .login-key').first().textContent();
     if (!first?.includes('Log in with Keycloak')) throw new Error(`the first key says ${first}`);
+    // The plate's title in sight, and the host's commands behind their key under the ways in (they took half the
+    // plate for people who need none of them); pressed, they show.
+    if (!(await page.locator('.login-plate .login-title').isVisible())) throw new Error('the plate has no title');
+    if (await page.locator('.login-commands').isVisible())
+      throw new Error("the host's commands are out under other ways");
+    await page.click('.login-plate .login-toggle');
+    if (!(await page.locator('.login-commands').isVisible()))
+      throw new Error("the key does not show the host's commands");
+    await page.click('.login-plate .login-toggle');
   },
   { methods: ALL_WAYS },
 );
@@ -4638,7 +4647,10 @@ await sweep(
     await page.waitForTimeout(500);
     if (!page.url().includes('error=way-off')) throw new Error(`the login page's address: ${page.url()}`);
     const said = ((await page.locator('.login .card .notice').textContent()) ?? '').replaceAll('\u00a0', ' ');
-    if (!/another way|다른 방법/.test(said)) throw new Error(`the page says: ${said}`);
+    // The walk's jukecord has no other way in than the host's link: told to come back once the way is back, not to
+    // log in another way the page does not offer.
+    if (!/once it is back|다시 켜진 뒤/.test(said) || /another way|다른 방법/.test(said))
+      throw new Error(`the page says: ${said}`);
   },
   { login: false },
 );

@@ -3944,6 +3944,24 @@ kbd {
   width: 100%;
   gap: var(--s-16);
 }
+/* Its title, first in it: the words' larger size, as a sheet's question is. */
+.login-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+  font-weight: 650;
+  color: var(--ink);
+}
+/* The key that shows the host's commands under other ways in: quiet, its icon where the words above it start, its
+   chevron turned while they are shown. */
+.login-toggle {
+  align-self: flex-start;
+  margin-left: calc(-1 * var(--s-8));
+  color: var(--ink-2);
+}
+.login-toggle[aria-expanded="true"] .login-toggle-icon {
+  rotate: 180deg;
+}
 /* The keys of the ways in: as wide as the plate, one under the other, their words beside their icon in the middle. */
 .login-ways {
   display: flex;

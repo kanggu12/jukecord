@@ -288,6 +288,10 @@ const EN = {
   noLogs: 'No records',
   // Login.
   loginTitle: 'Log in to jukecord',
+  // The plate's own title, under the name over it.
+  loginHead: 'Log in',
+  // The host's commands, behind a key where the plate has other ways in (people with a way of their own need none).
+  loginHostCommands: 'The commands on that machine',
   loginDiscord: 'Log in with Discord',
   loginSso: 'Log in with SSO',
   loginDirectory: 'Log in with a directory account',
@@ -315,6 +319,8 @@ const EN = {
     ended: 'Your login has ended: log in again',
     // A login whose way in (SSO, the directory) is off here for now: it is kept, and lets in again once it is back.
     'way-off': 'The way you logged in is off here for now: log in another way, or once it is back',
+    // The same, where the page offers no other way in (only the host's link).
+    'way-off-only': 'The way you logged in is off here for now: log in again once it is back',
     'no-discord-login': 'Logging in with Discord is not set up here: log in another way',
     connecting: 'jukecord is still connecting to Discord: try again in a moment',
     'listen-link': 'That listening link has ended or does not exist',
@@ -1327,6 +1333,8 @@ const KO: Strings = {
   older: '이전 기록',
   noLogs: '기록 없음',
   loginTitle: 'jukecord 로그인',
+  loginHead: '로그인',
+  loginHostCommands: '그 컴퓨터에서 쓰는 명령',
   loginDiscord: '디스코드로 로그인',
   loginSso: 'SSO로 로그인',
   loginDirectory: '디렉터리 계정으로 로그인',
@@ -1349,6 +1357,7 @@ const KO: Strings = {
     'too-many': '로그인 실패가 너무 많음: 몇 분 뒤 다시 시도하세요',
     ended: '로그인이 끝남: 다시 로그인하세요',
     'way-off': '로그인한 방법이 지금 꺼져 있음: 다른 방법으로 로그인하거나 다시 켜진 뒤 로그인하세요',
+    'way-off-only': '로그인한 방법이 지금 꺼져 있음: 다시 켜진 뒤 로그인하세요',
     'no-discord-login': '여기는 디스코드 로그인이 설정되지 않음: 다른 방법으로 로그인하세요',
     connecting: 'jukecord가 아직 디스코드에 연결 중: 잠시 뒤 다시 시도하세요',
     'listen-link': '끝났거나 없는 듣기 링크',
