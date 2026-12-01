@@ -111,7 +111,7 @@ export function plainReason(message: string): string {
   // words), no route out. Before "no such site": an offline machine was told every name, even youtube.com's, did not
   // exist, and a search "could not be downloaded".
   if (
-    /cannot reach the internet|EAI_AGAIN|Temporary failure in name resolution|ENETUNREACH|EHOSTUNREACH|Network is unreachable|No route to host/i.test(
+    /cannot reach the internet|no name server answered|EAI_AGAIN|Temporary failure in name resolution|ENETUNREACH|EHOSTUNREACH|Network is unreachable|No route to host/i.test(
       message,
     )
   )
