@@ -273,8 +273,10 @@ describe("a core's lease and its bus", () => {
       log: testLog().log,
       lost: () => lost.push(Date.now() - started),
       everyMs: 20,
-      leaseMs: 600,
-      renewDeadlineMs: 300,
+      // A deadline well past the short outage below, whatever a busy runner's timers do: on Windows' runner the 150 ms
+      // outage measured 309 ms against a deadline of 300, and the core stepped down where nothing should happen.
+      leaseMs: 2400,
+      renewDeadlineMs: 1200,
     });
     beat.announce();
     // A bus out of reach for less than the deadline: nothing happens.
@@ -285,7 +287,7 @@ describe("a core's lease and its bus", () => {
     assert.deepEqual(lost, []);
     // Out of reach for longer: this core steps down, once.
     transport.setConnected(false);
-    await eventually(() => lost.length === 1, 'the core stepping down', 2000);
+    await eventually(() => lost.length === 1, 'the core stepping down', 6000);
     await settle(100);
     assert.equal(lost.length, 1);
     await beat.release();
