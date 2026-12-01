@@ -33,9 +33,9 @@ RUN echo "jukecord: the tools that fetch yt-dlp" \
  && rm -rf /var/lib/apt/lists/*
 # Bump all three together; the sums are the release's SHA2-256SUMS lines for the two .zip assets. A weekly check
 # (.github/workflows/ytdlp-release.yml) fails when a newer release is out.
-ARG YTDLP_VERSION=2026.10.26
-ARG YTDLP_SHA256_AMD64=f34053415136e55073dd64ba5326d161ecc23ce0e98c081d8752867b37809450
-ARG YTDLP_SHA256_ARM64=74708e707e8fa8177c8347e58152337edf320149cd7b225defd453f7cde47822
+ARG YTDLP_VERSION=2026.11.23
+ARG YTDLP_SHA256_AMD64=cc4a3aa98fb438a1dac04a6fb006fe57acbeed00fc12db9ec84e3036dbbe6ccb
+ARG YTDLP_SHA256_ARM64=e80b05e7e7ae5e2b7ff480937b51699c733563bfa5c185a19dfceadc4e6191bf
 # The one-folder build (a .zip) starts faster than the one-file build, which unpacks itself to /tmp on every run, and
 # jukecord runs yt-dlp for every lookup and every download.
 RUN set -eu; \
