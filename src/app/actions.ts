@@ -17,6 +17,7 @@ import type { InsertAt, QueueService } from '../core/queue.ts';
 import { momentaryFailure, plainReason, REASONS, ytdlpTooOld } from '../core/reasons.ts';
 import { isPreset, SOUND_PRESETS, type Sound, VOLUME_MAX } from '../core/sound.ts';
 import {
+  describedSource,
   discordUserId,
   type HistoryEntry,
   type LikedTrack,
@@ -33,7 +34,7 @@ import { LinkError, type Links } from '../media/links.ts';
 import { type LyricsAnswer, type LyricsSource, LyricsUnavailable } from '../media/lyrics.ts';
 import type { Resolver } from '../media/resolver.ts';
 import type { Search } from '../media/search.ts';
-import { canonicalSource, parseInput, youtubeVideoId } from '../media/source.ts';
+import { canonicalSource, isPlaylistAddress, parseInput, youtubeVideoId } from '../media/source.ts';
 import { ConnectionError } from '../store/network.ts';
 import type {
   AutoplayMode,
@@ -533,6 +534,21 @@ export class Actions {
       if (/nothing to add/.test(message)) throw new ActionError('invalid', message);
       throw lookupRefusal(message);
     }
+  }
+
+  /**
+   * The track a playlist file described (core/types.ts isDescribed), looked up for real on its site as it is got ready
+   * to play (the media preparer asks): the address's own track, made by this lookup when nobody added it yet, and held
+   * to the limit of tracks by the length the site says, as every track added is (the file's length was taken at the
+   * import). Outside the lookup slots people wait for, as an import's lines are: the player's own fetch must not be
+   * refused for someone's search.
+   */
+  async realize(track: Track, signal: AbortSignal): Promise<Track> {
+    const [found] = await this.options.resolver.resolveListed(track.url, signal);
+    // A lookup that finds nothing says so in yt-dlp's words, which the player says plainly.
+    if (!found) throw new Error('nothing was found');
+    if (found.durationMs !== null && found.durationMs > this.trackMaxMs) throw new Error(REASONS.overLimit);
+    return found;
   }
 
   /** Adds what an address or search finds (all of a playlist) and starts playing if nothing was. */
@@ -1428,10 +1444,11 @@ export class Actions {
 
   /**
    * Makes a playlist from a file or a pasted list (see playlist-files.ts), under a name not taken yet. An address
-   * jukecord knows is that track; one the file describes (jukecord's JSON, an M3U's line) is stored as the file says,
-   * after the same check as a typed address; the rest (addresses alone, words) are looked up, three at a time and at
-   * most a hundred. What cannot be found is left out and counted. The lookups run outside the server's turn; the
-   * playlist is saved in one.
+   * jukecord knows is that track; one the file describes (jukecord's JSON, an M3U's line) is kept as the file says for
+   * this server's playlists alone (describedSource), after the same check as a typed address, and looked up for real
+   * when it plays; the rest (addresses alone, words, a playlist's address) are looked up, three at a time and at most a
+   * hundred. What cannot be found is left out and counted. The lookups run outside the server's turn; the playlist is
+   * saved in one.
    */
   async playlistImport(
     context: ActionContext,
@@ -1468,8 +1485,11 @@ export class Actions {
           found[index] = [known];
           continue;
         }
-        if (entry.title) {
-          // What the file says about an address jukecord does not know, after the check every address added gets.
+        // A playlist's address stands for its tracks, which only a lookup finds (a file's title for it named none).
+        if (entry.title && !isPlaylistAddress(url)) {
+          // What the file says about an address jukecord does not know, after the check every address added gets: kept
+          // for this server's playlists alone, never as the address's own track, which every server's adds are
+          // answered from (a file's words and a made-up length were everyone's), and looked up for real at its play.
           try {
             await this.options.checkAddress?.(url);
           } catch {
@@ -1477,7 +1497,7 @@ export class Actions {
           }
           found[index] = [
             await store.tracks.upsert({
-              source,
+              source: describedSource(context.guildId, source),
               url: youtubeVideoId(url) ? source : url.href,
               title: entry.title,
               uploader: entry.uploader,

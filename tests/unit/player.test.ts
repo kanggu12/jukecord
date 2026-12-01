@@ -273,6 +273,32 @@ describe('Player', () => {
     assert.equal(listened(29_999, 60_000), false);
   });
 
+  it('plays a track a playlist file described as the real track its fetch found', async () => {
+    const context = await setup();
+    assert.equal(await context.player.play(), true);
+    // The track was a file's description; getting it ready looked it up, and found the address's own track.
+    const described = context.media.last().track;
+    const real = await context.store.tracks.upsert({
+      source: 'https://example.com/watch?v=real',
+      url: 'https://example.com/watch?v=real',
+      title: 'Real title',
+      uploader: 'Real channel',
+      durationMs: SONG,
+      thumbnail: null,
+    });
+    context.media.last().resolve({ file: '/cache/real.opus', durationMs: SONG, track: real });
+    await flush();
+    assert.deepEqual(
+      [context.player.snapshot().status, context.player.snapshot().track?.title],
+      ['playing', 'Real title'],
+    );
+    assert.notEqual(described.id, real.id);
+    // Its play goes into the history as the real track.
+    await context.clock.advance(SONG);
+    const [entry] = await context.store.history.list(GUILD);
+    assert.equal(entry?.track.id, real.id);
+  });
+
   it('abandons a fetch that is skipped and does not let its late result start playing', async () => {
     const context = await setup();
     await context.player.play();

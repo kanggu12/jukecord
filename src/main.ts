@@ -504,6 +504,9 @@ async function main(): Promise<number> {
     // How fetches go tells whether YouTube refuses this jukecord (its check for bots).
     watch: alerts,
     metrics: registry,
+    // A track a playlist file described is looked up for real as it is got ready (the actions, made below, do it
+    // when it plays, long after they exist).
+    realize: (track, signal) => actions.realize(track, signal),
   });
   const players = new Players({
     queue,

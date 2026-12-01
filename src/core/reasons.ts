@@ -25,6 +25,9 @@ export const REASONS = {
   offline: 'jukecord cannot reach the internet',
   // A yt-dlp too old for YouTube whose version is not known (one that is, is named by it: YTDLP_TOO_OLD).
   ytdlpTooOld: 'this yt-dlp is too old for YouTube; update it, or name a newer one in JUKECORD_YTDLP',
+  // A track a playlist file described, longer than the limit once its site said its real length (it is held to the
+  // limit as every track added is, by the real length rather than the file's).
+  overLimit: 'it is longer than Settings › Longest track allows',
 } as const;
 
 /**
@@ -74,6 +77,8 @@ export function plainReason(message: string): string {
   if (old)
     return `yt-dlp ${old[1]} is too old for YouTube, which needs ${old[2]} or newer; update it (yt-dlp -U, pipx upgrade yt-dlp or the system's package), or name a newer one in JUKECORD_YTDLP`;
   if (/too old for YouTube/i.test(message)) return REASONS.ytdlpTooOld;
+  // Longer than the limit of tracks, by the length its site says (jukecord's own words, see REASONS.overLimit).
+  if (message.includes(REASONS.overLimit)) return REASONS.overLimit;
   if (BOT_CHECK.test(message)) return REASONS.botCheck;
   if (/private network/i.test(message)) return REASONS.privateNetwork;
   // Nothing jukecord can play there: a page it does not know, no sound in it, or sound locked by DRM. Before the
@@ -146,6 +151,7 @@ export function permanentFailure(message: string): boolean {
   const reason = plainReason(message);
   // The short reasons that describe the track; everything else describes the moment.
   const forGood: readonly string[] = [
+    REASONS.overLimit,
     REASONS.unavailable,
     REASONS.nothingToPlay,
     REASONS.privateNetwork,

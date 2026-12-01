@@ -24,6 +24,25 @@ export interface Track {
   readonly loudness: number | null;
 }
 
+// The start of the source of a track a playlist file described (see describedSource): no address starts so.
+const DESCRIBED = 'described ';
+
+/**
+ * The source of a track a playlist file described for one server (jukecord's JSON, an M3U's #EXTINF): the file's
+ * title, uploader, picture and length are kept for that server's playlists alone, apart from the address's own track,
+ * which only a lookup on its site makes. A file made the address's own track before: whoever added the address
+ * afterwards, in any server, got the file's words and length, and a length made up let a longer track past the limit.
+ * Such a track is looked up for real when it is got ready to play (the media preparer's realize).
+ */
+export function describedSource(guildId: string, source: string): string {
+  return `${DESCRIBED}${guildId} ${source}`;
+}
+
+/** Whether a track is one a playlist file described (see describedSource), not one looked up on its site. */
+export function isDescribed(track: { readonly source: string }): boolean {
+  return track.source.startsWith(DESCRIBED);
+}
+
 /** What is known about a track before it has a row: what metadata lookup returns. */
 export interface NewTrack {
   readonly source: string;

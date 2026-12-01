@@ -15,7 +15,7 @@ import path from 'node:path';
 import type { FetchWatch } from '../app/alerts.ts';
 import { steadyNow } from '../core/clock.ts';
 import { fetchLimitMs, type MediaPreparer, type PreparedMedia } from '../core/player.ts';
-import type { Track } from '../core/types.ts';
+import { isDescribed, type Track } from '../core/types.ts';
 import type { Logger } from '../log.ts';
 import { type FetchMetrics, failureKind, fetchMetrics } from '../metrics/media.ts';
 import { type Metrics, NO_METRICS } from '../metrics/registry.ts';
@@ -42,6 +42,12 @@ export interface MediaOptions {
   readonly watch?: FetchWatch;
   /** Where the fetches and the cache's hits are counted; nowhere in tests that do not look. */
   readonly metrics?: Metrics;
+  /**
+   * The track a playlist file described (core/types.ts isDescribed), looked up for real on its site: the address's own
+   * track, its real length held to the limit of tracks (app/actions.ts realize). Without it such a track is fetched by
+   * its address as it is.
+   */
+  readonly realize?: (track: Track, signal: AbortSignal) => Promise<Track>;
 }
 
 // The labels the preparer counts under, made once (they are counted for every play and every fetch).
@@ -142,6 +148,13 @@ export class Media implements MediaPreparer {
     priority: Priority = 'now',
     onWaiting?: (waiting: boolean) => void,
   ): Promise<PreparedMedia> {
+    // A track a playlist file described is looked up on its site first, and the file got ready is the real track's,
+    // which every server shares by its address (the description is this server's own).
+    if (this.options.realize && isDescribed(track)) {
+      const real = await this.options.realize(track, signal);
+      const media = await this.prepare(real, signal, onProgress, priority, onWaiting);
+      return { ...media, track: real };
+    }
     const key = MediaCache.keyOf(track.source);
     const cached = this.options.cache.get(key);
     // A play's lookup is a hit or a miss of the cache; the prefetcher asks only for what is missing, so its asks are

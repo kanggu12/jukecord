@@ -205,6 +205,7 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     REASONS.ytdlpTooOld,
     '이 yt-dlp는 YouTube에 쓰기에는 너무 오래됨: 업데이트하거나 JUKECORD_YTDLP에 새 버전을 지정하세요',
   ],
+  [REASONS.overLimit, '설정 › 가장 긴 곡보다 긴 곡'],
   // A site's answer by its status ("the site answered 404") is said in words, in either language: siteAnswer() below.
   // The audio of a long track for a browser that needs MP3, while its copy is still being made.
   [
@@ -848,6 +849,7 @@ const CAUSES: ReadonlyMap<string, { readonly en: string; readonly ko: string }> 
     REASONS.ytdlpTooOld,
     { en: 'this yt-dlp is too old for YouTube', ko: '이 yt-dlp가 YouTube에 쓰기에는 너무 오래돼서' },
   ],
+  [REASONS.overLimit, { en: 'it is longer than Settings › Longest track allows', ko: '설정 › 가장 긴 곡보다 길어서' }],
 ]);
 
 // The no-break space: a line that wraps never breaks at it. Made from its code, so no editor turns it into a plain space

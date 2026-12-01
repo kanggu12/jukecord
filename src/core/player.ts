@@ -46,6 +46,11 @@ export interface PreparedMedia {
    * the site works (a looping queue counts only tracks really fetched, see Player.failed).
    */
   readonly fromCache?: boolean;
+  /**
+   * The track as its site says it, when the one asked for was a playlist file's description (core/types.ts
+   * isDescribed), looked up to be got ready: the player plays it as that track from then on.
+   */
+  readonly track?: Track;
 }
 
 /** Gets a track ready (fetch, convert, measure). Implemented by the media module; faked in tests. */
@@ -180,7 +185,8 @@ const FAILURES_BEFORE_STOP = 3;
 
 // The track currently held by the player, with when it started for the history.
 interface Current {
-  readonly track: Track;
+  // The track a playlist file described becomes the one its site says once it is got ready (see PreparedMedia.track).
+  track: Track;
   readonly addedBy: string | null;
   /** When it first started playing; null while it is still loading for the first time. */
   startedAt: number | null;
@@ -937,6 +943,9 @@ export class Player {
   private async ready(media: PreparedMedia): Promise<void> {
     this.cancelLoad();
     this.media = media;
+    // A track a playlist file described was looked up on its site to be got ready: it plays as the track the site says
+    // it is (its title, its picture, its length), which the history, a looping queue, the votes and the lyrics read.
+    if (media.track && this.current && media.track.id !== this.current.track.id) this.current.track = media.track;
     // A track got ready: the count of failures in a row starts again, and a failure of this one on an earlier pass of
     // a looping queue is forgotten.
     this.failedInRow = [];
