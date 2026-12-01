@@ -244,6 +244,20 @@ describe('the jukecord command', () => {
     assert.equal((await cli('alerts', extra)).code, 2);
   });
 
+  it('points a word it does not know at the help as it is typed where it runs', async () => {
+    // The release's launcher sets JUKECORD_SUPERVISOR=launcher for every command it runs, the front door's container
+    // has docker: both are ./jukecord.
+    for (const supervisor of ['launcher', 'docker']) {
+      const unknown = await cli('karaoke on', { JUKECORD_SUPERVISOR: supervisor });
+      assert.deepEqual(
+        [unknown.code, unknown.out],
+        [2, 'jukecord: there is no command "karaoke on" (see ./jukecord help)'],
+      );
+      const option = await cli('np --jsno', { JUKECORD_SUPERVISOR: supervisor });
+      assert.equal(option.out, 'jukecord: there is no option --jsno (see ./jukecord help)');
+    }
+  });
+
   it('prints help with every command', async () => {
     const help = await cli('--help');
     assert.equal(help.code, 0);

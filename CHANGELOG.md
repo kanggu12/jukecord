@@ -153,6 +153,9 @@ All notable changes to jukecord are documented here. The format is based on
   way to jukecord (`.env`, a systemd unit's `Environment=`, a pod's env), was taken as a folder named `~` under the
   working folder: a release's data went inside its own folder, and the next release started empty. Such a path is
   refused, in `JUKECORD_DATA_DIR` and every other setting that names a file, with the whole path to write.
+- A word the jukecord command does not know pointed at `jukecord --help`, which neither the front door nor the release's
+  programs take that way. It points at the help as it is typed where the command runs: `./jukecord help` there,
+  `node src/cli/main.ts help` from source, `jukecord help` in a pod.
 
 ## [0.4.0] - 2026-11-26
 

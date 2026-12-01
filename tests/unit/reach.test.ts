@@ -10,6 +10,7 @@ import { describe, it } from 'node:test';
 import {
   clusterLinkNote,
   commandHere,
+  helpCommand,
   hostAndPort,
   loginLine,
   networkAddresses,
@@ -130,5 +131,17 @@ describe('a link to localhost in a cluster', () => {
     );
     // Outside a cluster, localhost is this machine: nothing to say.
     assert.equal(clusterLinkNote({ supervisor: 'launcher', port: 8795, path: '/auth/link/abc' }), null);
+  });
+});
+
+describe('the help a message points at', () => {
+  it('is asked for as it is typed where the command runs', () => {
+    // The release's launcher and the front door both set JUKECORD_SUPERVISOR for the command they run.
+    assert.equal(helpCommand({ JUKECORD_SUPERVISOR: 'launcher' }, 'linux'), './jukecord help');
+    assert.equal(helpCommand({ JUKECORD_SUPERVISOR: 'launcher' }, 'win32'), '.\\jukecord help');
+    assert.equal(helpCommand({ JUKECORD_SUPERVISOR: 'docker' }, 'linux'), './jukecord help');
+    assert.equal(helpCommand({ KUBERNETES_SERVICE_HOST: '10.96.0.1' }, 'linux'), 'jukecord help');
+    // A checkout: Node with the command's file.
+    assert.match(helpCommand({}, 'linux'), /^node .*main\.ts help$/);
   });
 });

@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Supervisor } from './config.ts';
+import { supervisorOf } from './settings/restart.ts';
 
 /** An address and a port as people write them: an IPv6 address in brackets ("[::]:8795"), any other as it is. */
 export function hostAndPort(host: string, port: number): string {
@@ -193,3 +194,21 @@ export function clusterLinkNote(options: {
     ? `no public address is set (publicUrl): its links carry localhost, which opens through ${through}`
     : `no public address is set (publicUrl): this link opens through ${through}; through an Ingress, open ${options.path} at its address`;
 }
+
+/**
+ * How the host asks for the jukecord command's help where it runs, for a message that points there: the front door's
+ * and the release launcher's `./jukecord help` (which both set JUKECORD_SUPERVISOR for the command they run), the
+ * command in a pod, Node with a checkout's file. It said "jukecord --help", which none of them types.
+ */
+export function helpCommand(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): string {
+  const said = env.JUKECORD_SUPERVISOR?.trim().toLowerCase();
+  const setting = SUPERVISORS.find((name) => name === said) ?? null;
+  const supervisor = supervisorOf(setting, env);
+  // In Compose's container the command is reached through the front door beside compose.yaml.
+  if (supervisor === 'docker') return './jukecord help';
+  if (supervisor === 'kubernetes') return 'jukecord help';
+  return `${commandHere({ supervisor, platform }).command} help`;
+}
+
+// The supervisors JUKECORD_SUPERVISOR names (the settings' table checks it; a word it does not know counts as none).
+const SUPERVISORS: readonly Supervisor[] = ['docker', 'kubernetes', 'systemd', 'launcher', 'none'];

@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readAuthorities, trustAuthorities, withAuthorityHint } from '../authorities.ts';
 import { holderOf } from '../folder-hold.ts';
-import { clusterLinkNote } from '../reach.ts';
+import { clusterLinkNote, helpCommand } from '../reach.ts';
 import { quietWhenReaderGoes } from '../util/pipes.ts';
 import { VERSION } from '../version.ts';
 import { API, API_PREFIX, OPERATIONS, type OperationName, type OperationSpec } from '../web/api.ts';
@@ -421,7 +421,7 @@ export async function run(
       print(groupHelp(asked, group));
       return 0;
     }
-    if (!found) return mistake(`there is no command "${asked.join(' ')}" (see jukecord --help)`);
+    if (!found) return mistake(`there is no command "${asked.join(' ')}" (see ${helpCommand(env)})`);
     // A command that is also a group's name ("help settings": the server's, and the host's settings list ...): its
     // own help, then its group's.
     const both = found.rest.length === 0 && group.length > 0;
@@ -436,7 +436,7 @@ export async function run(
   for (const [name, value] of words.flags) {
     // --after-track belongs to "stop" alone (afterTrack took it from there); anywhere else it is a mistake.
     if (!VALUED.has(name) && (!SWITCHES.has(name) || name === 'after-track'))
-      return mistake(`there is no option --${name} (see jukecord --help)`);
+      return mistake(`there is no option --${name} (see ${helpCommand(env)})`);
     if (VALUED.has(name) && (value === true || value === '')) return mistake(`--${name} needs a value`);
     if (SWITCHES.has(name) && value !== true) return mistake(`--${name} takes no value`);
   }
@@ -451,7 +451,8 @@ export async function run(
       print([`jukecord ${words.args.join(' ')}: say which one`, ...lines].join('\n'), true);
       return 2;
     }
-    return mistake(`there is no command "${words.args.join(' ')}" (see jukecord --help)`);
+    // The help as it is asked for where the command runs: ./jukecord help with the front door and the programs.
+    return mistake(`there is no command "${words.args.join(' ')}" (see ${helpCommand(env)})`);
   }
   const { operation, command, rest } = found;
   const { url, token } = connection(words.flags, env);
