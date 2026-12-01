@@ -219,9 +219,12 @@ All notable changes to jukecord are documented here. The format is based on
   with nothing waiting.
 - Ending every panel login took one `session end` per login. `DELETE /api/v1/sessions` ends every one but the one
   asking, and `jukecord session end --all`, which asks with a token, every one. A login through SSO or a directory that
-  has since been turned off was refused but listed for its eight hours as any other: `session list` says it logs nobody
-  in (`wayOff`), and it lets in again once its way is back. The panel's menu lists such a login with the same words,
-  and ends the other logins at once from the foot of its list (End the others).
+  has since been turned off was refused but listed for its eight hours as any other, and its browser's first request
+  logged it out for good and counted as a failed login: twenty panels behind one address kept everyone there from
+  logging in for ten minutes. `session list` says it logs nobody in (`wayOff`); its browser is told why ("the way this
+  login came in by (SSO) is not set up here now") and keeps it, nothing counts it as a failed login, and it lets in
+  again once its way is back. The panel's menu lists such a login with the same words, and ends the other logins at
+  once from the foot of its list (End the others).
 - `./jukecord db status` and `db copy` in a terminal stopped at "tty[@]: unbound variable" under macOS's bash 3.2
   while jukecord was stopped. `sh ./jukecord` stopped at bash's first line on Debian and Ubuntu, whose sh is dash: the
   front door now runs itself with bash, or says that bash is missing.

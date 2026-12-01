@@ -53,6 +53,7 @@ import {
   parseCookies,
   SESSION_COOKIE,
   safeNext,
+  wayOffWords,
 } from './auth.ts';
 import { DEFAULT_LIVE_LIMITS, type ElsewhereListeners, EventHub, type LiveLimits } from './events.ts';
 import { type Files, MediaFiles } from './files.ts';
@@ -663,25 +664,33 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
   // cookie is removed so the browser stops sending it. An address that failed too often is refused (`blocked`) only
   // for such a credential: one that works still gets in, so a household behind one address is not locked out for ten
   // minutes by a browser with a stale cookie or by someone guessing. Guessing gains nothing from that: every secret is
-  // 32 random bytes, and a wrong one is answered the same way as before.
+  // 32 random bytes, and a wrong one is answered the same way as before. `refused` is what a request that names nobody
+  // is told (401): why what it carried does not let it in.
   const identify = async (
     request: FastifyRequest,
     reply?: FastifyReply,
-  ): Promise<{ caller: Caller | null; blocked: boolean; waitMs: number }> => {
-    const caller = await auth.identify({
+  ): Promise<{ caller: Caller | null; blocked: boolean; waitMs: number; refused: string }> => {
+    const { caller, wayOff } = await auth.whoCalls({
       authorization: request.headers.authorization,
       cookie: request.headers.cookie,
     });
+    // A browser's login whose way of logging in is not set up here now (SSO turned off for a moment) is said as such,
+    // where it was "the login has ended".
+    const refused = wayOff !== null ? wayOffWords(wayOff) : notLoggedIn(request.headers);
     const session = request.headers.cookie?.includes(`${SESSION_COOKIE}=`) ?? false;
-    // A request without any credential is not a failed login (a public page, or a "log in first").
-    if (caller || (!request.headers.authorization && !session)) return { caller, blocked: false, waitMs: 0 };
+    // A request without any credential is not a failed login (a public page, or a "log in first"). Nor is such a
+    // login, which is no guess: its browser keeps it, as jukecord does, so it lets in again once its way is back. Its
+    // cookie was removed at its first request and each counted, so twenty panels behind one address kept everyone
+    // there from logging in for ten minutes.
+    if (caller || wayOff !== null || (!request.headers.authorization && !session))
+      return { caller, blocked: false, waitMs: 0, refused };
     // Counted, and whether the address was blocked before this failure, as before: the attempt after the twentieth is
     // the first one refused.
     const blocked = await auth.limiter.fail([addressFailures(request.ip)]);
     if (reply && session) reply.header('set-cookie', await auth.endSession(null));
     // How long it waits, for the refusal to say (read only for an address held back).
     const waitMs = blocked ? await auth.limiter.wait([addressFailures(request.ip)]) : 0;
-    return { caller: null, blocked, waitMs };
+    return { caller: null, blocked, waitMs, refused };
   };
 
   // The API, one route per operation.
@@ -700,11 +709,11 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
         response: { 200: plain(spec.response) },
       },
       handler: async (request, reply) => {
-        const { caller, blocked, waitMs } = await identify(request, reply);
+        const { caller, blocked, waitMs, refused } = await identify(request, reply);
         if (blocked) return tooMany(reply, waitMs);
         const verdict = permission(spec.access, caller);
         // No login, or one that names nobody now: each said as what it is (a token not valid was "log in first").
-        if (verdict === 'unauthorized') return failure(reply, 'unauthorized', notLoggedIn(request.headers));
+        if (verdict === 'unauthorized') return failure(reply, 'unauthorized', refused);
         if (caller?.principal.kind === 'guest' && !GUEST_MAY.has(name)) return failure(reply, 'forbidden', GUEST_ONLY);
         if (verdict === 'forbidden' && caller) return failure(reply, 'forbidden', forbiddenFor(spec.access, caller));
         // A panel change must carry the session's CSRF token (see src/web/auth.ts).
@@ -803,9 +812,9 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       // a moment (the panel does not take this for a format it cannot play).
       if (behind()) return later(reply, 'busy', BUSY, 2000);
       // An address that failed too often is refused here too, for a credential that does not work.
-      const { caller, blocked, waitMs } = await identify(request, reply);
+      const { caller, blocked, waitMs, refused } = await identify(request, reply);
       if (blocked) return tooMany(reply, waitMs);
-      if (!caller) return failure(reply, 'unauthorized', notLoggedIn(request.headers));
+      if (!caller) return failure(reply, 'unauthorized', refused);
       const context = await deps.access.context(caller.principal, request.params.guild);
       // From this process's media cache, or the core's (files.ts): the same checks, files and refusals.
       return files.audio(request, reply, context.guildId, Number(request.params.track), request.query.format === 'mp3');
@@ -822,9 +831,9 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
   app.get<{ Params: { guild: string; track: string } }>(
     `${API_PREFIX}/guilds/:guild/tracks/:track/cover`,
     async (request, reply) => {
-      const { caller, blocked, waitMs } = await identify(request, reply);
+      const { caller, blocked, waitMs, refused } = await identify(request, reply);
       if (blocked) return tooMany(reply, waitMs);
-      if (!caller) return failure(reply, 'unauthorized', notLoggedIn(request.headers));
+      if (!caller) return failure(reply, 'unauthorized', refused);
       const context = await deps.access.context(caller.principal, request.params.guild);
       const guest = caller.principal.kind === 'guest';
       return files.cover(request, reply, context, guest, Number(request.params.track), coverKeys(request, caller));
@@ -837,11 +846,11 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
   app.get<{ Params: { guild: string }; Querystring: { url?: unknown } }>(
     `${API_PREFIX}/guilds/:guild/search/cover`,
     async (request, reply) => {
-      const { caller, blocked, waitMs } = await identify(request, reply);
+      const { caller, blocked, waitMs, refused } = await identify(request, reply);
       if (blocked) return tooMany(reply, waitMs);
       // Held to what the search itself needs, as the operations are: whoever cannot search has no result to see.
       const verdict = permission(API.search.access, caller);
-      if (!caller || verdict === 'unauthorized') return failure(reply, 'unauthorized', notLoggedIn(request.headers));
+      if (!caller || verdict === 'unauthorized') return failure(reply, 'unauthorized', refused);
       // A guest cannot search (the operations hold guests to GUEST_MAY, and the search is not one of them).
       if (caller.principal.kind === 'guest') return failure(reply, 'forbidden', GUEST_ONLY);
       if (verdict === 'forbidden') return failure(reply, 'forbidden', forbiddenFor(API.search.access, caller));
@@ -864,13 +873,13 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     const take = async (): Promise<void> => {
       // A blocked address with a credential that does not work is told to come back later (1013), which a panel takes
       // as "reconnect after a wait"; one that works gets in.
-      const { caller, blocked, waitMs } = await identify(request);
+      const { caller, blocked, waitMs, refused } = await identify(request);
       if (blocked) {
         socket.close(1013, tooManyWords(waitMs, 'address'));
         return;
       }
       if (!caller) {
-        socket.close(4401, notLoggedIn(request.headers));
+        socket.close(4401, refused);
         return;
       }
       if (caller.via === 'session' && !sameOrigin(request, options.publicUrl)) {
