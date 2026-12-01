@@ -773,6 +773,14 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   // A request that does not fit its operation (src/web/server.ts unfit, src/web/schemas.ts misfit), by the field it
   // names: last, so a message above that says the same of one field in its own words is the one taken.
   ['the body must be a JSON object', '요청 본문은 JSON 객체여야 함'],
+  // A body the web server refused before its operation looked at it (src/web/server.ts bodyRefusal).
+  ['the body is not valid JSON', '요청 본문이 올바른 JSON이 아님'],
+  [/^the body is larger than the (.+) this request may carry$/, '요청 본문이 이 요청에 담을 수 있는 $1보다 큼'],
+  [
+    'the body must be JSON, sent with Content-Type: application/json',
+    '요청 본문은 JSON이어야 함(Content-Type: application/json)',
+  ],
+  ['the body is not as long as its Content-Length says', '요청 본문의 길이가 Content-Length와 다름'],
   [/^([\w.]+) is not a field of this operation$/, '$1: 이 요청에는 없는 필드'],
   [/^(\w+) is missing$/, '$1: 값이 없음'],
   [/^(\w+) is empty$/, '$1: 비어 있음'],
