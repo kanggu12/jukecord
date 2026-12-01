@@ -3,7 +3,8 @@
 #   cp deploy/split/split.env.example deploy/split/.env     (and fill in the two secrets)
 #   docker compose -f deploy/split/compose.yaml up -d --build     (or, in this folder, docker compose up -d --build)
 #
-# With a released image (JUKECORD_IMAGE in that .env), up -d without --build: Compose pulls it, and refuses to build.
+# With a released image (JUKECORD_IMAGE in that .env), pull, then up -d without --build: a pull that fails says why,
+# and Compose refuses to build it.
 #
 # The same image runs every jukecord service. The core is Discord, every server's player and queue, the media and its
 # cache (the one volume jukecord needs); the edges are the panel, the API, the live updates, logins and the browsers'

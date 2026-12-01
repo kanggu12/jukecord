@@ -532,10 +532,40 @@ describe('the guides beside the front door', () => {
     // The volume was named jukecord_jukecord-data, another project's name aside, and a jukecord on a database server
     // had no way at all.
     assert.doesNotMatch(move, /jukecord_jukecord-data/);
-    assert.match(move, /^\.\/jukecord backup /m);
-    assert.match(move, /^\$split run --rm --no-deps core jukecord db copy sqlite:\/data\/restore\.db$/m);
+    assert.match(move, /^\.\/jukecord backup$/m);
+    assert.match(
+      move,
+      /^docker compose -f deploy\/split\/compose\.yaml run --rm --no-deps core jukecord db copy sqlite:\/data\/restore\.db$/m,
+    );
+    // Started as a released image starts too: with --build, Compose refuses one.
+    assert.match(move, /^docker compose -f deploy\/split\/compose\.yaml up -d\n```/m);
     // A second split on the machine names its own project.
     assert.match(read('deploy/split/split.env.example'), /^COMPOSE_PROJECT_NAME=$/m);
+  });
+
+  it('give commands that zsh runs as bash does: none from a variable, and no comment', () => {
+    // zsh, macOS's shell, does not split a variable into words: each line of `$split run ...` failed with "command
+    // not found: docker compose -f deploy/split/compose.yaml". Typed or pasted, it takes # for a word unless
+    // INTERACTIVE_COMMENTS is set: "# the database alone" went to Compose as services, and "# prints the backup's whole
+    // path" opened a quote that took in the lines after it.
+    const guide = read('docs/INSTALL.md');
+    const blocks = [...guide.matchAll(/^```(?:bash|sh|shell)\n([\s\S]*?)^```$/gm)].map((match) => match[1] ?? '');
+    assert.ok(blocks.length > 10, 'no shell blocks found in docs/INSTALL.md');
+    for (const block of blocks) {
+      // The text of a here-document (a file the block writes) is the file's, not commands.
+      let ending = '';
+      for (const line of block.split('\n')) {
+        if (ending) {
+          if (line === ending) ending = '';
+          continue;
+        }
+        ending = /<<-?'?(\w+)'?/.exec(line)?.[1] ?? '';
+        // Quoted text aside, where # and $ are the text's own.
+        const bare = line.replace(/'[^']*'|"[^"]*"/g, '');
+        assert.doesNotMatch(line, /^\s*\$[A-Za-z_{]/, `docs/INSTALL.md runs a command from a variable: ${line}`);
+        assert.doesNotMatch(bare, /(^|\s)#/, `docs/INSTALL.md has a comment in a command block: ${line}`);
+      }
+    }
   });
 });
 

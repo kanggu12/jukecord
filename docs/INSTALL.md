@@ -256,11 +256,11 @@ Restart=on-failure
 WantedBy=default.target
 EOF
 systemctl --user enable --now jukecord
-sudo loginctl enable-linger "$USER"   # from boot, before anyone logs in
+sudo loginctl enable-linger "$USER"
 ```
 
-`journalctl --user -u jukecord` shows its console; `systemctl --user stop jukecord` stops it, saving where every
-server was.
+`loginctl enable-linger` starts it from boot, before anyone logs in. `journalctl --user -u jukecord` shows its console;
+`systemctl --user stop jukecord` stops it, saving where every server was.
 
 ### What each file of a release is
 
@@ -553,13 +553,18 @@ it"): every jukecord service holds its database while it runs (on SQLite, throug
 the file), so stop them all first, as the restores below do. A jukecord that starts while a copy goes into its
 database waits for the copy to end.
 
-With Docker Compose, from the SQLite file in the volume to the PostgreSQL above:
+With Docker Compose, from the SQLite file in the volume to the PostgreSQL above: back up the database as it is (to
+come back to), and start the database alone:
 
 ```bash
-./jukecord backup                # the database as it is, to come back to
+./jukecord backup
 ./jukecord down
-docker compose up -d database    # the database alone
-# JUKECORD_DATABASE_URL=postgres://... in .env, then:
+docker compose up -d database
+```
+
+Then, with `JUKECORD_DATABASE_URL=postgres://...` in `.env`:
+
+```bash
 ./jukecord db copy sqlite:/data/jukecord.db
 ./jukecord up
 ```
@@ -847,11 +852,16 @@ name's failed-login count, which every try adds to, or the core's lease, renewed
 ### A split with Docker Compose
 
 `deploy/split/compose.yaml` runs a core, two edges, PostgreSQL, Valkey, and Caddy in front, which spreads browsers
-over the edges. In the checkout:
+over the edges. In the checkout, the split's own settings come from their example:
 
 ```bash
 cp deploy/split/split.env.example deploy/split/.env
-# Set JUKECORD_DB_PASSWORD and JUKECORD_INTERNAL_SECRET in it (openssl rand -hex 32 makes each).
+```
+
+Set `JUKECORD_DB_PASSWORD` and `JUKECORD_INTERNAL_SECRET` in it (`openssl rand -hex 32` makes each), then start the
+split and make a login link:
+
+```bash
 docker compose -f deploy/split/compose.yaml up -d --build
 docker compose -f deploy/split/compose.yaml exec edge1 jukecord link
 ```
@@ -860,26 +870,27 @@ docker compose -f deploy/split/compose.yaml exec edge1 jukecord link
   into services keeps them. `deploy/split/.env` has the split's own: the two secrets, the port, the image. In
   `deploy/split` itself, a plain `docker compose` finds `compose.yaml` and that `.env`.
 - Only the front is published, on `JUKECORD_BIND` and `JUKECORD_PORT` (127.0.0.1:8795).
-- A released image (`JUKECORD_IMAGE` in `deploy/split/.env`) is pulled, never built: start the split with `up -d`,
-  without `--build`, and take a newer one with `pull`, then `up -d`. With `--build` Compose stops at once, naming
-  `JUKECORD_IMAGE-is-a-released-image-pulled-not-built`, rather than build this checkout under the release's name.
+- A released image (`JUKECORD_IMAGE` in `deploy/split/.env`) is pulled, never built: start the split, and take a newer
+  one, with `pull`, then `up -d`, without `--build`. A pull that fails says why. With `--build`, or when `up -d` cannot
+  pull the image, Compose stops at once, naming `JUKECORD_IMAGE-is-a-released-image-pulled-not-built`, rather than
+  build this checkout under the release's name.
 - With MySQL in place of PostgreSQL, every command also takes `-f deploy/split/compose.mysql.yaml`.
 - The `jukecord` command runs in an edge: `docker compose -f deploy/split/compose.yaml exec edge1 jukecord status`.
   `./jukecord` is the one process's front door.
 
 A one-process jukecord's data moves in before the split's first start, from a backup made while it runs: whatever
 its database (the volume's SQLite file, or a server it was moved to from the panel), and whatever its project's name.
-The copy runs in the core's place, into the split's database:
+The copy runs in the core's place, into the split's database, once the database answers (`--wait`);
+`./jukecord backup` prints the backup's whole path, in `./backups`:
 
 ```bash
-./jukecord backup                     # prints the backup's whole path, in ./backups
+./jukecord backup
 ./jukecord down
-split="docker compose -f deploy/split/compose.yaml"
-$split up -d --wait database           # until it answers
-$split run --rm --no-deps -T --entrypoint sh core -c 'cat > /data/restore.db' < backups/jukecord-<time>.db
-$split run --rm --no-deps core jukecord db copy sqlite:/data/restore.db
-$split run --rm --no-deps --entrypoint rm core /data/restore.db
-$split up -d --build
+docker compose -f deploy/split/compose.yaml up -d --wait database
+docker compose -f deploy/split/compose.yaml run --rm --no-deps -T --entrypoint sh core -c 'cat > /data/restore.db' < backups/jukecord-<time>.db
+docker compose -f deploy/split/compose.yaml run --rm --no-deps core jukecord db copy sqlite:/data/restore.db
+docker compose -f deploy/split/compose.yaml run --rm --no-deps --entrypoint rm core /data/restore.db
+docker compose -f deploy/split/compose.yaml up -d
 ```
 
 `exec edge1 jukecord backup` makes a backup in the core's volume (the core makes it), as `JUKECORD_BACKUP_AT` does
@@ -888,12 +899,11 @@ back, stop what writes to the database, bring the file in as jukecord's own user
 this machine's owner, which that user cannot read), copy it into the database, and start again:
 
 ```bash
-split="docker compose -f deploy/split/compose.yaml"
-$split stop core edge1 edge2
-$split run --rm --no-deps -T --entrypoint sh core -c 'cat > /data/restore.db' < jukecord-<time>.db
-$split run --rm --no-deps core jukecord db copy sqlite:/data/restore.db --replace
-$split run --rm --no-deps --entrypoint rm core /data/restore.db
-$split up -d
+docker compose -f deploy/split/compose.yaml stop core edge1 edge2
+docker compose -f deploy/split/compose.yaml run --rm --no-deps -T --entrypoint sh core -c 'cat > /data/restore.db' < jukecord-<time>.db
+docker compose -f deploy/split/compose.yaml run --rm --no-deps core jukecord db copy sqlite:/data/restore.db --replace
+docker compose -f deploy/split/compose.yaml run --rm --no-deps --entrypoint rm core /data/restore.db
+docker compose -f deploy/split/compose.yaml up -d
 ```
 
 A backup still in the core's `/data/backups` needs no copying in or removing: the copy takes it from there
