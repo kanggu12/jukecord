@@ -70,6 +70,11 @@ All notable changes to jukecord are documented here. The format is based on
 
 ### Fixed
 
+- The command line, given no token, sent this machine's host token (jukecord's admin login) to whatever address
+  `JUKECORD_URL` or `--url` named: a jukecord on another machine, or anyone on the way over plain http, got it. It
+  sends the host token only to this machine's own addresses (the loopback, `localhost`, the addresses it has on its
+  networks, or a name that resolves only to those); to any other it sends none, and says to give the command a token
+  made there.
 - The command line reaches jukecord when `.env` was copied from `.env.example`, as the guides say to: an empty
   `JUKECORD_PORT=` (or URL, token or data folder) counts as unset. It sent every command to port 80, so `open` and
   `link` could not log the host in. jukecord's start no longer warns that the command's own settings in the same `.env`
@@ -193,8 +198,7 @@ All notable changes to jukecord are documented here. The format is based on
   `Environment=`, a variable given to `start` only) said to make one with `token create`, which needs a token itself;
   with another jukecord's host token in its folder (another user's own) it said only that the token was refused. Both
   name the data folder the command looked in, and say to give it the `JUKECORD_DATA_DIR` jukecord runs with (`.env` is
-  read by both). For a jukecord on another machine (`JUKECORD_URL`), whose folder is not this machine's, they say to
-  give the command a token made there.
+  read by both).
 - A control token the host made is the host's (`GET /api/v1/me` says `kind: "host"`), and the host's operations refused
   it with "this needs the host". They say what it lacks: "this needs an admin token".
 - The command line said "Sound: off" for the track as it is, which the panel calls Original: it says "original", and
