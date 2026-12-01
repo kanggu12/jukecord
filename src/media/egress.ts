@@ -22,7 +22,7 @@ import net from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { Logger } from '../log.ts';
 import { isPrivateAddress, NoAnswerError, resolveAll } from './address.ts';
-import { DIRECT, type ProxyRules, tunnel, viaProxy } from './proxy.ts';
+import { DIRECT, type ProxyRules, shownProxy, tunnel, viaProxy } from './proxy.ts';
 
 /** The running proxy: its address for yt-dlp's --proxy, and a way to stop it. */
 export interface EgressGuard {
@@ -141,6 +141,8 @@ export async function startEgressGuard(options: EgressOptions): Promise<EgressGu
       // Through the proxy: the full address on the request line, as a client of a proxy sends it; directly, the
       // checked address with the path.
       const through = proxy ? viaProxy(proxy, url, {}) : null;
+      // Whether the proxy took the connection: an error before it did is the proxy's, not the site's.
+      let reached = false;
       const upstream = (through?.client ?? http).request(
         {
           ...(through
@@ -150,6 +152,15 @@ export async function startEgressGuard(options: EgressOptions): Promise<EgressGu
           setHost: false,
         },
         (answer) => {
+          // The proxy's own refusal (407: it wants a login of its own), which no site gives: said with the proxy's words,
+          // as a tunnel it refused is. Passed on as it came, it read as the site's refusal.
+          if (proxy && answer.statusCode === 407) {
+            answer.resume();
+            const said = answer.statusMessage ? ` ${answer.statusMessage}` : '';
+            response.writeHead(502, throughProxy(`the proxy ${shownProxy(proxy)} answered 407${said} for ${url.host}`));
+            response.end();
+            return;
+          }
           const back: http.OutgoingHttpHeaders = {};
           for (const [name, value] of Object.entries(answer.headers)) {
             if (!HOP_HEADERS.has(name) && value !== undefined) back[name] = value;
@@ -164,16 +175,21 @@ export async function startEgressGuard(options: EgressOptions): Promise<EgressGu
           });
         },
       );
+      // The connection made: what fails from here on is the site's (through the proxy, or directly).
+      upstream.on('socket', (socket) => socket.once('connect', () => (reached = true)));
       // A quiet site is cut off; the error below then ends the answer to yt-dlp too.
       upstream.setTimeout(idleMs, () => upstream.destroy(new Error('the site went quiet')));
-      upstream.on('error', () => {
+      upstream.on('error', (error) => {
         // The site did not answer: a plain 502, as any proxy would say. Once the answer has begun, there is no status
         // left to give: the connection to yt-dlp is closed instead.
         if (response.headersSent) {
           response.destroy();
           return;
         }
-        response.writeHead(502);
+        // The proxy itself did not take the connection: said with its address, as a tunnel it did not carry is.
+        if (proxy && !reached) {
+          response.writeHead(502, throughProxy(`the proxy ${shownProxy(proxy)} did not answer (${error.message})`));
+        } else response.writeHead(502);
         response.end();
       });
       // yt-dlp gave up (a skip): the request to the site is not needed any more.

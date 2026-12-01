@@ -401,7 +401,10 @@ All notable changes to jukecord are documented here. The format is based on
   jukecord reads `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY` as curl does: yt-dlp's fetches go through
   the address guard and on through the proxy, each still checked first; the covers, the lyrics, other services'
   links and `doctor`'s look at yt-dlp's releases go through it too. A proxy's refusal is said with its answer, and
-  the guide has a section on it (Discord's bot and voice need a way out of their own).
+  the guide has a section on it (Discord's bot and voice need a way out of their own). An add or a search that the
+  proxy refused, or that it did not answer, says so where people read it, in the panel and the bot in Korean too
+  ("the proxy at proxy.example:3128 answered 407 Proxy Authentication Required", "... did not answer"), not that
+  jukecord cannot reach the internet.
 - Behind such a proxy, the first `./jukecord up` failed in the image's build, which downloads Debian's packages,
   yt-dlp, FFmpeg's source and the npm packages and never saw the proxy of `.env`. The build now goes through the
   proxy of `.env` or the shell (the split's: of `deploy/split/.env`), and through Docker's own proxies as before when

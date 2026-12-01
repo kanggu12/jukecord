@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { after, before, describe, it } from 'node:test';
+import { plainReason } from '../../src/core/reasons.ts';
 import { createLogger } from '../../src/log.ts';
 import { NoAnswerError } from '../../src/media/address.ts';
 import { fetchPicture } from '../../src/media/covers.ts';
@@ -91,6 +92,11 @@ describe('jukecord’s requests through the proxy', () => {
     const echoPort = (echo.address() as net.AddressInfo).port;
     proxy = http.createServer((request, response) => {
       asked.push(`${request.method} ${request.url} auth=${request.headers['proxy-authorization'] ?? '-'}`);
+      // A site it lets nobody reach without a login of the proxy's own (407), as a proxy that wants one answers.
+      if (request.url?.startsWith('http://login.test/')) {
+        response.writeHead(407, 'Proxy Authentication Required').end();
+        return;
+      }
       // A picture for a cover's address, a page for anything else.
       if (request.url?.endsWith('.png')) {
         response.writeHead(200, { 'content-type': 'image/png' });
@@ -194,6 +200,30 @@ describe('jukecord’s requests through the proxy', () => {
     assert.equal(
       refused.status,
       `HTTP/1.1 502 jukecord cannot reach the internet: the proxy ${proxyUrl} answered 403 Forbidden for refused.test:443`,
+    );
+  });
+
+  it('says a proxy’s refusal of a plain request as its own, not as the site’s answer', async () => {
+    const answer = await new Promise<{ status: number; words: string }>((resolve, reject) => {
+      const request = http.request(
+        { host: '127.0.0.1', port: guardPort, path: 'http://login.test/stream', headers: { host: 'login.test' } },
+        (response) => {
+          response.resume();
+          resolve({ status: response.statusCode ?? 0, words: response.statusMessage ?? '' });
+        },
+      );
+      request.on('error', reject);
+      request.end();
+    });
+    // It passed the proxy's 407 on as the site's ("the site refused it"); a site never answers 407.
+    assert.deepEqual(answer, {
+      status: 502,
+      words: `jukecord cannot reach the internet: the proxy ${proxyUrl} answered 407 Proxy Authentication Required for login.test`,
+    });
+    // As yt-dlp passes it on, it is said by the proxy's own words.
+    assert.equal(
+      plainReason(`ERROR: [generic] stream: Unable to download webpage: HTTP Error 502: ${answer.words}`),
+      `the proxy at ${new URL(proxyUrl).host} answered 407 Proxy Authentication Required`,
     );
   });
 

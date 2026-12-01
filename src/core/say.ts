@@ -7,7 +7,7 @@
  * message is never lost, only untranslated until it gets its line here. Nothing here needs Node or a browser: the
  * panel's bundle takes this file as it is.
  */
-import { REASONS } from './reasons.ts';
+import { PROXY_ANSWERED, PROXY_AWAY, REASONS } from './reasons.ts';
 
 /** The languages people read jukecord in. */
 export type Lang = 'en' | 'ko';
@@ -860,6 +860,24 @@ export function together(text: string): string {
   return kept;
 }
 
+// What a proxy said (core/reasons.ts: PROXY_ANSWERED, PROXY_AWAY): in English the reason itself; in Korean as a state
+// ("프록시(proxy.example:3128)가 거절함: 407 ...") and as the cause in a sentence (sayFailure). Null for anything else.
+function proxySaid(message: string): { readonly en: string; readonly ko: string; readonly koCause: string } | null {
+  const answered = PROXY_ANSWERED.exec(message);
+  if (answered) {
+    const [, at, status, words] = answered;
+    return {
+      en: message,
+      ko: `프록시(${at})가 거절함: ${status}${words ? ` ${words}` : ''}`,
+      koCause: `프록시(${at})가 ${status}로 거절해서`,
+    };
+  }
+  const away = PROXY_AWAY.exec(message);
+  if (away)
+    return { en: message, ko: `프록시(${away[1]})가 응답하지 않음`, koCause: `프록시(${away[1]})가 응답하지 않아서` };
+  return null;
+}
+
 /**
  * A message from the actions in the person's language, as it is (for a reason inside a sentence). English is the
  * message itself, but for the few that people read in other words (a site's answer in words, not its number).
@@ -868,6 +886,9 @@ export function translate(message: string, lang: Lang): string {
   // A site's answer, in words in either language.
   const status = SITE_ANSWERED.exec(message)?.[1];
   if (status) return together(siteAnswer(Number(status))[lang]);
+  // A proxy's answer, or its silence, naming it.
+  const proxy = proxySaid(message);
+  if (proxy) return together(proxy[lang]);
   for (const [english, said] of lang === 'ko' ? KOREAN : ENGLISH) {
     if (typeof english === 'string' ? english === message : english.test(message)) {
       // Read by people: a line that wraps keeps "할 수 있음" whole.
@@ -892,7 +913,12 @@ export function sayFailure(error: string, lang: Lang): string {
   const reason = error.slice(at + 2);
   const status = SITE_ANSWERED.exec(reason)?.[1];
   const answer = status ? siteAnswer(Number(status)) : null;
-  const cause = answer ? { en: answer.en, ko: answer.koCause } : CAUSES.get(reason);
+  const proxy = proxySaid(reason);
+  const cause = answer
+    ? { en: answer.en, ko: answer.koCause }
+    : proxy
+      ? { en: proxy.en, ko: proxy.koCause }
+      : CAUSES.get(reason);
   // A reason with no cause here yet is still said, after the track (one colon): never lost, only less plain.
   if (!cause)
     return together(
