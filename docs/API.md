@@ -457,9 +457,16 @@ later) comes at once, with the reason, when a connection would be one too many: 
 (the host itself counts in the total only; each token it made is a login of its own); or the address failed to log in
 too often. The connections holding the
 places are pinged then, and the ones that do not answer within 15 s are closed. Wait longer before trying again:
-the panel waits 15 s, doubling up to a minute. `voice` lists the
-channels the connection's own person can see in Discord (the host sees them all); when the bot is in a channel that
-person cannot see, `current` has its ID and an empty `name`.
+the panel waits 15 s, doubling up to a minute.
+
+What one connection sends is held to a rate of its own: ten messages a second (twenty at once), of them `subscribe` two
+a second (five at once) and `ping` one a second (three at once). A connection that sends more is closed with `1008`
+and the reason ("this connection sent too many messages at once"), a guest's as any other. Each `subscribe`, the one in
+the address too, reads the server's whole state, and counts against the login's rate of reads as a `GET` does (the host
+itself apart): past it, the connection is closed with `1013` and "too many requests at once; try again in a moment".
+
+`voice` lists the channels the connection's own person can see in Discord (the host sees them all); when the bot is in
+a channel that person cannot see, `current` has its ID and an empty `name`.
 
 A guest of a listening link gets no Discord ID or picture of anyone, asked (`GET .../player`, `GET .../queue`) or live:
 `addedBy` is `"someone"` where a person added the track (their name stays in `addedByName`; the host's is still null,

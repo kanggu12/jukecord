@@ -9,7 +9,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import WebSocketClient from 'ws';
-import { DEFAULT_LIVE_LIMITS, EVENTS_VERSION } from '../../src/web/events.ts';
+import { DEFAULT_LIVE_LIMITS, EVENTS_VERSION, LIVE_SENDS, TOO_MUCH_SENT } from '../../src/web/events.ts';
 import { inOrder } from '../support/store.ts';
 import {
   ALICE,
@@ -413,6 +413,110 @@ describe('live connections are capped', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
       await open(asFirst).next('hello');
       assert.equal(server.web.hub.counts().connections, 4);
+    } finally {
+      for (const socket of sockets) socket.close();
+      await server.close();
+    }
+  });
+});
+
+describe('what one live connection may send', () => {
+  // A connection's end, waited for a few seconds at most: one left open is said to be.
+  const ending = (socket: Socket) =>
+    Promise.race([socket.closed, new Promise((resolve) => setTimeout(() => resolve('still open'), 3000))]);
+
+  // A token of the host's for a dashboard, which is held to a login's limits.
+  async function readToken(server: TestServer): Promise<string> {
+    const made = await fetch(`${server.url}/api/v1/tokens`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${HOST_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'dashboard', scope: 'read' }),
+    });
+    return ((await made.json()) as { token: string }).token;
+  }
+
+  it('closes a connection that floods subscribes (1008, with why), after the few a person switching servers sends', async () => {
+    const server = await testServer({ listen: true });
+    const sockets: Socket[] = [];
+    try {
+      const base = `${server.url.replace('http://', 'ws://')}/api/v1/events`;
+      const headers = { authorization: `Bearer ${await readToken(server)}` };
+      // Five at once, as a person clicking through servers: each answered.
+      const person = new Socket(base, headers);
+      sockets.push(person);
+      await person.next('hello');
+      for (let i = 0; i < 5; i += 1) person.send({ type: 'subscribe', guild: GUILD });
+      await person.next('state');
+      // A loop sending them as fast as it can: closed after the same five, and not answered past them.
+      const flood = new Socket(base, headers);
+      sockets.push(flood);
+      await flood.next('hello');
+      for (let i = 0; i < 200; i += 1) flood.send({ type: 'subscribe', guild: GUILD });
+      assert.deepEqual(await ending(flood), { code: 1008, reason: TOO_MUCH_SENT });
+      assert.ok(flood.messages.filter((message) => message.type === 'state').length <= LIVE_SENDS.subscribe.burst);
+      // The person's connection is not touched by the other's flood.
+      assert.equal(person.socket.readyState, WebSocket.OPEN);
+      // Pings past the panel's three at once, and any message past twenty at once, are closed the same way.
+      const pinging = new Socket(base, headers);
+      sockets.push(pinging);
+      await pinging.next('hello');
+      for (let i = 0; i < 3; i += 1) pinging.send({ type: 'ping', t: i });
+      await pinging.next('pong');
+      pinging.send({ type: 'ping', t: 3 });
+      assert.deepEqual(await ending(pinging), { code: 1008, reason: TOO_MUCH_SENT });
+      const chatty = new Socket(base, headers);
+      sockets.push(chatty);
+      await chatty.next('hello');
+      for (let i = 0; i < 21; i += 1) chatty.send({ type: 'listening', on: i % 2 === 0 });
+      assert.deepEqual(await ending(chatty), { code: 1008, reason: TOO_MUCH_SENT });
+    } finally {
+      for (const socket of sockets) socket.close();
+      await server.close();
+    }
+  });
+
+  it("holds a listening link's guest to the same, and counts subscribes against the login's reads", async () => {
+    // Reads at one in ten seconds, three at once, so a few subscribes use them up whatever the machine's pace.
+    const server = await testServer({ listen: true, rates: { reads: { perSecond: 0.1, burst: 3 } } });
+    const sockets: Socket[] = [];
+    try {
+      const base = `${server.url.replace('http://', 'ws://')}/api/v1/events`;
+      // A guest of a listening link floods: closed as any connection is.
+      const made = await fetch(`${server.url}/api/v1/guilds/${GUILD}/listen-links`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${HOST_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ days: 1 }),
+      });
+      const code = new URL(((await made.json()) as { url: string }).url).hash.slice(1);
+      const used = await fetch(`${server.url}/auth/listen`, {
+        method: 'POST',
+        headers: { origin: server.url, 'content-type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      const cookie = String(used.headers.get('set-cookie')).split(';')[0] ?? '';
+      const guest = new Socket(`${base}?guild=${GUILD}`, { cookie, origin: server.url });
+      sockets.push(guest);
+      await guest.next('state');
+      for (let i = 0; i < 200; i += 1) guest.send({ type: 'subscribe', guild: GUILD });
+      assert.deepEqual(await ending(guest), { code: 1008, reason: TOO_MUCH_SENT });
+      // A token's subscribes are reads: the one in the address and two more use the three up, and one of the next is
+      // told to come back later (1013), as a read is answered 429 (five sent at once are what a connection may send).
+      const headers = { authorization: `Bearer ${await readToken(server)}` };
+      const reader = new Socket(`${base}?guild=${GUILD}`, headers);
+      sockets.push(reader);
+      await reader.next('state');
+      for (let i = 0; i < 5; i += 1) reader.send({ type: 'subscribe', guild: GUILD });
+      assert.deepEqual(await ending(reader), {
+        code: 1013,
+        reason: 'too many requests at once; try again in a moment',
+      });
+      // The host's own connection is held to no rate of reads, only to what a connection may send.
+      const host = new Socket(`${base}?guild=${GUILD}`, { authorization: `Bearer ${HOST_TOKEN}` });
+      sockets.push(host);
+      await host.next('state');
+      for (let i = 0; i < 4; i += 1) host.send({ type: 'subscribe', guild: GUILD });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(host.socket.readyState, WebSocket.OPEN);
     } finally {
       for (const socket of sockets) socket.close();
       await server.close();
