@@ -34,7 +34,7 @@ docker buildx prune --filter description~=jukecord
 | Command                     | Does                                                                                                     |
 | :-------------------------- | :------------------------------------------------------------------------------------------------------- |
 | `./jukecord status`         | whether it runs, the version, the database, whether Discord is connected (`./jukecord version` too)      |
-| `./jukecord logs`           | jukecord's log; `-f` follows it                                                                          |
+| `./jukecord logs`           | jukecord's log (its console's last lines while it does not run); `-f` follows it                         |
 | `./jukecord doctor`         | checks Docker, the settings, the database, ffmpeg, yt-dlp, the cache and Discord; exits 1 when one fails |
 | `./jukecord update`         | rebuilds the image from this checkout, or pulls a released image, and restarts                           |
 | `./jukecord restart`        | stops and starts it; a changed `.env` needs `./jukecord up` instead                                      |

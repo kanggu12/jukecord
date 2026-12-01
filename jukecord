@@ -355,6 +355,11 @@ unbuilt() {
 
 # Runs the jukecord command inside the running container; it finds the host token there, so no login is needed.
 inside() {
+  # One that stops at each start is said as such, with why, not as one that does not run (or with Docker's words).
+  if looping; then
+    stops
+    exit 1
+  fi
   if ! running; then
     say "jukecord is not running here (./jukecord up)"
     exit 1
@@ -826,6 +831,45 @@ ended() {
   say "Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console"
 }
 
+# The lines of a console that end a start of jukecord's: the settings it refuses, a start it could not make (both said
+# before its log begins), and the errors it ends on (a database it cannot use or reach, an error it did not expect).
+# Not any error: one a running jukecord says (a lookup that failed) ends nothing.
+start_ends='^jukecord cannot start|^jukecord could not start: |Z error +[^ :]+: jukecord (cannot (use|reach) its database|stopped on an error)'
+
+# Whether Docker starts jukecord again and again: its container ends at each start (a setting it refuses, a database it
+# cannot use) and the restart policy starts it again. Docker says "restarting" between two starts. Up for the moment a
+# start takes ("Up 1 second" between two ends), it is told by its console: what it said since its last start that got
+# as far as its log (all of it when none did) ends in a refusal of the start. A container Docker never started again
+# is up, or not, as running says; so is one whose last start went on.
+looping() {
+  local id state console
+  id=$(container)
+  [ -n "$id" ] || return 1
+  state=$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id" 2>/dev/null) || return 1
+  case ${state%% *} in
+    restarting) return 0 ;;
+    running) [ "${state##* }" != 0 ] || return 1 ;;
+    *) return 1 ;;
+  esac
+  console=$(docker logs --tail 200 "$id" 2>&1) || return 1
+  # The console from the last line that starts jukecord's log on.
+  console=$(awk '/ jukecord: starting jukecord / { block = "" } { block = block $0 "\n" } END { printf "%s", block }' <<<"$console")
+  grep -qE "$start_ends" <<<"$console"
+}
+
+# Says that jukecord stops at its start and Docker starts it again and again (looping, above), in its console's words:
+# why (reasons, above), or else its last lines, then what to do. Every command said it was not running, or gave
+# Docker's own words ("Container ... is restarting"), or a table that read "Up 1 second".
+stops() {
+  local console why
+  console=$(docker logs --tail 100 "$(container)" 2>&1) || console=''
+  why=$(reasons "$console")
+  [ -n "$why" ] || why=$(tail -n 5 <<<"$console" | sed 's/^[0-9][0-9T:.-]*Z [a-z][a-z]*  *[^ :]*: //')
+  say "jukecord stops at its start, and Docker starts it again and again:"
+  sed 's/^/  /' <<<"$why" >&2
+  say "change what it says (a setting in .env, then ./jukecord up), or stop it with ./jukecord down; ./jukecord logs shows its console"
+}
+
 # The time zone the container runs in (compose.yaml passes TZ on): the shell's, else TZ in .env, else this machine's,
 # so "today" in the statistics and the time of day of scheduled backups are the host's rather than UTC.
 if [ -z "${TZ:-}" ]; then TZ=$(setting TZ); fi
@@ -900,6 +944,11 @@ case "$command" in
     open_url "$url"
     ;;
   status)
+    # Stopping at each start: said with why, where the table read "Up 1 second (health: starting)" or nothing ran.
+    if looping; then
+      stops
+      exit 1
+    fi
     if running; then
       # The container's line first, unless the answer is JSON, which a script reads whole. Its image by the name it
       # runs under here, where Docker names it by its sha256 alone: once the same build is made again (an update with
@@ -931,6 +980,10 @@ case "$command" in
   logs)
     if [ "${2:-}" = "-f" ] || [ "${2:-}" = "--follow" ]; then
       compose logs -f --tail 100 "$service"
+    elif [ $# -eq 1 ] && [ -n "$(container)" ] && { ! running || looping; }; then
+      # Not running, or stopping at each start: its console's last lines, which say why (jukecord's own log is read by
+      # the command inside, which needs it running). It refused, and only logs -f showed the reason.
+      compose logs --tail 100 "$service"
     else
       inside logs "${@:2}"
     fi
@@ -967,7 +1020,11 @@ case "$command" in
       printf 'compose: missing (https://docs.docker.com/compose/install/)\n'
       failed=1
     fi
-    if [ "$failed" = 0 ] && running; then
+    if [ "$failed" = 0 ] && looping; then
+      # Stopping at each start: why, in its console's words, rather than "not running".
+      stops
+      failed=1
+    elif [ "$failed" = 0 ] && running; then
       # The checks inside the container; their own failures count too.
       inside doctor || failed=1
     elif [ "$failed" = 0 ]; then

@@ -802,6 +802,115 @@ describe('the front door beside another checkout', () => {
   });
 });
 
+describe('the front door with a jukecord that stops at each start', () => {
+  // This project's container, which Docker starts again and again or not: its state as STATE ("status restarts"),
+  // listed as running by Compose when UP is set, its console in the file "console" of the stub's folder. What the
+  // command inside would be asked, and what Compose's logs is asked, are said.
+  function container(console: string) {
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && echo ghcr.io/example/jukecord:9.9.9 ;;',
+        '      ps) case " $* " in *" --status running "*) [ -n "$UP" ] && echo 0123456789ab ;; *) echo 0123456789ab ;; esac ;;',
+        '      exec) echo "the command inside: $*" ;;',
+        '      logs) echo "compose $*" ;;',
+      ].join('\n'),
+      [
+        '  logs) cat "$(dirname "$0")/console" ;;',
+        '  inspect) case "$3" in *working_dir*) ;; *State.Status*) echo "$STATE" ;; esac ;;',
+      ].join('\n'),
+    );
+    fs.writeFileSync(path.join(bin, 'console'), console);
+    return bin;
+  }
+  // Each start refused for a setting of .env (a word where a number goes), said by every start.
+  const refused = [
+    'jukecord cannot start with these settings:',
+    '- JUKECORD_QUEUE_MAX: "lots" is not a whole number',
+    'jukecord cannot start with these settings:',
+    '- JUKECORD_QUEUE_MAX: "lots" is not a whole number',
+    '',
+  ].join('\n');
+  // What every command says of it: that it stops at its start, why in its own words (once), and what to do.
+  const stops = [
+    'jukecord: jukecord stops at its start, and Docker starts it again and again:',
+    '  jukecord cannot start with these settings:',
+    '  - JUKECORD_QUEUE_MAX: "lots" is not a whole number',
+    'jukecord: change what it says (a setting in .env, then ./jukecord up), or stop it with ./jukecord down; ./jukecord logs shows its console',
+    '',
+  ].join('\n');
+
+  it('says so in status, open, doctor and any command, whether Docker has it restarting or up for a moment', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    const bin = container(refused);
+    try {
+      // Between two starts, and up for the second one takes (it said "not running", Docker's "is restarting", or a
+      // table that read "Up 1 second").
+      for (const env of [{ STATE: 'restarting 4' }, { STATE: 'running 4', UP: '1' }]) {
+        for (const words of [['status'], ['open'], ['np']]) {
+          const said = door('bash', bin, words, { folder, env });
+          assert.equal(said.status, 1, `${words.join(' ')} ${env.STATE}`);
+          assert.equal(said.stderr, stops, `${words.join(' ')} ${env.STATE}`);
+          assert.equal(said.stdout, '', `${words.join(' ')} ${env.STATE}`);
+        }
+        // doctor checks this machine, then says it instead of "not running, so only this machine was checked".
+        const doctor = door('bash', bin, ['doctor'], { folder, env });
+        assert.equal(doctor.status, 1);
+        assert.match(doctor.stdout, /^docker: 27\.0\.0/);
+        assert.equal(doctor.stderr, stops);
+      }
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it("shows its console's last lines with plain logs while it does not run, where logs refused", {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    const bin = container(refused);
+    try {
+      for (const env of [{ STATE: 'restarting 4' }, { STATE: 'running 4', UP: '1' }, { STATE: 'exited 2' }]) {
+        const logs = door('bash', bin, ['logs'], { folder, env });
+        assert.equal(logs.status, 0, logs.stderr);
+        assert.equal(logs.stdout, 'compose logs --tail 100 jukecord\n', env.STATE);
+      }
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('runs the command for a jukecord Docker started again whose last start went on, an error of its own aside', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // Refused once, then started (its database answered at last), and a lookup that failed since, while it runs.
+    const bin = container(
+      [
+        refused,
+        '2026-11-26T19:00:02.000Z info  jukecord: starting jukecord 0.5.1 data=/data database=SQLite (/data/jukecord.db) discord=browser-only',
+        '2026-11-26T19:00:02.400Z info  jukecord: the panel and the API are up listen=0.0.0.0:8795 open=http://localhost:8795',
+        '2026-11-26T19:10:00.000Z error lookup: a lookup failed input=search: some words reason=yt-dlp took longer than 60 s',
+        '',
+      ].join('\n'),
+    );
+    try {
+      const status = door('bash', bin, ['status'], { folder, env: { STATE: 'running 1', UP: '1' } });
+      assert.equal(status.status, 0, status.stderr);
+      assert.equal(status.stderr, '');
+      assert.match(status.stdout, /^the command inside: exec -T -e TZ=\S+ jukecord jukecord status$/m);
+      const logs = door('bash', bin, ['logs'], { folder, env: { STATE: 'running 1', UP: '1' } });
+      assert.match(logs.stdout, /^the command inside: exec -T -e TZ=\S+ jukecord jukecord logs$/m);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door waiting for jukecord to answer', () => {
   // A started container whose readiness check (exec) fails the first FAILS times, and whose console and state are as
   // given: the console in the file "console" of the stub's folder, the state as STATE ("status restarts").
