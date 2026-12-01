@@ -533,18 +533,23 @@ local_image() {
   printf '%s' "${images%%$'\n'*}"
 }
 
-# The image Compose runs jukecord with, as Compose itself reads the settings and the files (compose.override.yaml
-# too): jukecord's own, where `config --images jukecord` also lists the images of what it depends on, such as a
-# database beside it. Taken from Compose's whole answer (read first, so that Compose is never cut off), in which the
+# The image Compose runs a service with (jukecord, or a database beside it), as Compose itself reads the settings and
+# the files (compose.override.yaml too): the service's own, where `config --images jukecord` also lists the images of
+# what it depends on. Taken from Compose's whole answer (read first, so that Compose is never cut off), in which the
 # services' names stand two spaces in and each one's keys four.
-jukecord_image() {
+image_of() {
   local config
   config=$(compose config)
-  awk -v want="  $service:" '
+  awk -v want="  $1:" '
     /^[^ ]/ { services = ($0 == "services:") }
     services && /^  [^ ]/ { ours = ($0 == want) }
     services && ours && /^    image: / { sub(/^    image: /, ""); gsub(/^["\047]|["\047]$/, ""); print; exit }
   ' <<<"$config"
+}
+
+# jukecord's own image, as Compose runs it.
+jukecord_image() {
+  image_of "$service"
 }
 
 # The source this checkout's image is built from: its version (src/version.ts), and its git revision when the
@@ -659,18 +664,53 @@ image_as_is() {
   released_ready
 }
 
-# A released image (JUKECORD_IMAGE, which compose.yaml never builds) that is not here yet is pulled by Docker itself,
-# so one that cannot be pulled (a mistyped tag, a registry out of reach) is said in the pull's own words. Compose would
-# go on from a failed pull to a build, which a released image refuses, and that refusal was all it said. jukecord's own
-# image alone: a database beside it brings its own, which Compose pulls.
-released_ready() {
-  local image
+# The released image JUKECORD_IMAGE names for jukecord (compose.yaml never builds it), or nothing: this checkout's
+# image is built, and one an override names without JUKECORD_IMAGE is Compose's to pull or build.
+released_image() {
   [ -z "$(local_image)" ] && [ -n "${JUKECORD_IMAGE:-$(setting JUKECORD_IMAGE)}" ] || return 0
-  image=$(jukecord_image)
-  if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1 && ! docker pull "$image"; then
-    say "$image could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
+  jukecord_image
+}
+
+# jukecord's released image pulled by Docker itself, so that one that cannot be pulled (a mistyped tag, a registry out
+# of reach) is said in the pull's own words, with what to check.
+pull_released() {
+  if ! docker pull "$1"; then
+    say "$1 could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
     exit 1
   fi
+}
+
+# A released image that is not here yet is pulled before the start. Compose would go on from a failed pull to a build,
+# which a released image refuses, and that refusal was all it said. jukecord's own image alone: a database beside it
+# brings its own, which Compose pulls.
+released_ready() {
+  local image
+  image=$(released_image)
+  if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
+    pull_released "$image"
+  fi
+}
+
+# The images pulled again for an update, where none is this checkout's to build: jukecord's released one first, said
+# as at a first start when it fails, then each other service's by Compose, which knows how each is pulled (a database
+# beside jukecord, or jukecord's own when an override names it). One that fails is named with its service, below
+# Docker's words: Compose 2.24 names the service alone, and Docker Hub refusing a database's image (too many pulls
+# from one address) is no JUKECORD_IMAGE to check.
+pull_images() {
+  local own name image failed=0
+  own=$(released_image)
+  [ -z "$own" ] || pull_released "$own"
+  for name in $(compose config --services); do
+    # jukecord's own, pulled just now.
+    if [ "$name" = "$service" ] && [ -n "$own" ]; then continue; fi
+    if ! compose pull "$name"; then
+      image=$(image_of "$name")
+      say "${image:-the image} could not be pulled for $name, as Docker says above: check that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
+      failed=1
+    fi
+  done
+  # Nothing is started on an image that is not the newer one asked for.
+  [ "$failed" = 0 ] || exit 1
 }
 
 # The address the panel is reached at from this machine: the public one when set, else where Compose really published
@@ -943,9 +983,8 @@ case "$command" in
     # This checkout's image built again, or the released images pulled; either one that fails says what to check.
     if [ -n "$(local_image)" ]; then
       build --pull || unbuilt
-    elif ! compose pull; then
-      say "the images could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
-      exit 1
+    else
+      pull_images
     fi
     if ! compose up -d; then
       unstarted

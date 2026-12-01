@@ -1246,6 +1246,60 @@ describe('the front door when a service jukecord waits for is not healthy', () =
   });
 });
 
+describe('the front door when an update cannot pull an image', () => {
+  it("says jukecord's own as JUKECORD_IMAGE's, and names any other with its service", {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // The update pulled every image of the project with one `compose pull`, and said "check JUKECORD_IMAGE" whatever
+    // failed: Docker Hub refusing the database's image (too many pulls from one address), say. Compose's answers for a
+    // released jukecord with a PostgreSQL beside it (the guide's); its pull fails when the service given, or all of
+    // them, has the image that fails, and Compose 2.24 then names the service alone.
+    const docker = (pull: string, failing: string, said: string) =>
+      stubDocker(
+        [
+          `      config) case "$2" in --images) printf 'postgres:18-alpine\\nghcr.io/example/jukecord:9.9.9\\n' ;; --services) printf 'database\\njukecord\\n' ;; '') printf 'services:\\n  database:\\n    image: postgres:18-alpine\\n  jukecord:\\n    image: ghcr.io/example/jukecord:9.9.9\\n' ;; esac ;;`,
+          `      pull) case " $* " in *" ${failing} "* | " pull ") echo "${said}" >&2; exit 18 ;; *) echo "compose $*" ;; esac ;;`,
+          '      up | exec | port) ;;',
+          '      ps) echo 0123456789ab ;;',
+        ].join('\n'),
+        `  pull) ${pull} ;;`,
+      );
+    const refused = 'Error response from daemon: manifest unknown';
+    const theirs = docker('echo "pulled $2"', 'database', ' database Error');
+    const ours = docker(`echo "${refused}" >&2; exit 1`, 'jukecord', refused);
+    const env = { JUKECORD_IMAGE: 'ghcr.io/example/jukecord:9.9.9' };
+    try {
+      const other = door('bash', theirs, ['update'], { folder, env });
+      assert.equal(other.status, 1);
+      // jukecord's own pulled first, by Docker, and not pulled again by Compose.
+      assert.match(other.stdout, /^pulled ghcr\.io\/example\/jukecord:9\.9\.9$/m);
+      assert.doesNotMatch(fs.readFileSync(path.join(theirs, 'calls'), 'utf8'), /^compose pull jukecord$/m);
+      assert.ok(
+        other.stderr.endsWith(
+          ' database Error\n' +
+            'jukecord: postgres:18-alpine could not be pulled for database, as Docker says above: check that Docker reaches its registry (behind a proxy, Docker needs one of its own)\n',
+        ),
+        other.stderr,
+      );
+      // Nothing was started on the older images.
+      assert.doesNotMatch(fs.readFileSync(path.join(theirs, 'calls'), 'utf8'), /^compose up/m);
+      const own = door('bash', ours, ['update'], { folder, env });
+      assert.equal(own.status, 1);
+      assert.ok(
+        own.stderr.endsWith(
+          `${refused}\n` +
+            'jukecord: ghcr.io/example/jukecord:9.9.9 could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)\n',
+        ),
+        own.stderr,
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      for (const bin of [theirs, ours]) fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door when the image cannot be made', () => {
   it('says what to check after a build that failed, at the first start and at an update', {
     skip: process.platform === 'win32',
