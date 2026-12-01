@@ -6,6 +6,14 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- The release's programs take the front door's words for the same things: `./jukecord up` starts jukecord as `start`
+  does, `./jukecord down` stops the jukecord started from that folder from another terminal, as Ctrl+C does (it was no
+  command; `stop` stops the music, as before), and `./jukecord version` is its status. The install guide's everyday
+  table has a column for the programs. On Windows `.\jukecord up` and `version` do the same, and `down` says that
+  Ctrl+C in jukecord's window stops it.
+
 ### Changed
 
 - The database moves to schema 11 at the first start (SQLite's queue table is made again; nothing changes on PostgreSQL
@@ -164,6 +172,68 @@ All notable changes to jukecord are documented here. The format is based on
   /api/v1/sessions`) ends every one but the host's own. A login through SSO or a directory that has since been turned
   off was refused but listed for its eight hours as any other: `session list` says it logs nobody in (`wayOff`), and it
   lets in again once its way is back.
+- `./jukecord db status` and `db copy` in a terminal stopped at "tty[@]: unbound variable" under macOS's bash 3.2
+  while jukecord was stopped. `sh ./jukecord` stopped at bash's first line on Debian and Ubuntu, whose sh is dash: the
+  front door now runs itself with bash, or says that bash is missing.
+- With BusyBox's tools (an Alpine machine with bash), `./jukecord np` while jukecord was stopped said there is no
+  command "np": the list of commands was read through a pipe that stopped at the first match, and the writer's error
+  on the closed pipe counted as no match. Every command now says that jukecord is not running.
+- `./jukecord status --json` (and `version --json`) left `--json` out and printed the table. The words after `status`
+  are the command's, and an answer in JSON comes without the container's line before it.
+- A user whom Docker's socket refuses (not in the docker group, as right after installing Docker on Linux) was told
+  that Docker is not answering and to start it. The front door and `./jukecord doctor` now say that this user may not
+  use Docker, and how to add it to the group.
+- With a database beside jukecord in `compose.override.yaml`, as the guide sets it, the front door took the database's
+  image for jukecord's: the first `./jukecord up` left the build to Compose, which first printed that `jukecord:local`
+  cannot be pulled, and `./jukecord update` stopped on that refusal and never built the newer image.
+- A port in use already (by another program, or another copy of jukecord) ended `./jukecord up` with Docker's error
+  alone and left a container behind that never started. The front door now says which address is taken and to set
+  `JUKECORD_PORT` in `.env`, and removes that container; `update` and `restore` do the same.
+- A second checkout without a project name of its own took over the first copy's container and data with `./jukecord
+  up`, without a word, and its other commands worked on that copy. The front door now stops, names the first copy's
+  folder, and says to give the second its own `COMPOSE_PROJECT_NAME` and `JUKECORD_PORT`, or to bring the first down
+  to move jukecord. A checkout that was moved or removed leaves its container to the new one.
+- `./jukecord up` waited a full minute on a start that could never succeed (a setting refused, a database that refuses
+  jukecord) and then said only to read the log. It now stops as soon as the container ends, with jukecord's own reason,
+  and while it waits it shows each warning once, such as a database that does not answer yet.
+- With `JUKECORD_DATABASE_URL = postgres://...` in `.env` (spaces around the `=`, which Compose reads), `./jukecord
+  restore` swapped the volume's unused SQLite file, said "restored" and ended with 0: nothing was restored. The restore
+  now asks a container of the image which database jukecord uses, with the settings Compose gives it, and stops when it
+  cannot tell.
+- The release's programs stopped at "HOME: parameter not set" when started without a HOME (by some service managers,
+  or a system unit without `User=`), even with `JUKECORD_DATA_DIR` given. They need no HOME when the data folder is
+  given, and say to set `JUKECORD_DATA_DIR` when nothing gives one.
+- On Alpine and other Linux systems built on musl, the release's programs failed with "node: not found" next to a
+  Node.js that is there. They now say that they need a Linux with glibc, and that jukecord runs there with Docker or
+  from source; the install guide says so too.
+- Four forms of a `.env` line put the release's programs' data somewhere other than the line said, or lost a setting,
+  without a word: spaces around the `=` (the launcher set its own data folder over the file's), a byte-order mark
+  before the first line, `~` or `$HOME` in a path (a folder of that name under the release's folder), and a `#` inside
+  a value (Node.js ends the value there). The guide and `.env.example` now say how a line is written, and the launcher
+  stops at a line Node.js would read otherwise than written, saying its number and what to change. The front door
+  reads `.env` as Compose does (spaces, `export`, quotes, comments), so `open` keeps a public address written with
+  spaces, and the time zone of `.env` reaches the container.
+- On Windows, a `.env` line with spaces around the `=` or an `export` before the name was taken for no value, so the
+  launcher's default data folder hid the file's; and a `.env` saved as UTF-16 (PowerShell 5's `>`) or with a byte-order
+  mark before its first setting lost settings without a word. The launcher takes those lines, and says what to change
+  about the file's encoding before anything runs.
+- The split's guide said `up -d --build`, which with a released image (`JUKECORD_IMAGE`) built the checkout and tagged
+  it with the release's name. A released image is now pulled and never built: with `--build`, Compose stops at once
+  instead (in the split and in `compose.yaml` alike), and the guide starts a released split with `up -d`. Checked with
+  Compose 2.24, the oldest the guides name.
+- The guide and the front door gave the first build's time differently ("about a minute", "a few minutes"). Measured
+  from an empty build cache, both now say about two minutes on a fast desktop, six on four cores.
+- The guide's move of a one-process jukecord into the split named the volume `jukecord_jukecord-data`, wrong for a
+  checkout with a project name of its own, and gave no way for a jukecord on a database server (moved there from the
+  panel, say). The move now goes through a backup, whatever the database and the name. `split.env.example` names
+  `COMPOSE_PROJECT_NAME`, which a second split on the same machine needs.
+- The chart's notes after an install, behind an Ingress without a host or a public address (k3s's Traefik, say), left
+  out the port-forward lines and said nothing of where the login link goes: they now say that its path goes after the
+  Ingress's address. With a database and no `networkPolicy.egressTo`, they say that only a database in the release's
+  namespace is in reach, which a pod waiting for one elsewhere never said.
+- After `./jukecord down`, the guide's systemd unit for Compose still reads `active (exited)`, as a unit that runs one
+  command and stays active does. The unit and the guide now say that its state is what it did at the start, that
+  `./jukecord status` says whether jukecord runs, and that `systemctl restart jukecord` starts it again.
 
 ## [0.4.0] - 2026-11-26
 

@@ -17,7 +17,10 @@
 | the chart, split  | `deploy/kind/check-split.sh <image>`           | the chart's split mode, with its logins, on a throwaway kind cluster                                                                                                                                                                                                                                                                                                                                                                                                      |
 | everything quick  | `npm run check`                                | lint, types, unit and integration tests                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
-The integration tests need ffmpeg with libopus; they are skipped (and say so) without it. Nothing in the tests talks
+The integration tests need ffmpeg with libopus; they are skipped (and say so) without it. The packaging tests run the
+front door under the bash on the PATH and `/bin/bash` (macOS's is 3.2), and under each bash named in
+`JUKECORD_TEST_BASH` (separated as the PATH is), such as a bash 3.2 built for Linux; and they check the release's
+`.env` reader against this machine's Docker Compose when there is one. Nothing in the tests talks
 to Discord, YouTube or any other site: yt-dlp is replaced by `tests/support/fake-yt-dlp.mjs`, Discord's API by fakes,
 and every example address is on example.com or media.example. What YouTube, Deezer, Spotify and Apple Music answer
 (a search, a mix, Deezer's track, album and playlist, a Spotify and an Apple Music track's page) was read once from

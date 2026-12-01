@@ -29,6 +29,11 @@ The panel, from this computer:
 
 Log in as the host with a one-time link (valid for 10 minutes):
   kubectl -n {{ .Release.Namespace }} exec deploy/{{ $pod }} -- jukecord link
+{{- if and .Values.ingress.enabled (not $url) (not $elsewhere) }}
+{{- /* Without an address of its own, jukecord names the link after its own port, which only the pod reaches. */}}
+  The link starts with http://localhost:8795, which nothing serves from here: open the rest of it (/auth/link/...)
+  at the address the Ingress answers on.
+{{- end }}
 
 {{- if not (include "jukecord.readsToken" .) }}
 
@@ -60,6 +65,14 @@ for the Discord login and the bot's links. publicUrl takes the address people op
 
 jukecord believes the X-Forwarded-For of what reaches its port (one proxy in front: the Ingress controller), and with
 networkPolicy.ingressFrom empty any pod of the cluster may reach that port.
+{{- end }}
+
+{{- if and .Values.networkPolicy.enabled (include "jukecord.readsDatabase" .) (not .Values.networkPolicy.egressTo) }}
+{{- /* The rule jukecord.serviceEgress makes without egressTo: the release's namespace only. */}}
+
+The NetworkPolicy lets jukecord reach its database{{ if eq .Values.mode "split" }} and its bus{{ end }} in {{ .Release.Namespace }} only (any pod there, on {{ if eq .Values.mode "split" }}5432, 3306 and 6379{{ else }}5432 and 3306{{ end }}).
+One in another namespace, or outside the cluster at a private address, needs a rule of its own in
+networkPolicy.egressTo: without one, jukecord waits a minute for it at each start, then stops.
 {{- end }}
 
 {{- if and .Values.metrics.serviceMonitor.enabled (not (include "jukecord.serviceMonitor" .)) }}

@@ -2,9 +2,10 @@
 rem jukecord, run from the folder it was unpacked into (scripts/bundle.ts writes this file into each Windows program,
 rem @YTDLP@ filled in and with Windows line endings):
 rem
-rem   .\jukecord start       run jukecord here, until Ctrl+C
+rem   .\jukecord start       run jukecord here, until Ctrl+C (.\jukecord up: the same)
 rem   .\jukecord open        a login link, opened in the default browser
 rem   .\jukecord <command>   anything else goes to the jukecord command: np, add, skip, link, status ...
+rem                          (.\jukecord version: its status, as with the front door of a checkout)
 rem
 rem Node.js, FFmpeg and yt-dlp are the ones in lib\ beside this file. The settings are in .env beside it (copy
 rem .env.example) or in the environment, which wins over the file. The data lives in %LOCALAPPDATA%\jukecord unless
@@ -29,12 +30,18 @@ set "envfile="
 if exist "%settings%" set envfile="--env-file=%settings%"
 set "quiet=--disable-warning=ExperimentalWarning"
 
-if /i "%~1"=="start" goto start
-if /i "%~1"=="open" goto open
 if "%~1"=="" goto help
 if /i "%~1"=="help" goto help
 if /i "%~1"=="-h" goto help
 if /i "%~1"=="--help" goto help
+if /i "%~1"=="down" goto down
+rem .env as Node.js reads it: saved as UTF-16 (PowerShell 5's >) or with a byte-order mark, it hides settings from
+rem Node.js. Said with what to change before anything runs (lib\envfile.cjs, exit 2).
+if exist "%settings%" "%node%" "%here%\lib\envfile.cjs" "%settings%" || exit /b 2
+if /i "%~1"=="start" goto start
+if /i "%~1"=="up" goto start
+if /i "%~1"=="open" goto open
+if /i "%~1"=="version" goto version
 "%node%" %envfile% %quiet% "%app%\src\cli\main.js" %*
 exit /b %errorlevel%
 
@@ -60,17 +67,29 @@ echo %url%
 start "" "%url%"
 exit /b 0
 
+:version
+rem Its status, which names the version, with the words after it: up to eight, since cmd's list of every word given
+rem keeps the first one.
+"%node%" %envfile% %quiet% "%app%\src\cli\main.js" status %2 %3 %4 %5 %6 %7 %8 %9
+exit /b %errorlevel%
+
+:down
+rem Windows has no signal another window can send to stop it as Ctrl+C does (saving where every server was).
+>&2 echo jukecord: on Windows, jukecord stops with Ctrl+C in the window where .\jukecord start runs
+exit /b 1
+
 :help
-echo   start                  run jukecord here, until Ctrl+C
+echo   start, up              run jukecord here, until Ctrl+C
 echo   open                   a login link, opened in the default browser
 echo.
 "%node%" %envfile% %quiet% "%app%\src\cli\main.js" --help
 exit /b %errorlevel%
 
 rem A setting's value here when neither the environment nor .env gives one: Node reads the file and leaves alone what
-rem the environment already has, so a default set here would hide the file's value.
+rem the environment already has, so a default set here would hide the file's value. A line gives one as Node.js reads
+rem it: spaces or tabs around the = and an export before the name are taken as well.
 :default
 if defined %~1 exit /b 0
-if exist "%settings%" findstr /r /b /c:"[ ]*%~1=[ ]*[^ #]" "%settings%" >nul 2>&1 && exit /b 0
+if exist "%settings%" findstr /r /b /c:"[ 	]*%~1[ 	]*=[ 	]*[^ 	#]" /c:"[ 	]*export[ 	][ 	]*%~1[ 	]*=[ 	]*[^ 	#]" "%settings%" >nul 2>&1 && exit /b 0
 set "%~1=%~2"
 exit /b 0

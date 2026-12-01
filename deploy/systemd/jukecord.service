@@ -11,7 +11,9 @@ After=docker.service network-online.target
 Wants=network-online.target
 
 [Service]
-# One command that returns once the container runs; the unit then stays active until it is stopped.
+# One command that returns once the container runs; the unit then stays active until it is stopped. Its state is what
+# systemd did, not whether jukecord runs now: after ./jukecord down it still reads "active (exited)". ./jukecord status
+# says whether jukecord runs, and systemctl restart jukecord starts it again.
 Type=oneshot
 RemainAfterExit=yes
 # The folder of the jukecord checkout (where compose.yaml and .env are); the install command fills it in.

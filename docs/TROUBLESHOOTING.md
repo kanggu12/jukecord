@@ -83,7 +83,8 @@ is back, adding works again; a track that failed in a looping queue stays in it.
 
 ## jukecord does not start
 
-It prints every settings problem at once and exits with code 2. "the database is at schema N, newer than this jukecord
+It prints every settings problem at once and exits with code 2; `./jukecord up` shows those lines as soon as the
+container ends, and Docker goes on starting it again until `./jukecord down`. "the database is at schema N, newer than this jukecord
 knows" means a newer jukecord wrote it: run the newer version, or restore a backup
 ([below](#the-database-is-at-schema-n)). "settings.json is not JSON" (or "cannot be read") names the data folder's
 file of saved settings: put back the one jukecord wrote, or remove it to start on the environment and the defaults
@@ -93,8 +94,8 @@ the reason, and its default applies.
 ## "jukecord cannot reach its database"
 
 At its start jukecord waits up to a minute for a database server, saying each try and why in the log
-(`./jukecord logs -f`), then logs this line with the reason and exits 1; Docker's restart policy or Kubernetes starts it
-again. The reason names the database without its user or password:
+(`./jukecord logs -f`; `./jukecord up` shows the first, and this line when it ends), then logs this line with the
+reason and exits 1; Docker's restart policy or Kubernetes starts it again. The reason names the database without its user or password:
 
 - **nothing answers at** the host and port: the server is down, or that is not its port. A database beside jukecord in
   `compose.override.yaml` starts with `./jukecord up`.
