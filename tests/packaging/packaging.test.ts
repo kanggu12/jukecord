@@ -1324,32 +1324,56 @@ describe("the front door and the checkout's own image", () => {
     ]);
   });
 
-  it('says the image a container runs by its name, where Docker gives its sha256 alone', {
+  it('says the image a container runs by its name only when it runs that one, and else that it runs an older', {
     skip: process.platform === 'win32',
   }, () => {
-    // After an update with nothing new, the name went to the same build made again, and the running container's image
-    // was shown as a sha256.
+    // After an update with nothing new, the name went to the same build made again (Docker's containerd store makes it
+    // a new image), and the running container's image was shown as a sha256. Named in its place, the name hid an older
+    // image still running after a build by hand, or after an update whose start failed.
     const sha = `sha256:${'a'.repeat(64)}`;
-    const bin = stubDocker(
-      [
-        '      config) [ "$2" = --images ] && echo jukecord-jukecord:local ;;',
-        `      ps) case "$*" in *-q*) echo 0123456789ab ;; *) printf 'NAME                  IMAGE   STATUS\\njukecord-jukecord-1   ${sha}   Up 12 seconds (healthy)\\n' ;; esac ;;`,
-        '      exec) shift 6; echo "inside: $*" ;;',
-      ].join('\n'),
-    );
-    try {
-      const status = door('bash', bin, ['status']);
-      assert.equal(status.status, 0, status.stderr);
-      assert.doesNotMatch(status.stdout, /sha256:/);
-      // In the sha256's place and width, so that the columns stay in line.
-      assert.ok(
-        status.stdout.includes(
-          `jukecord-jukecord-1   ${'jukecord-jukecord:local'.padEnd(71)}   Up 12 seconds (healthy)\n`,
-        ),
-        status.stdout,
+    const revision = 'b'.repeat(40);
+    // The container's image and labels, and the name's: an id, a version, a revision.
+    const docker = (running: string, named: string) =>
+      stubDocker(
+        [
+          '      config) [ "$2" = --images ] && echo jukecord-jukecord:local ;;',
+          `      ps) case "$*" in *-q*) echo 0123456789ab ;; *) printf 'NAME                  IMAGE   STATUS\\njukecord-jukecord-1   ${sha}   Up 12 seconds (healthy)\\n' ;; esac ;;`,
+          '      exec) shift 6; echo "inside: $*" ;;',
+        ].join('\n'),
+        [`  inspect) echo "${running}" ;;`, `  image) echo "${named}" ;;`].join('\n'),
       );
+    const bins: string[] = [];
+    const status = (running: string, named: string) => {
+      const bin = docker(running, named);
+      bins.push(bin);
+      const ran = door('bash', bin, ['status']);
+      assert.equal(ran.status, 0, ran.stderr);
+      return ran;
+    };
+    // In the sha256's place and width, so that the columns stay in line.
+    const named = `jukecord-jukecord-1   ${'jukecord-jukecord:local'.padEnd(71)}   Up 12 seconds (healthy)\n`;
+    try {
+      // The very image the name gives.
+      assert.ok(status(`${sha} 0.5.0 ${revision}`, `${sha} 0.5.0 ${revision}`).stdout.includes(named));
+      // The same build made again (containerd's store): another id, the same version and revision.
+      assert.ok(
+        status(`${sha} 0.5.0 ${revision}`, `sha256:${'c'.repeat(64)} 0.5.0 ${revision}`).stdout.includes(named),
+      );
+      // Another build under the name since (by hand, or an update whose start failed): the sha256 stays, and is said.
+      for (const [running, built] of [
+        [`${sha} 0.5.0 ${revision}`, `sha256:${'c'.repeat(64)} dev unknown`],
+        [`${sha} 0.4.0 ${'d'.repeat(40)}`, `sha256:${'c'.repeat(64)} 0.5.0 ${revision}`],
+        [`${sha} dev unknown`, `sha256:${'c'.repeat(64)} dev unknown`],
+      ]) {
+        const older = status(running ?? '', built ?? '');
+        assert.match(older.stdout, new RegExp(`^jukecord-jukecord-1   ${sha}   Up`, 'm'), `${running} / ${built}`);
+        assert.equal(
+          older.stderr,
+          'jukecord: the container runs an older image than jukecord-jukecord:local, which was built since: ./jukecord up starts it on that one\n',
+        );
+      }
     } finally {
-      fs.rmSync(bin, { recursive: true, force: true });
+      for (const bin of bins) fs.rmSync(bin, { recursive: true, force: true });
     }
   });
 });

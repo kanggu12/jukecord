@@ -577,6 +577,18 @@ stale() {
   printf '%s' "${version:-an older jukecord}"
 }
 
+# Whether a container runs the image that a name gives now: that very image, or the same build made again (Docker's
+# containerd image store makes it a new image), told by the version and the revision the front door labelled both
+# with. Not for a revision that says nothing ("unknown", a build by hand) or that was built from edits ("-dirty").
+same_image() {
+  local running built
+  running=$(docker inspect -f '{{.Image}} {{index .Config.Labels "org.opencontainers.image.version"}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null) || return 1
+  built=$(docker image inspect -f '{{.Id}} {{index .Config.Labels "org.opencontainers.image.version"}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$2" 2>/dev/null) || return 1
+  [ "${running%% *}" != "${built%% *}" ] || return 0
+  [ "${running#* }" = "${built#* }" ] || return 1
+  case ${running##* } in '' | unknown | *-dirty) return 1 ;; esac
+}
+
 # The image jukecord runs in, made ready before the first thing that runs in it, with a word: Compose would build or pull
 # it inside the command that first needs it, silent where that command's output is kept back (a first restore's check
 # built it for minutes without a word), and for this checkout's image would first try to pull jukecord:local from
@@ -822,12 +834,20 @@ case "$command" in
       # nothing new), the name goes to the new copy and the running container keeps the old one.
       if [[ " ${*:2} " != *' --json '* ]]; then
         table=$(compose ps "$service")
+        name=''
         if [[ $table == *'  sha256:'* ]]; then
           name=$(local_image)
           [ -n "$name" ] || name=$(jukecord_image)
-          if [ -n "$name" ]; then table=$(sed "s|  sha256:[0-9a-f]\{64\}|  $(printf '%-71s' "$name")|" <<<"$table"); fi
+          # The name only when the container runs that image; else the sha256 stays, and what it means is said.
+          if [ -n "$name" ] && same_image "$(container)" "$name"; then
+            table=$(sed "s|  sha256:[0-9a-f]\{64\}|  $(printf '%-71s' "$name")|" <<<"$table")
+            name=''
+          fi
         fi
         printf '%s\n' "$table"
+        if [ -n "$name" ]; then
+          say "the container runs an older image than $name, which was built since: ./jukecord up starts it on that one"
+        fi
       fi
       # The words after status (--json, --guild ...) are the command's.
       inside status "${@:2}"

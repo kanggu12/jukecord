@@ -287,7 +287,9 @@ All notable changes to jukecord are documented here. The format is based on
   one under that name is from another source. `docker image rm jukecord:local` removes the old one once no copy of
   0.4.0 or older runs it.
 - After `./jukecord update` with nothing new, `./jukecord status` could show the running image as a sha256 alone
-  (Docker's containerd image store gives the name to the same build made again): it shows the image by its name.
+  (Docker's containerd image store gives the name to the same build made again): it shows the image by its name when
+  the container runs it, and says when it runs an older image than the one built since (by hand, or by an update whose
+  start failed), which `./jukecord up` then starts it on.
 - The release's programs stopped at "HOME: parameter not set" when started without a HOME (by some service managers,
   or a system unit without `User=`), even with `JUKECORD_DATA_DIR` given. They need no HOME when the data folder is
   given, and say to set `JUKECORD_DATA_DIR` when nothing gives one.
