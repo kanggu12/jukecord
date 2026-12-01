@@ -416,6 +416,41 @@ describe('the checks before a save', () => {
   });
 });
 
+describe("the database's tile during a move", () => {
+  it('says a failed copy in the colour of a problem, and a copy under way in the waiting one', () => {
+    const view = freshView();
+    const move = (phase: 'copying' | 'copied' | 'failed') => ({
+      phase,
+      where: 'PostgreSQL (database:5432, database jukecord, without TLS)',
+      kind: 'postgres',
+      replace: false,
+      startedAt: 0,
+      finishedAt: phase === 'copying' ? null : 1,
+      rows: 10,
+      total: 20,
+      table: phase === 'copying' ? 'history' : null,
+      ms: null,
+      error: phase === 'failed' ? 'the server closed the connection' : null,
+    });
+    const tile = (phase: 'copying' | 'copied' | 'failed', lang: 'en' | 'ko' = 'en') => {
+      view.move = { state: move(phase), lastFailure: null };
+      const summary = summaryOf(view, 'database', STATUS, words(lang), lang);
+      return { lamp: summary.lamp, sentence: plain(summary.sentence) };
+    };
+    assert.deepEqual(tile('failed'), {
+      lamp: { tone: 'bad', word: 'Copy failed' },
+      sentence: 'The copy to PostgreSQL did not finish',
+    });
+    assert.deepEqual(tile('failed', 'ko'), {
+      lamp: { tone: 'bad', word: '복사 실패' },
+      sentence: 'PostgreSQL로 복사하다 멈춤',
+    });
+    // Under way and done (waiting for the switch): moving, in the waiting colour.
+    assert.deepEqual(tile('copying').lamp, { tone: 'pause', word: 'Moving' });
+    assert.deepEqual(tile('copied').lamp, { tone: 'pause', word: 'Moving' });
+  });
+});
+
 describe('turning a way of logging in off', () => {
   it('puts back every value of the way saved here, and asks nothing typed of a way turned off', () => {
     const view = freshView();

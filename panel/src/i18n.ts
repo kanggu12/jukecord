@@ -762,6 +762,9 @@ const EN = {
   moveCopied: (rows: number, seconds: string) => `Copied ${rows} rows in ${seconds} s`,
   moveFailed: (why: string) => `The copy failed: ${why}`,
   moveStop: 'Stop copying',
+  // Drops a move whose copy failed or waits for its switch: jukecord forgets it, the database it copied to keeps
+  // its rows.
+  moveDrop: 'Cancel the move',
   moveStopped: 'The copy was stopped',
   moveSwitch: 'Switch and restart',
   moveSwitchText: (who: string) =>
@@ -811,6 +814,7 @@ const EN = {
   lampInUse: 'In use',
   lampMoving: 'Moving',
   lampDidNotFinish: 'Did not finish',
+  lampCopyFailed: 'Copy failed',
   lampWaits: 'Waits for a restart',
   lampRefused: 'Refused',
   lampUnreadable: 'Cannot be read',
@@ -844,6 +848,7 @@ const EN = {
   factDirectory: 'Directory',
   areaDatabase: (kind: string) => `jukecord keeps its data in ${kind}`,
   areaDatabaseMoving: (kind: string) => `Moving to ${kind}`,
+  areaDatabaseCopyFailed: (kind: string) => `The copy to ${kind} did not finish`,
   factWhere: 'Where',
   factConnections: 'Connections',
   connectionsOne: 'One (SQLite)',
@@ -1687,6 +1692,7 @@ const KO: Strings = {
   moveCopied: (rows: number, seconds: string) => `${rows}행을 ${seconds}초에 복사함`,
   moveFailed: (why: string) => `복사 실패: ${why}`,
   moveStop: '복사 멈추기',
+  moveDrop: '옮기기 취소',
   moveStopped: '복사를 멈춤',
   moveSwitch: '전환하고 다시 시작',
   moveSwitchText: (who: string) =>
@@ -1731,6 +1737,7 @@ const KO: Strings = {
   lampInUse: '쓰는 중',
   lampMoving: '옮기는 중',
   lampDidNotFinish: '끝내지 못함',
+  lampCopyFailed: '복사 실패',
   lampWaits: '다시 시작 기다림',
   lampRefused: '거부됨',
   lampUnreadable: '읽을 수 없음',
@@ -1762,6 +1769,7 @@ const KO: Strings = {
   factDirectory: '디렉터리',
   areaDatabase: (kind: string) => `데이터를 ${kind}에 둠`,
   areaDatabaseMoving: (kind: string) => `${kind}로 옮기는 중`,
+  areaDatabaseCopyFailed: (kind: string) => `${kind}로 복사하다 멈춤`,
   factWhere: '위치',
   factConnections: '연결',
   connectionsOne: '하나(SQLite)',

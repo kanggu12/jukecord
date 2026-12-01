@@ -652,15 +652,23 @@ export function summaryOf(
       const failure = view.move.lastFailure;
       // The kind a move goes to, as the copy's place says it.
       const target = move ? (/^[^(]+/.exec(move.where)?.[0]?.trim() ?? move.where) : '';
+      // A copy that failed is a problem, in its colour and its own words (it read "Moving", in the waiting colour).
+      const failed = move?.phase === 'failed';
       const state: Lamp = failure
         ? { tone: 'bad', word: words.lampDidNotFinish }
-        : move
-          ? { tone: 'pause', word: words.lampMoving }
-          : { tone: 'play', word: words.lampInUse };
+        : failed
+          ? { tone: 'bad', word: words.lampCopyFailed }
+          : move
+            ? { tone: 'pause', word: words.lampMoving }
+            : { tone: 'play', word: words.lampInUse };
       return {
         ...base,
         lamp: failure || move ? state : (lamp ?? state),
-        sentence: move ? words.areaDatabaseMoving(target) : words.areaDatabase(kind),
+        sentence: failed
+          ? words.areaDatabaseCopyFailed(target)
+          : move
+            ? words.areaDatabaseMoving(target)
+            : words.areaDatabase(kind),
         facts: [
           [words.factWhere, place || kind],
           [words.factConnections, /^SQLite\b/.test(shown) ? words.connectionsOne : words.upTo(pool)],

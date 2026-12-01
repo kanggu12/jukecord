@@ -45,7 +45,7 @@ export interface MoveOptions {
   readonly title: string;
   /** Back from the first step to the details (null: the first step's left key cancels, out of the sheet). */
   readonly back: (() => void) | null;
-  /** Runs when the sheet closes, or the switch is done (the page reads the settings again). */
+  /** Runs when the sheet closes, the switch is done, or the move is dropped (the page reads the settings again). */
   readonly finished: () => void;
 }
 
@@ -396,8 +396,42 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
       keysOf = state;
       box.keys(left, main);
     };
+    // A copy that failed, or that is done and not switched to: the key that drops the move, so a host who will not
+    // switch has a way out (the tile said "Moving" until jukecord restarted). jukecord forgets the move, the database
+    // it copied to keeps what it holds, and the sheet goes back to its first step.
+    const drop = h(
+      'button',
+      { class: 'key quiet', type: 'button', dataset: { key: 'move-cancel' } },
+      icon('circle-minus'),
+      words.moveDrop,
+    );
+    const dropRow = h('div', { class: 'set-turn-row' }, drop);
+    drop.onclick = async () => {
+      drop.disabled = true;
+      try {
+        await api['database-move-cancel']();
+      } catch (error) {
+        drop.disabled = false;
+        fill(line, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error))));
+        return;
+      }
+      // Forgotten here too: the first step as a move never begun, nothing chosen or typed (the dropped move's kind
+      // stayed chosen, as if it went on).
+      move = null;
+      kind = null;
+      address = '';
+      password = '';
+      tested = null;
+      replace = false;
+      // The tiles behind the sheet read the settings again: the database's said the copy had failed until the sheet
+      // was closed.
+      options.finished();
+      chooseKind();
+    };
     const drawState = () => {
       const now = move;
+      // The way out while there is a move to drop: failed or copied (a stop has dropped it already).
+      dropRow.hidden = stoppedCopy || !(now?.phase === 'failed' || now?.phase === 'copied');
       const share = now && now.total > 0 ? Math.min(100, Math.round((now.rows / now.total) * 100)) : 0;
       meter.setAttribute('aria-valuenow', String(now?.phase === 'copied' ? 100 : share));
       fillBar.style.width = `${now?.phase === 'copied' ? 100 : share}%`;
@@ -440,6 +474,7 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
       h('p', { class: 'set-note set-move-where' }, foundText(move?.where ?? tested?.result.where ?? '')),
       meter,
       line,
+      dropRow,
     );
     drawState();
     // The copy's state read again every half second while it runs and the sheet is open.

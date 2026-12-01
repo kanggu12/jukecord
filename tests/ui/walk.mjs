@@ -2552,6 +2552,65 @@ await sweep('settings-move-stopped', SET_SIZES, async (page) => {
   await page.locator('.set-sheet .set-sheet-foot .key', { hasText: /Stop copying|복사 멈추기/ }).click();
   await page.locator('.set-sheet [data-key="copy-again"]').waitFor();
 });
+// A move whose copy failed, found when the page opens (made up, as the server answers it after a copy that stopped on
+// an error): the database's tile in the colour of a problem, and in the sheet the key that drops the move (there was no
+// way out of it but a restart). `drop` presses that key: the move is forgotten, and the sheet is back at its first step.
+async function failedMove(page, drop) {
+  const failed = {
+    phase: 'failed',
+    where: 'PostgreSQL (database:5432, database jukecord, without TLS)',
+    kind: 'postgres',
+    replace: false,
+    startedAt: Date.now() - 60_000,
+    finishedAt: Date.now() - 50_000,
+    rows: 1840,
+    total: 6120,
+    table: null,
+    ms: null,
+    error: 'the server closed the connection',
+  };
+  let dropped = false;
+  editView(page, (view) => {
+    view.move = { state: dropped ? null : failed, lastFailure: null };
+  });
+  await page.route(/\/api\/v1\/settings\/database-move$/, (route) => {
+    const method = route.request().method();
+    if (method === 'DELETE') {
+      dropped = true;
+      return route.fulfill({ json: { ok: true, stopped: true } });
+    }
+    return route.fulfill({ json: { state: dropped ? null : failed, lastFailure: null } });
+  });
+  await settingsPage(page);
+  const lamp = await page.evaluate(() => {
+    const pill = document.querySelector('.set-area[data-area="database"] .set-lamp');
+    return { bad: pill?.classList.contains('tone-bad'), said: pill?.textContent ?? '' };
+  });
+  if (!lamp.bad) throw new Error(`the failed copy's lamp: ${lamp.said}`);
+  await openArea(page, 'database');
+  await page.waitForSelector('.set-sheet [data-key="move-cancel"]');
+  if (!drop) return;
+  await page.click('.set-sheet [data-key="move-cancel"]');
+  await page.waitForSelector('.set-sheet .set-choice');
+  if (!dropped) throw new Error('the move was not dropped');
+  // The first step as a move never begun: no kind chosen (the dropped move's was), Next off until one is.
+  const fresh = await page.evaluate(() => ({
+    chosen: document.querySelectorAll('.set-sheet .set-choice[aria-checked="true"]').length,
+    next: document.querySelector('.set-sheet [data-key="next"]')?.disabled ?? false,
+  }));
+  if (fresh.chosen > 0 || !fresh.next) throw new Error(`the first step after the drop: ${JSON.stringify(fresh)}`);
+  // The tiles behind the sheet read the settings again: the database's no longer says the dropped move's copy failed
+  // (it did until the sheet was closed).
+  await page
+    .waitForFunction(() => !document.querySelector('.set-area[data-area="database"] .set-lamp.tone-bad'), null, {
+      timeout: 5000,
+    })
+    .catch(() => {
+      throw new Error("the database's tile still says the dropped move's copy failed");
+    });
+}
+await sweep('settings-move-failed', SET_SIZES, (page) => failedMove(page, false));
+await sweep('settings-move-dropped', SET_SIZES, (page) => failedMove(page, true));
 // The host's certificate authorities: none yet (the place to add them), saved from the page, set by the environment
 // (made up over the walk's answer) and a paste with a private key in it, which the check refuses. The two
 // certificates were made for the walk with made-up names, a root and an issuing authority it signed, their keys thrown
