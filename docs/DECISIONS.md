@@ -91,8 +91,10 @@ are imported when an address of their kind is opened: a jukecord on SQLite loads
 A backup is a SQLite file, whatever the database: SQLite's own `VACUUM INTO`, or a server's rows copied into a new file
 as one moment's view. One restore serves every kind, and a backup can carry a host from one kind to another. The same
 copy (`src/store/copy.ts`: tables in the order of their foreign keys, pages by key, the target in one transaction, the
-rows counted before the commit, PostgreSQL's ids set past the copied ones) is `jukecord db copy`, in the same release
-that brought the servers, so no host is held to the database they began with.
+rows counted before the commit, each table's next id set past every id the source ever gave, its counter carried over)
+is `jukecord db copy`, in the same release that brought the servers, so no host is held to the database they began with.
+Past the ids copied alone was not enough: the next queue item after a move took the id of one just played, and a panel
+or a script holding that id acted on another track.
 
 ## An asynchronous store, a lane per server
 
