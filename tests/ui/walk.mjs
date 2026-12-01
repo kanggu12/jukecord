@@ -2518,9 +2518,11 @@ await sweep('settings-sheet-logins', SET_SIZES, async (page) => {
   if (fields > 10) throw new Error(`${fields} fields on one page`);
 });
 // The directory's fields as a host first sees them: the caret in its first field, the address (a field whose words
-// wrap, which the caret passed over for the account under it); examples of what to type where a field has no default
-// (it said "None", which read as a value typed); and Next with what the way needs left empty stays on the page, saying
-// so at each field (it went on to "3 checks failed" beside a Done that closed the sheet without saving).
+// wrap, which the caret passed over for the account under it); examples of what to type where a field has no default,
+// said as examples, and what an empty field gives said as its default (it said "None", and then bare examples, both
+// read as values typed); no line of where a value comes from under a field that holds its default (a lone "Default"
+// stood under each); and Next with what the way needs left empty stays on the page, saying "Required" at each field
+// (it went on to "3 checks failed" beside a Done that closed the sheet without saving).
 await sweep('settings-directory-empty', SET_SIZES, async (page) => {
   await settingsPage(page);
   await openArea(page, 'logins');
@@ -2533,10 +2535,20 @@ await sweep('settings-directory-empty', SET_SIZES, async (page) => {
     none: [...document.querySelectorAll('.set-sheet [placeholder]')]
       .map((field) => field.getAttribute('placeholder'))
       .filter((said) => /^(None|없음)$/.test(said ?? '')).length,
+    // Grey words that say neither that they are an example nor that they are the default.
+    bare: [...document.querySelectorAll('.set-sheet [placeholder]')]
+      .map((field) => field.getAttribute('placeholder') ?? '')
+      .filter((said) => said && !/^(e\.g\. |Default: |예: |기본값: )/.test(said)),
+    // A field's line that says only that it holds its default.
+    lone: [...document.querySelectorAll('.set-sheet .set-field .set-origin')].filter((line) =>
+      /^(Default|기본값)$/.test(line.textContent?.trim() ?? ''),
+    ).length,
   }));
   if (first.focused !== 'field-JUKECORD_LDAP_URL') throw new Error(`the caret starts in ${first.focused || 'nothing'}`);
-  if (!first.example.startsWith('ldap')) throw new Error(`the address's placeholder: "${first.example}"`);
+  if (!/^(e\.g\.|예:) ldap/.test(first.example)) throw new Error(`the address's placeholder: "${first.example}"`);
   if (first.none > 0) throw new Error(`${first.none} fields say "None" in grey`);
+  if (first.bare.length > 0) throw new Error(`grey words that read as typed: ${first.bare.join(' / ')}`);
+  if (first.lone > 0) throw new Error(`${first.lone} fields say "Default" alone under them`);
   await sheetNext(page);
   await page.waitForSelector('.set-sheet [data-name="JUKECORD_LDAP_URL"] .set-problem:not([hidden])');
   const after = await page.evaluate(() => ({
@@ -2549,6 +2561,9 @@ await sweep('settings-directory-empty', SET_SIZES, async (page) => {
   }));
   if (after.checks > 0) throw new Error('Next went on to the check with the address empty');
   if (after.state) throw new Error('the empty address says a state over what it needs');
+  // What it needs, said plainly.
+  const needs = (await page.textContent('.set-sheet [data-name="JUKECORD_LDAP_URL"] .set-problem'))?.trim();
+  if (!/^(Required|필수)$/.test(needs ?? '')) throw new Error(`the empty address says: ${needs}`);
   if (after.focused !== 'field-JUKECORD_LDAP_URL') throw new Error(`the caret is in ${after.focused || 'nothing'}`);
 });
 // A way of logging in turned off by its own key (the Discord login, made up as on and saved here): the key names the

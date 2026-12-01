@@ -1135,7 +1135,9 @@ export function settingsPage(): HTMLElement {
     }
     // A value saved here goes back to its default in one press, which says what the default is (made below).
     let back: HTMLButtonElement | null = null;
-    // The state under the field: changed here (back to the default, removed), saved here, or the default.
+    // The state under the field, only where its value is not the default: changed here (back to the default, removed,
+    // typed and not saved), or saved here. A default untouched says nothing: a lone "Default" stood under every field
+    // not set yet.
     const drawState = () => {
       const changed = change.draft.has(setting.name);
       const next = change.draft.get(setting.name);
@@ -1152,11 +1154,9 @@ export function settingsPage(): HTMLElement {
               ? words.setRemoved
               : words.setToDefault
             : words.setUnsaved
-          : setting.secret && !setting.set
-            ? ''
-            : setting.source === 'saved'
-              ? words.setSavedHere
-              : words.setDefault;
+          : setting.source === 'saved' && (!setting.secret || setting.set)
+            ? words.setSavedHere
+            : '';
       fill(stateLine, stateWords ? h('span', null, stateWords) : null);
       stateLine.classList.toggle('changed', changed);
       box.toggleAttribute('data-changed', changed);

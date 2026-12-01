@@ -724,7 +724,7 @@ describe('the tiles of a new jukecord', () => {
 });
 
 describe('an empty field', () => {
-  it('shows an example of its form or nothing, or what an empty field gives, and never "None"', () => {
+  it('shows an example of its form or what an empty field gives, each said as such, or nothing, and never "None"', () => {
     const view = freshView();
     const named = (name: string) => view.settings.find((each) => each.name === name);
     for (const lang of ['en', 'ko'] as const) {
@@ -735,30 +735,66 @@ describe('an empty field', () => {
         assert.notEqual(placeholder, said.setNone, `${one.name} in ${lang}`);
         // A field that holds its default shows it: no placeholder over it.
         if (one.default !== null) assert.equal(placeholder, '', one.name);
+        // Grey words in an empty field say what they are, an example or the default: bare, "ldaps://ldap.example.org"
+        // and "an anonymous search" read as values typed, in fields marked as needing one.
+        if (placeholder)
+          assert.match(
+            placeholder,
+            lang === 'en' ? /^(e\.g\. |Default: )/ : /^(예: |기본값: )/,
+            `${one.name} in ${lang}`,
+          );
       }
     }
-    // An example in the field's own form, as the guides write it.
+    // An example in the field's own form, as the guides write it, said as an example.
     assert.equal(
       placeholderOf(setting(view, 'JUKECORD_LDAP_URL'), words('en'), 'en', named),
-      'ldaps://ldap.example.org',
+      'e.g. ldaps://ldap.example.org',
     );
     assert.equal(
       placeholderOf(setting(view, 'JUKECORD_LDAP_BASE_DN'), words('ko'), 'ko', named),
-      'ou=people,dc=example,dc=org',
+      '예: ou=people,dc=example,dc=org',
     );
     assert.equal(
       placeholderOf(setting(view, 'JUKECORD_PUBLIC_URL'), words('en'), 'en', named),
-      'https://music.example.com',
+      'e.g. https://music.example.com',
     );
-    // What an empty field gives where it is made from something else, in words.
-    assert.equal(placeholderOf(setting(view, 'JUKECORD_LDAP_GROUP_FILTER'), words('en'), 'en', named), 'memberOf');
+    // What an empty field gives where it is made from something else, in words, said as its default.
+    assert.equal(
+      placeholderOf(setting(view, 'JUKECORD_LDAP_GROUP_FILTER'), words('en'), 'en', named),
+      'Default: memberOf',
+    );
+    assert.equal(
+      plain(placeholderOf(setting(view, 'JUKECORD_LDAP_BIND_DN'), words('ko'), 'ko', named)),
+      '기본값: 익명 검색',
+    );
     // A secret, and an ID handed out elsewhere: nothing to copy from an example.
     assert.equal(placeholderOf(setting(view, 'JUKECORD_DISCORD_CLIENT_ID'), words('en'), 'en', named), '');
     // Every example names a setting that has no default, in an address's form where the setting is an address.
     for (const one of view.settings) {
-      const example = placeholderOf(one, words('en'), 'en', named);
+      const example = placeholderOf(one, words('en'), 'en', named).replace(/^e\.g\. /, '');
       if (one.kind === 'url' && example && !one.defaultNote)
         assert.ok(URL.canParse(example), `${one.name}: ${example}`);
+    }
+  });
+
+  it('says plainly that a field the way needs is still empty', () => {
+    const view = freshView();
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    const directory =
+      flowOf(view, 'logins', words('en'), 'en')?.choices.find((each) => each.id === 'directory') ?? null;
+    // The directory chosen, its address and base DN not typed: each said at its field as needed, in a word (it said
+    // "Type it to go on" under an example that read as typed).
+    for (const [lang, word] of [
+      ['en', 'Required'],
+      ['ko', '필수'],
+    ] as const) {
+      assert.deepEqual(
+        requiredChecks(directory, new Map(), words(lang), lang, named).map((check) => [check.setting, check.detail]),
+        [
+          ['JUKECORD_LDAP_URL', word],
+          ['JUKECORD_LDAP_BASE_DN', word],
+        ],
+      );
     }
   });
 
