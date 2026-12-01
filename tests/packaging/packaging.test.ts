@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { LIVE_ACTIONS, PANEL_ACTIONS } from '../../panel/src/api.ts';
 import { withTable } from '../../scripts/api-doc.ts';
 import { notesFor } from '../../scripts/release-notes.ts';
@@ -462,8 +462,16 @@ function stubDocker(compose: string, other = ''): string {
 
 // A checkout's front door in a folder of its own, with what it reads beside it (compose.yaml, .env.example, the
 // command's list), so that what it makes there (.env, backups) is not made in this checkout.
+// Every such folder made here, removed when this file's tests end: a test that copies one away or fails midway leaves
+// none behind in the system's temporary folder.
+const checkouts: string[] = [];
+after(() => {
+  for (const folder of checkouts) fs.rmSync(folder, { recursive: true, force: true });
+});
 function checkout(): string {
   const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-checkout-')));
+  // Kept for the removal above.
+  checkouts.push(folder);
   for (const file of ['jukecord', 'compose.yaml', '.env.example']) fs.copyFileSync(file, path.join(folder, file));
   fs.mkdirSync(path.join(folder, 'src', 'cli'), { recursive: true });
   fs.copyFileSync('src/cli/commands.ts', path.join(folder, 'src', 'cli', 'commands.ts'));
