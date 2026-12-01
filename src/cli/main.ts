@@ -484,8 +484,8 @@ export async function run(
     return mistake(`there is no command "${words.args.join(' ')}" (see ${helpCommand(env)})`);
   }
   const { operation, command, rest } = found;
-  const { url, token, folder } = connection(words.flags, env);
-  const client = new Client(url, token);
+  // Where the command connects; what it logs in with is read on each try (see attempt).
+  const { url } = connection(words.flags, env);
   // Under --json a failure is said as JSON as well, with its code, on stderr; the exit code is the same.
   const json = words.flags.has('json');
   const failed = (code: string, message: string, text: string): void => {
@@ -510,6 +510,11 @@ export async function run(
 
   // One run of the command: its exit code, or null to run it again once a starting jukecord has had a moment.
   async function attempt(): Promise<number | null> {
+    // The token of this try. With none given, the host token is read again each time: a first start makes it once its
+    // database is open, after a command that waited for that start had looked (and found none), and the try that
+    // followed the wait went out with no token and was refused.
+    const { token, folder } = connection(words.flags, env);
+    const client = new Client(url, token);
     try {
       // Words after a command that takes none were left out, and the command did what it does alone.
       if (command.usage === '' && rest.length > 0) throw noWords(operation, rest, word);
@@ -653,18 +658,31 @@ export async function run(
       }
       // Refused for want of a login: no token at all says how to give one; a token that did not work says so.
       if (error instanceof ApiError && error.code === 'unauthorized') {
-        const message = token
-          ? folder === null
-            ? 'the token was refused (revoked, or made for another jukecord)'
-            : // Its own folder's host token, refused: the command looked in another jukecord's data folder (another
-              // user's own, or the default where jukecord was given its folder alone).
-              `the host token of the data folder ${folder} was refused: it is not the folder of this jukecord; give the command the JUKECORD_DATA_DIR jukecord runs with (.env is read by both)`
-          : // No host token where the command looked: it said to make a token with token create, which needs one too.
-            `needs a token, and the data folder this command looked in, ${folder}, holds no host token: give it the JUKECORD_DATA_DIR jukecord runs with (.env is read by both), or a token with --token or JUKECORD_TOKEN`;
+        let message: string;
+        if (folder === null) message = 'the token was refused (revoked, or made for another jukecord)';
+        else if (!local(url))
+          // A jukecord on another machine: its data folder is not one this machine has, so the folder looked in is no
+          // way out (it was said to give the command the JUKECORD_DATA_DIR jukecord runs with); a token made there is.
+          message = token
+            ? `this machine's host token was refused at ${url}: give the command a token made by the jukecord there (API tokens in its panel's menu), with --token or JUKECORD_TOKEN`
+            : `needs a token made by the jukecord at ${url} (API tokens in its panel's menu): give it to the command with --token or JUKECORD_TOKEN`;
+        else if (token)
+          // Its own folder's host token, refused: the command looked in another jukecord's data folder (another user's
+          // own, or the default where jukecord was given its folder alone).
+          message = `the host token of the data folder ${folder} was refused: it is not the folder of this jukecord; give the command the JUKECORD_DATA_DIR jukecord runs with (.env is read by both)`;
+        // No host token where the command looked: it said to make a token with token create, which needs one too.
+        else
+          message = `needs a token, and the data folder this command looked in, ${folder}, holds no host token: give it the JUKECORD_DATA_DIR jukecord runs with (.env is read by both), or a token with --token or JUKECORD_TOKEN`;
         failed(error.code, message, `jukecord: ${message}`);
         return 1;
       }
-      const message = error instanceof Error ? error.message : String(error);
+      // jukecord's refusal of a change of the database's address names the move with a bare jukecord, as the API's
+      // words do ("jukecord settings move-database <address>"): said as the command is typed here (./jukecord with the
+      // front door and the programs). The panel offers only the move, so the API's words stay as they are.
+      const message = (error instanceof Error ? error.message : String(error)).replace(
+        'jukecord settings move-database',
+        () => `${word} settings move-database`,
+      );
       // jukecord's own sentences start with its name ("jukecord runs without a Discord bot here ..."): not twice.
       failed(
         error instanceof ApiError ? error.code : 'failed',

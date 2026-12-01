@@ -387,6 +387,53 @@ describe('the command with no token that works', () => {
       fs.rmSync(elsewhere, { recursive: true, force: true });
     }
   });
+
+  it('says to give it a token made there, for a jukecord on another machine', async () => {
+    // jukecord on another machine (here at 127.0.0.2, forwarded to one on this machine): its data folder is not one
+    // this machine has, so the folder the command looked in is no way out; a token made there is.
+    const server = await testServer({ listen: true });
+    // The connections forwarded, ended at the test's end (fetch keeps them open for the next request otherwise).
+    const open = new Set<net.Socket>();
+    const forward = net.createServer((socket) => {
+      const there = net.connect(Number(new URL(server.url).port), '127.0.0.1');
+      open.add(socket).add(there);
+      socket.pipe(there).pipe(socket);
+      socket.on('error', () => there.destroy());
+      there.on('error', () => socket.destroy());
+    });
+    await new Promise<void>((resolve) => forward.listen(0, '127.0.0.2', () => resolve()));
+    const url = `http://127.0.0.2:${(forward.address() as net.AddressInfo).port}`;
+    const here = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-here-'));
+    try {
+      const ask = async () => {
+        const err: string[] = [];
+        const code = await run(['servers'], { JUKECORD_URL: url, JUKECORD_DATA_DIR: here }, (text, error) => {
+          if (error) err.push(text);
+        });
+        return { code, err: err.join('\n') };
+      };
+      // No host token here: it said to give the command the data folder jukecord runs with, naming this machine's.
+      const none = await ask();
+      assert.equal(none.code, 1);
+      assert.equal(
+        none.err,
+        `jukecord: needs a token made by the jukecord at ${url} (API tokens in its panel's menu): give it to the command with --token or JUKECORD_TOKEN`,
+      );
+      // This machine's own host token (a jukecord here too), refused there: it named the folder again.
+      fs.writeFileSync(path.join(here, 'host-token'), 'jkc_this-machines-own-host-token-0000\n');
+      const own = await ask();
+      assert.equal(own.code, 1);
+      assert.equal(
+        own.err,
+        `jukecord: this machine's host token was refused at ${url}: give the command a token made by the jukecord there (API tokens in its panel's menu), with --token or JUKECORD_TOKEN`,
+      );
+    } finally {
+      for (const socket of open) socket.destroy();
+      await new Promise((resolve) => forward.close(resolve));
+      await server.close();
+      fs.rmSync(here, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('a login link that another machine cannot open as it is', () => {
@@ -526,6 +573,50 @@ describe('a jukecord that is starting here', () => {
       clearTimeout(opening);
       server.close();
       (hold as { release(): void } | null)?.release();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('is sent the host token its first start makes meanwhile, when the command was given none', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
+    // A first start: its data folder held, no host token in it yet (made once the database is open), its port closed.
+    const hold = await holdDataFolder(dataDir, { what: 'jukecord', listen: '127.0.0.1:0' });
+    const port = await freePort();
+    // The host token made 800 ms later, and the port opened 500 ms after that, answering that token alone.
+    const token = 'jkc_made-by-this-first-start';
+    const making = setTimeout(() => fs.writeFileSync(path.join(dataDir, 'host-token'), `${token}\n`), 800);
+    const sent: (string | undefined)[] = [];
+    const server = http.createServer((request, response) => {
+      sent.push(request.headers.authorization);
+      response.setHeader('content-type', 'application/json');
+      if (request.headers.authorization === `Bearer ${token}`) {
+        response.end('[]');
+        return;
+      }
+      response.statusCode = 401;
+      response.end(JSON.stringify({ error: { code: 'unauthorized', message: 'a login is needed' } }));
+    });
+    const opening = setTimeout(() => server.listen(port, '127.0.0.1'), 1300);
+    try {
+      const out: string[] = [];
+      const err: string[] = [];
+      // No token given: the command looks in the data folder for the host token.
+      const code = await run(
+        ['servers'],
+        { JUKECORD_URL: `http://127.0.0.1:${port}`, JUKECORD_DATA_DIR: dataDir },
+        (text, error) => (error ? err : out).push(text),
+        20_000,
+      );
+      // It was sent with none (read once, before the start made it), refused, and told the folder held none.
+      assert.equal(code, 0, err.join('\n'));
+      assert.deepEqual(out, ['No servers']);
+      assert.deepEqual(err, [`jukecord is starting (pid ${process.pid}); waiting for it to answer`]);
+      assert.deepEqual(sent, [`Bearer ${token}`]);
+    } finally {
+      clearTimeout(making);
+      clearTimeout(opening);
+      server.close();
+      hold.release();
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
@@ -728,6 +819,31 @@ describe('the jukecord command as its host types it', () => {
     assert.equal((await typed('db')).out.split('\n')[0], `Usage: ${word} db <status|copy> ...`);
     assert.equal((await typed('help restore')).out.split('\n')[0], `Usage: ${word} restore <file>`);
     assert.equal((await typed('restore')).out, `jukecord restore: which backup? ${word} restore <file>`);
+  });
+
+  it("names the command in jukecord's own hint, where a change of the database's address is refused", async () => {
+    // jukecord's refusal names the move as the API's words do, with a bare jukecord ("jukecord settings
+    // move-database <address>"), which the host does not type here.
+    const server = await testServer({ listen: true, hostSettings: {} });
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-move-'));
+    try {
+      fs.writeFileSync(path.join(dataDir, 'host-token'), `${HOST_TOKEN}\n`);
+      const err: string[] = [];
+      const code = await run(
+        ['settings', 'set', 'database-url', 'sqlite:elsewhere.db'],
+        { JUKECORD_SUPERVISOR: 'launcher', JUKECORD_DATA_DIR: dataDir, JUKECORD_URL: server.url },
+        (text, error) => {
+          if (error) err.push(text);
+        },
+      );
+      assert.equal(code, 1);
+      assert.deepEqual(err, [
+        `jukecord: JUKECORD_DATABASE_URL changes by moving the database, which copies its rows there first: ${word} settings move-database <address>, or POST /api/v1/settings/database-move`,
+      ]);
+    } finally {
+      await server.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 });
 

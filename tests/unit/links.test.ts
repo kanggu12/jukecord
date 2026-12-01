@@ -295,8 +295,9 @@ describe('links of other services', () => {
 });
 
 describe('adding a link', () => {
-  // Actions over a real queue whose links come from a stand-in that hands its tracks on in two parts.
-  async function setup() {
+  // Actions over a real queue whose links come from a stand-in that hands its tracks on in two parts: the first
+  // `first` of them, then the rest.
+  async function setup(first = 1) {
     const clock = new FakeClock();
     const store = await memoryStore(() => clock.now());
     const bus = new Bus();
@@ -320,12 +321,12 @@ describe('adding a link', () => {
     const links = {
       handles: (text: string) => text.startsWith('https://www.deezer.com/'),
       resolve: async (_text: string, ask: { each?: (part: typeof tracks) => void }) => {
-        ask.each?.([tracks[0] as (typeof tracks)[number]]);
+        ask.each?.(tracks.slice(0, first));
         // The rest come later, when the test says.
         await new Promise<void>((resolve) => {
           release = resolve;
         });
-        ask.each?.([tracks[1] as (typeof tracks)[number], tracks[2] as (typeof tracks)[number]]);
+        ask.each?.(tracks.slice(first));
         return { tracks, notFound: 2 };
       },
     } as unknown as Links;
@@ -349,6 +350,12 @@ describe('adding a link', () => {
       (await queue.list(GUILD)).map((item) => item.track.id),
       [tracks[1]?.id, tracks[2]?.id],
     );
+    // The places the answer gives are the ones in the queue now, the first playing (the first part's were from before
+    // it started, a place too far).
+    assert.deepEqual(
+      result.items.slice(1).map((item) => item.position),
+      [0, 1],
+    );
   });
 
   it('plays now: the first found skips the current track, the rest go next in order', async () => {
@@ -365,7 +372,39 @@ describe('adding a link', () => {
       (await queue.list(GUILD)).map((item) => item.track.id),
       [tracks[1]?.id, tracks[2]?.id, other[1]?.track.id],
     );
+    // Said at those places.
+    const result = await adding;
+    assert.deepEqual(
+      result.items.slice(1).map((item) => item.position),
+      [0, 1],
+    );
   });
+
+  // One test for each way a link can start the player: added to a stopped one, and played now.
+  for (const now of [false, true]) {
+    it(`gives the places of a first part of several as they are once its first plays, ${now ? 'played now' : 'added'}`, async () => {
+      // A first part of two found at once (a Spotify playlist's first page, say), the third later.
+      const { queue, players, actions, release } = await setup(2);
+      const adding = now
+        ? actions.playNow(DJ, 'https://www.deezer.com/album/900003')
+        : actions.add(DJ, 'https://www.deezer.com/album/900003');
+      await flush();
+      release();
+      const result = await adding;
+      assert.equal(result.started, true);
+      // The second of the first part is first in the queue: it was said a place too far (2 for 1), the first part's
+      // places being from before its first played.
+      const placed = new Map((await queue.list(GUILD)).map((item) => [item.id, item.position]));
+      assert.deepEqual(
+        result.items.slice(1).map((item) => [item.position, placed.get(item.id)]),
+        [
+          [0, 0],
+          [1, 1],
+        ],
+      );
+      await players.get(GUILD).stop();
+    });
+  }
 
   it('refuses without the DJ role, before anything is read', async () => {
     const { actions } = await setup();

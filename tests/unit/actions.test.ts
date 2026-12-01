@@ -105,6 +105,17 @@ describe('Actions', () => {
     );
   });
 
+  it('gives a play-now’s places as they are once it plays: the rest one place nearer the front', async () => {
+    const { actions } = await setup();
+    await actions.add(DJ, 'one');
+    // A list played now while a track plays: its first skips the current one and leaves the queue.
+    const now = await actions.playNow(DJ, 'list');
+    assert.equal(now.started, true);
+    const queue = await actions.queue(DJ);
+    // The second of the list is first in the queue: it was said at 2, its place before the first left.
+    assert.deepEqual([now.items[1]?.position, queue.items.findIndex((entry) => entry.id === now.items[1]?.id)], [0, 0]);
+  });
+
   it('plays now by putting the track first and skipping the current one', async () => {
     const { actions, media } = await setup();
     await actions.add(DJ, 'one');

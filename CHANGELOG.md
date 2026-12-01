@@ -177,7 +177,7 @@ All notable changes to jukecord are documented here. The format is based on
   with no number, and the other tracks by their places in the queue. The panel's toast said "Added 1 track" for it,
   in the player and on the share page: it says "Playing now", and how many more went into the queue. After a stop with
   a queue left, an add started the queue's first track and said the place before it ("Added at 3" for a track then at
-  2): every place in the answer is the one after the start.
+  2): every place in the answer is the one after the start, for Play now and a link of another service as for an add.
 - `/playlist load` had no choice of where, and always added at the end; it takes `where` (at the end, or next), as
   `/add` and `/likes add` do and as the panel, the API and the command line can.
 - `/move` to a number past the end of the queue moved the track to the end and said so with the end's number. It is
@@ -193,7 +193,8 @@ All notable changes to jukecord are documented here. The format is based on
   `Environment=`, a variable given to `start` only) said to make one with `token create`, which needs a token itself;
   with another jukecord's host token in its folder (another user's own) it said only that the token was refused. Both
   name the data folder the command looked in, and say to give it the `JUKECORD_DATA_DIR` jukecord runs with (`.env` is
-  read by both).
+  read by both). For a jukecord on another machine (`JUKECORD_URL`), whose folder is not this machine's, they say to
+  give the command a token made there.
 - A control token the host made is the host's (`GET /api/v1/me` says `kind: "host"`), and the host's operations refused
   it with "this needs the host". They say what it lacks: "this needs an admin token".
 - The command line said "Sound: off" for the track as it is, which the panel calls Original: it says "original", and
@@ -427,7 +428,9 @@ All notable changes to jukecord are documented here. The format is based on
   does not answer yet, and why). Asked where none runs, before the first start too, it said the same: it says that
   jukecord is not running here and how to start it where the command runs (`./jukecord start` for the release's
   programs, `./jukecord up` with Compose, `npm start` from source). Typed at the same instant as `start`, before
-  jukecord held its data folder, a command was told the same: a start is given a second to take its folder first.
+  jukecord held its data folder, a command was told the same: a start is given a second to take its folder first. A
+  command given no token, waited through a first start, went out without the host token that start made meanwhile
+  and was told the folder held none: it reads the host token again on each try.
 - In Kubernetes, a database that never answered was said to be behind "a firewall, or the wrong address". It names the
   chart's NetworkPolicy first, which lets jukecord out only to what `networkPolicy.egressTo` names.
 - `JUKECORD_CA_FILE` naming a file that is not there was said as one that "cannot be read", and in Compose's
@@ -472,9 +475,9 @@ All notable changes to jukecord are documented here. The format is based on
 - The command's usage lines (`Usage: jukecord add ...`, the help's, a group's, `db`'s and `restore`'s) and its hints
   that name another command (a server's ID: see servers; a channel's, a role's, a listening link's; `stop-after` for
   `stop after`, `jump 3` for `skip 3`, `help db`, `token create` for a token, `session list` for a login's ID,
-  `settings list` for a setting's name, `restart` and `settings move-switch`) name it as the host types it there,
-  `./jukecord` with the front door and the release programs, as its unknown-command line now does; they named a bare
-  `jukecord`.
+  `settings list` for a setting's name, `restart`, `settings move-switch`, and `settings move-database` where
+  `settings set database-url` is refused) name it as the host types it there, `./jukecord` with the front door and the
+  release programs, as its unknown-command line now does; they named a bare `jukecord`.
 - A guest of a paused player saw "In sync" with no sound: the listening bar says paused, and the card that the music
   plays here again when it resumes.
 - With no public address, the Invite dialog showed a QR code and "scan it with a phone" for a link that opens on the
