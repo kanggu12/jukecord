@@ -318,6 +318,20 @@ unstarted() {
   say "${address%%$'\n'*} is in use already (by another program, or another copy of jukecord): set JUKECORD_PORT in .env to a free port (JUKECORD_PORT=8796, say), then run ./jukecord up again"
 }
 
+# After a compose up that failed: a service jukecord waits for (a database beside it, compose.override.yaml) that never
+# became healthy, named with where its own words are. Compose's line after minutes of waiting names its container
+# only ("dependency failed to start: container ... is unhealthy").
+unhealthy() {
+  local states name state
+  states=$(compose ps -a --format '{{.Service}} {{.Status}}' 2>/dev/null) || return 0
+  while read -r name state; do
+    case "$name $state" in
+      "$service "*) ;;
+      *'(unhealthy)'*) say "$name did not become healthy, so jukecord was not started: docker compose logs $name says why" ;;
+    esac
+  done <<<"$states"
+}
+
 # After a build of this checkout's image that failed, below BuildKit's own words: what to check, since at a first start
 # it is most often the way out (the build downloads Debian's packages, yt-dlp, FFmpeg's source and the npm packages).
 unbuilt() {
@@ -555,8 +569,9 @@ start_again() {
   local out
   if ! out=$(compose up -d "$service" 2>&1); then
     printf '%s\n' "$out" >&2
-    # Its port taken meanwhile, say: which, and what to change.
+    # Its port taken meanwhile, say, or a database beside it that is not healthy: which, and what to do.
     unstarted
+    unhealthy
     say "jukecord did not start again"
     exit 1
   fi
@@ -649,6 +664,7 @@ case "$command" in
     fi
     if ! compose up -d "${@:2}"; then
       unstarted
+      unhealthy
       exit 1
     fi
     wait_ready
@@ -745,6 +761,7 @@ case "$command" in
     fi
     if ! compose up -d; then
       unstarted
+      unhealthy
       exit 1
     fi
     wait_ready

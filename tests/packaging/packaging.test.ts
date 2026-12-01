@@ -979,6 +979,76 @@ describe('the front door and the image', () => {
   });
 });
 
+describe('a MySQL or MariaDB beside jukecord', () => {
+  it('is found healthy with whichever of mysqladmin and mariadb-admin its image has, in the guide and the split', {
+    skip: process.platform === 'win32',
+  }, () => {
+    // MariaDB 11 has only mariadb-admin, MySQL only mysqladmin (MariaDB 10.11 both). A check that asked mysqladmin
+    // alone never passed on MariaDB 11 ("mysqladmin: not found"), and `./jukecord up` waited three minutes for it, then
+    // stopped on Compose's "is unhealthy".
+    const check = (text: string) => /^ {6}test: \[CMD-SHELL, '(.*)'\]$/m.exec(text)?.[1] ?? '';
+    const split = check(read('deploy/split/compose.mysql.yaml'));
+    const block = /^# compose\.override\.yaml: a MySQL or MariaDB for jukecord[\s\S]*?^```$/m.exec(
+      read('docs/INSTALL.md'),
+    );
+    assert.ok(block, 'docs/INSTALL.md gives no MySQL or MariaDB beside jukecord');
+    assert.equal(check(block[0]), split, 'the guide and the split check a MySQL or MariaDB otherwise');
+    // The check as the container's sh runs it ($$ is Compose's $), in an image with one program, the other, both or
+    // none: each stands in for the real one, answering a ping as a server that is up does.
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-health-'));
+    try {
+      for (const [tools, healthy] of [
+        [['mariadb-admin'], true],
+        [['mysqladmin'], true],
+        [['mariadb-admin', 'mysqladmin'], true],
+        [[], false],
+      ] as const) {
+        const bin = fs.mkdtempSync(path.join(folder, 'image-'));
+        for (const tool of tools) {
+          fs.writeFileSync(path.join(bin, tool), '#!/bin/sh\n[ "$1" = ping ] && echo "mysqld is alive"\n', {
+            mode: 0o755,
+          });
+        }
+        const ran = spawnSync('/bin/sh', ['-c', split.replaceAll('$$', '$')], {
+          env: { PATH: bin, MYSQL_PASSWORD: 'choose-a-password' },
+          encoding: 'utf8',
+        });
+        assert.equal(ran.status === 0, healthy, `${tools.join(' and ') || 'neither'}: ${ran.stderr}`);
+      }
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the front door when a service jukecord waits for is not healthy', () => {
+  it('names the service, and where its own words are', { skip: process.platform === 'win32' }, () => {
+    const folder = checkout();
+    // Compose's last line names a container, after minutes of waiting: nothing said which service, or where to look.
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && printf "mariadb:11.8\\njukecord:local\\n" ;;',
+        '      up) echo "dependency failed to start: container jukecord-database-1 is unhealthy" >&2; exit 1 ;;',
+        '      ps) case "$*" in *--format*) printf "database Up 3 minutes (unhealthy)\\njukecord Created\\n" ;; esac ;;',
+      ].join('\n'),
+    );
+    try {
+      const up = door('bash', bin, ['up'], { folder });
+      assert.equal(up.status, 1);
+      assert.ok(
+        up.stderr.endsWith(
+          'dependency failed to start: container jukecord-database-1 is unhealthy\n' +
+            'jukecord: database did not become healthy, so jukecord was not started: docker compose logs database says why\n',
+        ),
+        up.stderr,
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door when the image cannot be made', () => {
   it('says what to check after a build that failed, at the first start and at an update', {
     skip: process.platform === 'win32',
