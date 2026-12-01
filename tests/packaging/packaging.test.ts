@@ -1155,29 +1155,93 @@ describe('a MySQL or MariaDB beside jukecord', () => {
 });
 
 describe('the front door when a service jukecord waits for is not healthy', () => {
-  it('names the service, and where its own words are', { skip: process.platform === 'win32' }, () => {
-    const folder = checkout();
-    // Compose's last line names a container, after minutes of waiting: nothing said which service, or where to look.
+  // Compose's last line names a container only, after minutes of waiting, and says "is unhealthy" also of one that
+  // ended at its start when Docker starts it again (the guide's restart policy): nothing said which service, or where
+  // to look. Each service's line in Docker's record (service, state, last exit code, restarts, health) and in Compose's
+  // status, as both gave them for a MariaDB that ends at once, are the stub's files "states" and "status".
+  const docker = (said: string, lines: readonly (readonly [string, string])[]) => {
     const bin = stubDocker(
       [
         '      config) [ "$2" = --images ] && printf "mariadb:11.8\\njukecord:local\\n" ;;',
-        '      up) echo "dependency failed to start: container jukecord-database-1 is unhealthy" >&2; exit 1 ;;',
-        '      ps) case "$*" in *--format*) printf "database Up 3 minutes (unhealthy)\\njukecord Created\\n" ;; esac ;;',
+        `      up) echo "dependency failed to start: container jukecord-database-1 ${said}" >&2; exit 1 ;;`,
+        '      ps) case "$*" in *--format*) cat "$(dirname "$0")/status" ;; *-q*jukecord*) echo 0j ;; *-q*) printf "0d\\n0j\\n" ;; esac ;;',
       ].join('\n'),
+      '  inspect) case "$*" in *.RestartCount*) cat "$(dirname "$0")/states" ;; esac ;;',
     );
+    const all = [...lines, ['jukecord created 0 0 ', 'jukecord Created']] as const;
+    fs.writeFileSync(path.join(bin, 'states'), all.map(([state]) => `${state}\n`).join(''));
+    fs.writeFileSync(path.join(bin, 'status'), all.map(([, status]) => `${status}\n`).join(''));
+    return bin;
+  };
+  const said = (name: string, what: string) =>
+    `jukecord: ${name} ${what}, so jukecord was not started: docker compose logs ${name} says why\n`;
+
+  it('names the service, and where its own words are', { skip: process.platform === 'win32' }, () => {
+    const folder = checkout();
+    const bin = docker('is unhealthy', [['database running 0 0 unhealthy', 'database Up 3 minutes (unhealthy)']]);
     try {
       const up = door('bash', bin, ['up'], { folder });
       assert.equal(up.status, 1);
       assert.ok(
         up.stderr.endsWith(
           'dependency failed to start: container jukecord-database-1 is unhealthy\n' +
-            'jukecord: database did not become healthy, so jukecord was not started: docker compose logs database says why\n',
+            said('database', 'did not become healthy'),
         ),
         up.stderr,
       );
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });
       fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('names one that ended at its start, whether Docker started it again or not', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // A MariaDB refusing a data folder another major version made, or a variable mistyped, ends at once. Under the
+    // guide's restart policy Docker starts it again, and it is read between two starts or up again; without one, it
+    // stays ended. No line named it: its status said neither "(unhealthy)" nor anything else that was looked for.
+    const cases = [
+      [
+        'is unhealthy',
+        ['database restarting 1 3 unhealthy', 'database Restarting (1) Less than a second ago'],
+        'ended at its start (exit code 1)',
+      ],
+      [
+        'is unhealthy',
+        ['database running 0 1 starting', 'database Up 1 second (health: starting)'],
+        'ended at its start',
+      ],
+      [
+        'exited (1)',
+        ['database exited 1 0 unhealthy', 'database Exited (1) 1 second ago'],
+        'ended at its start (exit code 1)',
+      ],
+    ] as const;
+    try {
+      for (const [compose, line, words] of cases) {
+        const bin = docker(compose, [line]);
+        const up = door('bash', bin, ['up'], { folder });
+        fs.rmSync(bin, { recursive: true, force: true });
+        assert.equal(up.status, 1, line[1]);
+        assert.ok(
+          up.stderr.endsWith(`container jukecord-database-1 ${compose}\n${said('database', words)}`),
+          `${line[1]}: ${up.stderr}`,
+        );
+      }
+      // A one-time setup that ended as it should, and a database that is healthy, are no cause: nothing is said of
+      // them, whatever else stopped jukecord.
+      const bin = docker('is unhealthy', [
+        ['setup exited 0 0 ', 'setup Exited (0) 9 seconds ago'],
+        ['database running 0 2 healthy', 'database Up 2 minutes (healthy)'],
+      ]);
+      const up = door('bash', bin, ['up'], { folder });
+      fs.rmSync(bin, { recursive: true, force: true });
+      assert.equal(up.status, 1);
+      assert.ok(up.stderr.endsWith('container jukecord-database-1 is unhealthy\n'), up.stderr);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
     }
   });
 });

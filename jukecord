@@ -318,17 +318,33 @@ unstarted() {
   say "${address%%$'\n'*} is in use already (by another program, or another copy of jukecord): set JUKECORD_PORT in .env to a free port (JUKECORD_PORT=8796, say), then run ./jukecord up again"
 }
 
-# After a compose up that failed: a service jukecord waits for (a database beside it, compose.override.yaml) that never
-# became healthy, named with where its own words are. Compose's line after minutes of waiting names its container
-# only ("dependency failed to start: container ... is unhealthy").
+# After a compose up that failed: a service jukecord waits for (a database beside it, compose.override.yaml) that
+# ended at its start (a variable mistyped, a data folder another major version made) or never became healthy, named
+# with where its own words are. Compose's line names its container only, and says "is unhealthy" of one that ended too
+# when Docker starts it again (the guide's restart policy): "dependency failed to start: container ... is unhealthy".
 unhealthy() {
-  local states name state
-  states=$(compose ps -a --format '{{.Service}} {{.Status}}' 2>/dev/null) || return 0
-  while read -r name state; do
-    case "$name $state" in
-      "$service "*) ;;
-      *'(unhealthy)'*) say "$name did not become healthy, so jukecord was not started: docker compose logs $name says why" ;;
-    esac
+  local ids states name status code restarts health
+  ids=$(compose ps -a -q 2>/dev/null) || return 0
+  [ -n "$ids" ] || return 0
+  # Docker's own record of each container: its service, its state, its last exit code, how often Docker started it
+  # again, and its health (empty with no health check). Compose's status shows one started again as up and starting.
+  # A container gone meanwhile is left out, and the others are still read. The ids go in as a word each.
+  # shellcheck disable=SC2086
+  states=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} {{with .State.Health}}{{.Status}}{{end}}' $ids 2>/dev/null) || true
+  while read -r name status code restarts health; do
+    # jukecord's own start is said by the lines above and below, and a line Docker left empty says nothing.
+    if [ -z "$name" ] || [ "$name" = "$service" ]; then continue; fi
+    if [ "$status" = restarting ] || { [ "$status" = exited ] && [ "$code" != 0 ]; }; then
+      # Ended, as Docker says it by its exit code: between two starts by its restart policy, or for good. One that
+      # ended with 0 has done what it is for (a one-time setup jukecord waits to complete).
+      say "$name ended at its start (exit code $code), so jukecord was not started: docker compose logs $name says why"
+    elif [ "${restarts:-0}" != 0 ] && { [ "$health" = starting ] || [ "$health" = unhealthy ]; }; then
+      # Up again by its restart policy, after it ended (the exit code is Docker's no more), and not healthy yet.
+      say "$name ended at its start, so jukecord was not started: docker compose logs $name says why"
+    elif [ "$health" = unhealthy ]; then
+      # Up all along, and never healthy: its health check fails.
+      say "$name did not become healthy, so jukecord was not started: docker compose logs $name says why"
+    fi
   done <<<"$states"
 }
 

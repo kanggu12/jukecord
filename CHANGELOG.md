@@ -79,7 +79,8 @@ All notable changes to jukecord are documented here. The format is based on
   three minutes and ended on Compose's "is unhealthy". The check asks whichever of `mariadb-admin` and `mysqladmin`
   the image has, in the split and in a MySQL or MariaDB beside jukecord that the guide now gives whole (checked with
   MariaDB 10.11, 11.4 and 11.8 and MySQL 8.0 and 8.4). The front door names a service jukecord waits for that did not
-  become healthy, with `docker compose logs` for its own words.
+  become healthy, or that ended at its start (a variable mistyped, say; Compose calls one that Docker starts again
+  "unhealthy" too), with `docker compose logs` for its own words.
 - The guide's PostgreSQL beside jukecord, and the split's, say where PostgreSQL 14 to 17 keep their data. Given the
   place 18 uses, an older image kept its data in a volume of its own, and the next `down` and `up` started empty.
 - A track that ended while PostgreSQL or MySQL did not answer stopped jukecord, every server's music with it ("jukecord
