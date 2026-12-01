@@ -613,7 +613,6 @@ export function loginPage(status: Status | null, methods: AuthMethods | null, er
     notice.hidden = code === null;
     fill(notice, ...(code === null ? [] : [icon('circle-alert'), loginRefusal(words, code, retry)]));
   };
-  say(error);
   // The ways in, the identity provider's first: the first of them is the main key, the brand's blue.
   const sso = methods?.sso ?? null;
   const discord = methods?.discord ?? status?.login.discord ?? false;
@@ -640,28 +639,55 @@ export function loginPage(status: Status | null, methods: AuthMethods | null, er
   const form = directory ? directoryForm(directory.label, next, () => say(null)) : null;
   const main = keys[0] ?? form?.querySelector<HTMLButtonElement>('button[type="submit"]');
   main?.classList.add('primary');
+  // Said once the ways are known: a way in that is off, where the page offers no other, is told to come back once it is
+  // (it was told to "log in another way" over the host's commands alone).
+  say(error === 'way-off' && keys.length === 0 && !form ? 'way-off-only' : error);
   // The host's own way: a link from the machine jukecord runs on (`jukecord open`), by how it was installed; a guest
   // whose listening link ended asks whoever shared it for a new one (the host's commands are not theirs).
+  // Under other ways in, the commands wait behind a quiet key (people with a way of their own need none of them, and
+  // they took half the plate); alone, they are what the plate holds, in sight.
+  const apart = keys.length > 0 || form !== null;
+  const commands = h(
+    'dl',
+    { class: 'login-commands', id: 'login-commands', hidden: apart },
+    h('dt', null, words.loginCompose),
+    h('dd', null, h('code', null, './jukecord open')),
+    h('dt', null, words.loginElsewhere),
+    h('dd', null, h('code', null, 'jukecord link')),
+    h('dt', null, words.loginSource),
+    h('dd', null, h('code', null, 'node src/cli/main.ts link')),
+  );
+  const show = apart
+    ? h(
+        'button',
+        {
+          class: 'key sm quiet login-toggle',
+          type: 'button',
+          'aria-expanded': 'false',
+          'aria-controls': 'login-commands',
+        },
+        icon('chevron-down', 'login-toggle-icon'),
+        words.loginHostCommands,
+      )
+    : null;
+  if (show)
+    show.onclick = () => {
+      commands.hidden = !commands.hidden;
+      show.setAttribute('aria-expanded', String(!commands.hidden));
+    };
   const own = guest
     ? h('p', { class: 'login-host' }, words.loginGuest)
     : h(
         'div',
         { class: 'login-host' },
-        // The ask, and under it, from a line of its own, where the commands below are typed.
-        h('p', null, words.loginHost, h('br'), words.loginHostWhere),
-        h(
-          'dl',
-          { class: 'login-commands' },
-          h('dt', null, words.loginCompose),
-          h('dd', null, h('code', null, './jukecord open')),
-          h('dt', null, words.loginElsewhere),
-          h('dd', null, h('code', null, 'jukecord link')),
-          h('dt', null, words.loginSource),
-          h('dd', null, h('code', null, 'node src/cli/main.ts link')),
-        ),
+        // The ask, and under it, from a line of its own, where the commands below are typed (behind their key, under
+        // other ways in).
+        h('p', null, words.loginHost, ...(show ? [] : [h('br'), words.loginHostWhere])),
+        show,
+        commands,
       );
   // The host's way under the others, apart from them by a line; alone, it is what the plate holds.
-  if (keys.length > 0 || form) own.classList.add('apart');
+  if (apart) own.classList.add('apart');
   return h(
     'main',
     { class: 'login' },
@@ -679,10 +705,11 @@ export function loginPage(status: Status | null, methods: AuthMethods | null, er
           status ? h('span', { class: 'version' }, `v${status.version}`) : null,
         ),
       ),
-      h('h1', { class: 'sr' }, words.loginTitle),
       h(
         'section',
         { class: 'card login-plate', 'aria-label': words.loginTitle },
+        // The plate's title, in sight (it had none but for screen readers).
+        h('h1', { class: 'login-title' }, words.loginHead),
         notice,
         keys.length > 0 ? h('div', { class: 'login-ways' }, ...keys) : null,
         // "or" between the keys and the form, when there are both.

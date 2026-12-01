@@ -14,10 +14,12 @@ import {
   areasOf,
   botIdOf,
   changeLines,
+  fieldsTitle,
   flowOf,
   inviteAddress,
   leaveAnswer,
   partsLine,
+  placeholderOf,
   requiredChecks,
   ruleChecks,
   runningWords,
@@ -485,6 +487,25 @@ describe("the database's tile during a move", () => {
   });
 });
 
+describe("the database's tile where nothing starts jukecord again", () => {
+  it('says a move is done by hand there before one begins, and nothing of it under a supervisor', () => {
+    const view = freshView();
+    const fact = () =>
+      summaryOf(view, 'database', STATUS, words('en'), 'en').facts.find(([name]) => name === words('en').factMove);
+    assert.equal(fact(), undefined);
+    view.restart = {
+      pending: [],
+      supervisor: 'none',
+      refusal:
+        'nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and start it yourself',
+    };
+    assert.deepEqual(fact(), ['Moving', 'By hand, with jukecord stopped']);
+    // Said in Korean too, with the command of the move's first step in both languages' words around it.
+    assert.ok(words('ko').moveByHandFact.trim());
+    for (const lang of ['en', 'ko'] as const) assert.equal(words(lang).moveByHandWay.length, 2);
+  });
+});
+
 describe('turning a way of logging in off', () => {
   it('puts back every value of the way saved here, and asks nothing typed of a way turned off', () => {
     const view = freshView();
@@ -687,5 +708,58 @@ describe('the tiles of a new jukecord', () => {
         ['browsers', false],
       ],
     );
+  });
+});
+
+describe('an empty field', () => {
+  it('shows an example of its form or nothing, or what an empty field gives, and never "None"', () => {
+    const view = freshView();
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    for (const lang of ['en', 'ko'] as const) {
+      const said = words(lang);
+      for (const one of view.settings) {
+        const placeholder = placeholderOf(one, said, lang, named);
+        // "None" in grey read as a value typed, and said nothing of what to type.
+        assert.notEqual(placeholder, said.setNone, `${one.name} in ${lang}`);
+        // A field that holds its default shows it: no placeholder over it.
+        if (one.default !== null) assert.equal(placeholder, '', one.name);
+      }
+    }
+    // An example in the field's own form, as the guides write it.
+    assert.equal(
+      placeholderOf(setting(view, 'JUKECORD_LDAP_URL'), words('en'), 'en', named),
+      'ldaps://ldap.example.org',
+    );
+    assert.equal(
+      placeholderOf(setting(view, 'JUKECORD_LDAP_BASE_DN'), words('ko'), 'ko', named),
+      'ou=people,dc=example,dc=org',
+    );
+    assert.equal(
+      placeholderOf(setting(view, 'JUKECORD_PUBLIC_URL'), words('en'), 'en', named),
+      'https://music.example.com',
+    );
+    // What an empty field gives where it is made from something else, in words.
+    assert.equal(placeholderOf(setting(view, 'JUKECORD_LDAP_GROUP_FILTER'), words('en'), 'en', named), 'memberOf');
+    // A secret, and an ID handed out elsewhere: nothing to copy from an example.
+    assert.equal(placeholderOf(setting(view, 'JUKECORD_DISCORD_CLIENT_ID'), words('en'), 'en', named), '');
+    // Every example names a setting that has no default, in an address's form where the setting is an address.
+    for (const one of view.settings) {
+      const example = placeholderOf(one, words('en'), 'en', named);
+      if (one.kind === 'url' && example && !one.defaultNote)
+        assert.ok(URL.canParse(example), `${one.name}: ${example}`);
+    }
+  });
+
+  it("leaves out a page's title where its first field has the same name, and keeps it otherwise", () => {
+    const view = freshView();
+    const choice = (name: string) => ({ name }) as Parameters<typeof fieldsTitle>[0];
+    const address = setting(view, 'JUKECORD_PUBLIC_URL');
+    // "Public address" over a field "Public address" said it twice in a row, in either language.
+    assert.equal(fieldsTitle(choice(address.label.en), 'How', address, 'en'), null);
+    assert.equal(fieldsTitle(choice(address.label.ko), 'How', address, 'ko'), null);
+    // Another name: the title says what the fields are for.
+    assert.equal(fieldsTitle(choice('Directory'), 'Way', setting(view, 'JUKECORD_LDAP_URL'), 'en'), 'Directory');
+    // One setting changed alone has no step to name, and no title.
+    assert.equal(fieldsTitle(choice('Directory'), null, address, 'en'), null);
   });
 });

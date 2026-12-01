@@ -261,7 +261,8 @@ export function inviteDialog(): void {
               // A label, plain: the sky blue it wore is a track getting ready's.
               link.id === fresh ? h('span', { class: 'badge' }, words.inviteNew) : null,
               h('span', null, words.inviteGuestsIn(link.guests, link.maxGuests)),
-              h('span', null, by),
+              // Who made it and when: a line of its own on a phone, in every row alike (style.css).
+              h('span', { class: 'made' }, by),
             ),
           ),
           revoke,

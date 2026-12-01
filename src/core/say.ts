@@ -525,6 +525,21 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [/^Discord answered (\d+) \((.+)\)$/, 'Discord 응답: $1($2)'],
   [/^Discord answered (\d+)$/, 'Discord 응답: $1'],
   [/^(JUKECORD_\w+) is no setting of the Discord login$/, '$1: Discord 로그인 설정이 아님'],
+  // Testing the bot's token (src/settings/discord.ts testBot).
+  ['no bot token (JUKECORD_DISCORD_TOKEN)', '봇 토큰이 없음(JUKECORD_DISCORD_TOKEN)'],
+  [
+    "that is not written as a bot's token: copy it again from the Bot page of the Developer Portal",
+    '봇 토큰 모양이 아님. 개발자 포털의 Bot 페이지에서 다시 복사하세요',
+  ],
+  [
+    'Discord does not accept this token: reset it on the Bot page of the application in the Developer Portal, and copy the new one',
+    'Discord가 이 토큰을 받지 않음. 개발자 포털의 애플리케이션 Bot 페이지에서 토큰을 재설정하고 새 토큰을 복사하세요',
+  ],
+  [/^Discord takes this token: the bot (.+) \((\d+)\)$/, 'Discord가 이 토큰을 받음: 봇 $1($2)'],
+  [
+    /^(JUKECORD_DISCORD_CLIENT_ID) names application (\d+), and this token is the bot of application (\d+)$/,
+    '$1에 적힌 애플리케이션은 $2이고, 이 토큰은 애플리케이션 $3의 봇임',
+  ],
   // Testing an address for the shared cache or the bus (src/settings/servers.ts).
   [/^that is not an address \(example: (.+)\)$/, '주소가 아님(예: $1)'],
   [
@@ -787,7 +802,7 @@ const SITE_ANSWERED = /^the site answered (\d{3})$/;
 /**
  * What a site's answer means for the track, in words: its number says nothing to most people ("the site answered
  * 404" read as a code to look up). In English; in Korean as a state, for a reason after a colon ("추가하지 못함:
- * 사이트에 없음"); and in Korean as the cause in a sentence (sayFailure: "사이트에 없는 곡이라 ...").
+ * 사이트에 없음"); and in Korean as the cause in a sentence (sayFailure: "Neon Rain: 사이트에 없는 곡이라 ...").
  */
 function siteAnswer(status: number): { readonly en: string; readonly ko: string; readonly koCause: string } {
   // Not there: an address that was wrong, or a track taken down.
@@ -817,8 +832,8 @@ function siteAnswer(status: number): { readonly en: string; readonly ko: string;
 }
 
 // Why a track could not be played, as the cause in the one sentence that names it (sayFailure): in English after
-// "because", in Korean before the track ("...이라", "...어서"). One for each short reason of core/reasons.ts; a site's
-// answer has its own (siteAnswer above).
+// "because", in Korean after the track's title and before the verb ("...이라", "...어서"). One for each short reason
+// of core/reasons.ts; a site's answer has its own (siteAnswer above).
 const CAUSES: ReadonlyMap<string, { readonly en: string; readonly ko: string }> = new Map<
   string,
   { readonly en: string; readonly ko: string }
@@ -948,10 +963,11 @@ export function translate(message: string, lang: Lang): string {
 
 /**
  * A player's failure ("the track's title: the reason", core/player.ts) as one sentence that names the track and says
- * why in words: "Could not play Neon Rain because the site does not have it", "사이트에 없는 곡이라 Neon Rain 재생하지
- * 못함" (not "Could not play: Neon Rain: the site answered 404", two colons and a number). Korean says the cause
- * first, so no particle follows the title, whatever letters it ends in. The reasons have no colon in them, so the last
- * colon is where the reason starts, whatever the title holds.
+ * why in words: "Could not play Neon Rain because the site does not have it", "Neon Rain: 사이트에 없는 곡이라 재생하지
+ * 못함" (not "Could not play: Neon Rain: the site answered 404", two colons and a number). Korean puts the title
+ * first, set off by its colon, so no particle has to follow it whatever letters it ends in ("Neon Rain 재생하지 못함"
+ * read as a word left out). The reasons have no colon in them, so the last colon is where the reason starts, whatever
+ * the title holds.
  */
 export function sayFailure(error: string, lang: Lang): string {
   const at = error.lastIndexOf(': ');
@@ -967,12 +983,16 @@ export function sayFailure(error: string, lang: Lang): string {
     : patterned
       ? { en: patterned.en, ko: patterned.koCause }
       : CAUSES.get(reason);
-  // A reason with no cause here yet is still said, after the track (one colon): never lost, only less plain.
+  // A reason with no cause here yet is still said, after the track (one colon): never lost, only less plain. In
+  // Korean "재생 실패" names what failed with no particle after the title.
   if (!cause)
     return together(
-      lang === 'ko' ? `${title} 재생하지 못함: ${translate(reason, 'ko')}` : `Could not play ${title}: ${reason}`,
+      lang === 'ko' ? `${title} 재생 실패: ${translate(reason, 'ko')}` : `Could not play ${title}: ${reason}`,
     );
-  return together(lang === 'ko' ? `${cause.ko} ${title} 재생하지 못함` : `Could not play ${title} because ${cause.en}`);
+  // Korean: the title, its colon, then the cause and the verb, which needs no particle after a title in any letters.
+  return together(
+    lang === 'ko' ? `${title}: ${cause.ko} 재생하지 못함` : `Could not play ${title} because ${cause.en}`,
+  );
 }
 
 /**

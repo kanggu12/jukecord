@@ -179,16 +179,18 @@ describe('sayError', () => {
       sayFailure('Neon Rain: the site answered 404', 'en'),
       'Could not play Neon Rain because the site does not have it',
     );
-    // Korean says the cause first: no particle follows the title, whatever letters it ends in.
-    assert.equal(sayFailure('Neon Rain: the site answered 404', 'ko'), '사이트에 없는 곡이라 Neon Rain 재생하지 못함');
-    // A title with a colon of its own: only what follows the last one is the reason, and the sentence adds no colon.
+    // Korean puts the title first, set off by its colon, then the cause and the verb: no particle has to follow the
+    // title, whatever letters it ends in ("사이트에 없는 곡이라 Neon Rain 재생하지 못함" read as a word left out).
+    assert.equal(sayFailure('Neon Rain: the site answered 404', 'ko'), 'Neon Rain: 사이트에 없는 곡이라 재생하지 못함');
+    // A title with a colon of its own: only what follows the last one is the reason; English adds no colon, Korean
+    // only the one after the whole title.
     assert.equal(
       sayFailure('Part II: The Valley: no such site', 'en'),
       'Could not play Part II: The Valley because there is no such site',
     );
     assert.equal(
       sayFailure('Part II: The Valley: no such site', 'ko'),
-      kept('사이트를 찾을⍽수⍽없어 Part II: The Valley 재생하지 못함'),
+      kept('Part II: The Valley: 사이트를 찾을⍽수⍽없어 재생하지 못함'),
     );
     // Every reason a player can give, and a site's every kind of answer, reads so in both languages.
     const statuses = [400, 401, 403, 404, 410, 429, 451, 500, 502, 503].map((status) => `the site answered ${status}`);
@@ -196,15 +198,16 @@ describe('sayError', () => {
       const english = sayFailure(`Neon Rain: ${reason}`, 'en');
       const korean = sayFailure(`Neon Rain: ${reason}`, 'ko');
       assert.ok(english.startsWith('Could not play Neon Rain because '), english);
-      assert.ok(korean.endsWith(' Neon Rain 재생하지 못함'), korean);
-      for (const sentence of [english, korean]) {
-        assert.ok(!sentence.includes(':'), `a colon in "${sentence}"`);
-        assert.ok(!/\d{3}/.test(sentence), `a status number in "${sentence}"`);
+      assert.ok(korean.startsWith('Neon Rain: ') && korean.endsWith(' 재생하지 못함'), korean);
+      // What follows the title, in both: no colon of its own and no status number.
+      for (const said of [english, korean.slice('Neon Rain: '.length)]) {
+        assert.ok(!said.includes(':'), `a colon in "${said}"`);
+        assert.ok(!/\d{3}/.test(said), `a status number in "${said}"`);
       }
     }
-    // A reason with no words here yet is still said, after the track.
+    // A reason with no words here yet is still said, after the track; Korean names what failed with no particle.
     assert.equal(sayFailure('Neon Rain: something new', 'en'), 'Could not play Neon Rain: something new');
-    assert.equal(sayFailure('Neon Rain: something new', 'ko'), 'Neon Rain 재생하지 못함: something new');
+    assert.equal(sayFailure('Neon Rain: something new', 'ko'), 'Neon Rain 재생 실패: something new');
   });
 
   it("says a site's answer in words wherever people read a reason, and leaves the API's message as it is", () => {

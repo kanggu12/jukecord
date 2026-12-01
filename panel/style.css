@@ -371,8 +371,9 @@ textarea {
 .ambient > div.on {
   opacity: var(--ambient);
 }
-/* Korean breaks between words, not inside them ("컴퓨/터"); a long address with no spaces still breaks (above). */
-:root:lang(ko) body {
+/* Korean breaks between words, not inside them ("컴퓨/터"), on an English page too (a Korean title in the log broke
+   "옥/상에서" on a phone); a long address with no spaces still breaks (above). Words in Latin letters are as before. */
+body {
   word-break: keep-all;
 }
 button,
@@ -537,8 +538,8 @@ img {
   align-items: center;
   gap: 12px;
   /* Its parts below the notch and clear of the corners, and in the page's column (as .main's sides, past --page-max
-     half of what is left on each side); its glass reaches the edges. Against the window's sides, on a 2560 px
-     screen the logo and the account stood 420 px outside the cards on each side. */
+     half of what is left on each side); its glass reaches the edges. Against the window's sides, on a 2560 px screen
+     the logo and the account stood 420 px outside the cards on each side. */
   padding: var(--safe-top) var(--page-side-right) 0 var(--page-side-left);
   height: var(--bar-h);
   /* Mostly solid: the bar carries words, and through thinner glass the words passing under it showed among them. */
@@ -2589,7 +2590,7 @@ img {
   display: inline-flex;
 }
 /* History and liked rows: the heart and one key that lists in words what adds the track again (player.ts), at every
-   width: on a wide card (a 2560 px screen) the list gave way to three bare icons. A history row's words
+   width: on a wide card (a 2560 px screen's) the list gave way to three bare icons. A history row's words
    answer to their own width (its keys take more of the row on a touch screen). */
 .history .row .text {
   container: row-text / inline-size;
@@ -2622,6 +2623,18 @@ img {
 /* With its Leave key (the bot in a channel, one line of words), the line is centred on the key. */
 .voice-now:has(> .key:not([hidden])) {
   align-items: center;
+}
+/* With the host's key that sets a bot up: the words that say there is no bot (two lines in a narrow column) take the
+   line after the icon, their icon on their first line, and the key a line of its own under them, at the right, as
+   Invite does under the people listening (beside them it squeezed the words to three lines, off the icon's centre). */
+.voice-now:has(> [data-act="bot-set-up"]:not([hidden])) {
+  align-items: flex-start;
+}
+.voice-now:has(> [data-act="bot-set-up"]:not([hidden])) > .where {
+  flex-basis: calc(100% - var(--icon) - var(--s-8));
+}
+.voice-now > [data-act="bot-set-up"] {
+  margin-left: auto;
 }
 /* With the other channels under it, it is the first row of their list, as tall as theirs: Leave as far from the first
    Join as the Joins are from each other (16 px under Leave against 12 between the Joins; by touch, 16 against 8). */
@@ -2958,7 +2971,7 @@ img {
   );
 }
 /* From 2460 px (--page-max and 390 px on either side of it: keep the two together) the page's side has room for the
-   sheet itself: it hangs there, clear of the cards, no wider than anywhere else (over the column and that side, on the
+   sheet itself: it hangs there, clear of the cards, no wider than anywhere else (over the column and that side, on a
    2560 px screen it was 890 px wide, its switches 650 px from their words). */
 @media (min-width: 2460px) {
   .sheet:not(.left) {
@@ -3020,7 +3033,10 @@ img {
     border-color: var(--line-2);
   }
 }
-.sheet:not(:has(> .sheet-head)) .sheet-body > :first-child {
+/* Not the lyrics' sheet: its head leaves the key its room (.lyrics-sheet .card-head), and the lines and the credit
+   under it run to the sheet's edge (held back with the head, they stopped 56 to 72 px short of the window's edge, the
+   key floating in the empty strip). */
+.sheet:not(:has(> .sheet-head)) .sheet-body:not(.lyrics-sheet) > :first-child {
   padding-right: calc(var(--s-12) + var(--control-sm) + var(--pad));
 }
 /* A sheet's head (the menu's who is logged in) and its close key: one band at the sheet's top, on the sheet's own
@@ -3122,6 +3138,10 @@ img {
   background: none;
   text-align: left;
   cursor: pointer;
+}
+/* A choice that goes somewhere (a track's source) is a link: a row as the others are, its words not underlined. */
+a.choice {
+  text-decoration: none;
 }
 /* Under a mouse only (see .server:hover). */
 @media (hover: hover) {
@@ -3563,6 +3583,23 @@ kbd {
   gap: var(--s-6);
   min-width: 0;
 }
+/* On a touch screen a ranked track's whole row is its link's target, a finger's height (the title alone was 19 px
+   high): the rows a little taller, the room between them inside them. */
+@media (pointer: coarse) {
+  .ranks:has(> .rank > a) {
+    gap: 0;
+  }
+  .rank:has(> a) {
+    position: relative;
+    min-height: 44px;
+    padding-block: var(--s-4);
+  }
+  .rank > a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+}
 
 /* ---- wrapped --------------------------------------------------------------------------------------------------- */
 /* A server's time in music, under the statistics: the key back to them, the time's title with its days beside it,
@@ -3919,6 +3956,24 @@ kbd {
   width: 100%;
   gap: var(--s-16);
 }
+/* Its title, first in it: the words' larger size, as a sheet's question is. */
+.login-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+  font-weight: 650;
+  color: var(--ink);
+}
+/* The key that shows the host's commands under other ways in: quiet, its icon where the words above it start, its
+   chevron turned while they are shown. */
+.login-toggle {
+  align-self: flex-start;
+  margin-left: calc(-1 * var(--s-8));
+  color: var(--ink-2);
+}
+.login-toggle[aria-expanded="true"] .login-toggle-icon {
+  rotate: 180deg;
+}
 /* The keys of the ways in: as wide as the plate, one under the other, their words beside their icon in the middle. */
 .login-ways {
   display: flex;
@@ -3988,8 +4043,10 @@ kbd {
   margin: 0;
   color: var(--ink-2);
 }
-/* A command to type, in a field's face and line (a chip in a sentence: its own corner, the smallest). */
-.login code {
+/* A command to type, in a field's face and line (a chip in a sentence: its own corner, the smallest): the login page's,
+   and the one a database move by hand is done with. */
+.login code,
+.set-by-hand code {
   font: var(--fs-sm) / var(--lh-sm) var(--mono);
   /* A command on one line, as it is typed (the longest, "node src/cli/main.ts link", is under 200 px). */
   white-space: nowrap;
@@ -4208,9 +4265,10 @@ kbd {
   .charts {
     grid-template-columns: minmax(0, 1fr);
   }
-  .nav a .label {
-    display: none;
-  }
+}
+/* The pages' icons alone where their words do not fit beside the bar's other parts with a toast's room (main.ts). */
+.bar.nav-icons .nav a .label {
+  display: none;
 }
 /* One column: the page scrolls as a whole; long lists scroll inside their card, so the page keeps a sane length.
    Narrow windows, short windows up to 1100 px wide, and touch screens of any width below 820 px of height (their keys
@@ -4222,6 +4280,10 @@ kbd {
   .main {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
+    /* The cards one after another from the top, whatever room is left under them: a guest's few cards on a tablet
+       held upright were spread over the window's height, a band of 95 px of empty page between the queue and the
+       card of who listens. */
+    align-content: start;
   }
   .card.fill {
     flex: none;
@@ -4418,11 +4480,11 @@ kbd {
     margin-top: 0;
   }
 }
-/* The now-playing keys keep their words while their row has room for all of them on one line (the widest, Korean
-   while paused by touch, takes 469 px); with less, only the main key does. Measured on the row, not the card: beside
-   the disc, in two columns up to a window about 1,060 px wide, the card was wide enough by the old rule and the last
-   key went alone onto a second row. */
-@container now-keys (max-width: 480px) {
+/* The now-playing keys keep their words while their row has room for all of them on one line (the widest, English
+   with Repeat's "Repeat: queue", takes 409 px; Korean 398); with less, only the main key does. Measured on the row,
+   not the card: beside the disc, in two columns up to a window about 1,060 px wide, the card was wide enough by the
+   old rule and the last key went alone onto a second row. */
+@container now-keys (max-width: 424px) {
   .now .keys:not(.alone) .key:has(.label) :is(.label, .votes-dot) {
     display: none;
   }
@@ -4529,6 +4591,17 @@ kbd {
   .now .disc {
     --size: 112px;
   }
+  /* A tablet held upright (a card of 700 px or more, a window of 744 to 900): the disc beside the words at a laptop's
+     size, as on a laptop. Over them, alone at the card's left, it left about 580 px of empty glass beside it. */
+  @container card (min-width: 700px) {
+    .now {
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: var(--s-20);
+    }
+    .now .disc {
+      --size: 152px;
+    }
+  }
   .listen .mini {
     display: flex;
   }
@@ -4601,8 +4674,14 @@ kbd {
   .page-head:has(.log-filter) .refresh-key {
     order: 1;
   }
+  /* The levels across the line, each its share of it, as the statistics' range is (beside a filter across the line, a
+     row of levels that stopped short read as a part of the head left over). */
   .page-head:has(.log-filter) .seg {
     order: 2;
+    flex: 1 1 100%;
+  }
+  .page-head:has(.log-filter) .seg button {
+    flex: 1;
   }
   .page-tools .log-filter {
     order: 3;
@@ -4644,9 +4723,9 @@ kbd {
   .listen > .key[data-act="listen"] {
     padding: 0 var(--s-12);
   }
-  /* Listening, the Listen key and the timer's key say theirs in short words with 8 px inside them, and the small disc
-     gives its room to them and the title (with the disc, a Korean title kept 3 px at 360). Before, the two keys were a
-     circle of bars and a moon that said nothing: a set timer's moon looked like one not set. */
+  /* Listening, the Listen key and the timer's key say theirs in short words with 8 px inside them (with the small disc
+     beside them, a Korean title kept 3 px at 360). Before, the two keys were a circle of bars and a moon that said
+     nothing: a set timer's moon looked like one not set. */
   .listen > .key[data-act="listen"][aria-pressed="true"],
   .listen > .key.sleep {
     padding: 0 var(--s-8);
@@ -4656,7 +4735,10 @@ kbd {
   .listen > .key[data-act="listen"][aria-pressed="true"] .eq {
     display: none;
   }
-  .listen.here .disc-box {
+  /* The small disc gives its room to the title on a phone's bar whether this browser listens or not: beside the Listen
+     key and the player's two keys it left the title a few letters ("Paper Boats o..."), and the playing card shows
+     the same disc. */
+  .listen .disc-box {
     display: none;
   }
   .tiles {
@@ -5095,6 +5177,9 @@ kbd {
   text-align: left;
   font: 700 var(--fs-xl) / var(--lh-xl) var(--font);
   letter-spacing: -0.01em;
+  /* A line that takes two shares its words between them: in a narrow column (the 320 px one beside the player at
+     1024) "Nothing's lost while you / are here" left a word alone on the second. */
+  text-wrap: balance;
   color: color-mix(in srgb, var(--ink) 52%, transparent);
   transition:
     color 0.35s ease,
@@ -5153,9 +5238,6 @@ button.lyric {
   flex-direction: column;
   overflow: hidden;
   padding: 0;
-}
-.sheet-body.lyrics-sheet > .lyrics {
-  padding-right: 0;
 }
 .lyrics-sheet .card-head {
   padding-right: calc(var(--s-12) + var(--control-sm) + var(--pad));
@@ -5326,6 +5408,14 @@ button.lyric {
 .invite-links .sub > .badge + *::before {
   content: none;
 }
+/* On a phone who made a link and when takes a line of its own in every row: wrapped only where the line ran out (the
+   new link's, with its mark), the rows stood three lines and two tall by turns. Its dot, at the line's start, is cut
+   off there as every wrapped part's is. */
+@media (max-width: 560px) {
+  .invite-links .sub > .made {
+    flex-basis: 100%;
+  }
+}
 /* A QR code: dark on light whatever the theme (cameras read it so), on a white tile with rounded corners. */
 .qr-box {
   flex: none;
@@ -5480,9 +5570,9 @@ button.lyric {
 
 /* ---- the host's settings -------------------------------------------------------------------------------------- */
 /* The page: under its title, what waits for a restart, then a tile for each area of the settings. A change happens in a
-   sheet at the window's edge (views/settings-sheet.ts). The rule for these parts is depth: what is pressed
-   stands up from the glass a little, what is typed into and what holds an icon is sunk into it, and the choice made
-   wears the brand's blue edge and its check. Soft, in each theme's own light and shadow. */
+   sheet at the window's edge (views/settings-sheet.ts). Its parts have depth: what is pressed stands up from the
+   glass a little, what is typed into and what holds an icon is sunk into it, and the choice made wears the brand's
+   blue edge and its check. Soft, in each theme's own light and shadow. */
 :root {
   /* A key that stands up: a hairline of light along its top, a close shadow under it and a soft one further out. */
   --set-lift:
@@ -6178,6 +6268,11 @@ button.lyric {
   padding-top: var(--s-4);
   border-top: 1px solid var(--line);
 }
+/* Its quiet key's icon where the words above it start (its pane reaching out to the left of them, as a quiet key's
+   does, by its inset): it stood 13 px in from them, under "The copy failed". */
+.set-turn-row > .key.quiet:first-child {
+  margin-left: calc(-1 * var(--s-12));
+}
 .set-turn-row[hidden] {
   display: none;
 }
@@ -6347,6 +6442,13 @@ button.set-row:only-child {
   align-items: flex-start;
   gap: var(--s-6);
   color: var(--ink-2);
+}
+/* On a phone a check's name stands over what it found, which then has the row's width (beside the name, "Back to its
+   default: Deezer," broke at 265 px of a 358 px box, the rest on a line under it). */
+@media (max-width: 560px) {
+  .set-checks .set-check-name {
+    display: block;
+  }
 }
 .set-check-mark {
   color: var(--tone, var(--ink-3));

@@ -17,11 +17,14 @@ with a name and a password, or a login link from the host ([who may do what](#wh
 
 - **⋯** in the player's head lists what else there is for the track playing. **Stop after this track**: the player
   stops for everyone when the track ends, and the queue stays; the player says so under the track, with **Keep
-  playing** beside it. **Remove this track** skips it without counting it as played.
+  playing** beside it. **Remove this track** skips it without counting it as played. **Open the source** opens the
+  track's page where it plays from, as each queued and played track's **⋯** does (on a touch screen a track's title is
+  its row's words, not a link).
 - **Lyrics** in the player's head shows the track's words from LRCLIB. If you may change the music, choose a line to
   play from there. When LRCLIB has none, a short message says so.
 - **Listen here**, at the bottom, plays the music in this browser in step with the voice channel, at this browser's
-  own volume. The media keys and the lock screen control it.
+  own volume. The media keys and the lock screen control it. Whoever has no keys to change the music (a guest, a login
+  that may only look) has the same key in the player while a track plays, until this browser listens.
 - **The sleep timer**, beside **Listen here**, stops this browser alone after 15, 30 or 60 minutes or at the end of the
   track, fading out.
 
@@ -340,15 +343,18 @@ level does not see it.
   first where there is one (how people open the panel, where the music plays, which way of logging in, where the cache
   is kept), then a few fields with what holds now filled in, the rest behind **More settings** and each saved value
   with a key back to its default. **Check** runs by itself: the rules jukecord holds each value to, and the real test
-  where there is one (the shared cache's address, a way of logging in, the bot's token read for the bot it names).
+  where there is one (the shared cache's address, a way of logging in, the bot's token tried at Discord). A field the
+  choice needs, left empty, is said at the field, and the step does not go on without it.
   Under it, what will happen: each change from what it was to what it becomes, in words and units, and whether it
   applies at once or after a restart. **Save** saves it all or none; a value jukecord refuses is said at its field,
-  and a setting someone changed meanwhile is refused too, the page reading the new values. Enter in a field goes on to
-  the next step. Leaving with changes not saved (the sheet's close key, Escape, Back, a page of the bar) asks first
-  whether to keep editing or discard them.
-- **The bot**: **Set up the bot** takes the bot's token, checks it, gives the link that adds the bot to a server with
-  the permissions it needs (View Channels, Connect and Speak), and restarts jukecord, waiting until the bot is
-  connected.
+  one no field holds as a failed check (with the key that puts back together what goes back only together), and a
+  setting someone changed meanwhile is refused too, the page reading the new values. Enter in a field goes on to the
+  next step. Leaving with changes not saved (the sheet's close key, Escape, Back, a page of the bar, the keyboard's
+  reload) asks first whether to keep editing or discard them.
+- **The bot**: **Set up the bot** takes the bot's token, asks Discord whether it takes it (and which bot it is), gives
+  the link that adds the bot to a server with the permissions it needs (View Channels, Connect and Speak), and restarts
+  jukecord, waiting until the bot is connected. The token goes to Discord's own address only, and nothing is saved by
+  the check. On the player, the voice channel's card offers the host the same **Set up the bot** while there is none.
 - **Secrets** show as set or not set, never as their value, with **Set** (**Change** once set) and **Remove**.
 - **Logins** has three ways, Discord, an identity provider (SSO through OpenID Connect) and a directory (LDAP, Active
   Directory), each tested before it is saved, logging nobody in. A test that finds a certificate signed by an authority
@@ -366,8 +372,9 @@ level does not see it.
   while jukecord plays on, with the copy's progress, which can be stopped and started again; closing the sheet leaves
   the copy going, and **Continue the move** comes back to it. **Switch**: jukecord stops, copies what changed since,
   saves the new address and starts again on it, the music pausing meanwhile; the old database stays as it was. Where
-  nothing would start jukecord again, the move is refused before it copies a row, as a restart is, since it ends in
-  one: stop jukecord and copy with `jukecord db copy` instead ([the database](INSTALL.md#moving-to-another-database)).
+  nothing would start jukecord again (jukecord run by hand), the move is refused before it copies a row, as a
+  restart is, since it ends in one: the tile and the move's first step say so, and the move is done by hand, jukecord
+  stopped, with `jukecord db copy` ([moving to another database](INSTALL.md#moving-to-another-database)).
 - **Certificate authorities**: where the ones jukecord trusts besides the built-in ones come from (built in only, saved
   here, or the environment's file) and each certificate (whom it names, who signed it, until when). A PEM pasted or
   picked is checked (it holds certificates and no private key), kept as a file of the data folder (0600) and applied
@@ -398,6 +405,7 @@ alone stays the server's own settings: [above](#the-servers-settings)). A name i
 ./jukecord settings set queue-max 2000 log-level debug
 ./jukecord settings reset log-level
 ./jukecord settings test-database postgres://jukecord:...@db.example.internal/jukecord
+./jukecord settings test-bot -
 ./jukecord settings ca
 ./jukecord settings move-database postgres://jukecord:...@db.example.internal/jukecord
 ./jukecord settings move-status
@@ -408,7 +416,9 @@ alone stays the server's own settings: [above](#the-servers-settings)). A name i
 is given or none, and `-` in place of a value reads that one from the standard input; `settings reset` takes several
 names, which are put back together (`oidc-issuer oidc-client-id ...`), all but one that cannot be by itself (the
 database's address, which moves), which it names with why, failing. `test-database` has `test-cache` and `test-bus`
-beside it, `settings ca` shows the certificate authorities (`ca import <file>` and `ca remove` change them), and
+beside it; `test-bot` asks Discord whether it takes a bot's token (`-` reads it from the standard input; none, the
+token in use) and fails when Discord does not; `settings ca` shows the certificate authorities (`ca import <file>` and
+`ca remove` change them), and
 `move-status` is followed by `move-switch` or `move-cancel`. With Compose, `./jukecord restart` restarts the container
 itself.
 

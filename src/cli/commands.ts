@@ -1645,6 +1645,31 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     }),
     show: showServerTest,
   },
+  'settings-test-bot': {
+    name: 'settings test-bot',
+    usage: '[<token>|-]',
+    summary: 'Try a bot’s token at Discord without saving it (none: the one in use; -: from stdin)',
+    request: (words) => {
+      const given = words.args[0];
+      // A token typed on the line stays in the shell's history: "-" takes it from the standard input instead.
+      if (given === undefined) return { body: {} };
+      return {
+        body: {
+          token:
+            given === '-'
+              ? readFilled('-')
+                  .replace(/\r?\n$/, '')
+                  .trim()
+              : given,
+        },
+      };
+    },
+    // Each check, then the bot it is.
+    show: (answer) => {
+      const found = answer as { bot: { id: string; name: string } | null };
+      return `${showChecks(answer)}${found.bot ? `\nBot: ${found.bot.name} (${found.bot.id})` : ''}`;
+    },
+  },
   'settings-authorities': {
     name: 'settings ca',
     usage: '',

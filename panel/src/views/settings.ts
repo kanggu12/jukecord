@@ -15,6 +15,7 @@ import { sayError, translate } from '../../../src/core/say.ts';
 import {
   ApiError,
   api,
+  type BotTest,
   type HostSetting,
   type HostSettingsView,
   type LoginTest,
@@ -41,6 +42,7 @@ import {
   defaultWords,
   draftText,
   type FieldsPage,
+  fieldsTitle,
   flowOf,
   holdsValue,
   inviteAddress,
@@ -50,6 +52,7 @@ import {
   nowWords,
   oneSetting,
   partsLine,
+  placeholderOf,
   requiredChecks,
   ruleChecks,
   runningWords,
@@ -131,6 +134,18 @@ interface Run {
   lines: ReturnType<typeof changeLines>;
   /** The bot's ID, read from a token typed before it was saved (a saved secret never comes back). */
   botId: string | null;
+  /**
+   * The last save's refusal where no field holds it (an environment that sets the setting now, a set put back only
+   * together): a failed check on the check's page, with the key that mends it there when there is one. Gone once the
+   * change moves on.
+   */
+  refusal?: Refusal | null;
+}
+
+/** A save jukecord refused, as the check's page says it: its words, and the key that mends it when there is one. */
+interface Refusal {
+  readonly text: string;
+  readonly mend?: { readonly words: string; readonly key: string; readonly run: () => void };
 }
 
 /** The host's settings page. */
@@ -150,6 +165,10 @@ export function settingsPage(): HTMLElement {
   // A setting by its name, as last read.
   const named: Named = (name) => view?.settings.find((setting) => setting.name === name);
 
+  // An area whose change the address asks for (/settings?change=discord, the player's "Set up the bot"): opened once
+  // the settings are first read.
+  let asked = new URLSearchParams(location.search).get('change');
+
   // The settings read again, and the page drawn from them; a failure is said, and the page keeps what it showed.
   const load = async (): Promise<void> => {
     try {
@@ -159,6 +178,16 @@ export function settingsPage(): HTMLElement {
       return;
     }
     draw();
+    if (asked !== null) {
+      const area = areasOf(view).find((each) => each === asked);
+      asked = null;
+      // The page's own address again first, so the sheet's place in the history is its own (Back closes it).
+      history.replaceState(history.state, '', location.pathname);
+      if (area) {
+        const summary = summaryOf(view, area, state.status, t(), state.lang);
+        openArea(area, summary.key?.opens === 'change' ? 'change' : 'details');
+      }
+    }
   };
 
   // The tiles and the restart's line from the settings read.
@@ -189,27 +218,32 @@ export function settingsPage(): HTMLElement {
       !named('JUKECORD_DISCORD_TOKEN')?.set &&
       summary.key?.opens === 'change' &&
       shown.restart.pending.length === 0;
-    const key = summary.key
-      ? h(
-          'button',
-          { class: first ? 'key primary set-key' : 'key set-key', type: 'button', dataset: { key: `open-${area}` } },
-          summary.key.words,
-        )
-      : null;
-    if (key && summary.key) {
-      const opens = summary.key.opens;
-      key.onclick = () => openArea(area, opens === 'details' ? 'details' : 'change');
-    }
-    // Details, beside a key that changes; a key that shows them already is the tile's only one.
-    const details =
-      summary.key?.opens === 'change'
+    // The key that changes the area, raised, where something can be changed here.
+    const changes = summary.key?.opens === 'change';
+    const key =
+      summary.key && changes
         ? h(
             'button',
-            { class: 'key quiet set-more', type: 'button', dataset: { key: `details-${area}` } },
-            words.setDetails,
-            icon('chevron-right', 'set-more-icon'),
+            { class: first ? 'key primary set-key' : 'key set-key', type: 'button', dataset: { key: `open-${area}` } },
+            summary.key.words,
           )
         : null;
+    if (key) key.onclick = () => openArea(area, 'change');
+    // The details, quiet at the tile's end in every tile alike: beside the key that changes, or alone where nothing
+    // can be changed here, with the words that say what it shows ("See each service"). A split's tiles had them as the
+    // raised key on the left in some tiles and the quiet one on the right in others.
+    const details = summary.key
+      ? h(
+          'button',
+          {
+            class: 'key quiet set-more',
+            type: 'button',
+            dataset: { key: changes ? `details-${area}` : `open-${area}` },
+          },
+          changes ? words.setDetails : summary.key.words,
+          icon('chevron-right', 'set-more-icon'),
+        )
+      : null;
     if (details) details.onclick = () => openArea(area, 'details');
     return h(
       'section',
@@ -858,6 +892,8 @@ export function settingsPage(): HTMLElement {
     const steps = stepsOf(change);
     const step = steps[change.at] ?? steps[0];
     if (!step) return;
+    // A save's refusal is the check page's: moved on from it, the change is another (its values may change).
+    if (step.kind !== 'check') change.refusal = null;
     // One setting alone has no steps to show beside its own page's name.
     const names = stepNames(change);
     box.head(AREA_ICON[change.area], areaTitle(shown, change.area, state.lang), names, change.at);
@@ -970,12 +1006,14 @@ export function settingsPage(): HTMLElement {
     if (!shown) return;
     const settingsOn = (names: readonly string[]) =>
       names.map((name) => named(name)).filter((setting): setting is HostSetting => Boolean(setting));
-    const main = settingsOn(fieldsOf.fields).map((setting) => field(change, setting));
+    const mainSettings = settingsOn(fieldsOf.fields);
+    const main = mainSettings.map((setting) => field(change, setting));
     const extra = settingsOn(fieldsOf.more);
     const content: (Node | null)[] = [];
-    // The choice made, as the page's title (what these fields are for).
-    if (change.chosen && change.flow.step !== null)
-      content.push(h('h3', { class: 'set-question' }, change.chosen.name));
+    // The choice made, as the page's title (what these fields are for), unless its first field has its name ("Public
+    // address" over a field "Public address" said it twice in a row).
+    const title = fieldsTitle(change.chosen, change.flow.step, mainSettings[0], state.lang);
+    if (title !== null) content.push(h('h3', { class: 'set-question' }, title));
     content.push(h('div', { class: 'set-fields' }, ...main));
     if (extra.length > 0) {
       const opened = change.more.has(fieldsOf.step) || extra.some((setting) => change.problems.has(setting.name));
@@ -1023,12 +1061,33 @@ export function settingsPage(): HTMLElement {
       content.push(h('div', { class: 'set-turn-row' }, turn));
     }
     box.show(...content);
-    box.keys(backKey(box, change), nextKey(box, change));
-    // The first field with a problem, else the first field, under the keyboard.
+    // Next goes on once what the choice needs on this page holds a value: an empty one is said at its field, and the
+    // step stays where it is (its mark in the step bar not done). Past an empty token, the step was marked done and the
+    // check failed beside a key that closed the sheet.
+    const next = nextKey(box, change);
+    next.onclick = () => {
+      const here = new Set([...fieldsOf.fields, ...fieldsOf.more]);
+      const missing = requiredChecks(change.chosen, change.draft, words, state.lang, named).filter(
+        (check) => check.setting !== undefined && here.has(check.setting),
+      );
+      if (missing.length > 0) {
+        for (const check of missing) if (check.setting) change.problems.set(check.setting, check.detail);
+        showStep(box, change);
+        return;
+      }
+      change.at += 1;
+      showStep(box, change);
+    };
+    box.keys(backKey(box, change), next);
+    // The first field with a problem, else the first field, under the keyboard: an address's field too (a textarea,
+    // whose words wrap), which was passed over for the field after it.
     const problemField = box.page.querySelector<HTMLElement>(
-      '.set-field[data-problem] input, .set-field[data-problem] button',
+      '.set-field[data-problem] :is(input, textarea, button):not(:disabled)',
     );
-    (problemField ?? box.page.querySelector<HTMLElement>('.set-field input:not(:disabled), .set-field button'))?.focus({
+    (
+      problemField ??
+      box.page.querySelector<HTMLElement>('.set-field :is(input, textarea):not(:disabled), .set-field button')
+    )?.focus({
       preventScroll: true,
     });
   };
@@ -1187,7 +1246,9 @@ export function settingsPage(): HTMLElement {
   ): Control => {
     const words = t();
     const now = draftText(setting, change.draft) ?? '';
-    const placeholder = setting.default === null ? defaultWords(setting, words, state.lang, named) : '';
+    // An empty field's default in words where it is made from something else, else an example of its form (never
+    // "None", which read as a value typed).
+    const placeholder = placeholderOf(setting, words, state.lang, named);
     // Emptied: back to the default; anything else is the value typed.
     const typed = (text: string) => changed(text.trim() === '' ? null : text.trim());
     // An address in a field whose words wrap (an identity provider's can be long), read whole at every width.
@@ -1547,8 +1608,9 @@ export function settingsPage(): HTMLElement {
   // ---- the check ----
 
   // The check: the rules every value changed is held to, what must hold a value, and the real test of the area (an
-  // address of the cache, a way of logging in, the bot's token read), which run by themselves; under them, what will
-  // happen. Save is the main key while nothing fails that the start would refuse.
+  // address of the cache, a way of logging in, the bot's token at Discord), which run by themselves; under them, what
+  // will happen. Save is the main key while nothing fails that the start would refuse; a failed check never stands
+  // beside a key that would close the sheet as if it were done.
   const checkPage = (box: AreaSheet, change: Run): void => {
     const words = t();
     const lang = state.lang;
@@ -1560,29 +1622,47 @@ export function settingsPage(): HTMLElement {
     const testBox = h('div', { class: 'set-test' });
     const happens = h('div', { class: 'set-happens' });
     const save = footKey(words.save, true, 'save');
+    save.onclick = () => void saveChange(box, change, save, refuse);
     // The rules and what must be there, at once.
     // (The bot's token has checks of its own below: its rule's "a new value" would say it twice.)
     const rules: Check[] = ruleChecks(settings, change.draft, words, lang, named).filter(
       (check) => !(check.setting === 'JUKECORD_DISCORD_TOKEN' && check.status === 'ok'),
     );
     // What the choice needs to hold a value (none of a way being turned off: settings-model.ts requiredChecks).
-    rules.push(...requiredChecks(change.chosen, change.draft, words, lang, named));
-    // The bot's token read: whether it is written as one, and the bot it names.
+    const required = requiredChecks(change.chosen, change.draft, words, lang, named);
+    rules.push(...required);
+    // The bot's token typed: one not written as a bot's token is said here, and nothing goes to Discord; one that is,
+    // Discord itself says whether it takes it (the test below), not its shape alone.
     const token = change.draft.get('JUKECORD_DISCORD_TOKEN');
-    if (change.area === 'discord' && typeof token === 'string') {
-      const id = botIdOf(token);
-      rules.push(
-        id
-          ? { name: words.factToken, status: 'ok', detail: words.botShape, setting: 'JUKECORD_DISCORD_TOKEN' }
-          : { name: words.factToken, status: 'fail', detail: words.botNotShape, setting: 'JUKECORD_DISCORD_TOKEN' },
-      );
-      if (id) rules.push({ name: words.botCheck, status: 'ok', detail: words.botId(id) });
-    }
+    const typedToken = change.area === 'discord' && typeof token === 'string' ? token : null;
+    if (typedToken !== null && !botIdOf(typedToken))
+      rules.push({
+        name: words.factToken,
+        status: 'fail',
+        detail: words.botNotShape,
+        setting: 'JUKECORD_DISCORD_TOKEN',
+      });
+    const botToken = typedToken !== null && botIdOf(typedToken) ? typedToken : null;
     let tested: Check[] = [];
     let testing = false;
+    // The main key shown in the foot (Save, Done, or the key that mends a refusal), put there again only when it is
+    // another key: a key drawn anew under the pointer could lose the press.
+    let mainKey: HTMLButtonElement | null = null;
+    let mendKey: HTMLButtonElement | null = null;
+    const back = backKey(box, change);
     const draw = () => {
-      const all = [...rules, ...tested];
-      const failed = rules.some((check) => check.status === 'fail');
+      const refused = change.refusal ?? null;
+      const all = [
+        ...rules,
+        ...(refused ? [{ name: words.save, status: 'fail' as const, detail: refused.text }] : []),
+        ...tested,
+      ];
+      // What keeps Save off: a rule the start would refuse, the save's own refusal, and a token Discord did not take
+      // (a test that could not reach Discord says so, and leaves the save to the host).
+      const failed =
+        rules.some((check) => check.status === 'fail') ||
+        refused !== null ||
+        tested.some((check) => check.name === 'bot' && check.status === 'fail');
       const anyFailed = all.some((check) => check.status === 'fail');
       verdict.className = `set-verdict ${anyFailed ? 'tone-bad' : testing ? '' : 'tone-play'}`.trim();
       fill(
@@ -1612,27 +1692,58 @@ export function settingsPage(): HTMLElement {
           ? h('p', { class: 'set-note' }, icon('shield-check'), h('span', null, words.caHappens))
           : null,
       );
-      // Nothing changed: the key closes; a rule the start would refuse: nothing to save yet.
-      if (lines.length === 0 && !change.authority.trim()) {
+      const nothing = lines.length === 0 && !change.authority.trim();
+      let main: HTMLButtonElement = save;
+      if (refused?.mend) {
+        // A refusal with its mend (the whole set put back together): that key is the main one until it is used.
+        const mend = refused.mend;
+        if (mendKey?.dataset.key !== mend.key) {
+          mendKey = footKey(mend.words, true, mend.key);
+          mendKey.onclick = () => {
+            change.refusal = null;
+            mend.run();
+          };
+        }
+        main = mendKey;
+      } else if (nothing && !anyFailed) {
+        // Nothing changed and nothing failed: the key closes.
         fill(save, words.done);
         save.onclick = () => void box.close();
         save.disabled = false;
       } else {
-        fill(save, words.setSaveCount(lines.length || 1));
-        save.onclick = () => void saveChange(box, change, save);
-        save.disabled = failed || testing;
+        // Something to save, or a check failed: Save, off while a rule fails that the start would refuse (and with
+        // nothing to save at all; never a Done beside a failed check, which closed the sheet as if the job were done).
+        fill(save, nothing ? words.save : words.setSaveCount(lines.length || 1));
+        save.onclick = () => void saveChange(box, change, save, refuse);
+        save.disabled = failed || testing || nothing;
+      }
+      if (main !== mainKey) {
+        mainKey = main;
+        box.keys(back, main);
       }
     };
+    // A save refused where no field holds what it says: a failed check here, its mend the main key (see Refusal).
+    const refuse = (refusal: Refusal): void => {
+      change.refusal = refusal;
+      draw();
+      // The keyboard on the mend where there is one, else on Back (Save is off now: a key turned off drops it).
+      (mainKey && !mainKey.disabled ? mainKey : back).focus({ preventScroll: true });
+    };
     // The real test of the area, with what is typed (and an authority given to it); none of a way being turned off,
-    // which there is nothing left to test of.
+    // which there is nothing left to test of, and none while what it needs is empty (its "not set" said the missing
+    // value a second time).
     const test = turnsOff(change.chosen, change.draft, named) ? null : (change.chosen?.test ?? null);
     const runTest = async () => {
-      if (!test) return;
+      if ((!test && !botToken) || required.length > 0) return;
       testing = true;
       tested = [];
       draw();
       try {
-        tested = await testOf(change, test);
+        tested = botToken
+          ? botChecks(change, await api['settings-test-bot'](botToken))
+          : test
+            ? await testOf(change, test)
+            : [];
       } catch (error) {
         tested = [{ name: words.flowChecks, status: 'fail', detail: messageOf(error) }];
       }
@@ -1677,11 +1788,23 @@ export function settingsPage(): HTMLElement {
       fill(testBox, ...tools);
     };
     box.show(h('h3', { class: 'set-subtitle' }, words.flowChecks), verdict, list, testBox, happens);
-    box.keys(backKey(box, change), save);
     draw();
     drawTestTools();
     void runTest();
-    save.focus({ preventScroll: true });
+    (mainKey ?? save).focus({ preventScroll: true });
+  };
+
+  // The bot's token as Discord answered for it: its checks (taken, refused, or Discord not reached), and the bot it is,
+  // whose ID the invitation's link takes from now on (read from Discord, not from the token).
+  const botChecks = (change: Run, found: BotTest): Check[] => {
+    if (found.bot) change.botId = found.bot.id;
+    return found.checks.map((check) => ({
+      name: check.name,
+      status: check.status,
+      detail: check.detail,
+      // A token Discord refuses is the token field's to change.
+      ...(check.name === 'bot' && check.status === 'fail' ? { setting: 'JUKECORD_DISCORD_TOKEN' } : {}),
+    }));
   };
 
   // A check's line: its mark by how it went, its name, what it found; a failure at a field, a key back to that field.
@@ -1869,8 +1992,15 @@ export function settingsPage(): HTMLElement {
   // ---- the save ----
 
   // Saves a change: all of it or none, the authority given to its test first. Saved, the end's page; refused, each
-  // problem at its field, on the page that holds it.
-  const saveChange = async (box: AreaSheet, change: Run, key: HTMLButtonElement): Promise<void> => {
+  // problem at its field, on the page that holds it, and one no field holds as a failed check of the check's page
+  // (`refuse`), with its mend where there is one: said above "Every check passed" and a Save that would only be
+  // refused again, it read as the opposite.
+  const saveChange = async (
+    box: AreaSheet,
+    change: Run,
+    key: HTMLButtonElement,
+    refuse: (refusal: Refusal) => void,
+  ): Promise<void> => {
     const words = t();
     const shown = view;
     if (!shown) return;
@@ -1915,8 +2045,7 @@ export function settingsPage(): HTMLElement {
       if (error instanceof ApiError && error.code === 'conflict') {
         // Any other conflict is said in jukecord's own words (in the page's language, settings by their labels): a
         // setting the environment sets now was told as someone else's change, and its reason never said.
-        fill(key, words.save);
-        sayInSheet(box, labelled(messageOf(error)));
+        refuse({ text: labelled(messageOf(error)) });
         return;
       }
       // Settings that go back to their defaults together or not at all (an identity provider's address and its
@@ -1927,8 +2056,7 @@ export function settingsPage(): HTMLElement {
           ? error.problems.find((found) => TOGETHER.test(found.message) && found.names.length > 1)
           : undefined;
       if (together) {
-        fill(key, words.save);
-        offerTogether(box, change, together.names);
+        offerTogether(box, change, together.names, refuse);
         return;
       }
       if (error instanceof ApiError && error.problems.length > 0) {
@@ -1953,8 +2081,13 @@ export function settingsPage(): HTMLElement {
           if (elsewhere.length > 0) sayInSheet(box, elsewhere.join(' '));
           return;
         }
-        fill(key, words.save);
-        sayInSheet(box, [...change.problems.values(), ...elsewhere].join(' '));
+        refuse({ text: [...change.problems.values(), ...elsewhere].join(' ') });
+        return;
+      }
+      // jukecord's own refusal of another kind is a failed check too; no answer, or one that says "not now" (busy, a
+      // proxy's page while it restarts), is said at the top with Save to press again.
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429) {
+        refuse({ text: labelled(messageOf(error)) });
         return;
       }
       fill(key, words.save);
@@ -1977,27 +2110,33 @@ export function settingsPage(): HTMLElement {
     box.page.scrollTop = 0;
   };
 
-  // Settings the save puts back only together: the set named, and the key that puts every one of it back in this
-  // change (those of them saved here), the check run again over all of them.
-  const offerTogether = (box: AreaSheet, change: Run, names: readonly string[]): void => {
+  // Settings the save puts back only together: the set named, as a failed check, and the key that puts every one of
+  // it back in this change (those of them saved here) as the page's main key until it is used: the check runs again
+  // over all of them.
+  const offerTogether = (
+    box: AreaSheet,
+    change: Run,
+    names: readonly string[],
+    refuse: (refusal: Refusal) => void,
+  ): void => {
     const words = t();
     const settings = names.map((name) => named(name)).filter((setting): setting is HostSetting => Boolean(setting));
-    const all = h(
-      'button',
-      { class: 'key sm', type: 'button', dataset: { key: 'reset-together' } },
-      words.togetherKey(settings.length),
-    );
-    all.onclick = () => {
-      for (const setting of settings) setDraft(change.draft, setting, null);
-      change.problems.clear();
-      change.at = Math.max(
-        0,
-        stepsOf(change).findIndex((step) => step.kind === 'check'),
-      );
-      showStep(box, change);
-    };
-    sayInSheet(box, words.togetherSaid(settings.map((setting) => setting.label[state.lang]).join(', ')), all);
-    all.focus({ preventScroll: true });
+    refuse({
+      text: words.togetherSaid(settings.map((setting) => setting.label[state.lang]).join(', ')),
+      mend: {
+        words: words.togetherKey(settings.length),
+        key: 'reset-together',
+        run: () => {
+          for (const setting of settings) setDraft(change.draft, setting, null);
+          change.problems.clear();
+          change.at = Math.max(
+            0,
+            stepsOf(change).findIndex((step) => step.kind === 'check'),
+          );
+          showStep(box, change);
+        },
+      },
+    });
   };
 
   // The bot's invitation: the link that adds it to a server (its ID read from its token), and what Discord asks.
@@ -2057,26 +2196,33 @@ export function settingsPage(): HTMLElement {
     // A restart that changes wait for: what it does, and its key (or why nothing here restarts jukecord).
     if (later > 0 || (change.area === 'discord' && waiting)) {
       const who = words.supervisors[shown.restart.supervisor] ?? shown.restart.supervisor;
-      content.push(
-        // What waits, in the pause colour of a change waiting, as the page's line under its title says it.
-        h(
-          'p',
-          { class: 'set-verdict tone-pause' },
-          icon('rotate-ccw'),
-          h('b', null, words.setWaiting(shown.restart.pending.length || later)),
-        ),
-        h(
-          'p',
-          { class: 'set-note' },
-          shown.restart.refusal ? wholeEnd(sayError(shown.restart.refusal, state.lang)) : words.setRestartText(who),
-        ),
-        progress,
+      // What waits, in the pause colour of a change waiting, as the page's line under its title says it, and what the
+      // restart does: both give their place to the restart's progress and its result once it is asked for.
+      const waitingLine = h(
+        'p',
+        { class: 'set-verdict tone-pause' },
+        icon('rotate-ccw'),
+        h('b', null, words.setWaiting(shown.restart.pending.length || later)),
       );
+      const waitingNote = h(
+        'p',
+        { class: 'set-note' },
+        shown.restart.refusal ? wholeEnd(sayError(shown.restart.refusal, state.lang)) : words.setRestartText(who),
+      );
+      content.push(waitingLine, waitingNote, progress);
       if (shown.restart.refusal === null) {
         const now = footKey(words.restartNow, true, 'restart-now');
         const notNow = footKey(words.restartLater);
         notNow.onclick = () => box.close();
-        now.onclick = () => void restartInSheet(box, change, progress, now, notNow, done);
+        now.onclick = () =>
+          void restartInSheet(
+            box,
+            change,
+            { progress, waiting: [waitingLine, waitingNote], finished: () => stepDone(box, change) },
+            now,
+            notNow,
+            done,
+          );
         box.show(...content);
         box.keys(notNow, now);
         now.focus({ preventScroll: true });
@@ -2089,16 +2235,23 @@ export function settingsPage(): HTMLElement {
   };
 
   // The restart from the sheet: its progress, then whether jukecord answers again, and for the bot whether it is
-  // connected to Discord.
+  // connected to Discord. The lines that said a change waits for it go once it is asked for (left, "A change waits for
+  // a restart" stood over "The bot is connected to Discord"), and its step is marked done once it all went well.
   const restartInSheet = async (
     box: AreaSheet,
     change: Run,
-    progress: HTMLElement,
+    lines: {
+      readonly progress: HTMLElement;
+      readonly waiting: readonly HTMLElement[];
+      /** Marks the change's last step done in the head (its steps are the flow's own). */
+      readonly finished?: () => void;
+    },
     now: HTMLButtonElement,
     notNow: HTMLButtonElement,
     done: HTMLButtonElement,
   ): Promise<void> => {
     const words = t();
+    const progress = lines.progress;
     const line = (name: IconName, text: string, tone = '', spin = false) =>
       fill(
         progress,
@@ -2117,6 +2270,8 @@ export function settingsPage(): HTMLElement {
     }
     restarting = true;
     drawStrip();
+    // Asked for: what waited is under way now, said by the progress alone.
+    for (const waiting of lines.waiting) waiting.remove();
     line('loader-circle', words.setRestarting, '', true);
     const back = await waitForRestart(asked, () => box.isOpen() || page.isConnected);
     restarting = false;
@@ -2136,14 +2291,27 @@ export function settingsPage(): HTMLElement {
         }
         if (!connected) await new Promise((resolve) => setTimeout(resolve, 1000));
       }
-      if (connected) line('circle-check', words.botConnected, 'tone-play');
-      else {
+      if (connected) {
+        line('circle-check', words.botConnected, 'tone-play');
+        lines.finished?.();
+      } else {
         line('circle-alert', words.botNotYet, 'tone-bad');
         progress.append(h('a', { class: 'set-link', href: '/logs', 'data-route': 'logs' }, words.openLog));
       }
-    } else line('circle-check', words.setRestarted, 'tone-play');
+    } else {
+      line('circle-check', words.setRestarted, 'tone-play');
+      lines.finished?.();
+    }
     box.keys(null, done);
     done.focus({ preventScroll: true });
+  };
+
+  // The change's last step marked done in the step bar, as the steps before it are (the restart went well).
+  const stepDone = (box: AreaSheet, change: Run): void => {
+    const shown = view;
+    if (!shown) return;
+    const names = stepNames(change);
+    box.head(AREA_ICON[change.area], areaTitle(shown, change.area, state.lang), names, names.length);
   };
 
   // ---- the authorities ----
@@ -2358,15 +2526,18 @@ export function settingsPage(): HTMLElement {
             ? certificateList(now.certificates)
             : h('p', { class: 'set-note' }, words.caHappensRemove),
         );
-        // The restart offer, as every change's end has it.
-        finishRestart(box, restartRun);
+        // The restart offer, as every change's end has it; done, its step marked as the steps before it.
+        finishRestart(box, restartRun, () =>
+          box.head(AREA_ICON.authorities, areaTitle(shown, 'authorities', state.lang), steps(), steps().length),
+        );
       }
     };
     show();
   };
 
-  // The restart offer at the end of the authorities' change, under what was saved.
-  const finishRestart = (box: AreaSheet, change: Run): void => {
+  // The restart offer at the end of the authorities' change, under what was saved; `finished` marks its last step done
+  // once the restart went well.
+  const finishRestart = (box: AreaSheet, change: Run, finished: () => void): void => {
     const words = t();
     const shown = view;
     if (!shown) return;
@@ -2380,20 +2551,20 @@ export function settingsPage(): HTMLElement {
     }
     const who = words.supervisors[shown.restart.supervisor] ?? shown.restart.supervisor;
     const progress = h('div', { class: 'set-progress', 'aria-live': 'polite' });
-    box.page.append(
-      h(
-        'p',
-        { class: 'set-verdict tone-pause' },
-        icon('rotate-ccw'),
-        h('b', null, words.setWaiting(shown.restart.pending.length)),
-      ),
-      h('p', { class: 'set-note' }, words.setRestartText(who)),
-      progress,
+    // What waits and what the restart does, which give their place to its progress once it is asked for.
+    const waitingLine = h(
+      'p',
+      { class: 'set-verdict tone-pause' },
+      icon('rotate-ccw'),
+      h('b', null, words.setWaiting(shown.restart.pending.length)),
     );
+    const waitingNote = h('p', { class: 'set-note' }, words.setRestartText(who));
+    box.page.append(waitingLine, waitingNote, progress);
     const now = footKey(words.restartNow, true, 'restart-now');
     const notNow = footKey(words.restartLater);
     notNow.onclick = () => box.close();
-    now.onclick = () => void restartInSheet(box, change, progress, now, notNow, done);
+    now.onclick = () =>
+      void restartInSheet(box, change, { progress, waiting: [waitingLine, waitingNote], finished }, now, notNow, done);
     box.keys(notNow, now);
   };
 

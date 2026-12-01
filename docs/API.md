@@ -279,6 +279,7 @@ again. A few answer only that it was done: `remove`, `move`, `shuffle`, `playlis
 | `settings-test-database` Try a database’s address without saving it: whether it answers, its version and round trip, its schema and rows | `POST /api/v1/settings/test-database` | the host | `jukecord settings test-database` |  |
 | `settings-test-cache` Try an address for the shared cache without saving it (memory, or a Redis or Valkey server): its version and round trip | `POST /api/v1/settings/test-cache` | the host | `jukecord settings test-cache` |  |
 | `settings-test-bus` Try an address for the bus without saving it (a Redis or Valkey server): its version and round trip | `POST /api/v1/settings/test-bus` | the host | `jukecord settings test-bus` |  |
+| `settings-test-bot` Try a bot’s token at Discord without saving it or starting a bot: whether Discord takes it, and the bot it is; with no token, the one the settings hold | `POST /api/v1/settings/test-bot` | the host | `jukecord settings test-bot` |  |
 | `settings-authorities` The certificate authorities every TLS connection trusts besides Node’s own: where they come from, each one | `GET /api/v1/settings/authorities` | the host | `jukecord settings ca` |  |
 | `settings-authorities-import` Save certificate authorities from a PEM: checked (an authority’s certificate, never a key), kept in the data folder, applied after a restart | `PUT /api/v1/settings/authorities` | the host | `jukecord settings ca import` |  |
 | `settings-authorities-remove` Put the certificate authorities away: Node’s own only, after a restart | `DELETE /api/v1/settings/authorities` | the host | `jukecord settings ca remove` |  |
@@ -374,6 +375,10 @@ The values carry no words. `value` is the setting as written, as its variable ta
 milliseconds, a size in bytes (`300000`, `2147483648`). The page and `jukecord settings` say both in the setting's unit
 ("5 min", "2 GiB").
 
+- `POST /api/v1/settings/test-bot` takes `{"token"}`, a bot's token not saved yet (none: the one the settings hold),
+  and asks Discord's own API whom it logs in as: `ok` and `checks` as the logins' tests answer, and `bot`, its `id`
+  and `name` when Discord takes it. A token not written as a bot's is said without asking Discord; the token is in no
+  answer and no log line.
 - `POST /api/v1/settings/test-database`, `test-cache` and `test-bus` take `{"url", "ca"}`: they try the address without
   saving or changing anything (a SQLite file is only read; a database holding another program's tables is said to)
   and say what answered (its program and version, the round trip; for a database its schema and rows). `ca`,

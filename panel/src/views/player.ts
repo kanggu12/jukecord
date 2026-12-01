@@ -24,7 +24,7 @@ import {
 import { ONE_COLUMN } from '../columns.ts';
 import { avatarUrl, cssUrl, face, fill, h, icon, keepingFocus, refill, setOff, subLine } from '../dom.ts';
 import type { IconName } from '../icons.ts';
-import { resumesForGuest } from '../listening.ts';
+import { listenInCard, pressListen, resumesForGuest } from '../listening.ts';
 import type { Live } from '../live.ts';
 import {
   isLiked,
@@ -249,6 +249,56 @@ function rowBy(id: string | null, name: string | null): HTMLElement {
   return h('span', { class: 'by' }, text);
 }
 
+// Whether the pointer is a finger (a phone, a tablet): a row is pressed whole there, never a few words of it.
+function touchScreen(): boolean {
+  return window.matchMedia('(pointer: coarse)').matches;
+}
+
+/**
+ * A track's title in a row or on the playing card: a link to where it plays from, but on a touch screen where its
+ * menu has "Open the source" (`menu`): there the title is the row's words (a finger aiming at the row met a link 15
+ * px high that left jukecord), and the menu's choice goes there instead. With no menu (a guest's row) it stays the
+ * link: its only way to the source.
+ */
+function titleOf(track: Track, menu: boolean): HTMLElement {
+  if (menu && touchScreen()) return h('span', null, track.title);
+  return h('a', { href: track.url, target: '_blank', rel: 'noopener noreferrer' }, track.title);
+}
+
+// "Open the source" in a menu titled with a track: its page where it plays from, in a new tab, as its title's link
+// opens it with a mouse. The menu closes once the link has been followed. `site`: the site's name under the words, in
+// a list whose choices each have a line under their name (the playing card's More), so every row's first line stands
+// where the others' do.
+function sourceChoice(track: Track, dialog: { close: () => void }, site = false): HTMLElement {
+  const words = t().openSource;
+  const link = h(
+    'a',
+    { class: 'choice', href: track.url, target: '_blank', rel: 'noopener noreferrer', dataset: { choice: 'source' } },
+    icon('external-link'),
+    site
+      ? h(
+          'span',
+          { class: 'grow' },
+          h('span', { class: 'choice-name' }, words),
+          h('span', { class: 'choice-hint' }, siteOf(track.url)),
+        )
+      : h('span', { class: 'grow' }, words),
+  );
+  // After the press (a link taken out of the page before its own default action is still followed, but the next turn
+  // leaves no doubt).
+  link.onclick = () => window.setTimeout(() => dialog.close(), 0);
+  return link;
+}
+
+// The site an address is on, as people say it ("youtube.com", not "www.youtube.com"), or the address itself.
+function siteOf(address: string): string {
+  try {
+    return new URL(address).hostname.replace(/^(www|m)\./, '');
+  } catch {
+    return address;
+  }
+}
+
 /** "3 min ago", "yesterday". */
 export function ago(at: number): string {
   const minutes = Math.floor((Date.now() - at) / 60_000);
@@ -305,10 +355,22 @@ export function nowCard(live: Live): HTMLElement {
   const pause = h('button', { class: 'key primary faces', type: 'button', 'data-act': 'pause' });
   const skip = h('button', { class: 'key', type: 'button', 'data-act': 'skip' });
   const stop = h('button', { class: 'key', type: 'button', 'data-act': 'stop' });
-  const repeat = h('button', { class: 'key square', type: 'button', 'data-act': 'repeat' });
+  // Repeat says its mode in words where the row's other keys say theirs, its three faces in one place as the main
+  // key's are: the key is as wide as its widest face, so it never sends itself onto a second row as the mode changes
+  // (as a bare icon, off, the queue and one track differed by a small "1" and a tooltip).
+  const repeat = h('button', { class: 'key faces', type: 'button', 'data-act': 'repeat' });
+  // Listen here, for someone with no keys of the transport (a guest, a login that may only look) while a track plays
+  // and this browser does not listen: the bar's own key's press (listening.ts), in the card's otherwise empty row.
+  const listenKey = h(
+    'button',
+    { class: 'key primary', type: 'button', 'data-act': 'listen-card' },
+    icon('headphones'),
+    h('span', { class: 'label' }),
+  );
+  listenKey.onclick = () => pressListen();
   // The transport alone: removing the track without a play in the history waits in More, with words that say how it
   // differs from Skip (on a phone's row of icons it was a bare minus beside Stop, which nobody could read).
-  const keys = h('div', { class: 'keys' }, pause, skip, stop, repeat);
+  const keys = h('div', { class: 'keys' }, pause, skip, stop, repeat, listenKey);
   // The heart beside the title: liking is about the track, not the player, so it is not among the keys.
   const like = h(
     'button',
@@ -465,11 +527,9 @@ export function nowCard(live: Live): HTMLElement {
     // name and the bar's label. An empty heading is no heading: left out.
     title.hidden = !player;
     if (track) {
-      refill(
-        title,
-        `${track.id}|${track.title}`,
-        h('a', { href: track.url, target: '_blank', rel: 'noopener noreferrer' }, track.title),
-      );
+      // A link, but where More holds "Open the source" on a touch screen (titleOf).
+      const linked = !(mayControl() && touchScreen());
+      refill(title, `${track.id}|${track.title}|${linked}`, titleOf(track, mayControl()));
       refill(
         meta,
         `${track.uploader}|${by}`,
@@ -527,12 +587,21 @@ export function nowCard(live: Live): HTMLElement {
           : maySkip() && track
             ? 'skip'
             : 'none';
-    // The key that has the keyboard focus now, to hand it on if it is not drawn any more (below).
-    const focused = keys.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
-    keys.hidden = keySet === 'none';
-    // Skip alone (a vote) is a key with its words and its face at every width: the narrow cards' row of bare icons is
-    // for the whole transport (style.css).
-    keys.classList.toggle('alone', keySet === 'skip');
+    // The key that has the keyboard focus now, to hand it on if it is not drawn any more (below); Listen here hands its
+    // own on as it goes (to the bar's key).
+    const focused =
+      keys.contains(document.activeElement) && document.activeElement !== listenKey
+        ? (document.activeElement as HTMLElement)
+        : null;
+    // With no keys of the transport, this browser's Listen key while a track plays and it does not listen yet; once it
+    // listens the key goes, its focus handed to the bar's own key (which says it listens now).
+    const offered = listenInCard(keySet !== 'none', state.listening, player);
+    (listenKey.lastElementChild as HTMLElement).textContent = words.listenHere;
+    setShown(listenKey, offered, document.querySelector<HTMLElement>('.listen [data-act="listen"]'));
+    keys.hidden = keySet === 'none' && !offered;
+    // Skip alone (a vote), or Listen here alone, is a key with its words and its face at every width: the narrow cards'
+    // row of bare icons is for the whole transport (style.css).
+    keys.classList.toggle('alone', keySet === 'skip' || offered);
     for (const key of [pause, stop, repeat]) key.hidden = keySet !== 'all';
     skip.hidden = keySet === 'none';
     // While the track gets ready (waiting for its turn to download, or downloading) there is nothing to press: Pause
@@ -605,8 +674,22 @@ export function nowCard(live: Live): HTMLElement {
     stop.title = words.stop;
     setOff(stop, !control || !track, pause, addField);
     const mode2 = player?.repeat ?? 'off';
-    refill(repeat, mode2, icon(mode2 === 'track' ? 'repeat-1' : 'repeat'));
+    // Its three faces, the one in use shown: its icon (the "1" of one track) and its mode in short words, which a
+    // narrow row of bare icons leaves out as it does the other keys' (style.css hides each .label).
+    refill(
+      repeat,
+      `${mode2}|${Object.values(words.repeatShort).join('|')}`,
+      ...(['off', 'queue', 'track'] as const).map((name) =>
+        h(
+          'span',
+          { class: 'face', 'aria-hidden': name === mode2 ? null : 'true' },
+          icon(name === 'track' ? 'repeat-1' : 'repeat'),
+          h('span', { class: 'label' }, words.repeatShort[name]),
+        ),
+      ),
+    );
     repeat.setAttribute('aria-pressed', String(mode2 !== 'off'));
+    // Its name in whole words, to the pointer and to screen readers ("Repeat the queue").
     const repeatLabel = { off: words.repeatOff, track: words.repeatTrack, queue: words.repeatQueue }[mode2];
     repeat.title = repeatLabel;
     repeat.setAttribute('aria-label', repeatLabel);
@@ -734,7 +817,10 @@ export function nowCard(live: Live): HTMLElement {
     void act(repeat, () => api.repeat(guild(), next[state.player?.repeat ?? 'off']));
   };
 
-  watch(['player', 'lang', 'guild', 'me', 'queue', 'live', 'liveWaiting', 'status', 'votes', 'liked'], draw);
+  watch(
+    ['player', 'lang', 'guild', 'me', 'queue', 'live', 'liveWaiting', 'status', 'votes', 'liked', 'listening'],
+    draw,
+  );
   draw();
   // The moving parts move only while playing.
   window.setInterval(() => {
@@ -968,11 +1054,12 @@ export function queueCard(): HTMLElement {
       h(
         'div',
         { class: 'text' },
-        // Two lines at most (style.css), the whole title its tooltip.
+        // Two lines at most (style.css), the whole title its tooltip. The title's link, but on a touch screen, where
+        // the row's menu opens the source (titleOf): the row has one for whoever may change the music or like.
         h(
           'div',
           { class: 'name', title: item.track.title, 'data-clip': 'ok' },
-          h('a', { href: item.track.url, target: '_blank', rel: 'noopener noreferrer' }, item.track.title),
+          titleOf(item.track, control || mayLike()),
         ),
         // Next, who added it, its length: the person before the length, so a narrow row leaves out the length.
         subLine(
@@ -1423,7 +1510,8 @@ function nowMenu(): void {
     dialog.close();
     if (still()) void act(null, () => api['remove-current'](guild()));
   };
-  fill(box, stopAfter, drop);
+  // Where it plays from, before Remove (which stays last, in its colour).
+  fill(box, stopAfter, sourceChoice(track, dialog, true), drop);
 }
 
 // Autoplay's three modes to choose from, each with what it does; the one in use marked.
@@ -1501,7 +1589,7 @@ function trackMenu(id: number): void {
     void toggleLike(item.track);
   };
   const control = mayControl();
-  // In the order of the row's keys: Play next, Play now; then the moves, Like, and Remove last.
+  // In the order of the row's keys: Play next, Play now; then the moves, Like, the source, and Remove last.
   fill(
     box,
     control && item.position > 0 ? choice('arrow-up-to-line', words.playNext, () => api.move(guild(), id, 0)) : null,
@@ -1513,6 +1601,8 @@ function trackMenu(id: number): void {
       ? choice('arrow-down', words.moveDown, (position) => api.move(guild(), id, position + 1))
       : null,
     mayLike() ? likeChoice : null,
+    // Where it plays from, which a touch screen's row title no longer opens (titleOf).
+    sourceChoice(item.track, dialog),
     control ? choice('x', words.remove, () => api.remove(guild(), id), true) : null,
   );
 }
@@ -2332,7 +2422,14 @@ export function voiceCard(): HTMLElement {
   const pill = h('span', { class: 'pill tone-idle' });
   const where = h('div', { class: 'where' });
   const leave = h('button', { class: 'key sm', type: 'button' });
-  const top = h('div', { class: 'voice-now' }, icon('radio'), where, leave);
+  // With no bot, the host's way to one: the settings page's bot setup, opened (its words the Discord tile's key's).
+  const setUp = h(
+    'a',
+    { class: 'key sm', href: '/settings?change=discord', 'data-route': 'settings', 'data-act': 'bot-set-up' },
+    icon('bot'),
+    h('span', null),
+  );
+  const top = h('div', { class: 'voice-now' }, icon('radio'), where, leave, setUp);
   const channels = h('ul', { class: 'channels scroll' });
   // A server's many channels fade out at an edge with more beyond it, as every list that scrolls.
   fadeEdges(channels);
@@ -2383,6 +2480,9 @@ export function voiceCard(): HTMLElement {
     // same words twice. Browser-only is said once, in the top bar; here the card explains it.
     pill.hidden = true;
     fill(pill, h('span', { class: 'dot' }), current ? words.inVoice : words.notInVoice);
+    // Setting up a bot is the host's alone (jukecord's own settings).
+    setUp.hidden = !browserOnly || state.me?.kind !== 'host';
+    (setUp.lastElementChild as HTMLElement).textContent = words.keyBotSetUp;
     if (browserOnly) {
       fill(where, h('span', { class: 'muted' }, words.noBot));
       leave.hidden = true;
@@ -2624,7 +2724,7 @@ function libraryView(): 'history' | 'liked' {
 
 /**
  * A row of the history or of the liked tracks: its album, title and a line under it, its heart, and one key that lists
- * in words what adds it again (see libraryMenu), at every width: on a wide card (a 2560 px screen) the list
+ * in words what adds it again (see libraryMenu), at every width: on a wide card (a 2560 px screen's) the list
  * gave way to three bare icons. Each only for a login that can press it: the heart for one that may like, the list for
  * one that may change the music (a login that may only look had them dim, three add icons on every row).
  */
@@ -2650,11 +2750,9 @@ function libraryRow(track: Track, id: string, sub: (HTMLElement | null)[]): HTML
       'div',
       { class: 'text' },
       // Two lines at most (style.css); the whole title is its title.
-      h(
-        'div',
-        { class: 'name', title: track.title, 'data-clip': 'ok' },
-        h('a', { href: track.url, target: '_blank', rel: 'noopener noreferrer' }, track.title),
-      ),
+      // The title's link, but on a touch screen where the row's list (for whoever may change the music) opens the
+      // source (titleOf).
+      h('div', { class: 'name', title: track.title, 'data-clip': 'ok' }, titleOf(track, mayControl())),
       subLine(...sub),
     ),
     // The heart, then the key that lists the rest.
@@ -2687,6 +2785,8 @@ function libraryMenu(track: Track): void {
     choice('again', 'list-plus', words.addAgain, async () => added(await api.add(guild(), track.url))),
     choice('next', 'arrow-up-to-line', words.playNext, async () => added(await api.add(guild(), track.url, 'next'))),
     choice('now', 'play', words.playNow, async () => added(await api['play-now'](guild(), track.url))),
+    // Where it plays from, which a touch screen's row title no longer opens (titleOf).
+    sourceChoice(track, dialog),
   );
 }
 

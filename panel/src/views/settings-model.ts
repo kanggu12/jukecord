@@ -115,6 +115,37 @@ export function defaultWords(setting: HostSetting, words: Words, lang: Lang, nam
   return valueWords(setting, setting.default, words, lang) ?? (setting.defaultNote?.[lang] || words.setNone);
 }
 
+// An example of what a setting with no default takes, in its own form (the guides' examples), for the placeholder of
+// its empty field. A secret, and an ID that Discord or Spotify hands out, has none: nothing to copy from an example.
+const EXAMPLES: Readonly<Record<string, string>> = {
+  JUKECORD_PUBLIC_URL: 'https://music.example.com',
+  JUKECORD_OIDC_ISSUER: 'https://sso.example.com/realms/home',
+  JUKECORD_OIDC_CLIENT_ID: 'jukecord',
+  JUKECORD_OIDC_ADMIN_GROUPS: 'jukecord-admins',
+  JUKECORD_OIDC_CONTROL_GROUPS: 'jukecord-djs',
+  JUKECORD_OIDC_READ_GROUPS: 'jukecord-listeners',
+  JUKECORD_OIDC_DISCORD_CLAIM: 'discord_id',
+  JUKECORD_LDAP_URL: 'ldaps://ldap.example.org',
+  JUKECORD_LDAP_BASE_DN: 'ou=people,dc=example,dc=org',
+  JUKECORD_LDAP_ADMIN_GROUPS: 'jukecord-admins',
+  JUKECORD_LDAP_CONTROL_GROUPS: 'jukecord-djs',
+  JUKECORD_LDAP_READ_GROUPS: 'jukecord-listeners',
+  JUKECORD_BUS_URL: 'redis://valkey:6379',
+  JUKECORD_YTDLP_COOKIES: '/data/cookies.txt',
+  JUKECORD_CORE_URL: 'http://core:8795',
+};
+
+/**
+ * The placeholder of a setting's empty field: where an empty field's default is made from something else, what it
+ * gives ("Same as the port (8795)", "memberOf"); else an example of the field's form, or nothing. Never "None": grey in
+ * the field, it read as a value typed, and showed nothing of what to type. A field whose default is a value holds it.
+ */
+export function placeholderOf(setting: HostSetting, words: Words, lang: Lang, named: Named): string {
+  if (setting.default !== null) return '';
+  if (setting.defaultNote) return defaultWords(setting, words, lang, named);
+  return EXAMPLES[setting.name] ?? '';
+}
+
 /**
  * What a setting holds now, in words: a secret as set or not (an address by where it is, never who), else its value,
  * else its default.
@@ -288,6 +319,22 @@ export function turnsOff(chosen: Choice | null, draft: ReadonlyMap<string, strin
     if (!setting || value !== null) return false;
     return setting.secret ? !holdsValue(setting) : !(setting.value ?? setting.default);
   });
+}
+
+/**
+ * The title of a page of fields: the choice made (what its fields are for), or none where its first field has the
+ * same name ("Public address" over a field "Public address" said it twice in a row). One setting changed alone (no
+ * step to choose) has none.
+ */
+export function fieldsTitle(
+  chosen: Choice | null,
+  step: string | null,
+  first: HostSetting | undefined,
+  lang: Lang,
+): string | null {
+  if (!chosen || step === null) return null;
+  const same = (one: string, other: string) => one.trim().toLocaleLowerCase() === other.trim().toLocaleLowerCase();
+  return first && same(first.label[lang], chosen.name) ? null : chosen.name;
 }
 
 /**
@@ -721,7 +768,11 @@ export function summaryOf(
                       : words.moveCopying(move.rows, move.total),
                 ],
               ] as const)
-            : []),
+            : // Where nothing would start jukecord again, a move is done by hand: said before one is begun (its sheet
+              // says how), where the page let every row be copied and then could not switch.
+              view.restart.refusal !== null && setting?.locked === null
+              ? ([[words.factMove, words.moveByHandFact]] as const)
+              : []),
         ],
         key:
           setting?.locked !== null && setting?.locked !== undefined

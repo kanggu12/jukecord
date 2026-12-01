@@ -83,6 +83,7 @@ export const PANEL_ACTIONS = [
   'settings-test-database',
   'settings-test-cache',
   'settings-test-bus',
+  'settings-test-bot',
   'auth-test-discord',
   'auth-test-oidc',
   'auth-test-ldap',
@@ -545,6 +546,10 @@ export interface LoginTest {
   ok: boolean;
   checks: { name: string; status: 'ok' | 'warn' | 'fail'; detail: string }[];
 }
+/** A bot's token tried at Discord, check by check, and the bot it is (null: not taken, or Discord not reached). */
+export interface BotTest extends LoginTest {
+  bot: { id: string; name: string } | null;
+}
 /** The ways of logging in that are set up here, with the words the host chose for their keys. */
 export interface AuthMethods {
   discord: boolean;
@@ -745,6 +750,8 @@ export const api = {
     request<ServerTest>('POST', '/settings/test-cache', { url, ...(ca ? { ca } : {}) }),
   'settings-test-bus': (url: string, ca?: string) =>
     request<ServerTest>('POST', '/settings/test-bus', { url, ...(ca ? { ca } : {}) }),
+  // A token typed and not saved yet, or (none) the one the settings hold.
+  'settings-test-bot': (token?: string) => request<BotTest>('POST', '/settings/test-bot', token ? { token } : {}),
   'auth-test-discord': (settings: Record<string, string>) =>
     request<LoginTest>('POST', '/auth/test-discord', { settings }),
   'auth-test-oidc': (settings: Record<string, string>, ca?: string) =>

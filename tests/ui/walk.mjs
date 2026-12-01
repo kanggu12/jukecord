@@ -113,6 +113,19 @@ async function open({
   // The menu's logins as a host's panel lists them on a busy evening (the walk's own server has its one login).
   await madeUpLogins(page);
   if (discord) await asDiscord(page, discord === true ? {} : discord);
+  // No page of the walk makes its server ask Discord anything (a bot's token, the Discord login's application): such a
+  // test is answered here, made up, unless a state answers it itself (a route added later is asked first).
+  await page.route(/\/api\/v1\/(settings\/test-bot|auth\/test-discord)$/, (route) =>
+    route.fulfill({
+      json: {
+        ok: false,
+        checks: [
+          { name: 'connection', status: 'fail', detail: 'Discord could not be reached (the walk reaches none)' },
+        ],
+        bot: null,
+      },
+    }),
+  );
   // The ways in the login page shows, as a jukecord with them set up answers (the walk's own has none of them).
   if (methods) await page.route(/\/api\/v1\/auth\/methods$/, (route) => route.fulfill({ json: methods }));
   const errors = [];
@@ -140,8 +153,8 @@ async function open({
   return { context, page, errors };
 }
 
-// Measures the page as it is now, and photographs it at some widths.
-async function measure(page, name, setting, errors) {
+// Measures the page as it is now, and photographs it at some widths (SHOOT's, or the state's own `shoot`).
+async function measure(page, name, setting, errors, shoot = SHOOT) {
   // Fonts, pictures and the first requests settle first; a measurement mid-load reports nonsense.
   await page.waitForLoadState('networkidle').catch(() => {});
   await page.evaluate(() => document.fonts.ready);
@@ -159,7 +172,7 @@ async function measure(page, name, setting, errors) {
     distinct: result.distinct,
     errors: [...errors],
   });
-  if (SHOOT.has(setting.width)) {
+  if (shoot.has(setting.width)) {
     await page.screenshot({ path: path.join(OUT, `${name}-${setting.theme}-${setting.lang}-${setting.width}.png`) });
     // The accessibility rules, on the same pages (each rule once per page, with where it failed first).
     await page.evaluate(AXE);
@@ -178,9 +191,16 @@ async function measure(page, name, setting, errors) {
   if (count > 0) process.stdout.write(`  ${label}: ${count}\n`);
 }
 
-// A state of the server, swept over every size, theme and language; `act` sets up the page (open a menu ...).
-async function sweep(name, sizes, act, { discord = false, touch, forced = false, login, methods = null } = {}) {
+// A state of the server, swept over every size, theme and language; `act` sets up the page (open a menu ...). `shoot`:
+// widths photographed besides SHOOT's, for a state whose look changes there (a tablet held upright, a laptop's 1024).
+async function sweep(
+  name,
+  sizes,
+  act,
+  { discord = false, touch, forced = false, login, methods = null, shoot = [] } = {},
+) {
   if (ONLY && !ONLY.has(name)) return;
+  const photographed = new Set([...SHOOT, ...shoot]);
   process.stdout.write(`${name}\n`);
   for (const theme of ['dark', 'light']) {
     for (const lang of ['ko', 'en']) {
@@ -200,7 +220,7 @@ async function sweep(name, sizes, act, { discord = false, touch, forced = false,
             ...(touch === undefined ? {} : { touch }),
           });
           if (act) await act(opened.page);
-          await measure(opened.page, name, setting, opened.errors);
+          await measure(opened.page, name, setting, opened.errors, photographed);
         } catch (error) {
           report.push({
             state: name,
@@ -749,8 +769,8 @@ async function oneOrder(page) {
       'a result': [of('#add-found .picks', 'pick'), 'end,next,now'],
       // A history row's heart and the key that lists the rest in words, at every width (libraryKeys).
       'a history row': [of('.history .row .acts', 'key'), 'like,more'],
-      // That list, open: the add card's order.
-      "a history row's list": [of('.dialog .menu-list:has([data-choice="again"])', 'choice'), 'again,next,now'],
+      // That list, open: the add card's order, then where the track plays from (a touch screen's title is no link).
+      "a history row's list": [of('.dialog .menu-list:has([data-choice="again"])', 'choice'), 'again,next,now,source'],
       'a queued row': [of('.queue-list .row:not(.next) .acts', 'key'), 'next,jump,remove,more'],
     };
   });
@@ -905,22 +925,89 @@ await sweep('login', FEW);
 
 await api('POST', '/guilds/local/player/resume');
 await until('playing');
+// Repeat says its mode in words wherever the row's other keys say theirs: a bare icon among keys with words, off, the
+// queue and one track differed by a small "1" and a tooltip.
+async function repeatInWords(page) {
+  const off = await page.evaluate(() => {
+    const keys = document.querySelector('.now .keys');
+    if (!keys || keys.hidden) return null;
+    const said = (key) => [...(key?.querySelectorAll('.label') ?? [])].some((label) => label.getClientRects().length);
+    const others = ['skip', 'stop'].some((act) => said(keys.querySelector(`[data-act="${act}"]`)));
+    const repeat = keys.querySelector('[data-act="repeat"]');
+    if (!repeat || repeat.hidden || !others) return null;
+    const face = repeat.querySelector('.face:not([aria-hidden="true"]) .label');
+    return face?.getClientRects().length && face.textContent.trim()
+      ? null
+      : 'Repeat is a bare icon among keys with words';
+  });
+  if (off) throw new Error(off);
+}
+// The playing card's disc beside its words wherever the card is 700 px wide or more (a tablet held upright too), over
+// them only on a narrower one: over them in a 736 px card, it left about 580 px of empty glass beside it.
+async function discBeside(page) {
+  const off = await page.evaluate(() => {
+    const card = document.querySelector('.card[aria-labelledby="now-h"]');
+    const art = card?.querySelector('.now .art')?.getBoundingClientRect();
+    const info = card?.querySelector('.now .info')?.getBoundingClientRect();
+    if (!art || !info) return null;
+    const wide = card.getBoundingClientRect().width >= 700;
+    const beside = art.right <= info.left && art.top < info.bottom && info.top < art.bottom;
+    // One column of cards (900 px or less): over the words only on a card under 700 px; two columns keep it beside.
+    const oneColumn = matchMedia('(max-width: 900px)').matches;
+    if (wide && !beside)
+      return `a card ${Math.round(card.getBoundingClientRect().width)} px wide has its disc over the words`;
+    if (oneColumn && !wide && beside)
+      return `a card ${Math.round(card.getBoundingClientRect().width)} px wide has its disc beside the words`;
+    return null;
+  });
+  if (off) throw new Error(off);
+}
 // A track playing, at every width: the queue's head steady with its longest words, every row's line whole with who
 // added the track, the lists faded at their edges, the content in the middle past its widest; the history's rows with
-// their heart and list key, the voice card's words in one column, the heart after the title.
-await sweep('playing', SIZES, async (page) => {
-  await headSteady(page);
-  await rowsWhole(page);
-  await edgesFade(page);
-  await pageCentred(page);
-  await libraryKeys(page, 'like,more');
-  await voiceColumn(page);
-  await heartAfterTitle(page);
-  // The history's list shown, in its head.
-  await choicesInBlue(page);
-  await iconKeysNamed(page);
-  await searchWhole(page);
-});
+// their heart and list key, the voice card's words in one column, the heart after the title, Repeat in words beside
+// keys with words, the disc beside the words on a card of 700 px or more, the titles' links by the pointer. A tablet
+// held upright (768) and a laptop's 1024 are photographed too.
+await sweep(
+  'playing',
+  [...SIZES, [768, 1024]],
+  async (page) => {
+    await headSteady(page);
+    await rowsWhole(page);
+    await edgesFade(page);
+    await pageCentred(page);
+    await libraryKeys(page, 'like,more');
+    await voiceColumn(page);
+    await heartAfterTitle(page);
+    // The history's list shown, in its head.
+    await choicesInBlue(page);
+    await iconKeysNamed(page);
+    await searchWhole(page);
+    await navWords(page);
+    await repeatInWords(page);
+    await discBeside(page);
+    await titlesByPointer(page);
+  },
+  { shoot: [768, 1024] },
+);
+// The bar's pages keep their words while they fit beside its other parts with a toast's room (200 px) left: from 901 to
+// 1100 px they were four bare icons beside about 450 px of empty bar.
+async function navWords(page) {
+  const off = await page.evaluate(() => {
+    const labels = [...document.querySelectorAll('.bar .nav a .label')];
+    const spacer = document.querySelector('.bar .spacer');
+    if (!spacer || labels.length === 0 || !document.querySelector('.bar .nav')?.getClientRects().length) return null;
+    const shown = labels.every((label) => label.getClientRects().length > 0);
+    // The room the words leave, as they would leave it: shown for the measure (on each element: the page's policy
+    // takes no style sheet of the walk's), then as they were.
+    for (const label of labels) label.style.setProperty('display', 'inline', 'important');
+    const room = spacer.getBoundingClientRect().width;
+    for (const label of labels) label.style.removeProperty('display');
+    if (!shown && room >= 200) return `the pages' words fit with ${Math.round(room)} px left, and are hidden`;
+    if (shown && room < 199.5) return `the pages' words leave ${Math.round(room)} px for a toast`;
+    return null;
+  });
+  if (off) throw new Error(off);
+}
 // The app's version beside the mark at every width, read where people look for it (the narrowest phones hid it for the
 // server's name), the mark at the page's side as the cards' edges are (the version's room is the server's name's to
 // give, cut short, then the connection's word's).
@@ -949,6 +1036,7 @@ await sweep(
   async (page) => {
     await versionBesideMark(page);
     await iconKeysNamed(page);
+    await navWords(page);
   },
   { discord: true },
 );
@@ -965,7 +1053,10 @@ await sweep(
     [600, 900],
     [1024, 768],
   ],
-  versionBesideMark,
+  async (page) => {
+    await versionBesideMark(page);
+    await navWords(page);
+  },
   { discord: { name: 'Maximilian Alexander von Hohenau', guild: 'The Late Night Listening Society' } },
 );
 // A phone with a notch and a home bar, held upright and sideways (its safe-area insets, emulated by the browser): the
@@ -1540,6 +1631,15 @@ await sweep(
     if ((await page.locator('.login-plate .key.primary').count()) !== 1) throw new Error('not one main key');
     const first = await page.locator('.login-plate .login-key').first().textContent();
     if (!first?.includes('Log in with Keycloak')) throw new Error(`the first key says ${first}`);
+    // The plate's title in sight, and the host's commands behind their key under the ways in (they took half the
+    // plate for people who need none of them); pressed, they show.
+    if (!(await page.locator('.login-plate .login-title').isVisible())) throw new Error('the plate has no title');
+    if (await page.locator('.login-commands').isVisible())
+      throw new Error("the host's commands are out under other ways");
+    await page.click('.login-plate .login-toggle');
+    if (!(await page.locator('.login-commands').isVisible()))
+      throw new Error("the key does not show the host's commands");
+    await page.click('.login-plate .login-toggle');
   },
   { methods: ALL_WAYS },
 );
@@ -1573,6 +1673,22 @@ await sweep(
   },
   { methods: ALL_WAYS },
 );
+// On a touch screen a track's title is the row's words where the row's menu opens its source (a link 15 px high that
+// left jukecord was the row's biggest target); with a mouse it is the link it always was.
+async function titlesByPointer(page) {
+  const off = await page.evaluate(() => {
+    const touch = matchMedia('(pointer: coarse)').matches;
+    // Rows with a menu (the host's: every queued and every played row), and the playing card, whose More has it too.
+    const titles = document.querySelectorAll(
+      '.queue-list .row .name, .history .row .name, .now .title:not(:has(.muted))',
+    );
+    const links = [...titles].filter((title) => title.querySelector('a[href]')).length;
+    if (touch && links > 0) return `${links} titles are links on a touch screen`;
+    if (!touch && links < titles.length) return `${titles.length - links} titles are no links with a mouse`;
+    return null;
+  });
+  if (off) throw new Error(off);
+}
 // A queued track's keys on a phone, behind the row's one key.
 await sweep(
   'track-menu',
@@ -1581,9 +1697,13 @@ await sweep(
     [390, 844],
   ],
   async (page) => {
+    // The rows' titles are words on a phone (the menu opens the source), and the menu has the source.
+    await titlesByPointer(page);
     await page.locator('.row .more-key:visible').first().click();
     await page.waitForSelector('.dialog .menu-list .choice');
     await listDocked(page);
+    if (!(await page.locator('.dialog .menu-list [data-choice="source"][href^="http"]').count()))
+      throw new Error("a queued track's menu has no way to its source");
     // Pressed for real: its close key closes it (nothing of the shade or a bar takes the press), and the row's key
     // opens it again for the picture.
     await page.click('.dialog [data-act="close"]');
@@ -1737,6 +1857,22 @@ await sweep('stats', SIZES, async (page) => {
   });
   if (chart.labels !== '0,6,12,18,24') problems.push(`the hours read ${chart.labels}`);
   if (chart.grey) problems.push("the charts' bars are grey");
+  // On a touch screen a ranked track's link is its whole row, a finger's height (its title alone was 19 px high).
+  const short = await page.evaluate(() => {
+    if (!matchMedia('(pointer: coarse)').matches) return 0;
+    // The page where it was, after: its picture is the top of the page.
+    const at = window.scrollY;
+    const found = [...document.querySelectorAll('.rank > a')].filter((link) => {
+      // In sight first: a point off the window is no one's.
+      link.parentElement.scrollIntoView({ block: 'center' });
+      const row = link.parentElement.getBoundingClientRect();
+      const top = document.elementFromPoint(row.left + row.width / 2, row.top + 2);
+      return row.height < 43.5 || !link.contains(top);
+    }).length;
+    window.scrollTo(0, at);
+    return found;
+  });
+  if (short > 0) problems.push(`${short} ranked tracks are less than a finger's height to press`);
   if (problems.length > 0) throw new Error(problems.join('; '));
 });
 // The column a chart's tip is about: lit, alone, and the tip at it, over it with its point at the column's middle, or
@@ -1830,6 +1966,15 @@ await sweep('logs', FEW, async (page) => {
   }));
   if (look.tinted > 0) problems.push(`${look.tinted} log levels coloured though they are neither warnings nor errors`);
   if (!look.refresh) problems.push('Refresh shows its icon alone');
+  // On a phone the levels take the line across, as the statistics' range does (they stopped short of the filter's
+  // width under them).
+  const levels = await page.evaluate(() => {
+    if (!matchMedia('(max-width: 680px)').matches) return 0;
+    const seg = document.querySelector('.page-head .seg')?.getBoundingClientRect();
+    const filter = document.querySelector('.page-head .log-filter')?.getBoundingClientRect();
+    return seg && filter ? Math.abs(seg.width - filter.width) : 0;
+  });
+  if (levels > 1) problems.push(`the levels are ${Math.round(levels)} px narrower than the filter under them`);
   if (look.hole > 12.5) problems.push(`${Math.round(look.hole)} px between the widest level and the component`);
   if (problems.length > 0) throw new Error(problems.join('; '));
   // The records fade out at an edge with more beyond it (the first one in sight was sliced through its letters).
@@ -2014,10 +2159,32 @@ async function discordPage(page, step) {
     const json = await response.json();
     return route.fulfill({ response, json: restarted ? { ...json, uptimeMs: 400, discord: true } : json });
   });
+  // The token's test at Discord answered here as Discord takes a token: the bot it is (no token reaches the server).
+  await page.route(/\/api\/v1\/settings\/test-bot$/, (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        checks: [
+          { name: 'bot', status: 'ok', detail: 'Discord takes this token: the bot jukecord (100000000000000009)' },
+        ],
+        bot: { id: '100000000000000009', name: 'jukecord' },
+      },
+    }),
+  );
   await settingsPage(page);
   await openArea(page, 'discord');
   await page.waitForSelector('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input[type="password"]');
   if (step === 'token') return;
+  if (step === 'empty') {
+    // Next with no token typed goes nowhere: the field says what it needs, and the step is not marked done (it was,
+    // and the check failed beside a Done that closed the sheet).
+    await sheetNext(page);
+    await page.waitForSelector('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] .set-problem:not([hidden])');
+    const done = await page.locator('.set-sheet .set-steps li.done').count();
+    if (done > 0 || (await page.locator('.set-sheet .set-checks').count()))
+      throw new Error('Next went on with no token');
+    return;
+  }
   // Enter in the field goes on, as the main key does.
   await page.fill('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input', WALK_TOKEN);
   await page.press('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input', 'Enter');
@@ -2036,6 +2203,14 @@ async function discordPage(page, step) {
   if (step === 'restart') return;
   await page.click('.set-sheet [data-key="restart-now"]');
   await page.waitForSelector('.set-sheet [data-key="done"]', { timeout: 20000 });
+  // Restarted, the bot connected: what waited for the restart is no longer said over it, and every step is done.
+  const after = await page.evaluate(() => ({
+    waiting: document.querySelectorAll('.set-sheet .set-verdict.tone-pause').length,
+    steps: document.querySelectorAll('.set-sheet .set-steps li').length,
+    done: document.querySelectorAll('.set-sheet .set-steps li.done').length,
+  }));
+  if (after.waiting > 0 || after.done !== after.steps)
+    throw new Error(`after the restart: ${after.waiting} waiting lines, ${after.done} of ${after.steps} steps done`);
 }
 // Each step a state of its own, named in full (the walk's groups find a state by the name written in its sweep).
 async function discordState(page, step) {
@@ -2043,6 +2218,7 @@ async function discordState(page, step) {
   await sheetInPlace(page);
 }
 await sweep('settings-discord-token', SET_SIZES, (page) => discordState(page, 'token'));
+await sweep('settings-discord-empty', SET_SIZES, (page) => discordState(page, 'empty'));
 await sweep('settings-discord-check', SET_SIZES, (page) => discordState(page, 'check'));
 await sweep('settings-discord-invite', SET_SIZES, (page) => discordState(page, 'invite'));
 await sweep('settings-discord-restart', SET_SIZES, (page) => discordState(page, 'restart'));
@@ -2175,6 +2351,14 @@ async function resetAlone(page) {
   await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
   await sheetNext(page);
   await page.waitForSelector('.set-sheet [data-key="reset-together"]');
+  // The refusal is a failed check, and putting the set back is the page's main key until it is used (a blue Save and
+  // "Every check passed" stood under the refusal).
+  const look = await page.evaluate(() => ({
+    main: document.querySelector('.set-sheet .set-sheet-foot .key.primary')?.dataset.key ?? '',
+    verdict: document.querySelector('.set-sheet .set-verdict')?.classList.contains('tone-bad') ?? false,
+  }));
+  if (look.main !== 'reset-together' || !look.verdict)
+    throw new Error(`the refusal beside the main key ${look.main} and a verdict ${look.verdict ? 'red' : 'not red'}`);
 }
 await sweep('settings-reset-together', SET_SIZES, resetAlone);
 await sweep('settings-reset-together-check', SET_SIZES, async (page) => {
@@ -2244,6 +2428,36 @@ await sweep('settings-sheet-logins', SET_SIZES, async (page) => {
         .length,
   );
   if (fields > 10) throw new Error(`${fields} fields on one page`);
+});
+// The directory's fields as a host first sees them: the caret in its first field, the address (a field whose words
+// wrap, which the caret passed over for the account under it); examples of what to type where a field has no default
+// (it said "None", which read as a value typed); and Next with what the way needs left empty stays on the page, saying
+// so at each field (it went on to "3 checks failed" beside a Done that closed the sheet without saving).
+await sweep('settings-directory-empty', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'logins');
+  await choose(page, 'directory');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_LDAP_URL"] textarea');
+  const first = await page.evaluate(() => ({
+    focused: document.activeElement?.id ?? '',
+    example: document.getElementById('field-JUKECORD_LDAP_URL')?.getAttribute('placeholder') ?? '',
+    none: [...document.querySelectorAll('.set-sheet [placeholder]')]
+      .map((field) => field.getAttribute('placeholder'))
+      .filter((said) => /^(None|없음)$/.test(said ?? '')).length,
+  }));
+  if (first.focused !== 'field-JUKECORD_LDAP_URL') throw new Error(`the caret starts in ${first.focused || 'nothing'}`);
+  if (!first.example.startsWith('ldap')) throw new Error(`the address's placeholder: "${first.example}"`);
+  if (first.none > 0) throw new Error(`${first.none} fields say "None" in grey`);
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_LDAP_URL"] .set-problem:not([hidden])');
+  const after = await page.evaluate(() => ({
+    checks: document.querySelectorAll('.set-sheet .set-checks').length,
+    done: document.querySelectorAll('.set-sheet .set-steps li.done').length,
+    focused: document.activeElement?.id ?? '',
+  }));
+  if (after.checks > 0) throw new Error('Next went on to the check with the address empty');
+  if (after.focused !== 'field-JUKECORD_LDAP_URL') throw new Error(`the caret is in ${after.focused || 'nothing'}`);
 });
 // A way of logging in turned off by its own key (the Discord login, made up as on and saved here): the key names the
 // login, not Discord (the bot, on this page), and its turning off can be saved: the check asks for nothing the key has
@@ -2427,13 +2641,22 @@ await sweep('settings-conflict', SET_SIZES, async (page) => {
   await sheetNext(page);
   await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
   await sheetNext(page);
-  await page.waitForSelector('.set-sheet .set-sheet-error');
-  const said = await page.textContent('.set-sheet .set-sheet-error');
+  // Said as a failed check in the list, the verdict red and Save off (it stood over "Every check passed" and a Save
+  // that would be refused again).
+  await page.waitForSelector('.set-sheet .set-checks li.tone-bad');
+  const look = await page.evaluate(() => ({
+    said: [...document.querySelectorAll('.set-sheet .set-checks li.tone-bad')]
+      .map((line) => line.textContent)
+      .join(' '),
+    verdict: document.querySelector('.set-sheet .set-verdict')?.classList.contains('tone-bad') ?? false,
+    save: document.querySelector('.set-sheet [data-key="save"]')?.disabled ?? false,
+  }));
   if (
-    /Changed\smeanwhile\selsewhere|그사이\s다른\s곳에서\s바뀜/.test(said) ||
-    !/(Longest\squeue|대기열\s길이)/.test(said)
+    /Changed\smeanwhile\selsewhere|그사이\s다른\s곳에서\s바뀜/.test(look.said) ||
+    !/(Longest\squeue|대기열\s길이)/.test(look.said)
   )
-    throw new Error(`the conflict said: ${said}`);
+    throw new Error(`the conflict said: ${look.said}`);
+  if (!look.verdict || !look.save) throw new Error(`the conflict beside a verdict ${look.verdict ? 'red' : 'not red'}`);
 });
 // The tests run by themselves: a cache whose certificate's authority is not trusted (the place for it opens), and a
 // login's provider, check by check.
@@ -2539,6 +2762,14 @@ await sweep('settings-leave', SET_TABLET, async (page) => {
   if (new URL(page.url()).pathname !== '/settings') throw new Error(`the page left for ${page.url()}`);
   if ((await page.inputValue('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input')) !== '250')
     throw new Error('what was typed is gone');
+  // The keyboard's reload asks too, and leaves the page as it is meanwhile (it reloaded, and what was typed was gone).
+  await page.click('.set-sheet [data-key="keep-editing"]');
+  await page.evaluate(() => {
+    window.walkStayed = true;
+  });
+  await page.keyboard.press('F5');
+  await asks('F5');
+  if (!(await page.evaluate(() => window.walkStayed === true))) throw new Error('F5 reloaded the page');
 });
 // A split jukecord's page, made up over the walk's own answer as an edge gives it (a browser reaches an edge): what
 // settings.json would hold comes from each service's environment, and what an edge reads from its own (its port, its
@@ -2592,6 +2823,19 @@ await sweep('settings-split', SET_SIZES, async (page) => {
   splitView(page);
   await settingsPage(page);
   await page.waitForSelector('.set-area[data-area="services"] .set-service');
+  // Every tile's details are its quiet key at the end, alike (they were the raised key at the left in a split's tiles
+  // where nothing can be changed here, the quiet one at the right in the others), and a raised key only changes.
+  const off = await page.evaluate(() =>
+    [...document.querySelectorAll('.set-area')]
+      .filter((tile) => {
+        const keys = tile.querySelector('.set-area-keys');
+        const last = keys?.lastElementChild;
+        const raised = [...(keys?.querySelectorAll('.key:not(.quiet)') ?? [])];
+        return !last?.matches('.key.quiet.set-more') || raised.some((key) => key.dataset.key?.startsWith('details-'));
+      })
+      .map((tile) => tile.dataset.area),
+  );
+  if (off.length > 0) throw new Error(`tiles whose details stand apart: ${off.join(', ')}`);
 });
 // The edge's own values in the details, locked: the port links use is the edge's (the core's said its default and
 // took a change), and the core's address is the one the edge uses (the core's said none).
@@ -2681,7 +2925,30 @@ async function movePage(page, step) {
 }
 // Each page a state of its own, named in full (the walk's groups find a state by the name written in its sweep: a
 // name made in a loop was never walked in groups).
-await sweep('settings-move-kind', SET_SIZES, (page) => movePage(page, 1));
+await sweep('settings-move-kind', SET_SIZES, async (page) => {
+  await movePage(page, 1);
+  // The two servers each with words of their own to choose by (they had the same).
+  const hints = await page.$$eval('.set-sheet .set-choice-hint', (found) => found.map((hint) => hint.textContent));
+  if (new Set(hints).size !== hints.length) throw new Error(`the kinds say the same: ${hints.join(' / ')}`);
+});
+// A jukecord nothing starts again (run by hand, as the walk's own server is): a move cannot end on the page, so its
+// tile and its first step say so before anything is copied, with the other way, and no copy can start (every row was
+// copied before the last step said it could not switch).
+await sweep('settings-move-by-hand', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  const tile = (await page.textContent('.set-area[data-area="database"] .set-facts')) ?? '';
+  if (!/By hand|직접/.test(tile)) throw new Error(`the database's tile says: ${tile}`);
+  await openArea(page, 'database');
+  await page.waitForSelector('.set-sheet .set-by-hand code');
+  const step = await page.evaluate(() => ({
+    kinds: document.querySelectorAll('.set-sheet .set-choice').length,
+    main: document.querySelectorAll('.set-sheet .set-sheet-foot .key.primary').length,
+    said: document.querySelector('.set-sheet .set-sheet-page')?.textContent ?? '',
+  }));
+  if (step.kinds > 0 || step.main > 0)
+    throw new Error(`the first step offers ${step.kinds} kinds, ${step.main} main keys`);
+  if (/\bnone\b/.test(step.said)) throw new Error(`the step names a "none": ${step.said}`);
+});
 await sweep('settings-move-address', SET_SIZES, (page) => movePage(page, 2));
 await sweep('settings-move-copy', SET_SIZES, (page) => movePage(page, 3));
 await sweep('settings-move-copied', SET_SIZES, (page) => movePage(page, 3.5));
@@ -2711,6 +2978,8 @@ async function failedMove(page, drop) {
     error: 'the server closed the connection',
   };
   let dropped = false;
+  // Under Docker's restart policy: a move a restart can end (the walk's own server runs by hand).
+  await underDocker(page);
   editView(page, (view) => {
     view.move = { state: dropped ? null : failed, lastFailure: null };
   });
@@ -2740,6 +3009,13 @@ async function failedMove(page, drop) {
   if (!lamp.bad) throw new Error(`the failed copy's lamp: ${lamp.said}`);
   await openArea(page, 'database');
   await page.waitForSelector('.set-sheet [data-key="move-cancel"]');
+  // Its key's icon where the words above it start (it stood 13 px in from them).
+  const apart = await page.evaluate(() => {
+    const icon = document.querySelector('.set-sheet [data-key="move-cancel"] .icon')?.getBoundingClientRect();
+    const words = document.querySelector('.set-sheet .set-progress-line .icon')?.getBoundingClientRect();
+    return icon && words ? Math.abs(icon.left - words.left) : 0;
+  });
+  if (apart > 1) throw new Error(`Cancel the move's icon stands ${apart.toFixed(1)} px off the words above it`);
   if (!drop) return;
   await page.click('.set-sheet [data-key="move-cancel"]');
   await page.waitForSelector('.set-sheet .set-choice');
@@ -2918,6 +3194,7 @@ await sweep('settings-ca-back', SET_SIZES, async (page) => {
   await asksBeforeDetails(page, async () => (await page.inputValue('#ca-paste')).includes('BEGIN CERTIFICATE'));
 });
 await sweep('settings-move-back', SET_SIZES, async (page) => {
+  await underDocker(page);
   await settingsPage(page);
   await openArea(page, 'database', 'details');
   await page.click('.set-sheet [data-key="change-database"]');
@@ -3042,10 +3319,12 @@ await sweep('failed', FEW, async (page) => {
     },
   });
   await page.waitForTimeout(200);
-  // One sentence that names the track and says why in words: 0.3.3 said "Could not play: Neon Rain: the
-  // site answered 404", two colons and a number.
+  // One sentence that names the track and says why in words: it read "Could not play: Neon Rain: the site answered
+  // 404", two colons and a number. Korean sets the title off by its one colon (no particle has to follow it), so
+  // what comes after the title has no colon in either language.
   const said = (await page.locator('.now .error').textContent()) ?? '';
-  if (!said.includes('Neon Rain') || said.includes(':') || /\d{3}/.test(said))
+  const after = said.slice(said.indexOf('Neon Rain') + 'Neon Rain'.length).replace(/^: /, '');
+  if (!said.includes('Neon Rain') || after.includes(':') || /\d{3}/.test(said))
     throw new Error(`the failed track reads "${said}"`);
 });
 // No live connection: before any state, the playing card's head says the connection's (connecting, in the colour of a
@@ -3170,6 +3449,16 @@ await sweep('first-run', SIZES, async (page) => {
     throw new Error('"/" does not reach the field');
   await page.evaluate(() => document.activeElement?.blur());
   await queueAtRest(page);
+});
+// The host's way to a bot from the player, where there is none: the voice card's key opens the settings page's bot
+// setup (the line said only that there is no bot, and the setup was found by looking).
+await sweep('bot-set-up', FEW, async (page) => {
+  const key = page.locator('.card[aria-labelledby="voice-h"] [data-act="bot-set-up"]');
+  await key.waitFor();
+  await key.click();
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"]');
+  if (new URL(page.url()).pathname !== '/settings' || new URL(page.url()).search)
+    throw new Error(`the address after the key: ${page.url()}`);
 });
 // Wrapped: the seed's year of plays, the server's first month (a few plays), and a time with none; the times to
 // choose from, the picture to save, and the page in a contrast theme.
@@ -3656,24 +3945,67 @@ async function openLyrics(page) {
   await page.waitForSelector('.lyrics .lyric.lit, .lyrics .empty, .lyrics-plain');
   await page.waitForTimeout(400);
 }
-await sweep('lyrics', SIZES, async (page) => {
-  await openLyrics(page);
-  // The lines fade out at the box's edges rather than being cut there, over a line at least: letters' stubs under the
-  // head's rule, and over 24 and 32 px half lines still showed at both edges.
-  await edgesFade(page);
-  // In a sheet (one column): the sheet's close key on the centre of the lyrics' head and inside it. A head shorter
-  // than a finger's key left the key hanging across the line under it.
-  const off = await page.evaluate(() => {
-    const key = document.querySelector('.sheet .sheet-close')?.getBoundingClientRect();
-    const head = document.querySelector('.sheet .lyrics .card-head');
-    if (!key || !head) return null;
-    const title = head.firstElementChild.getBoundingClientRect();
-    const apart = Math.abs((key.top + key.bottom) / 2 - (title.top + title.bottom) / 2);
-    const below = key.bottom - head.getBoundingClientRect().bottom;
-    return apart > 0.5 || below > 0 ? `the close key ${apart.toFixed(1)} px off the head's centre` : null;
+// In a sheet (one column), the lines and the credit under the lyrics' head run to the sheet's edge: held back with the
+// head (a rule for every sheet's first part), they stopped 56 to 72 px short of the window's edge.
+async function lyricsToEdge(page) {
+  const short = await page.evaluate(() => {
+    const body = document.querySelector('.sheet .sheet-body.lyrics-sheet');
+    if (!body) return null;
+    const edge = body.getBoundingClientRect().right;
+    const gaps = [...body.querySelectorAll('.lyrics-body, .lyrics-credit')]
+      .filter((part) => part.getClientRects().length > 0)
+      .map((part) => edge - part.getBoundingClientRect().right);
+    return gaps.find((gap) => gap > 0.5) ?? null;
   });
-  if (off) throw new Error(off);
-});
+  if (short !== null) throw new Error(`the lyrics stop ${short.toFixed(1)} px short of the sheet's edge`);
+}
+// A line of the lyrics that takes two or more shares its words among them: in the 320 px column beside the player at
+// 1024, "Nothing's lost while you / are here" left a word or two alone on the last (less than half the longest).
+async function lyricsBalanced(page) {
+  const lone = await page.evaluate(() => {
+    for (const line of document.querySelectorAll('.lyrics .lyric')) {
+      if (!line.getClientRects().length) continue;
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      // Each line of its words: the boxes of the range by where they stand, the widest at each height.
+      const widths = new Map();
+      for (const box of range.getClientRects()) {
+        const at = Math.round(box.top);
+        widths.set(at, Math.max(widths.get(at) ?? 0, box.width));
+      }
+      if (widths.size < 2) continue;
+      const lines = [...widths.entries()].sort((a, b) => a[0] - b[0]).map((entry) => entry[1]);
+      if ((lines.at(-1) ?? 0) < Math.max(...lines) / 2) return line.textContent;
+    }
+    return null;
+  });
+  if (lone) throw new Error(`a lyric leaves its last words alone: "${lone}"`);
+}
+await sweep(
+  'lyrics',
+  [...SIZES, [768, 1024]],
+  async (page) => {
+    await openLyrics(page);
+    // The lines fade out at the box's edges rather than being cut there, over a line at least: letters' stubs under the
+    // head's rule, and over 24 and 32 px half lines still showed at both edges.
+    await edgesFade(page);
+    await lyricsToEdge(page);
+    await lyricsBalanced(page);
+    // In a sheet (one column): the sheet's close key on the centre of the lyrics' head and inside it. A head shorter
+    // than a finger's key left the key hanging across the line under it.
+    const off = await page.evaluate(() => {
+      const key = document.querySelector('.sheet .sheet-close')?.getBoundingClientRect();
+      const head = document.querySelector('.sheet .lyrics .card-head');
+      if (!key || !head) return null;
+      const title = head.firstElementChild.getBoundingClientRect();
+      const apart = Math.abs((key.top + key.bottom) / 2 - (title.top + title.bottom) / 2);
+      const below = key.bottom - head.getBoundingClientRect().bottom;
+      return apart > 0.5 || below > 0 ? `the close key ${apart.toFixed(1)} px off the head's centre` : null;
+    });
+    if (off) throw new Error(off);
+  },
+  { shoot: [768, 1024] },
+);
 // A wide window short of height, with a mouse: two columns (the shorter playing card), so the lyrics open in the right
 // column as on any window with two columns, not as a sheet over both (the lyrics' rule for one column once lacked the
 // layout's "up to 1100 px wide", and opened a sheet here).
@@ -3704,6 +4036,7 @@ await sweep(
 await sweep('lyrics-plain', FEW, async (page) => {
   page.lyricsKind = 'plain';
   await openLyrics(page);
+  await lyricsToEdge(page);
 });
 // No lyrics found: the Lyrics key opens nothing (a card the column's height, or a whole sheet on a phone, held one
 // line), and a toast says so.
@@ -3758,7 +4091,9 @@ await sweep('now-more', FEW, async (page) => {
   if (title !== track) throw new Error(`the playing track's More is titled "${title}", not "${track}"`);
   if ((await page.locator('.dialog [data-choice="drop"]').count()) === 0) throw new Error('More has no Remove');
   const choices = await page.$$eval('.dialog .menu-list > .choice', (found) => found.map((c) => c.dataset.choice));
-  if (choices.join() !== 'stop-after,drop') throw new Error(`the playing track's More holds ${choices.join(', ')}`);
+  // Where it plays from before Remove, which stays last in its colour.
+  if (choices.join() !== 'stop-after,source,drop')
+    throw new Error(`the playing track's More holds ${choices.join(', ')}`);
   await choicesInLine(page);
   await listDocked(page);
 });
@@ -3958,12 +4293,20 @@ await sweep('invite', FEW, async (page) => {
       const broken = parts.some(
         (part) => part.getBoundingClientRect().height > Number.parseFloat(getComputedStyle(part).lineHeight) + 1,
       );
-      return { marked: Boolean(item.querySelector('.badge')), broken };
+      return {
+        marked: Boolean(item.querySelector('.badge')),
+        broken,
+        height: Math.round(item.getBoundingClientRect().height),
+      };
     }),
   );
   if (rows.filter((row) => row.marked).length !== 1 || !rows[0]?.marked)
     throw new Error(`marked as new: ${rows.map((row) => row.marked).join(', ')}`);
   if (rows.some((row) => row.broken)) throw new Error('a part of a link row breaks across lines');
+  // Every row as tall as the others: on a phone the new link's row took three lines (its mark sent who made it onto a
+  // line of its own) beside rows of two.
+  if (new Set(rows.map((row) => row.height)).size > 1)
+    throw new Error(`the link rows are ${rows.map((row) => row.height).join(', ')} px tall`);
 });
 // The question over the Invite dialog (revoking a link): the dialog under it steps aside while it is open, taking no
 // clicks, and the question says which link. Over a dialog on top of every shade, the list's Revoke stayed bright and
@@ -4194,36 +4537,49 @@ if (!ONLY || ONLY.has('guest-paused')) {
   await until('playing');
 }
 // A guest's first open of a listening link, in a browser that holds sound back until a tap (as a phone's does): nothing
-// plays by itself, the bar offers Listen here and says nothing has gone wrong, and that press is the tap the browser
-// waits for: the sound starts with it and keeps in time with the server.
+// plays by itself, and both the bar and the playing card offer Listen here (the card said "Playing" over an empty row,
+// the bar's key in the window's far corner the only way to hear it), the bar saying nothing has gone wrong.
+async function soundHeldBack(page) {
+  // The browser's rule, as a phone's: an audio element plays only after a tap on the page.
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      return navigator.userActivation?.hasBeenActive
+        ? play.call(this)
+        : Promise.reject(new DOMException('held back until a tap', 'NotAllowedError'));
+    };
+  });
+  await asGuest(page);
+  await page.waitForSelector('.now [data-act="listen-card"]:not([hidden])');
+  const before = await page.evaluate(() => ({
+    key: document.querySelector('.listen [data-act="listen"]')?.textContent ?? '',
+    card: document.querySelector('.now [data-act="listen-card"]')?.textContent ?? '',
+    said: document.querySelector('.listen .what span')?.textContent ?? '',
+  }));
+  if (!/Listen here|여기서 듣기/.test(before.key) || !/Listen here|여기서 듣기/.test(before.card) || before.said)
+    throw new Error(
+      `a guest's first view: the bar's key says "${before.key}", the card's "${before.card}", the bar "${before.said}"`,
+    );
+}
+// Before the tap, photographed on a tablet held upright and a laptop's 1024 too.
+await sweep('guest-first-before', [...FEW, [768, 1024]], soundHeldBack, { login: false, shoot: [768, 1024] });
+// The card's key pressed: that press is the tap the browser waits for, as the bar's own is (the same press): the sound
+// starts with it and keeps in time with the server, and the card's key goes (the bar says it listens).
 await sweep(
   'guest-first',
-  FEW,
+  [...FEW, [768, 1024]],
   async (page) => {
-    // The browser's rule, as a phone's: an audio element plays only after a tap on the page.
-    await page.addInitScript(() => {
-      const play = HTMLMediaElement.prototype.play;
-      HTMLMediaElement.prototype.play = function () {
-        return navigator.userActivation?.hasBeenActive
-          ? play.call(this)
-          : Promise.reject(new DOMException('held back until a tap', 'NotAllowedError'));
-      };
-    });
-    await asGuest(page);
-    const before = await page.evaluate(() => ({
-      key: document.querySelector('[data-act="listen"]')?.textContent ?? '',
-      said: document.querySelector('.listen .what span')?.textContent ?? '',
-    }));
-    if (!/Listen here|여기서 듣기/.test(before.key) || before.said)
-      throw new Error(`a guest's first view: the key says "${before.key}", the bar "${before.said}"`);
-    await page.click('[data-act="listen"]');
+    await soundHeldBack(page);
+    await page.click('.now [data-act="listen-card"]');
     await page
       .locator('.listen .what span')
       // Its words as shown: Korean keeps "재생 중" together with a no-break space (core/say.ts together()).
       .filter({ hasText: /^(In\ssync|맞춰\s재생\s중)$/ })
       .waitFor({ timeout: 20000 });
+    if (await page.locator('.now [data-act="listen-card"]:visible').count())
+      throw new Error('the card still offers Listen here while this browser listens');
   },
-  { login: false },
+  { login: false, shoot: [768, 1024] },
 );
 // A friend the host let in to control, from a login link.
 await sweep(
@@ -4325,7 +4681,10 @@ await sweep(
     await page.waitForTimeout(500);
     if (!page.url().includes('error=way-off')) throw new Error(`the login page's address: ${page.url()}`);
     const said = ((await page.locator('.login .card .notice').textContent()) ?? '').replaceAll('\u00a0', ' ');
-    if (!/another way|다른 방법/.test(said)) throw new Error(`the page says: ${said}`);
+    // The walk's jukecord has no other way in than the host's link: told to come back once the way is back, not to
+    // log in another way the page does not offer.
+    if (!/once it is back|다시 켜진 뒤/.test(said) || /another way|다른 방법/.test(said))
+      throw new Error(`the page says: ${said}`);
   },
   { login: false },
 );

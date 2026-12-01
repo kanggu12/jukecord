@@ -39,7 +39,7 @@ import {
   storedIn,
   type Words,
 } from './definitions.ts';
-import { type DiscordLoginTest, testDiscordLogin } from './discord.ts';
+import { type BotTest, type DiscordLoginTest, testBot, testDiscordLogin } from './discord.ts';
 import type { SettingsFile } from './file.ts';
 import {
   environmentVariable,
@@ -284,6 +284,7 @@ type PortMethod =
   | 'testDatabase'
   | 'testServer'
   | 'testDiscordLogin'
+  | 'testBot'
   | 'authorities'
   | 'importAuthorities'
   | 'removeAuthorities'
@@ -990,6 +991,30 @@ export class HostSettings {
       clientId: config.discord.clientId,
       clientSecret: config.discord.clientSecret,
       redirectUri: `${publicUrl}/auth/callback`,
+      ...(this.options.discord ?? {}),
+    });
+  }
+
+  /**
+   * Tries a bot's token at Discord without saving it or starting a bot: the one given (typed and not saved yet), else
+   * the one the settings hold now (the environment's, a _FILE's, or saved here). Only Discord's own address is asked,
+   * and the token is said in no answer or log line (src/settings/discord.ts).
+   */
+  async testBot(token?: string): Promise<BotTest> {
+    let layers: SavedLayers;
+    try {
+      layers = await this.layers();
+    } catch (error) {
+      throw outage(error);
+    }
+    // The settings as they read now: the token in use when none is given, and the Discord login's application.
+    const read = this.read(layers);
+    const given = token?.trim() ?? '';
+    // With no token given, one that does not read is said as a save would say it (not as no token at all).
+    if (!given && !read.config) throw new SettingsRefused(problemsOf(read.problems));
+    return testBot({
+      token: given || (read.config?.discord.token ?? null),
+      clientId: read.config?.discord.clientId ?? null,
       ...(this.options.discord ?? {}),
     });
   }

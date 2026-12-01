@@ -133,6 +133,11 @@ describe('one name for one thing', () => {
     assert.equal(words('ko').autoplayKey.off, '자동 재생 끔');
     // What the 30 are.
     assert.ok(words('en').autoplayHistoryHint.includes(kept('the last 30⍽played')));
+    // Where the tracks come from, in words that hold with or without a Discord server: "이 서버" read as a Discord
+    // server's on a jukecord that has none, and English said "played here".
+    for (const lang of ['en', 'ko'] as const)
+      assert.ok(!/server|서버/i.test(words(lang).autoplayHistoryHint), `${lang}: ${words(lang).autoplayHistoryHint}`);
+    assert.ok(words('ko').autoplayHistoryHint.startsWith('여기서 재생한 곡에서'));
   });
 
   it('names the night sound the same on the voice card and in the sound dialog', () => {
