@@ -149,6 +149,10 @@ All notable changes to jukecord are documented here. The format is based on
 - `./jukecord up` with a database beside jukecord could end at once with no word and exit 255: it read the first of
   the images Compose names through `head`, which left before Compose wrote the second, and Compose was cut off. It
   reads Compose's answer whole.
+- A path written as a shell writes it (`~/music`, `$HOME/music`, `%USERPROFILE%\music`), which nothing expands on its
+  way to jukecord (`.env`, a systemd unit's `Environment=`, a pod's env), was taken as a folder named `~` under the
+  working folder: a release's data went inside its own folder, and the next release started empty. Such a path is
+  refused, in `JUKECORD_DATA_DIR` and every other setting that names a file, with the whole path to write.
 
 ## [0.4.0] - 2026-11-26
 

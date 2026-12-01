@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { ConfigError, DEFAULT_PORT, describeConfig, loadConfig } from '../../src/config.ts';
@@ -140,5 +141,58 @@ describe('describeConfig', () => {
       /JUKECORD_BACKUP_AT: "25:00" is not/,
     );
     assert.throws(() => loadConfig({ ...base, JUKECORD_BACKUP_KEEP: '0' }, '/'), /JUKECORD_BACKUP_KEEP: 0 is outside/);
+  });
+});
+
+describe('a path written as a shell writes it', () => {
+  // The settings' problems, or "accepted".
+  const problems = (env: Record<string, string>): string[] => {
+    try {
+      loadConfig(env, path.resolve('/srv'));
+      return [];
+    } catch (error) {
+      assert.ok(error instanceof ConfigError);
+      return [...error.problems];
+    }
+  };
+
+  it('is refused in one sentence with the whole path, rather than taken as a folder named "~"', () => {
+    const home = os.homedir();
+    assert.deepEqual(problems({ JUKECORD_DATA_DIR: '~/jkdata' }), [
+      `JUKECORD_DATA_DIR: ~/jkdata starts with ~, which only a shell expands; write the path whole (${path.join(home, 'jkdata')})`,
+    ]);
+    assert.deepEqual(problems({ JUKECORD_DATA_DIR: '$HOME/jkhome' }), [
+      `JUKECORD_DATA_DIR: $HOME/jkhome names $HOME, which only a shell expands; write the path whole (${home}/jkhome)`,
+    ]);
+    // cmd.exe's way, and a variable whose value the person knows.
+    assert.match(problems({ JUKECORD_FFMPEG: '%USERPROFILE%\\ffmpeg.exe' })[0] ?? '', /names %USERPROFILE%/);
+    assert.match(
+      // The text a shell would expand, written out by its parts so it reads as the literal it is.
+      problems({ JUKECORD_YTDLP: `${'$'}{XDG_DATA_HOME}/yt-dlp` })[0] ?? '',
+      /names \$\{XDG_DATA_HOME\}, .* whole$/,
+    );
+  });
+
+  it('is said once for a file jukecord reads, and for a secret’s file and a SQLite address too', () => {
+    for (const [name, value] of [
+      ['JUKECORD_CA_FILE', '~/ca.pem'],
+      ['JUKECORD_YTDLP_COOKIES', '~/cookies.txt'],
+      ['JUKECORD_DISCORD_TOKEN_FILE', '$HOME/token'],
+    ] as const) {
+      const said = problems({ [name]: value });
+      assert.equal(said.length, 1, `${name}: ${said.join(' | ')}`);
+      assert.match(said[0] ?? '', new RegExp(`^${name}: .*which only a shell expands`));
+    }
+    assert.match(
+      problems({ JUKECORD_DATABASE_URL: 'sqlite:~/music.db' })[0] ?? '',
+      /^JUKECORD_DATABASE_URL names a file as a shell writes it: ~\/music\.db starts with ~/,
+    );
+  });
+
+  it('takes a path with a tilde or a dollar sign inside it as it is', () => {
+    // Windows' short names, a share's hidden name, a file named so: not a shell's.
+    for (const value of ['/srv/a~b', 'C:\\PROGRA~1\\yt-dlp.exe', '\\\\nas\\music$\\yt-dlp', '/opt/money$/ffmpeg']) {
+      assert.deepEqual(problems({ JUKECORD_YTDLP: value }), [], value);
+    }
   });
 });

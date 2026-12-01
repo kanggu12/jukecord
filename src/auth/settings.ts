@@ -10,6 +10,7 @@
 import path from 'node:path';
 import type { ConfigFiles } from '../config.ts';
 import { definition, SETTINGS } from '../settings/definitions.ts';
+import { shellPath } from '../settings/paths.ts';
 import { parseDuration } from '../util/units.ts';
 
 /** What a member may do: what the host may (admin), change the music everywhere (control), or look and listen. */
@@ -291,7 +292,10 @@ export function readAuthSettings(
     // The certificates to trust for the directory's own (a private CA), read now so a wrong path stops the start.
     let ca: string | null = null;
     const caFile = get('JUKECORD_LDAP_CA_FILE');
-    if (caFile !== null) {
+    // Named as a shell writes it ("~/corp-ca.pem"): said as that, and not read (settings/paths.ts).
+    const shell = caFile === null ? null : shellPath(caFile);
+    if (shell) problems.push(`JUKECORD_LDAP_CA_FILE: ${shell}`);
+    else if (caFile !== null) {
       const full = path.resolve(cwd, caFile);
       if (!files.readable(full)) problems.push(`JUKECORD_LDAP_CA_FILE: ${full} cannot be read`);
       else {

@@ -20,6 +20,7 @@
  */
 import path from 'node:path';
 import { hostAndPort } from '../reach.ts';
+import { shellPath } from '../settings/paths.ts';
 
 /** How a connection to a database server is encrypted and what of the server is checked (libpq's sslmode). */
 export type TlsMode = 'disable' | 'require' | 'verify-ca' | 'verify-full';
@@ -121,7 +122,12 @@ export function defaultSqliteFile(dataDir: string): string {
 export function parseDatabaseAddress(text: string, dataDir: string): DatabaseAddress {
   const address = text.trim();
   // SQLite: the rest of the text is a path, as it is (no percent signs to decode, Windows' drive letters kept).
-  if (/^sqlite:/i.test(address)) return { kind: 'sqlite', file: sqliteFile(address.slice('sqlite:'.length), dataDir) };
+  if (/^sqlite:/i.test(address)) {
+    // A path written as a shell writes it ("sqlite:~/music.db"): refused with the whole one to write (paths.ts).
+    const shell = shellPath(address.slice('sqlite:'.length));
+    if (shell) throw new AddressError(`names a file as a shell writes it: ${shell}`);
+    return { kind: 'sqlite', file: sqliteFile(address.slice('sqlite:'.length), dataDir) };
+  }
   let url: URL;
   try {
     // libpq's socket form puts the user before an empty host (postgres://user@/database?host=/run/postgresql), which a

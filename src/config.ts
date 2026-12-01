@@ -11,6 +11,7 @@ import { type Authorities, describeAuthorities, readAuthorities } from './author
 import { LINK_SERVICES, type LinkService } from './media/links.ts';
 import { hostAndPort } from './reach.ts';
 import { definition, KNOWN_VARIABLES } from './settings/definitions.ts';
+import { shellPath } from './settings/paths.ts';
 import { durationWords, sizeWords } from './settings/words.ts';
 import { type DatabaseAddress, defaultSqliteFile, describeAddress, parseDatabaseAddress } from './store/address.ts';
 import { parseDuration, parseSize, UnitError } from './util/units.ts';
@@ -204,6 +205,12 @@ export const REDIS_SCHEMES = ['redis:', 'rediss:', 'valkey:', 'valkeys:'];
 // The shortest internal secret taken: as long as the 32 random bytes jukecord's own secrets are, in hex.
 const SECRET_MIN = definition('JUKECORD_INTERNAL_SECRET').minLength ?? 0;
 
+// The settings that name a file or a folder of this machine, taken as they are written (relative ones from the working
+// folder), and read nowhere else here: one written as a shell writes it is refused (see shellWritten in loadConfig).
+// The files read here are checked where they are read (the authorities, the cookies, the directory's authority, the
+// secrets' _FILE twins), and a SQLite address's path where it is parsed.
+const PATH_SETTINGS = ['JUKECORD_DATA_DIR', 'JUKECORD_YTDLP', 'JUKECORD_FFMPEG'] as const;
+
 /** File access loadConfig needs, passed in so tests can give it files without touching the disk. */
 export interface ConfigFiles {
   read(file: string): string;
@@ -271,6 +278,14 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
       return value;
     };
 
+  // A path only a shell would expand ("~/music", "$HOME/music"), which nothing expanded on its way here: refused with
+  // the whole one to write, rather than taken as a folder named "~" (settings/paths.ts). Null for a path to take.
+  const shellWritten = (name: string): void => {
+    const text = get(name);
+    const said = text === null ? null : shellPath(text);
+    if (said) problems.push(`${name}: ${said}`);
+  };
+  for (const name of PATH_SETTINGS) shellWritten(name);
   // The data directory: relative paths are taken from the working directory, so `./data` works in a checkout.
   const dataDir = path.resolve(cwd, get('JUKECORD_DATA_DIR') ?? defaultText('JUKECORD_DATA_DIR'));
 
@@ -326,6 +341,12 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
     if (value !== null) {
       problems.push(`set ${name} or ${name}_FILE, not both`);
       return value;
+    }
+    // A file named as a shell writes it ("~/secrets/token"): said as that, not as a file that cannot be read.
+    const shell = shellPath(file);
+    if (shell) {
+      problems.push(`${name}_FILE: ${shell}`);
+      return null;
     }
     const full = path.resolve(cwd, file);
     if (!files.readable(full)) {
@@ -402,6 +423,9 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
     // Under a minute refuses ordinary songs; over a day is no limit at all.
     trackMaxMs: duration('JUKECORD_TRACK_MAX'),
     cookies: read('JUKECORD_YTDLP_COOKIES', null as string | null, (text) => {
+      // Named as a shell writes it: said as that, not as a file that cannot be read.
+      const shell = shellPath(text);
+      if (shell) throw new Error(shell);
       const full = path.resolve(cwd, text);
       if (!files.readable(full)) throw new Error(`${full} cannot be read`);
       return full;
@@ -518,7 +542,11 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
 
   // The host's own certificate authorities: read now, so a wrong path or a file without a certificate stops the start
   // with its reason, as a secret's file does. They are trusted by the start itself (src/main.ts), before any connection.
-  const authorities = readAuthorities(get('JUKECORD_CA_FILE'), cwd, files);
+  // A file named as a shell writes it is said as that, and not read.
+  const caText = get('JUKECORD_CA_FILE');
+  const caShell = caText === null ? null : shellPath(caText);
+  if (caShell) problems.push(`JUKECORD_CA_FILE: ${caShell}`);
+  const authorities = readAuthorities(caShell ? null : caText, cwd, files);
   if (authorities.problem) {
     // In Compose's container a file of the volume is copied in from the machine, before the first start too (the
     // guide's order ended in "no container found"): how, with the path the setting names.

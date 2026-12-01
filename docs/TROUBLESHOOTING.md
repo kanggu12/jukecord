@@ -105,6 +105,8 @@ The other failures of a start say what happened and what to do, in one line:
   [the port is taken](#the-port-is-taken). **is not an address of this machine** names a `JUKECORD_HOST` the machine
   does not have: `0.0.0.0` listens on all of them.
 - **the disk ... is full**: free some room on the data folder's disk, and start it again.
+- **... starts with ~** or **names $HOME, which only a shell expands**: a path in `.env`, a systemd unit's
+  `Environment=` or a pod's env is taken as it is written: write it whole, `/home/mina/music` for `~/music`.
 - **... is not a SQLite database** or **is damaged**: `jukecord.db` is not what jukecord wrote. Move it away to start
   on a new one, or put a backup in its place.
 
