@@ -29,6 +29,7 @@ import { state, t, watch } from '../state.ts';
 import { lengthText, rounded } from '../time.ts';
 import { confirmDialog, foundText, messageOf, problem, toast } from '../ui/layers.ts';
 import { moveFlow, waitForRestart } from './move.ts';
+import { copyLine } from './settings-copy.ts';
 import {
   clearDraft,
   type DraftStart,
@@ -63,6 +64,7 @@ import {
   lockWords,
   type Named,
   nowWords,
+  oauthPortal,
   oneSetting,
   partsLine,
   placeholderOf,
@@ -71,6 +73,7 @@ import {
   runningWords,
   savedUnderWords,
   setDraft,
+  setNameOf,
   settingsOfArea,
   staleConflict,
   summaryOf,
@@ -189,10 +192,20 @@ function newRun(
   };
 }
 
-/** A save jukecord refused, as the check's page says it: its words, and the key that mends it when there is one. */
+/**
+ * A save jukecord refused, as the check's page says it: its words, the name of its check (what it is about; "Save"
+ * when none is given), and the key that mends it when there is one, with the changes that key leaves (what will
+ * happen is said of them: it listed one setting beside a key that put three back).
+ */
 interface Refusal {
   readonly text: string;
-  readonly mend?: { readonly words: string; readonly key: string; readonly run: () => void };
+  readonly name?: string;
+  readonly mend?: {
+    readonly words: string;
+    readonly key: string;
+    readonly run: () => void;
+    readonly draft?: ReadonlyMap<string, string | null>;
+  };
 }
 
 /** The host's settings page. */
@@ -487,6 +500,11 @@ export function settingsPage(): HTMLElement {
   // discarded, done), nothing of it is kept for a reload, and the tiles are read again.
   const sheetOf = (shown: HostSettingsView, area: AreaId): AreaSheet => {
     open?.sheet.close();
+    // Whether the page has a scrollbar that takes room (not one drawn over the page, as a phone's or a Mac's), read
+    // before the sheet holds the page still: its room is kept meanwhile (style.css), so nothing under the scrim moves
+    // sideways and the sheet's edge stays in its gap.
+    const root = document.documentElement;
+    root.classList.toggle('still-gutter', innerWidth > root.clientWidth);
     const box = areaSheet(areaTitle(shown, area, state.lang), edge, () => {
       if (open?.sheet === box) open = null;
       // What it kept is its own, and it is gone: a reload brings nothing back now.
@@ -615,7 +633,8 @@ export function settingsPage(): HTMLElement {
       authoritiesFlow(box, shown, from);
       return;
     }
-    const flow = flowOf(shown, area, words, state.lang);
+    // The bot jukecord is connected as: its application is the one a Discord login usually takes too.
+    const flow = flowOf(shown, area, words, state.lang, state.me?.bot?.id ?? null);
     if (!flow) {
       showDetails(box, area);
       return;
@@ -973,6 +992,12 @@ export function settingsPage(): HTMLElement {
     return steps;
   };
 
+  // The step of the page of fields that holds a setting, by its place among the steps (-1: no page holds it).
+  const pageOf = (change: Run, name: string): number =>
+    stepsOf(change).findIndex(
+      (step) => step.kind === 'fields' && [...step.page.fields, ...step.page.more].includes(name),
+    );
+
   // The names of the steps, for the head's step bar.
   const stepNames = (change: Run): string[] => {
     const words = t();
@@ -1133,7 +1158,12 @@ export function settingsPage(): HTMLElement {
     // address" over a field "Public address" said it twice in a row).
     const title = fieldsTitle(change.chosen, change.flow.step, mainSettings[0], state.lang);
     if (title !== null) content.push(h('h3', { class: 'set-question' }, title));
-    content.push(h('div', { class: 'set-fields' }, ...main));
+    // The Discord login's application: after its ID and secret, the address it must list (see returnField).
+    const returning = change.chosen?.test === 'discord-login' ? returnField(change) : null;
+    const fields = h('div', { class: 'set-fields' }, ...main, returning?.box ?? null);
+    // The portal's link follows the ID as it is typed: the application's own page once it reads as one.
+    if (returning) fields.addEventListener('input', returning.follow);
+    content.push(fields);
     if (extra.length > 0) {
       const opened = change.more.has(fieldsOf.step) || extra.some((setting) => change.problems.has(setting.name));
       const list = h('div', { class: 'set-fields set-fields-more' }, ...extra.map((setting) => field(change, setting)));
@@ -1213,6 +1243,43 @@ export function settingsPage(): HTMLElement {
     });
   };
 
+  // The Discord login's return address, as jukecord says it (its public address's /auth/callback): Discord sends people
+  // back only to an address the application's OAuth2 redirects list, which the host learnt only from the check, once
+  // it had failed. Laid out as a field: its name, the address with its Copy key, what it is for, and the Developer
+  // Portal's page where the redirects are listed (the application's own once its ID reads as one, as the bot's token
+  // has its portal link). None from a jukecord that does not say it.
+  const returnField = (change: Run): { box: HTMLElement; follow: () => void } | null => {
+    const words = t();
+    const address = view?.discordRedirect;
+    if (!address) return null;
+    // The application's ID as the page holds it now: typed, filled in from the bot's, or saved.
+    const idNow = () => {
+      const setting = named('JUKECORD_DISCORD_CLIENT_ID');
+      return setting ? draftText(setting, change.draft) : null;
+    };
+    const portal = h(
+      'a',
+      {
+        class: 'set-link',
+        href: oauthPortal(idNow()),
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        dataset: { key: 'oauth-portal' },
+      },
+      words.botPortal,
+      icon('external-link'),
+    );
+    const box = h(
+      'div',
+      { class: 'set-field set-return', role: 'group', 'aria-labelledby': 'set-return-name' },
+      h('span', { class: 'set-field-name', id: 'set-return-name' }, words.loginReturn),
+      copyLine(address, 'copy-return'),
+      h('p', { class: 'set-field-help' }, words.loginReturnHelp),
+      portal,
+    );
+    return { box, follow: () => portal.setAttribute('href', oauthPortal(idNow())) };
+  };
+
   // One setting's field: its name, its control, what it is, its state, a key back to its default when it is saved
   // here, and its problem. A locked one shows its value and why it is locked.
   const field = (change: Run, setting: HostSetting): HTMLElement => {
@@ -1245,7 +1312,9 @@ export function settingsPage(): HTMLElement {
     }
     // A value saved here goes back to its default in one press, which says what the default is (made below).
     let back: HTMLButtonElement | null = null;
-    // The state under the field: changed here (back to the default, removed), saved here, or the default.
+    // The state under the field, only where its value is not the default: changed here (back to the default, removed,
+    // typed and not saved), or saved here. A default untouched says nothing: a lone "Default" stood under every field
+    // not set yet.
     const drawState = () => {
       const changed = change.draft.has(setting.name);
       const next = change.draft.get(setting.name);
@@ -1262,11 +1331,9 @@ export function settingsPage(): HTMLElement {
               ? words.setRemoved
               : words.setToDefault
             : words.setUnsaved
-          : setting.secret && !setting.set
-            ? ''
-            : setting.source === 'saved'
-              ? words.setSavedHere
-              : words.setDefault;
+          : setting.source === 'saved' && (!setting.secret || setting.set)
+            ? words.setSavedHere
+            : '';
       fill(stateLine, stateWords ? h('span', null, stateWords) : null);
       stateLine.classList.toggle('changed', changed);
       box.toggleAttribute('data-changed', changed);
@@ -1786,7 +1853,7 @@ export function settingsPage(): HTMLElement {
       const refused = change.refusal ?? null;
       const all = [
         ...rules,
-        ...(refused ? [{ name: words.save, status: 'fail' as const, detail: refused.text }] : []),
+        ...(refused ? [{ name: refused.name ?? words.save, status: 'fail' as const, detail: refused.text }] : []),
         ...tested,
       ];
       // What keeps Save off: a rule the start would refuse, the save's own refusal, and a token Discord did not take
@@ -1795,6 +1862,19 @@ export function settingsPage(): HTMLElement {
         rules.some((check) => check.status === 'fail') ||
         refused !== null ||
         tested.some((check) => check.name === 'bot' && check.status === 'fail');
+      // The step bar again, the steps whose values a check refused marked so: the done check stood beside a failed
+      // check of the token's own step. A failure names its setting's page; a test of the way as a whole (its
+      // connection, its application) names none, and is each of its pages'.
+      const steps = stepsOf(change);
+      const failedSteps = new Set<number>();
+      for (const check of [...rules, ...tested]) {
+        if (check.status !== 'fail') continue;
+        const at = check.setting ? pageOf(change, check.setting) : -1;
+        if (at >= 0) failedSteps.add(at);
+        else if (!check.setting)
+          for (const [index, step] of steps.entries()) if (step.kind === 'fields') failedSteps.add(index);
+      }
+      box.head(AREA_ICON[change.area], areaTitle(shown, change.area, lang), stepNames(change), change.at, failedSteps);
       const anyFailed = all.some((check) => check.status === 'fail');
       verdict.className = `set-verdict ${anyFailed ? 'tone-bad' : testing ? '' : 'tone-play'}`.trim();
       fill(
@@ -1814,8 +1894,9 @@ export function settingsPage(): HTMLElement {
       );
       fill(list, ...all.map((check) => checkLine(box, change, check)));
       list.hidden = all.length === 0;
-      // What will happen: each change in words, and when it applies.
-      const lines = changeLines(settings, change.draft, words, lang, named);
+      // What will happen: each change in words, and when it applies; while a refusal's key mends the change, the
+      // changes as that key leaves them (every one of a set that goes back together, as its key says).
+      const lines = changeLines(settings, refused?.mend?.draft ?? change.draft, words, lang, named);
       fill(
         happens,
         lines.length > 0 ? h('h3', { class: 'set-subtitle' }, words.flowHappens) : null,
@@ -1945,11 +2026,8 @@ export function settingsPage(): HTMLElement {
   const checkLine = (box: AreaSheet, change: Run, check: Check): HTMLElement => {
     const words = t();
     const at = check.setting;
-    const steps = stepsOf(change);
     // The page that holds the setting a failure is about.
-    const page = at
-      ? steps.findIndex((step) => step.kind === 'fields' && [...step.page.fields, ...step.page.more].includes(at))
-      : -1;
+    const page = at ? pageOf(change, at) : -1;
     const fix =
       check.status === 'fail' && page >= 0
         ? h('button', { class: 'key sm set-fix', type: 'button' }, words.setChange)
@@ -1970,7 +2048,8 @@ export function settingsPage(): HTMLElement {
         h('b', { class: 'set-check-name' }, words.checkNames[check.name] ?? check.name),
         ' ',
         wholeEnd(labelled(foundText(check.detail))),
-        ...(fix ? [' ', fix] : []),
+        // The key back to its field, under the words (style.css .set-fix).
+        fix,
       ),
     );
   };
@@ -2260,11 +2339,18 @@ export function settingsPage(): HTMLElement {
   ): void => {
     const words = t();
     const settings = names.map((name) => named(name)).filter((setting): setting is HostSetting => Boolean(setting));
+    // The change as the key leaves it: every one of the set back to its default, as its run below puts them.
+    const after = new Map(change.draft);
+    for (const setting of settings) setDraft(after, setting, null);
+    // Its check named after the set (its part, "SSO (OIDC)"), not after the save that found it.
+    const name = view ? setNameOf(view, names, state.lang) : null;
     refuse({
       text: words.togetherSaid(settings.map((setting) => setting.label[state.lang]).join(', ')),
+      ...(name ? { name } : {}),
       mend: {
         words: words.togetherKey(settings.length),
         key: 'reset-together',
+        draft: after,
         run: () => {
           for (const setting of settings) setDraft(change.draft, setting, null);
           change.problems.clear();

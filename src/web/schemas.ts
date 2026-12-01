@@ -957,6 +957,11 @@ export const SettingsViewSchema = Type.Object(
         ),
       ),
     ),
+    // The address the Discord login sends people back to, which the application's OAuth2 redirects must list.
+    discordRedirect: Type.String({
+      description:
+        'Where the Discord login sends people back to (<public address>/auth/callback), as the settings read now: the application’s OAuth2 redirects must list it',
+    }),
   },
   { title: 'HostSettings' },
 );

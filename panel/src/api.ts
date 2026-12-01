@@ -500,6 +500,8 @@ export interface HostSettingsView {
   byHand?: { command: string; database: string } | null;
   /** Where the data of the SQLite database in use was copied to be used, and when; null when it was not. */
   copiedTo?: { to: string; at: number } | null;
+  /** Where the Discord login sends people back to (`<public address>/auth/callback`): its application must list it. */
+  discordRedirect?: string;
 }
 /** One certificate of the host's authorities. */
 export interface Certificate {

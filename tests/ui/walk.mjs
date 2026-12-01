@@ -1979,6 +1979,10 @@ await sweep('logs', FEW, async (page) => {
     ),
   }));
   if (look.tinted > 0) problems.push(`${look.tinted} log levels coloured though they are neither warnings nor errors`);
+  // Each level says it keeps the ones above it too ("Info" chosen showed the warnings).
+  const named = await page.$$eval('.page-head .seg button', (keys) => keys.map((key) => key.textContent ?? ''));
+  if (!named.some((word) => /Info and up|정보 이상/.test(word.replaceAll('\u00a0', ' '))))
+    problems.push(`the levels read as exact ones: ${named.join(' / ')}`);
   if (!look.refresh) problems.push('Refresh shows its icon alone');
   // On a phone the levels take the line across, as the statistics' range does (they stopped short of the filter's
   // width under them).
@@ -2016,6 +2020,9 @@ async function settingsPage(page) {
     const view = method === 'GET' ? answer : answer.view;
     if (response.ok() && view?.settings) {
       const address = view.settings.find((setting) => setting.name === 'JUKECORD_PUBLIC_URL');
+      // The Discord login's return address is made of the public address: made up with it.
+      if (address?.value && view.discordRedirect?.startsWith(address.value))
+        view.discordRedirect = `https://music.example.net${view.discordRedirect.slice(address.value.length)}`;
       if (address?.value) address.value = 'https://music.example.net';
       for (const edit of page.viewEdits ?? []) edit(view);
     }
@@ -2189,6 +2196,20 @@ async function discordPage(page, step) {
   await openArea(page, 'discord');
   await page.waitForSelector('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input[type="password"]');
   if (step === 'token') return;
+  if (step === 'bad') {
+    // A token not written as one: the check fails at once (nothing goes to Discord), and the token's step is marked
+    // with the failure, never done (its green check stood beside the failed check).
+    await page.fill('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input', 'not-a-token');
+    await page.press('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input', 'Enter');
+    await page.waitForSelector('.set-sheet .set-checks .tone-bad');
+    const token = await page.evaluate(() => {
+      const first = document.querySelector('.set-sheet .set-steps li');
+      return { done: first?.classList.contains('done'), failed: first?.classList.contains('failed') };
+    });
+    if (token.done || !token.failed)
+      throw new Error(`the token's step after its check failed: ${JSON.stringify(token)}`);
+    return;
+  }
   if (step === 'empty') {
     // Next with no token typed goes nowhere: the field says what it needs, and the step is not marked done (it was,
     // and the check failed beside a Done that closed the sheet).
@@ -2226,14 +2247,43 @@ async function discordPage(page, step) {
   if (after.waiting > 0 || after.done !== after.steps)
     throw new Error(`after the restart: ${after.waiting} waiting lines, ${after.done} of ${after.steps} steps done`);
 }
+// The step shown is marked as every current thing is: the lighter face, the accent as its ring and its number, never a
+// blue fill (it was the brand's blue dot of a key to press).
+async function currentStepMarked(page) {
+  const look = await page.evaluate(() => {
+    const mark = document.querySelector('.set-sheet .set-steps li[aria-current="step"] .set-step-mark');
+    if (!mark) return null;
+    // The theme's accent and the main key's blue, as computed colours to compare with.
+    const probe = (colour) => {
+      const span = document.createElement('span');
+      span.style.color = colour;
+      document.body.append(span);
+      const said = getComputedStyle(span).color;
+      span.remove();
+      return said;
+    };
+    const style = getComputedStyle(mark);
+    return {
+      fill: style.backgroundColor,
+      number: style.color,
+      accent: probe('var(--accent)'),
+      key: probe('var(--key)'),
+    };
+  });
+  if (!look) return;
+  if (look.fill === look.key || look.number !== look.accent)
+    throw new Error(`the step shown: fill ${look.fill}, number ${look.number} (accent ${look.accent})`);
+}
 // Each step a state of its own, named in full (the walk's groups find a state by the name written in its sweep).
 async function discordState(page, step) {
   await discordPage(page, step);
   await sheetInPlace(page);
+  await currentStepMarked(page);
 }
 await sweep('settings-discord-token', SET_SIZES, (page) => discordState(page, 'token'));
 await sweep('settings-discord-empty', SET_SIZES, (page) => discordState(page, 'empty'));
 await sweep('settings-discord-check', SET_SIZES, (page) => discordState(page, 'check'));
+await sweep('settings-discord-bad', SET_SIZES, (page) => discordState(page, 'bad'));
 await sweep('settings-discord-invite', SET_SIZES, (page) => discordState(page, 'invite'));
 await sweep('settings-discord-restart', SET_SIZES, (page) => discordState(page, 'restart'));
 await sweep('settings-discord-done', SET_SIZES, (page) => discordState(page, 'done'));
@@ -2373,6 +2423,14 @@ async function resetAlone(page) {
   }));
   if (look.main !== 'reset-together' || !look.verdict)
     throw new Error(`the refusal beside the main key ${look.main} and a verdict ${look.verdict ? 'red' : 'not red'}`);
+  // Its failed check named after the set (it was "Save"), and what will happen as its key leaves the change: the whole
+  // set back to its defaults (it listed the issuer alone beside "Put all 3 back").
+  const whole = await page.evaluate(() => ({
+    name: document.querySelector('.set-sheet .set-checks li.tone-bad .set-check-name')?.textContent ?? '',
+    happens: [...document.querySelectorAll('.set-sheet .set-changes li')].map((line) => line.dataset.name),
+  }));
+  if (!/^SSO ?\(OIDC\)$/.test(whole.name) || whole.happens.length !== set.length)
+    throw new Error(`the set's check "${whole.name}", and what will happen: ${whole.happens.join(', ')}`);
 }
 await sweep('settings-reset-together', SET_SIZES, resetAlone);
 await sweep('settings-reset-together-check', SET_SIZES, async (page) => {
@@ -2396,7 +2454,45 @@ await sweep('settings-pending-list', SET_SIZES, async (page) => {
     view.restart = { ...view.restart, pending: ['JUKECORD_LINK_SERVICES'] };
   });
   await settingsPage(page);
-  await openArea(page, 'media', 'details');
+  // Opened by its key where it stands, as a person presses it (the pointer's press scrolled the page first, to bring
+  // the key clear of the listening bar it touched), so the page under the sheet is as the host left it.
+  await page.locator('[data-key="details-media"]').dispatchEvent('click');
+  await page.waitForSelector('.set-sheet .set-sheet-foot .key');
+  // The page under the sheet holds still: a wheel over the scrim, or over the sheet's head where the sheet is the whole
+  // window, and the keyboard's Page Up and Page Down move nothing of it (the restart's line slid under the bar).
+  const before = await page.evaluate(() => scrollY);
+  const scrim = await page.evaluate(() => {
+    const box = document.querySelector('.scrim')?.getBoundingClientRect();
+    const sheet = document.querySelector('.set-sheet')?.getBoundingClientRect();
+    // Over the scrim's middle where it shows beside the sheet, else over the sheet's head.
+    return box && sheet && sheet.left - box.left > 40
+      ? { x: box.left + (sheet.left - box.left) / 2, y: box.top + box.height / 2 }
+      : { x: (sheet?.left ?? 0) + 40, y: (sheet?.top ?? 0) + 20 };
+  });
+  // Read after each move (down and back up again ends where it began).
+  const moved = [];
+  const still = async (what) => {
+    await page.waitForTimeout(250);
+    const now = await page.evaluate(() => scrollY);
+    if (now !== before) moved.push(`${what} moved it from ${before} to ${now}`);
+  };
+  await page.mouse.move(scrim.x, scrim.y);
+  for (const delta of [400, -400]) {
+    await page.mouse.wheel(0, delta);
+    await still(`a wheel of ${delta}`);
+  }
+  for (const key of ['PageDown', 'PageUp']) {
+    await page.keyboard.press(key);
+    await still(key);
+  }
+  const after = await page.evaluate(() => ({
+    // The restart's line, whole under the bar.
+    strip: document.querySelector('.set-restart')?.getBoundingClientRect().top ?? 0,
+    bar: document.querySelector('.bar')?.getBoundingClientRect().bottom ?? 0,
+  }));
+  if (moved.length > 0) throw new Error(`the page under the sheet: ${moved.join('; ')}`);
+  if (after.strip < after.bar - 0.5)
+    throw new Error(`the restart's line starts ${after.bar - after.strip} px under the bar`);
   const broken = await page.evaluate(() => {
     const line = document.querySelector(
       '.set-sheet [data-name="JUKECORD_LINK_SERVICES"] .set-origin > span:last-child',
@@ -2444,9 +2540,11 @@ await sweep('settings-sheet-logins', SET_SIZES, async (page) => {
   if (fields > 10) throw new Error(`${fields} fields on one page`);
 });
 // The directory's fields as a host first sees them: the caret in its first field, the address (a field whose words
-// wrap, which the caret passed over for the account under it); examples of what to type where a field has no default
-// (it said "None", which read as a value typed); and Next with what the way needs left empty stays on the page, saying
-// so at each field (it went on to "3 checks failed" beside a Done that closed the sheet without saving).
+// wrap, which the caret passed over for the account under it); examples of what to type where a field has no default,
+// said as examples, and what an empty field gives said as its default (it said "None", and then bare examples, both
+// read as values typed); no line of where a value comes from under a field that holds its default (a lone "Default"
+// stood under each); and Next with what the way needs left empty stays on the page, saying "Required" at each field
+// (it went on to "3 checks failed" beside a Done that closed the sheet without saving).
 await sweep('settings-directory-empty', SET_SIZES, async (page) => {
   await settingsPage(page);
   await openArea(page, 'logins');
@@ -2459,10 +2557,20 @@ await sweep('settings-directory-empty', SET_SIZES, async (page) => {
     none: [...document.querySelectorAll('.set-sheet [placeholder]')]
       .map((field) => field.getAttribute('placeholder'))
       .filter((said) => /^(None|없음)$/.test(said ?? '')).length,
+    // Grey words that say neither that they are an example nor that they are the default.
+    bare: [...document.querySelectorAll('.set-sheet [placeholder]')]
+      .map((field) => field.getAttribute('placeholder') ?? '')
+      .filter((said) => said && !/^(e\.g\. |Default: |예: |기본값: )/.test(said)),
+    // A field's line that says only that it holds its default.
+    lone: [...document.querySelectorAll('.set-sheet .set-field .set-origin')].filter((line) =>
+      /^(Default|기본값)$/.test(line.textContent?.trim() ?? ''),
+    ).length,
   }));
   if (first.focused !== 'field-JUKECORD_LDAP_URL') throw new Error(`the caret starts in ${first.focused || 'nothing'}`);
-  if (!first.example.startsWith('ldap')) throw new Error(`the address's placeholder: "${first.example}"`);
+  if (!/^(e\.g\.|예:) ldap/.test(first.example)) throw new Error(`the address's placeholder: "${first.example}"`);
   if (first.none > 0) throw new Error(`${first.none} fields say "None" in grey`);
+  if (first.bare.length > 0) throw new Error(`grey words that read as typed: ${first.bare.join(' / ')}`);
+  if (first.lone > 0) throw new Error(`${first.lone} fields say "Default" alone under them`);
   await sheetNext(page);
   await page.waitForSelector('.set-sheet [data-name="JUKECORD_LDAP_URL"] .set-problem:not([hidden])');
   const after = await page.evaluate(() => ({
@@ -2475,6 +2583,9 @@ await sweep('settings-directory-empty', SET_SIZES, async (page) => {
   }));
   if (after.checks > 0) throw new Error('Next went on to the check with the address empty');
   if (after.state) throw new Error('the empty address says a state over what it needs');
+  // What it needs, said plainly.
+  const needs = (await page.textContent('.set-sheet [data-name="JUKECORD_LDAP_URL"] .set-problem'))?.trim();
+  if (!/^(Required|필수)$/.test(needs ?? '')) throw new Error(`the empty address says: ${needs}`);
   if (after.focused !== 'field-JUKECORD_LDAP_URL') throw new Error(`the caret is in ${after.focused || 'nothing'}`);
 });
 // A way of logging in turned off by its own key (the Discord login, made up as on and saved here): the key names the
@@ -2499,6 +2610,43 @@ await sweep('settings-turn-off', SET_SIZES, async (page) => {
     const checks = await page.textContent('.set-sheet .set-checks');
     throw new Error(`Save is off on turning the Discord login off: ${checks}`);
   }
+});
+// The Discord login's application where the bot is set up (made up: a bot connected, its token saved): the bot's
+// application filled in as the login's ID, and under the ID and the secret the return address Discord must list, as
+// jukecord says it, with its Copy key and the Developer Portal's page of the application's OAuth2 redirects (the page
+// asked for the ID and the secret alone, and the address came out only once the check had failed).
+await sweep('settings-discord-login', SET_SIZES, async (page) => {
+  editView(page, (view) => {
+    const token = view.settings.find((setting) => setting.name === 'JUKECORD_DISCORD_TOKEN');
+    Object.assign(token, { set: true, source: 'saved', revision: 1 });
+  });
+  // The host, with its bot connected (the walk's own server has none): the made-up bot's ID is its application's.
+  await page.route(/\/api\/v1\/me$/, async (route) => {
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), bot: MADE_UP.bot } });
+  });
+  await page.route(/\/api\/v1\/status$/, async (route) => {
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), discord: true } });
+  });
+  await settingsPage(page);
+  await openArea(page, 'logins');
+  await choose(page, 'discord-login');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-return');
+  const look = await page.evaluate(() => ({
+    id: document.getElementById('field-JUKECORD_DISCORD_CLIENT_ID')?.value ?? '',
+    address: document.querySelector('.set-sheet .set-return .set-copy-text')?.textContent ?? '',
+    portal: document.querySelector('.set-sheet [data-key="oauth-portal"]')?.getAttribute('href') ?? '',
+  }));
+  if (look.id !== MADE_UP.bot.id) throw new Error(`the application's ID: "${look.id}"`);
+  if (look.address !== 'https://music.example.net/auth/callback')
+    throw new Error(`the return address: ${look.address}`);
+  if (look.portal !== `https://discord.com/developers/applications/${MADE_UP.bot.id}/oauth2`)
+    throw new Error(`the portal's link: ${look.portal}`);
+  // Copy says in the bar what it did (the walk's page is plain http, with no clipboard: by the selection).
+  await page.click('.set-sheet [data-key="copy-return"]');
+  await page.waitForSelector('.toasts .toast');
 });
 await sweep('settings-sheet-cache', SET_SIZES, async (page) => {
   await settingsPage(page);
@@ -2768,6 +2916,19 @@ await sweep('settings-leave', SET_TABLET, async (page) => {
   };
   await page.click('.set-sheet .sheet-close');
   await asks('the close key');
+  // While it asks, the rest of the sheet takes no focus: Tab and Shift+Tab go round its two keys alone (Tab reached
+  // the field above and the close key, where a press answered nothing).
+  const strayed = [];
+  for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key);
+    const where = await page.evaluate(() => ({
+      inQuestion: Boolean(document.activeElement?.closest('.set-sheet .set-ask-keys')),
+      what: document.activeElement?.dataset.key ?? document.activeElement?.className ?? '',
+    }));
+    if (!where.inQuestion) strayed.push(`${key} to ${where.what}`);
+  }
+  const held = await page.evaluate(() => document.querySelector('.set-sheet .set-sheet-page')?.inert === true);
+  if (strayed.length > 0 || !held) throw new Error(`while asking: ${strayed.join(', ') || 'the page takes presses'}`);
   await page.click('.set-sheet [data-key="keep-editing"]');
   await page.waitForSelector('.set-sheet .set-ask', { state: 'detached' });
   await page.keyboard.press('Escape');
@@ -3115,6 +3276,15 @@ await sweep('settings-move-by-hand', SET_SIZES, async (page) => {
     throw new Error(`the command: ${step.command}`);
   if (!step.said.includes('JUKECORD_DATABASE_URL'))
     throw new Error(`the steps do not say where to set it: ${step.said}`);
+  // Running by hand is no problem: no alert over it, its command's Copy key, and Close (nothing was begun to cancel).
+  const plainly = await page.evaluate(() => ({
+    alert: document.querySelectorAll('.set-sheet .set-sheet-page .tone-bad, .set-sheet .set-sheet-page .set-verdict')
+      .length,
+    copy: document.querySelectorAll('.set-sheet .set-by-hand [data-key="copy-command"]').length,
+    leave: [...document.querySelectorAll('.set-sheet .set-sheet-foot .key')].map((key) => key.textContent?.trim()),
+  }));
+  if (plainly.alert > 0 || plainly.copy !== 1 || !/^(Close|닫기)$/.test(plainly.leave.join()))
+    throw new Error(`the move by hand: ${JSON.stringify(plainly)}`);
 });
 await sweep('settings-move-address', SET_SIZES, (page) => movePage(page, 2));
 await sweep('settings-move-copy', SET_SIZES, (page) => movePage(page, 3));
