@@ -811,6 +811,57 @@ describe('the front door waiting for jukecord to answer', () => {
     }
   });
 
+  it('says why from the console as it stands once jukecord has ended, and its last lines as it says the rest', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // A start that fails a moment after its first line (MySQL refusing the password): the console read before the
+    // container's state holds the first line alone. The front door said that line, time and level and all, in place of
+    // the reason, in 2 tries of 4.
+    const start =
+      '2026-12-01T03:46:59.981Z info  jukecord: starting jukecord 9.9.9 data=/data database=MySQL (database:3306) discord=browser-only';
+    const reason =
+      '2026-12-01T03:47:00.012Z error jukecord: jukecord cannot reach its database reason=the user name or password was refused by database:3306';
+    // The console as the stub's logs give it: the first read without the reason, every later read with it.
+    const bin = starting(`${start}\n${reason}\n`);
+    fs.writeFileSync(
+      path.join(bin, 'docker-logs'),
+      '#!/bin/sh\nn=$(cat "$(dirname "$0")/reads" 2>/dev/null || echo 0); echo $((n + 1)) > "$(dirname "$0")/reads"\n' +
+        `if [ "$n" = 0 ]; then echo '${start}'; else cat "$(dirname "$0")/console"; fi\n`,
+      { mode: 0o755 },
+    );
+    const docker = fs.readFileSync(path.join(bin, 'docker'), 'utf8');
+    fs.writeFileSync(
+      path.join(bin, 'docker'),
+      docker.replace('  logs) cat "$(dirname "$0")/console" ;;', '  logs) exec "$(dirname "$0")/docker-logs" ;;'),
+    );
+    try {
+      const up = door('bash', bin, ['up'], { folder, env: { FAILS: '100', STATE: 'restarting 1' } });
+      assert.equal(up.status, 1);
+      assert.ok(
+        up.stderr.endsWith(
+          'jukecord: jukecord stopped at its start:\n' +
+            '  jukecord cannot reach its database reason=the user name or password was refused by database:3306\n' +
+            'jukecord: Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console\n',
+        ),
+        up.stderr,
+      );
+      // A console with no reason in it at all (an end from outside, say): its last lines, without the time, the level
+      // and the part of jukecord, as the front door says the warnings.
+      fs.writeFileSync(path.join(bin, 'console'), `${start}\n`);
+      fs.rmSync(path.join(bin, 'reads'), { force: true });
+      fs.rmSync(path.join(bin, 'tries'), { force: true });
+      const bare = door('bash', bin, ['up'], { folder, env: { FAILS: '100', STATE: 'exited 0' } });
+      assert.match(
+        bare.stderr,
+        /^jukecord: jukecord stopped at its start:\n {2}starting jukecord 9\.9\.9 data=\/data database=MySQL \(database:3306\) discord=browser-only\n/m,
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it('says each warning of a start that waits once, then that it is up', { skip: process.platform === 'win32' }, () => {
     const folder = checkout();
     const waiting = (seconds: string) =>
@@ -1502,6 +1553,63 @@ function whichDatabase(): string {
   assert.ok(start >= 0 && end > start + 4, 'the question is not in ./jukecord');
   return execFileSync('bash', ['-c', `${text.slice(start, end)}\nprintf '%s' "$which_database"`], { encoding: 'utf8' });
 }
+
+describe('the front door restoring before the first start', () => {
+  it('makes the image first, saying so, and names a database before it only when there was one', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    const backup = path.join(folder, 'old.db');
+    fs.writeFileSync(backup, Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(100)]));
+    // A new machine: no image and no container. The check takes the backup, the question answers that the database is
+    // the volume's file, and the swap says on its output what it moved aside (KEPT: a database was there). The image
+    // was built inside the check, whose output is kept back: 133 s without a word, then "the database before it:
+    // jukecord.db.before-restore-..." for a file never made.
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && echo jukecord:local ;;',
+        '      build) echo "compose build" ;;',
+        '      run)',
+        '        case " $* " in',
+        '          *" --input-type=module "*) cat >/dev/null ;;',
+        '          *" --entrypoint node "*) echo volume ;;',
+        '          *" --entrypoint sh "*) cat >/dev/null; [ -z "$KEPT" ] || echo jukecord.db.before-restore-20261201T000000Z ;;',
+        '        esac ;;',
+        '      stop | up | exec | port | ps) ;;',
+      ].join('\n'),
+      '  image) exit 1 ;;',
+    );
+    try {
+      const restored = door('bash', bin, ['restore', backup], { folder });
+      assert.equal(restored.status, 0, restored.stderr);
+      assert.match(
+        restored.stderr,
+        /^jukecord: building the image first \(FFmpeg is compiled for audio: about two minutes/m,
+        'the image was built without a word',
+      );
+      // Built before the check runs in it.
+      const calls = fs.readFileSync(path.join(bin, 'calls'), 'utf8').split('\n');
+      const built = calls.indexOf('compose build');
+      const checked = calls.findIndex((call) => call.includes(' --input-type=module '));
+      assert.ok(built >= 0 && built < checked, calls.join('\n'));
+      // No database was there: none is named as kept.
+      assert.equal(restored.stdout, `compose build\nrestored ${backup}\n`);
+      // One was there: it is named.
+      const kept = door('bash', bin, ['restore', backup], { folder, env: { KEPT: '1' } });
+      assert.equal(kept.status, 0, kept.stderr);
+      assert.match(
+        kept.stdout,
+        new RegExp(
+          `^restored ${backup.replaceAll('.', '\\.')} \\(the database before it: jukecord\\.db\\.before-restore-20261201T000000Z in the volume\\)$`,
+          'm',
+        ),
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('the front door restores into the database jukecord uses', () => {
   it('asks a container, given the environment Compose gives jukecord, and the data folder', () => {

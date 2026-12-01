@@ -531,6 +531,30 @@ jukecord_image() {
   ' <<<"$config"
 }
 
+# The image jukecord runs in, made ready before the first thing that runs in it, with a word: Compose would build or pull
+# it inside the command that first needs it, silent where that command's output is kept back (a first restore's check
+# built it for minutes without a word), and for this checkout's image would first try to pull jukecord:local from
+# Docker Hub and print the refusal, which reads like a failure.
+image_ready() {
+  local image
+  image=$(local_image)
+  if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
+    say "building the image first (FFmpeg is compiled for audio: about two minutes on a fast desktop, six on four cores, longer on a small machine)"
+    compose build || unbuilt
+  fi
+  # A released image (JUKECORD_IMAGE, which compose.yaml never builds) that is not here yet is pulled by Docker itself,
+  # so one that cannot be pulled (a mistyped tag, a registry out of reach) is said in the pull's own words. Compose
+  # would go on from a failed pull to a build, which a released image refuses, and that refusal was all it said.
+  # jukecord's own image alone: a database beside it brings its own, which Compose pulls.
+  if [ -z "$image" ] && [ -n "${JUKECORD_IMAGE:-$(setting JUKECORD_IMAGE)}" ]; then
+    image=$(jukecord_image)
+    if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1 && ! docker pull "$image"; then
+      say "$image could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
+      exit 1
+    fi
+  fi
+}
+
 # The address the panel is reached at from this machine: the public one when set, else where Compose really published
 # the port (which also follows JUKECORD_PORT and JUKECORD_BIND from the shell, not only from .env).
 panel_url() {
@@ -590,10 +614,17 @@ wait_ready() {
     if compose exec -T "$service" node -e "fetch('http://127.0.0.1:8795/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" >/dev/null 2>&1; then
       return 0
     fi
-    # The console since the wait began, and a few seconds before it: the start the command before it made.
-    console=$(docker logs --since "$((SECONDS - began + 5))s" "$id" 2>&1) || console=''
+    # The state first, then the console since the wait began and a few seconds before it (the start the command before
+    # it made): read the other way round, a start that ended in between was judged on a console that its reason had not
+    # reached yet, and its first line was said in place of the reason.
     now=$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id" 2>/dev/null) || now='gone 0'
+    console=$(docker logs --since "$((SECONDS - began + 5))s" "$id" 2>&1) || console=''
     if [ "${now%% *}" != running ] || [ "${now##* }" != "$first" ]; then
+      # Once more a second later when the reason is not in it yet: Docker may still be taking down the last lines.
+      if [ -z "$(reasons "$console")" ]; then
+        sleep 1
+        console=$(docker logs --since "$((SECONDS - began + 5))s" "$id" 2>&1) || console=''
+      fi
       ended "$console"
       return 1
     fi
@@ -611,14 +642,20 @@ wait_ready() {
   return 1
 }
 
-# Says why jukecord ended at its start, in its console's words: its errors and the settings it refused, without the
-# lines of a stack, each once (Docker starts it again, and each start says the same), or else the console's last
-# lines. Docker goes on starting it again, as its restart policy says.
+# The lines of a console that say why jukecord ended: its errors and the settings it refused, without the time, the
+# level and the lines of a stack, each once (Docker starts it again, and each start says the same).
+reasons() {
+  sed -n -e 's/^[0-9][0-9T:.-]*Z error  *[^ :]*: //p' -e '/^jukecord cannot start/p' -e '/^- /p' \
+    -e '/^jukecord could not start: /p' <<<"$1" | awk '!seen[$0]++'
+}
+
+# Says why jukecord ended at its start, in its console's words (reasons, above), or else the console's last lines.
+# Docker goes on starting it again, as its restart policy says.
 ended() {
   local why
-  why=$(sed -n -e 's/^[0-9][0-9T:.-]*Z error  *[^ :]*: //p' -e '/^jukecord cannot start/p' -e '/^- /p' \
-    -e '/^jukecord could not start: /p' <<<"$1" | awk '!seen[$0]++')
-  [ -n "$why" ] || why=$(tail -n 5 <<<"$1")
+  why=$(reasons "$1")
+  # Else its last lines, said as the warnings are: without the time, the level and the part of jukecord that wrote it.
+  [ -n "$why" ] || why=$(tail -n 5 <<<"$1" | sed 's/^[0-9][0-9T:.-]*Z [a-z][a-z]*  *[^ :]*: //')
   say "jukecord stopped at its start:"
   sed 's/^/  /' <<<"$why" >&2
   say "Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console"
@@ -644,24 +681,7 @@ case "$command" in
       chmod 600 .env
       say "made .env from .env.example; put the bot's token in it to use Discord (browser-only until then)"
     fi
-    # The image of this checkout is built before the first start: Compose would otherwise try to pull jukecord:local
-    # from Docker Hub first and print the refusal, which reads like a failure.
-    image=$(local_image)
-    if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
-      say "building the image first (FFmpeg is compiled for audio: about two minutes on a fast desktop, six on four cores, longer on a small machine)"
-      compose build || unbuilt
-    fi
-    # A released image (JUKECORD_IMAGE, which compose.yaml never builds) that is not here yet is pulled before the first
-    # start, by Docker itself, so one that cannot be pulled (a mistyped tag, a registry out of reach) is said in the
-    # pull's own words. Compose would go on from a failed pull to a build, which a released image refuses, and that
-    # refusal was all it said. jukecord's own image alone: a database beside it brings its own, which Compose pulls.
-    if [ -z "$image" ] && [ -n "${JUKECORD_IMAGE:-$(setting JUKECORD_IMAGE)}" ]; then
-      image=$(jukecord_image)
-      if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1 && ! docker pull "$image"; then
-        say "$image could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
-        exit 1
-      fi
-    fi
+    image_ready
     if ! compose up -d "${@:2}"; then
       unstarted
       unhealthy
@@ -798,6 +818,9 @@ case "$command" in
       say "$file is not a jukecord backup (not an SQLite database); nothing was changed"
       exit 2
     fi
+    # The image the check runs in, made ready first and said (image_ready, above): on a new machine the check built it
+    # without a word, its output kept back below.
+    image_ready
     # Read whole, before anything is stopped, by the SQLite in the image (Node's), in a container of its own: a backup
     # cut short has the right first bytes, and swapped in it would leave jukecord unable to start. The copy it reads
     # goes into the data volume beside the database, where the restore needs the room anyway (the container's /tmp is
@@ -911,13 +934,19 @@ if [ "$(head -c 15 jukecord.db.restoring)" != "SQLite format 3" ]; then
 fi
 if [ -f jukecord.db ]; then
   node -e "const { DatabaseSync } = require(\"node:sqlite\"); const db = new DatabaseSync(\"jukecord.db\"); db.exec(\"PRAGMA wal_checkpoint(TRUNCATE)\"); db.close()" 2>/dev/null || true
+  echo "jukecord.db.before-restore-$STAMP"
 fi
 for part in jukecord.db jukecord.db-wal jukecord.db-shm; do
   if [ -f "$part" ]; then mv "$part" "$part.before-restore-$STAMP"; fi
 done
 mv jukecord.db.restoring jukecord.db'
-    compose run --rm --no-deps -T -e "STAMP=$stamp" --entrypoint sh "$service" -c "$swap" <"$file"
-    printf 'restored %s (the database before it: jukecord.db.before-restore-%s in the volume)\n' "$file" "$stamp"
+    # What it moved aside comes on its output: the database before it, when there was one (none before a first start).
+    kept=$(compose run --rm --no-deps -T -e "STAMP=$stamp" --entrypoint sh "$service" -c "$swap" <"$file")
+    if [ -n "$kept" ]; then
+      printf 'restored %s (the database before it: %s in the volume)\n' "$file" "${kept##*$'\n'}"
+    else
+      printf 'restored %s\n' "$file"
+    fi
     ;;
   version)
     inside status "${@:2}"
