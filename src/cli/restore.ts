@@ -193,9 +193,13 @@ export async function runRestore(
         if (!(error instanceof StoreError) || !/holds no jukecord data/.test(error.message)) throw error;
         kept = null;
       }
-      // The backup into the database, in one transaction: all of it, or the database as it was.
-      await copy({ kind: 'sqlite', file }, address, true, config.dataDir, false);
-      print(`restored ${file} into ${describeAddress(address)}${kept ? ` (what it held before: ${kept})` : ''}`);
+      // The backup into the database, in one transaction: all of it, or the database as it was. Named as its server
+      // says it is, as db status and db copy name it (a MariaDB reached by mysql:// was said here as MySQL).
+      const copied = JSON.parse(await copy({ kind: 'sqlite', file }, address, true, config.dataDir, true)) as {
+        to?: string;
+      };
+      const into = copied.to ?? describeAddress(address);
+      print(`restored ${file} into ${into}${kept ? ` (what it held before: ${kept})` : ''}`);
       return 0;
     } finally {
       folder.release();

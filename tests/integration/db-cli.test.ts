@@ -13,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import tls from 'node:tls';
 import { run } from '../../src/cli/main.ts';
+import { runRestore } from '../../src/cli/restore.ts';
 import { createLogger } from '../../src/log.ts';
 import { SETTINGS_FILE } from '../../src/settings/file.ts';
 import { holdDatabase, takeDatabase } from '../../src/store/hold.ts';
@@ -344,8 +345,23 @@ eachDatabase('jukecord db on a database', (database) => {
     // The server named as it says it is, in both lines: a MariaDB reached by mysql:// was "Database: MySQL".
     const product = /^Server: (\S+)/m.exec(status.out)?.[1];
     assert.match(status.out, new RegExp(`^Database: ${product} \\(`, 'm'));
+    // And by the copy, into it and out of it, and by a restore into it, which named a MariaDB MySQL.
+    assert.match(into.out, new RegExp(`^  to   ${product} \\(`, 'm'));
     const back = path.join(dir, `back-${tag}.db`);
-    assert.equal((await db(['copy', url, `sqlite:${back}`])).code, 0);
+    const out = await db(['copy', url, `sqlite:${back}`]);
+    assert.equal(out.code, 0, out.err);
+    assert.match(out.out, new RegExp(`^  from ${product} \\(`, 'm'));
+    // A server's restore says the database it went into (a SQLite file's says the file it kept instead).
+    if (!url.startsWith('sqlite:')) {
+      const said: string[] = [];
+      const restored = await runRestore(
+        [from],
+        { JUKECORD_DATA_DIR: path.join(dir, `restore-${tag}`), JUKECORD_DATABASE_URL: url },
+        (text) => said.push(text),
+      );
+      assert.equal(restored, 0, said.join('\n'));
+      assert.match(said.join('\n'), new RegExp(`^restored .+ into ${product} \\(`, 'm'));
+    }
     const a = await Store.open(from);
     const b = await Store.open(back);
     try {
