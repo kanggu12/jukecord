@@ -49,11 +49,13 @@
   /* The bars' frosted glass: thick enough, blurred and saturated, that what passes under a bar shows as the colour of
      a haze, never as letters among its words. */
   --bar-glass: rgba(28, 28, 30, 0.62);
+  --bar-line: #2d2d2f;
   --glass: blur(24px) saturate(1.8);
-  /* The layers over the page (sheets, dialogs, menus): a thicker glass, nearly opaque for reading, under a wider blur.
-     A toast is the thinnest, more see-through than the bars, yet thick and blurred enough (half, 12 px) that what
-     passes under it on a narrow window is a haze, never words among its words. */
-  --layer: rgba(30, 30, 32, 0.86);
+  /* The layers over the page (sheets, dialogs, menus): reading surfaces, all but opaque under a wider blur (thinner, the
+     shade under a light dialog greyed it, and a key's blue behind one showed through as a smudge). A toast is the
+     thinnest, more see-through than the bars, yet thick and blurred enough (half, 12 px) that what passes under it on
+     a narrow window is a haze, never words among its words. */
+  --layer: rgba(30, 30, 32, 0.95);
   --glass-thick: blur(28px) saturate(1.8);
   --toast-glass: rgba(30, 30, 32, 0.5);
   --glass-thin: blur(12px) saturate(1.7);
@@ -79,7 +81,10 @@
      Beside it the colours of what things are, the ones a system's own apps use, each light enough to read on the glass
      lit by the brightest covers: green playing and connected, cyan getting ready, amber paused, red a problem. */
   --accent: #2997ff;
-  --accent-soft: rgba(41, 151, 255, 0.18);
+  /* What is chosen or on (the page in use, the choice made, a key that is on): a lighter neutral face, the blue its
+     line, its check or its words. Never a fill of the blue: over the near-black field a blue tint read as navy. */
+  --chosen: rgba(255, 255, 255, 0.14);
+  --chosen-line: var(--accent);
   --key: #0071e3;
   --key-hi: #0062c4;
   --key-down: #0058b0;
@@ -119,15 +124,16 @@
   --bg: #ededf0;
   --bg-top: #f5f5f7;
   --field-light: rgba(255, 255, 255, 0.9);
-  --ambient: 0.55;
-  --ambient-tone: saturate(1.25) brightness(1.08);
+  --ambient: 0.3;
+  --ambient-tone: saturate(1) brightness(1.08);
   --panel: rgba(255, 255, 255, 0.6);
   --panel-solid: rgba(255, 255, 255, 0.96);
   --panel-opaque: #ffffff;
   --edge: rgba(255, 255, 255, 0.8);
   --glass-top: rgba(255, 255, 255, 0.95);
+  --bar-line: #e2e2e4;
   --bar-glass: rgba(250, 250, 251, 0.66);
-  --layer: rgba(255, 255, 255, 0.88);
+  --layer: rgba(255, 255, 255, 0.97);
   --toast-glass: rgba(255, 255, 255, 0.5);
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.09);
   --raised: rgba(255, 255, 255, 0.7);
@@ -142,7 +148,8 @@
   --ink-2: #47474c;
   --ink-3: #58585d;
   --accent: #0066cc;
-  --accent-soft: rgba(0, 102, 204, 0.12);
+  --chosen: #ffffff;
+  --chosen-line: var(--accent);
   --key: #0071e3;
   --key-hi: #0062c4;
   --key-down: #0058b0;
@@ -168,15 +175,16 @@
     --bg: #ededf0;
     --bg-top: #f5f5f7;
     --field-light: rgba(255, 255, 255, 0.9);
-    --ambient: 0.55;
-    --ambient-tone: saturate(1.25) brightness(1.08);
+    --ambient: 0.3;
+    --ambient-tone: saturate(1) brightness(1.08);
     --panel: rgba(255, 255, 255, 0.6);
     --panel-solid: rgba(255, 255, 255, 0.96);
     --panel-opaque: #ffffff;
     --edge: rgba(255, 255, 255, 0.8);
     --glass-top: rgba(255, 255, 255, 0.95);
+    --bar-line: #e2e2e4;
     --bar-glass: rgba(250, 250, 251, 0.66);
-    --layer: rgba(255, 255, 255, 0.88);
+    --layer: rgba(255, 255, 255, 0.97);
     --toast-glass: rgba(255, 255, 255, 0.5);
     --shadow: 0 8px 32px rgba(0, 0, 0, 0.09);
     --raised: rgba(255, 255, 255, 0.7);
@@ -191,7 +199,8 @@
     --ink-2: #47474c;
     --ink-3: #58585d;
     --accent: #0066cc;
-    --accent-soft: rgba(0, 102, 204, 0.12);
+    --chosen: #ffffff;
+    --chosen-line: var(--accent);
     --key: #0071e3;
     --key-hi: #0062c4;
     --key-down: #0058b0;
@@ -578,9 +587,11 @@ img {
   height: var(--bar-h);
   /* Frosted glass across the window's top: the field and the cover's colour show through it, blurred and richer (the
      blur on the layer below), and the page passing under it on a phone shows as a haze, never as words among the
-     bar's own. A hairline along its foot and a soft shadow under it. */
+     bar's own. A hairline along its foot and a soft shadow under it. The hairline is solid: the blur stops inside it,
+     and through a line as thin as the bar's glass, its row showed the page's letters under it, unblurred and cut (a
+     slit over a sheet's top on a phone). */
   background: var(--bar-glass);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--bar-line);
   box-shadow: 0 6px 24px -18px rgba(0, 0, 0, 0.6);
 }
 /* The bar's blur, on a layer of its own under its parts rather than on the bar: a bar that blurs is the box of what is
@@ -1217,11 +1228,11 @@ img {
 .key.sm.square {
   width: var(--control-sm);
 }
-/* A key that is on (Repeat, a vote cast, the table): the brand's soft blue and its line, as a choice in use (the sky
-   blue it had is the colour of a track getting ready). */
+/* A key that is on (Repeat, a vote cast, the table): the lighter face of what is chosen and its blue line, as a choice
+   in use (the sky blue it had is the colour of a track getting ready). */
 .key[aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  border-color: var(--chosen-line);
   color: var(--ink);
 }
 .key:disabled,
@@ -1341,9 +1352,9 @@ img {
   }
 }
 .seg button[aria-pressed="true"] {
-  background: var(--accent-soft);
+  background: var(--chosen);
   color: var(--ink);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: inset 0 0 0 1px var(--chosen-line);
 }
 /* A field in a head is of the head's small size, as its keys are. */
 .card-head .field {
@@ -1372,11 +1383,11 @@ img {
     color: var(--ink-2);
   }
 }
-/* The list shown: in the weight of a card's title, on the brand's soft blue with its line as every choice in use is
+/* The list shown: in the weight of a card's title, on the lighter face with the blue line as every choice in use is
    (by weight alone, "Recently played | Liked" read as a heading and a stray word). */
 .card-head .seg button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  box-shadow: inset 0 0 0 1px var(--chosen-line);
   color: var(--ink);
   font-weight: 650;
 }
@@ -2430,10 +2441,11 @@ img {
 }
 
 /* ---- autoplay --------------------------------------------------------------------------------------------------- */
-/* The queue's autoplay key: on, it takes the tint of a key that is on (a contrast theme fills it, below). */
+/* The queue's autoplay key: on, it takes the face and the line of a key that is on (a contrast theme fills it,
+   below). */
 .autoplay-key.on {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  border-color: var(--chosen-line);
 }
 /* The key says what it is in words, as the head's tools do. A card of 640 px or less (a phone's, a narrow window's)
    lists autoplay, named with its mode, with the tools behind the queue's tools key (see toolsMore), at the width the
@@ -2759,8 +2771,8 @@ img {
   background: var(--key-down);
 }
 .listen .key[data-act="listen"][aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  border-color: var(--chosen-line);
   color: var(--ink);
 }
 /* The player's own keys on the bar, and the sleep timer: bare icons, a tint under the pointer. */
@@ -2776,11 +2788,11 @@ img {
     background: var(--hover-tint);
   }
 }
-/* The sleep timer's key set: on as the Listen key beside it is (its soft blue and its line), with the time left or the
-   end of the track in its words. Bare while set, it looked like a key not set. */
+/* The sleep timer's key set: on as the Listen key beside it is (the lighter face and the blue line), with the time
+   left or the end of the track in its words. Bare while set, it looked like a key not set. */
 .listen .key.sleep[aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  border-color: var(--chosen-line);
   color: var(--ink);
 }
 /* A key's short words, for a narrow bar (below): its whole words elsewhere. */
@@ -3158,11 +3170,11 @@ a.choice {
 .choice:has(.choice-hint, .hint) {
   align-items: flex-start;
 }
-/* The choice in use: the brand's soft blue and its line, as a chosen segment's (the menu's page in use was a grey row
-   beside the blue segments, while the bar marks the page with a blue line). */
+/* The choice in use: the lighter face and the blue line, as a chosen segment's (the menu's page in use was a grey row
+   beside the marked segments, while the bar marks the page with a blue line). */
 .choice:is([aria-checked="true"], [aria-current="true"], [aria-current="page"], [aria-pressed="true"]) {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  box-shadow: inset 0 0 0 1px var(--chosen-line);
   font-weight: 600;
 }
 /* The check of the choice made, in the brand's blue as a chosen segment's frame (green is the colour of playing). */
@@ -4510,7 +4522,8 @@ kbd {
     }
   }
   .now .keys:not(.alone) .key:not(.primary)[aria-pressed="true"] {
-    background: var(--accent-soft);
+    background: var(--chosen);
+    border-color: var(--chosen-line);
     color: var(--ink);
   }
 }
@@ -5102,11 +5115,11 @@ kbd {
     min-height: calc(var(--control-sm) + 2 * var(--s-8) + 1px);
   }
 }
-/* The Lyrics key while the lyrics are open: on, as a key that is on is (the brand's soft blue and its line), so it is
+/* The Lyrics key while the lyrics are open: on, as a key that is on is (the lighter face and the blue line), so it is
    told from the faint pane under the pointer (after a lookup that found none, that pane read as the key held down). */
 .card-head .key[data-act="lyrics"][aria-expanded="true"] {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  border-color: var(--chosen-line);
   color: var(--ink);
 }
 /* The right column while the lyrics are open: the lyrics in place of the voice channel and the history. */
@@ -5983,9 +5996,9 @@ button.lyric {
   }
 }
 .set-choice[aria-checked="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  border-color: var(--chosen-line);
+  background: var(--chosen);
+  box-shadow: inset 0 0 0 1px var(--chosen-line);
 }
 .set-choice:disabled {
   opacity: 0.5;
@@ -6582,8 +6595,8 @@ button.set-row:only-child {
   color: var(--ink-3);
 }
 .seg.chips button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  box-shadow: none;
+  background: var(--chosen);
+  box-shadow: inset 0 0 0 1px var(--chosen-line);
   color: var(--ink);
   font-weight: 600;
 }
