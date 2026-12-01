@@ -189,11 +189,17 @@ envfile() {
   ' "$2"
 }
 
+# Whether a value is none: empty, or only spaces, as jukecord itself counts it.
+blank() {
+  case $1 in
+    *[![:space:]]*) return 1 ;;
+  esac
+}
 # Whether .env gives a setting a value, as Node.js reads it (envfile, above). Node reads the file and leaves alone what
 # the environment already has, so a default set here would hide the file's value: only settings that neither gives get
 # one.
 given() {
-  [ -f "$settings" ] && [ -n "$(envfile node "$settings" "$1")" ]
+  [ -f "$settings" ] && ! blank "$(envfile node "$settings" "$1")"
 }
 # .env as Node.js will read it, before anything does: a line it would read otherwise than written (data put in a folder
 # nobody named, a setting lost without a word) stops every command here, each such line said with what to change.
@@ -205,26 +211,33 @@ checked() {
   printf '%s\n' "$problems" | sed 's/^/- /' >&2
   exit 2
 }
+# A setting's value here when neither the environment nor .env gives one. A value of nothing or only spaces in the
+# environment is none, which Node.js would still keep over .env's: it is taken out first, so .env's or this one applies.
 default() {
-  if [ -z "$(printenv "$1" || true)" ] && ! given "$1"; then
-    export "$1=$2"
+  if blank "$(printenv "$1" || true)"; then
+    unset "$1"
+    given "$1" || export "$1=$2"
   fi
 }
 # The settings jukecord and its command need from here, for every command but the help, which needs none.
 defaults() {
   checked
   # Where each system keeps a program's data for its user, when neither the environment nor .env says where: worked
-  # out only then, since a service manager may start jukecord without a HOME, and JUKECORD_DATA_DIR is all it needs.
-  if [ -z "$(printenv JUKECORD_DATA_DIR || true)" ] && ! given JUKECORD_DATA_DIR; then
-    case $(uname -s) in
-      Darwin) base=${HOME:+$HOME/Library/Application Support} ;;
-      *) base=${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}} ;;
-    esac
-    if [ -z "$base" ]; then
-      say "HOME is not set, so there is no folder for jukecord's data: set JUKECORD_DATA_DIR in .env or in the environment"
-      exit 2
+  # out only then, since a service manager may start jukecord without a HOME, and JUKECORD_DATA_DIR is all it needs. A
+  # blank value in the environment is none, as in default above, and is taken out so that .env's applies.
+  if blank "$(printenv JUKECORD_DATA_DIR || true)"; then
+    unset JUKECORD_DATA_DIR
+    if ! given JUKECORD_DATA_DIR; then
+      case $(uname -s) in
+        Darwin) base=${HOME:+$HOME/Library/Application Support} ;;
+        *) base=${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}} ;;
+      esac
+      if [ -z "$base" ]; then
+        say "HOME is not set, so there is no folder for jukecord's data: set JUKECORD_DATA_DIR in .env or in the environment"
+        exit 2
+      fi
+      export JUKECORD_DATA_DIR="$base/jukecord"
     fi
-    export JUKECORD_DATA_DIR="$base/jukecord"
   fi
   default JUKECORD_FFMPEG "$here/lib/ffmpeg/ffmpeg"
   default JUKECORD_YTDLP "$here/lib/yt-dlp/@YTDLP@"

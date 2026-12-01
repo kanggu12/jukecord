@@ -268,6 +268,11 @@ All notable changes to jukecord are documented here. The format is based on
   mark before its first setting lost settings without a word, as did a `#` inside a value (a secret cut short there).
   The launcher takes those lines, and stops at a line Node.js would read otherwise than written as the launcher for
   Linux and macOS does, saying its number and what to change before anything runs.
+- `JUKECORD_DATA_DIR=""` in `.env` (empty quotes, or quotes around spaces) was taken by the release's launchers for a
+  folder given, though jukecord takes it for none: the data went under the folder jukecord was started from
+  (`./data`), where the next release did not find it. A value of nothing or only spaces, in `.env` or in the
+  environment, now leaves each launcher's default in place (the data folder, FFmpeg, yt-dlp, the restart), as jukecord
+  counts it; on Windows Node.js itself puts the defaults in place, once it has read `.env`.
 - The split's guide said `up -d --build`, which with a released image (`JUKECORD_IMAGE`) built the checkout and tagged
   it with the release's name. A released image is now pulled and never built: with `--build`, Compose stops at once
   instead (in the split and in `compose.yaml` alike), and the guide starts a released split with `up -d`. Checked with

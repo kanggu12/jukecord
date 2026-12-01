@@ -324,6 +324,22 @@ describe('the launcher for Linux and macOS', () => {
       );
       fs.writeFileSync(settings, '# a comment\nJUKECORD_DATA_DIR=\n');
       assert.equal(json(run(['status'])).data, path.join(home, '.local', 'share', 'jukecord'));
+      // Empty quotes, and quotes around spaces alone, which jukecord takes for unset too: the launcher's folder, where
+      // jukecord would have kept its data under the folder it was started from (./data).
+      for (const text of ['JUKECORD_DATA_DIR=""\n', "JUKECORD_DATA_DIR='  '\n"]) {
+        fs.writeFileSync(settings, text);
+        assert.equal(json(run(['status'])).data, path.join(home, '.local', 'share', 'jukecord'), text);
+      }
+      // Nothing, or spaces alone, in the environment is none as well, though Node.js would keep it over .env's: .env's
+      // folder is the one, and the launcher's when .env gives none.
+      fs.writeFileSync(settings, 'JUKECORD_DATA_DIR=/srv/from-the-file\n');
+      for (const blank of ['', ' ']) {
+        assert.equal(json(run(['status'], { JUKECORD_DATA_DIR: blank })).data, '/srv/from-the-file');
+        assert.equal(
+          json(run(['status'], { JUKECORD_FFMPEG: blank })).ffmpeg,
+          path.join(dir, 'lib', 'ffmpeg', 'ffmpeg'),
+        );
+      }
     } finally {
       fs.rmSync(settings, { force: true });
     }
@@ -666,29 +682,94 @@ describe('.env as the guide writes it', () => {
 describe('the launcher for Windows', () => {
   const cmd = read('deploy/bundle/jukecord.cmd');
 
-  it('takes a setting as given as Node.js reads the line: spaces around the =, an export before it', () => {
-    // findstr's patterns in :default, at the start of a line (/b): [ ], * and plain letters mean what they mean here.
-    const line =
-      /^if exist "%settings%" findstr \/r \/b (.*) "%settings%" >nul 2>&1 && exit \/b 0$/m.exec(cmd)?.[1] ?? '';
-    const patterns = [...line.matchAll(/\/c:"([^"]*)"/g)].map(
-      (match) => new RegExp(`^${(match[1] ?? '').replaceAll('%~1', 'JUKECORD_DATA_DIR')}`),
+  it('runs every jukecord with its defaults, which Node.js puts in place once it has read .env', () => {
+    // :default hands each value over by a name of its own (set under the setting's name, it would hide .env's).
+    assert.match(cmd, /^:default\nset "jukecord\.default\.%~1=%~2"\nexit \/b 0$/m);
+    assert.match(cmd, /^set preload="--require=%here%\\lib\\defaults\.cjs"$/m);
+    // Every Node.js that runs jukecord or its command takes them (the check of .env before them needs none).
+    const runs = [...cmd.matchAll(/^"%node%" (.*)"%app%\\src\\(?:cli\\)?main\.js"/gm)];
+    assert.equal(runs.length, 5);
+    for (const run of runs) assert.match(run[1] ?? '', /^%envfile% %preload% /, run[0]);
+    // Each Windows program carries the file, beside its check of .env.
+    assert.match(
+      read('scripts/bundle.ts'),
+      /fs\.copyFileSync\('deploy\/bundle\/defaults\.cjs', path\.join\(stage, 'lib', 'defaults\.cjs'\)\)/,
     );
-    assert.ok(patterns.length > 0, 'no findstr in :default');
-    const given = (text: string) => patterns.some((pattern) => pattern.test(text));
-    for (const text of [
-      'JUKECORD_DATA_DIR=D:\\music',
-      'JUKECORD_DATA_DIR = D:\\music',
-      '\tJUKECORD_DATA_DIR\t=\tD:\\music',
-      'export JUKECORD_DATA_DIR=D:\\music',
-    ])
-      assert.ok(given(text), text);
-    for (const text of [
-      'JUKECORD_DATA_DIR=',
-      'JUKECORD_DATA_DIR = ',
-      'JUKECORD_DATA_DIR= # none',
-      '# JUKECORD_DATA_DIR=D:\\music',
-    ])
-      assert.ok(!given(text), text);
+  });
+
+  it('takes a default only where neither the environment nor .env gives a value, an empty one counting as none', () => {
+    // The launcher's values as jukecord.cmd hands them over (the folder's own, for a program in C:\jukecord).
+    const defaults: Record<string, string> = {
+      JUKECORD_DATA_DIR: 'C:\\Users\\host\\AppData\\Local\\jukecord',
+      JUKECORD_FFMPEG: 'C:\\jukecord\\lib\\ffmpeg\\ffmpeg.exe',
+      JUKECORD_YTDLP: 'C:\\jukecord\\lib\\yt-dlp\\yt-dlp.exe',
+      JUKECORD_SUPERVISOR: 'launcher',
+    };
+    const carried = Object.fromEntries(
+      Object.entries(defaults).map(([name, value]) => [`jukecord.default.${name}`, value]),
+    );
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cmd-defaults-'));
+    // What jukecord finds in its environment, run as jukecord.cmd runs it: .env named when there is one, then the file.
+    const seen = (text: string | null, env: Record<string, string> = {}) => {
+      const file = path.join(folder, '.env');
+      if (text !== null) fs.writeFileSync(file, text);
+      const ran = spawnSync(
+        process.execPath,
+        [
+          ...(text === null ? [] : [`--env-file=${file}`]),
+          `--require=${path.resolve('deploy/bundle/defaults.cjs')}`,
+          '-e',
+          'console.log(JSON.stringify(process.env))',
+        ],
+        { env: { PATH: process.env.PATH ?? '', ...carried, ...env }, encoding: 'utf8' },
+      );
+      fs.rmSync(file, { force: true });
+      assert.equal(ran.status, 0, ran.stderr);
+      return JSON.parse(ran.stdout) as Record<string, string>;
+    };
+    // jukecord's own rule: the environment's value, else .env's as Node.js reads it, else the default; one of nothing
+    // or only spaces is none (in the environment too, where Node.js would keep it over .env's).
+    const blank = (value: string | undefined) => (value ?? '').trim() === '';
+    const expected = (text: string | null, env: Record<string, string>, name: string) => {
+      const read = text === null ? {} : util.parseEnv(text);
+      if (!blank(env[name])) return env[name];
+      if (!blank(read[name])) return read[name];
+      return defaults[name];
+    };
+    const cases: [string | null, Record<string, string>?][] = [
+      [null],
+      ['JUKECORD_DATA_DIR=\n'],
+      ['JUKECORD_DATA_DIR=""\n'],
+      ["JUKECORD_DATA_DIR=''\r\n"],
+      ['JUKECORD_DATA_DIR="  "\n'],
+      ['JUKECORD_DATA_DIR= # none\n'],
+      ['# JUKECORD_DATA_DIR=D:\\music\n'],
+      ['JUKECORD_DATA_DIR=D:\\music\n'],
+      ['JUKECORD_DATA_DIR = D:\\music\r\n'],
+      ['\tJUKECORD_DATA_DIR\t=\tD:\\music\n'],
+      ['export JUKECORD_DATA_DIR=D:\\music\n'],
+      ['JUKECORD_DATA_DIR=D:\\music\nJUKECORD_DATA_DIR=\n'],
+      ['JUKECORD_DATA_DIR=D:\\music\n', { JUKECORD_DATA_DIR: 'E:\\jukecord' }],
+      ['JUKECORD_DATA_DIR=D:\\music\n', { JUKECORD_DATA_DIR: ' ' }],
+      ['JUKECORD_SUPERVISOR=\nJUKECORD_FFMPEG="D:\\ffmpeg\\ffmpeg.exe"\nJUKECORD_YTDLP=\n'],
+    ];
+    try {
+      for (const [text, env = {}] of cases) {
+        const got = seen(text, env);
+        for (const name of Object.keys(defaults)) {
+          assert.equal(got[name], expected(text, env, name), `${JSON.stringify(text)} ${JSON.stringify(env)}: ${name}`);
+        }
+        // The variables that carried the values are gone before jukecord starts.
+        assert.deepEqual(
+          Object.keys(got).filter((key) => key.startsWith('jukecord.default.')),
+          [],
+        );
+      }
+      // An empty value in .env, as one may write it to mean nothing: the data stays in the system's folder for it.
+      assert.equal(seen('JUKECORD_DATA_DIR=""\n').JUKECORD_DATA_DIR, defaults.JUKECORD_DATA_DIR);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it('checks .env before anything but the help and down, and has up, down and version', () => {
@@ -698,12 +779,12 @@ describe('the launcher for Windows', () => {
     assert.ok(at('if /i "%~1"=="--help" goto help') < check && at('if /i "%~1"=="down" goto down') < check);
     assert.ok(
       check < at('if /i "%~1"=="start" goto start') &&
-        check < at('"%node%" %envfile% %quiet% "%app%\\src\\cli\\main.js" %*'),
+        check < at('"%node%" %envfile% %preload% %quiet% "%app%\\src\\cli\\main.js" %*'),
     );
     assert.match(cmd, /^if \/i "%~1"=="up" goto start$/m);
     assert.match(
       cmd,
-      /^:version\n(rem .*\n)*"%node%" %envfile% %quiet% "%app%\\src\\cli\\main\.js" status %2 %3 %4 %5 %6 %7 %8 %9$/m,
+      /^:version\n(rem .*\n)*"%node%" %envfile% %preload% %quiet% "%app%\\src\\cli\\main\.js" status %2 %3 %4 %5 %6 %7 %8 %9$/m,
     );
     assert.match(
       cmd,
