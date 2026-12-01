@@ -175,7 +175,9 @@ All notable changes to jukecord are documented here. The format is based on
   though it played at once and was in no queue; the rest of a list added so were numbered one place too far. An add's
   answer says `started` (the first item began playing at once): the command says "Playing now", the card "Playing now"
   with no number, and the other tracks by their places in the queue. The panel's toast said "Added 1 track" for it,
-  in the player and on the share page: it says "Playing now", and how many more went into the queue.
+  in the player and on the share page: it says "Playing now", and how many more went into the queue. After a stop with
+  a queue left, an add started the queue's first track and said the place before it ("Added at 3" for a track then at
+  2): every place in the answer is the one after the start.
 - `/playlist load` had no choice of where, and always added at the end; it takes `where` (at the end, or next), as
   `/add` and `/likes add` do and as the panel, the API and the command line can.
 - `/move` to a number past the end of the queue moved the track to the end and said so with the end's number. It is

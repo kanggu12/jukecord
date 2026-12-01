@@ -534,7 +534,19 @@ export class Actions {
   private async startIfIdle(guildId: string, result: AddResult): Promise<AddResult> {
     const player = this.options.players.get(guildId);
     const started = await player.play();
-    return { ...result, started: started && this.playsFirst(guildId, result.items) };
+    const first = started && this.playsFirst(guildId, result.items);
+    // The start took the queue's first track off it to play: the items added are a place nearer the front now, and
+    // are said where they are after it ("Added at 3" was said of a track then at 2, after a stop with a queue left).
+    // The one that plays now is in the queue no more: kept as it was, said as playing.
+    let items = result.items;
+    if (started) {
+      const now = new Map((await this.options.queue.list(guildId)).map((item) => [item.id, item.position]));
+      items = items.map((item) => {
+        const position = now.get(item.id);
+        return position === undefined ? item : { ...item, position };
+      });
+    }
+    return { ...result, items, started: first };
   }
 
   // Whether the first of the items added plays now: it went in at the front, and its track is the current one.

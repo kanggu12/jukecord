@@ -96,6 +96,13 @@ describe('Actions', () => {
     const behind = await actions.add(DJ, 'one');
     assert.equal(behind.started, false);
     assert.equal(actions.nowPlaying(DJ).track?.title, 'Track 3');
+    // Its place is the one after the start, which took the first track off the queue: it said "Added at 3" (position
+    // 2) for a track then at 2.
+    const queue = await actions.queue(DJ);
+    assert.deepEqual(
+      [behind.items[0]?.position, queue.items.findIndex((entry) => entry.id === behind.items[0]?.id)],
+      [1, 1],
+    );
   });
 
   it('plays now by putting the track first and skipping the current one', async () => {
