@@ -543,6 +543,21 @@ export const DiscordTestSchema = Type.Object(
   { title: 'DiscordTest' },
 );
 
+export const BotTestSchema = Type.Object(
+  {
+    ok: Type.Boolean({ description: 'False when any check failed (Discord refused the token, or was not reached)' }),
+    checks: Type.Array(CheckSchema),
+    // The bot the token is, when Discord takes it.
+    bot: Nullable(
+      Type.Object({
+        id: Type.String({ description: "The bot's user ID, which is its application's too" }),
+        name: Type.String({ description: "The bot's name at Discord" }),
+      }),
+    ),
+  },
+  { title: 'BotTest' },
+);
+
 export const ErrorSchema = Type.Object(
   {
     error: Type.Object({

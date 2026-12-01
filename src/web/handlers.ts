@@ -396,6 +396,15 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
   'settings-test-bus': async ({ caller, body, deps }) => ({
     ...(await hostSettings(deps, caller).testServer(body.url, 'bus', body.ca)),
   }),
+  // The host's alone: a token typed goes to Discord's own address and nowhere else, and comes back in no answer.
+  'settings-test-bot': async ({ caller, body, deps }) => {
+    const found = await hostSettings(deps, caller).testBot(body.token);
+    return {
+      ok: found.ok,
+      checks: found.checks.map((check) => ({ ...check })),
+      bot: found.bot ? { ...found.bot } : null,
+    };
+  },
   'settings-authorities': async ({ caller, deps }) => plainAuthorities(await hostSettings(deps, caller).authorities()),
   'settings-authorities-import': async ({ caller, body, deps }) => {
     const { changed, view } = await hostSettings(deps, caller).importAuthorities(body.pem);

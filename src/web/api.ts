@@ -13,6 +13,7 @@ import {
   AddResultSchema,
   AuthMethodsSchema,
   AuthoritiesSchema,
+  BotTestSchema,
   DatabaseTestSchema,
   DiscordTestSchema,
   DoctorSchema,
@@ -87,6 +88,7 @@ export const ACCOUNT_OPERATIONS = [
   'settings-test-database',
   'settings-test-cache',
   'settings-test-bus',
+  'settings-test-bot',
   'settings-authorities',
   'settings-authorities-import',
   'settings-authorities-remove',
@@ -742,6 +744,27 @@ export const API = {
     access: 'host',
     body: Type.Object({ url: ServerUrl('JUKECORD_BUS_URL'), ca: TestAuthorities }, strict),
     response: ServerTestSchema,
+  }),
+  'settings-test-bot': op({
+    method: 'POST',
+    path: '/settings/test-bot',
+    summary:
+      'Try a bot’s token at Discord without saving it or starting a bot: whether Discord takes it, and the bot it is; with no token, the one the settings hold',
+    tag: 'host',
+    access: 'host',
+    body: Type.Object(
+      {
+        token: Type.Optional(
+          Type.String({
+            minLength: 1,
+            maxLength: 512,
+            description: 'A bot token not saved yet (none: the one in use)',
+          }),
+        ),
+      },
+      strict,
+    ),
+    response: BotTestSchema,
   }),
   'settings-authorities': op({
     method: 'GET',

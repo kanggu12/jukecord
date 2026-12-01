@@ -518,6 +518,21 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [/^Discord answered (\d+) \((.+)\)$/, 'Discord 응답: $1($2)'],
   [/^Discord answered (\d+)$/, 'Discord 응답: $1'],
   [/^(JUKECORD_\w+) is no setting of the Discord login$/, '$1: Discord 로그인 설정이 아님'],
+  // Testing the bot's token (src/settings/discord.ts testBot).
+  ['no bot token (JUKECORD_DISCORD_TOKEN)', '봇 토큰이 없음(JUKECORD_DISCORD_TOKEN)'],
+  [
+    "that is not written as a bot's token: copy it again from the Bot page of the Developer Portal",
+    '봇 토큰 모양이 아님. 개발자 포털의 Bot 페이지에서 다시 복사하세요',
+  ],
+  [
+    'Discord does not accept this token: reset it on the Bot page of the application in the Developer Portal, and copy the new one',
+    'Discord가 이 토큰을 받지 않음. 개발자 포털의 애플리케이션 Bot 페이지에서 토큰을 재설정하고 새 토큰을 복사하세요',
+  ],
+  [/^Discord takes this token: the bot (.+) \((\d+)\)$/, 'Discord가 이 토큰을 받음: 봇 $1($2)'],
+  [
+    /^(JUKECORD_DISCORD_CLIENT_ID) names application (\d+), and this token is the bot of application (\d+)$/,
+    '$1에 적힌 애플리케이션은 $2이고, 이 토큰은 애플리케이션 $3의 봇임',
+  ],
   // Testing an address for the shared cache or the bus (src/settings/servers.ts).
   [/^that is not an address \(example: (.+)\)$/, '주소가 아님(예: $1)'],
   [

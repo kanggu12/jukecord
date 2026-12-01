@@ -669,13 +669,14 @@ export async function run(
         });
         if (note) print(`jukecord: ${note}`, true);
       }
-      // The self-check and the login settings' tests fail the command when a check failed, so scripts and monitors can
-      // tell.
+      // The self-check, the login settings' tests and the bot's token's fail the command when a check failed, so
+      // scripts and monitors can tell.
       if (
         operation === 'doctor' ||
         operation === 'auth-test-oidc' ||
         operation === 'auth-test-ldap' ||
-        operation === 'auth-test-discord'
+        operation === 'auth-test-discord' ||
+        operation === 'settings-test-bot'
       ) {
         const checks = (answer as { checks?: { status: string }[] }).checks ?? [];
         if (checks.some((check) => check.status === 'fail')) return 1;

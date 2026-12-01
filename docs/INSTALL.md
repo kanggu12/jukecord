@@ -20,8 +20,9 @@ git clone https://github.com/kanggu12/jukecord.git && cd jukecord
 2. `./jukecord open` makes a login link and opens the panel, on this machine only until you give it
    [an address for friends](#friends-on-other-machines).
 3. For Discord, make the bot ([making the bot](../README.md#the-discord-bot)), then in the panel open **Settings** and
-   **Set up the bot**: it takes the token, checks it, gives the link that adds the bot to your server and restarts
-   jukecord. Or put the token in `.env` as `JUKECORD_DISCORD_TOKEN` and run `./jukecord up` again.
+   **Set up the bot**: it takes the token, asks Discord whether it takes it, gives the link that adds the bot to your
+   server and restarts jukecord. Or put the token in `.env` as `JUKECORD_DISCORD_TOKEN` and run `./jukecord up` again
+   (`./jukecord settings test-bot` asks Discord about the token in use).
 
 The build leaves about 800 MB of build cache (FFmpeg's compilers, the panel's build tools) for the next
 `./jukecord update`. To see it, then remove it without touching other projects' cache:

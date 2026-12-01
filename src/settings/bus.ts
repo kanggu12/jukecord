@@ -13,7 +13,7 @@ import type { CommandClient } from '../bus/commands.ts';
 import type { BusNames, BusTransport } from '../bus/transport.ts';
 import type { Supervisor } from '../config.ts';
 import type { Logger } from '../log.ts';
-import type { DiscordLoginTest } from './discord.ts';
+import type { BotTest, DiscordLoginTest } from './discord.ts';
 import type { DatabaseTest, MoveFailure, MoveState } from './move.ts';
 import type { ServerTest, ServerUse } from './servers.ts';
 import {
@@ -34,6 +34,7 @@ export const SETTINGS_COMMANDS = [
   'settings.test-database',
   'settings.test-server',
   'settings.test-discord-login',
+  'settings.test-bot',
   'settings.authorities',
   'settings.authorities-import',
   'settings.authorities-remove',
@@ -144,6 +145,8 @@ export function remoteSettings(client: CommandClient): HostSettingsPort {
       client.call<{ changed: ChangedSetting[]; view: HostSettingsView }>('settings.authorities-remove', []),
     testDiscordLogin: (values?: Readonly<Record<string, string>>) =>
       client.call<DiscordLoginTest>('settings.test-discord-login', [values ?? {}]),
+    // Tried from the core, which holds the bot's token and is the one that connects to Discord with it.
+    testBot: (token?: string) => client.call<BotTest>('settings.test-bot', [token ?? null]),
     startMove: (url: string, replace: boolean, password?: string) =>
       client.call<MoveState>('settings.move-start', [url, replace, password ?? null]),
     moveState: () =>
@@ -228,6 +231,7 @@ export function settingsCommands(settings: HostSettings): Map<string, (args: rea
           typeof values === 'object' && values !== null ? (values as Record<string, string>) : {},
         ),
     ],
+    ['settings.test-bot', ([token]) => settings.testBot(text(token))],
     [
       'settings.move-start',
       ([url, replace, password]) => settings.startMove(String(url ?? ''), replace === true, text(password)),
