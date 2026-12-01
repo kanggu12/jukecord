@@ -436,6 +436,15 @@ describe('the launcher for Linux and macOS', () => {
       }
       // The help still helps.
       assert.equal(outcome('JUKECORD_DATA_DIR=~/jukecord\n', ['help']).status, 0);
+      // A Windows path in double quotes that holds \n: said, and the command runs with the value as Node.js reads it.
+      const noting = outcome('JUKECORD_DATA_DIR="D:\\new folder"\n');
+      assert.equal(noting.status, 0, noting.stderr);
+      assert.equal(json(noting.stdout).data, 'D:\new folder');
+      assert.equal(
+        noting.stderr,
+        `jukecord: some lines of ${settings} may not be read as meant:\n` +
+          '- line 1: jukecord reads \\n in the value of JUKECORD_DATA_DIR as a line break: write a Windows path unquoted or in single quotes\n',
+      );
     } finally {
       fs.rmSync(settings, { force: true });
     }
@@ -531,6 +540,26 @@ const fine = [
   // A Windows folder in double quotes, its last backslash before the closing quote: Node.js reads it as written.
   'JUKECORD_DATA_DIR="D:\\music\\"\r\nJUKECORD_PORT=8801\r\n',
   'JUKECORD_DATA_DIR=D:\\music\r\n',
+  // In double quotes, \n is a line break, meant in a text over two lines; only \n is, so \t and \r stay as written.
+  'JUKECORD_OIDC_LABEL="Team\\nlogin"\n',
+  'JUKECORD_YTDLP="C:\\tools\\yt-dlp.exe"\r\nJUKECORD_CA_FILE="C:\\certs\\root.pem"\r\n',
+  // A Windows path unquoted or in single quotes, as the guide writes it: as written.
+  "JUKECORD_DATA_DIR=D:\\new folder\r\nJUKECORD_CA_FILE='D:\\new\\ca.pem'\r\n",
+];
+
+// .env lines read as written that may not be what was meant, which the launchers say without stopping: a Windows path
+// in double quotes, where \n is a line break to Node.js.
+const noted: [string, RegExp][] = [
+  [
+    'JUKECORD_DATA_DIR="D:\\new folder"\r\n',
+    /^~ line 1: jukecord reads \\n in the value of JUKECORD_DATA_DIR as a line break: write a Windows path unquoted or in single quotes$/,
+  ],
+  [
+    'JUKECORD_DATABASE_URL="sqlite:C:\\jukecord\\new.db"\n',
+    /^~ line 1: jukecord reads \\n in the value of JUKECORD_DATABASE_URL/,
+  ],
+  ['JUKECORD_CA_FILE="\\\\nas\\new\\ca.pem"\n', /^~ line 1: jukecord reads \\n in the value of JUKECORD_CA_FILE/],
+  ['# data\nJUKECORD_DATA_DIR="music\\data\\new"\n', /^~ line 2: jukecord reads \\n in the value of JUKECORD_DATA_DIR/],
 ];
 
 // .env lines Node.js reads otherwise than written, each with what the launcher says of it first.
@@ -626,6 +655,24 @@ describe('.env as the guide writes it', () => {
   }, () => {
     const said = (text: string | Buffer) => envfile(text, 'node').trim().split('\n');
     for (const [text, expected] of misread) assert.match(said(text)[0] ?? '', expected, JSON.stringify(text));
+  });
+
+  it('notes a Windows path in double quotes that holds \\n, read as Node.js reads it, without a stop', {
+    skip: process.platform === 'win32',
+  }, () => {
+    for (const [text, expected] of noted) {
+      // One line said, marked as one that stops nothing.
+      assert.deepEqual(
+        envfile(text, 'node').trim().split('\n').length,
+        1,
+        `${JSON.stringify(text)} gave more than its note`,
+      );
+      assert.match(envfile(text, 'node').trim(), expected, JSON.stringify(text));
+      // The value as Node.js reads it, its line break in: a note, not a change of what is read.
+      const node = util.parseEnv(text);
+      for (const name of namesIn(text))
+        assert.equal(envfile(text, 'node', name), node[name] ?? '', JSON.stringify(text));
+    }
   });
 
   it('reads a value as Compose does, for the front door', { skip: process.platform === 'win32' }, () => {
@@ -874,24 +921,34 @@ describe('the launcher for Windows', () => {
       'JUKECORD_OIDC_LABEL="Team\nJUKECORD_PORT=8801\n',
       "JUKECORD_LDAP_BIND_PASSWORD='pa#ss' # the directory's\n",
       '\ufeffJUKECORD_PORT: 8801\r\n= 8801\r\n',
+      // A note beside a stop: both said, and the stop is what ends it.
+      'JUKECORD_DATA_DIR="D:\\new folder"\nJUKECORD_OIDC_LABEL=Team#1\n',
       '',
     ];
+    // What a launcher says of these lines: those that stop it under one heading, those it only notes (marked ~) under
+    // another.
+    const told = (file: string, lines: string[]) => {
+      const stops = lines.filter((line) => !line.startsWith('~ '));
+      const notes = lines.filter((line) => line.startsWith('~ ')).map((line) => line.slice(2));
+      const under = (heading: string, said: string[]) =>
+        said.length > 0
+          ? `jukecord: some lines of ${file} ${heading}:\n${said.map((line) => `- ${line}\n`).join('')}`
+          : '';
+      return { text: under('would not be read as written', stops) + under('may not be read as meant', notes), stops };
+    };
     try {
-      for (const text of [...fine, ...misread.map(([text]) => text), ...more]) {
+      for (const text of [...fine, ...misread.map(([text]) => text), ...noted.map(([text]) => text), ...more]) {
         const file = path.join(folder, '.env');
         fs.writeFileSync(file, text);
         const sh = spawnSync('sh', ['-c', '. "$0"; envfile node "$1"', reader, file], { encoding: 'utf8' });
-        const lines = sh.stdout.split('\n').filter((line) => line !== '');
+        const expected = told(
+          file,
+          sh.stdout.split('\n').filter((line) => line !== ''),
+        );
         // The Windows launcher's check, as jukecord.cmd runs it: a # inside a value or a ~ passed it without a word.
         const windows = spawnSync(process.execPath, ['deploy/bundle/envfile.cjs', file], { encoding: 'utf8' });
-        assert.equal(
-          windows.stderr,
-          lines.length > 0
-            ? `jukecord: some lines of ${file} would not be read as written:\n${lines.map((line) => `- ${line}\n`).join('')}`
-            : '',
-          JSON.stringify(text),
-        );
-        assert.equal(windows.status, lines.length > 0 ? 2 : 0, JSON.stringify(text));
+        assert.equal(windows.stderr, expected.text, JSON.stringify(text));
+        assert.equal(windows.status, expected.stops.length > 0 ? 2 : 0, JSON.stringify(text));
       }
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });

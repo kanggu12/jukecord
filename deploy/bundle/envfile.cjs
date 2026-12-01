@@ -3,9 +3,10 @@
 // inside a value (Node.js ends the value there, a secret cut short), a ~ or a $HOME in a path (nothing expands them),
 // spaces alone after the = (the next line becomes the value), a file saved as UTF-16 (Windows PowerShell 5 writes one
 // with >) or with a byte-order mark before its first setting (an editor's "UTF-8 with BOM"). Each such line is said by
-// its number with what to change, and the launcher stops (exit 2). This is the reader of the launcher for Linux and
-// macOS (envfile in deploy/bundle/jukecord, in awk) line for line, in the same words; a test runs both on the same
-// files. scripts/bundle.ts puts this file in each Windows program's lib folder.
+// its number with what to change, and the launcher stops (exit 2). A line read as written that may not be what was
+// meant (a Windows path in double quotes, where \n is a line break) is said the same way, and nothing stops. This is
+// the reader of the launcher for Linux and macOS (envfile in deploy/bundle/jukecord, in awk) line for line, in the same
+// words; a test runs both on the same files. scripts/bundle.ts puts this file in each Windows program's lib folder.
 //
 //   node envfile.cjs <.env>
 'use strict';
@@ -22,6 +23,14 @@ function misread(bytes) {
   if (lines.at(-1) === '') lines.pop();
   const said = [];
   const problem = (at, why) => said.push(`line ${at}: ${why}`);
+  // A line read as written that may not be what was meant, said the same way but marked with ~: nothing stops.
+  const note = (at, why) => said.push(`~ line ${at}: ${why}`);
+  // Whether a value looks like a Windows path, also after sqlite: in a database address: a drive letter (D:\), a share
+  // (\\nas), or a backslash Node.js keeps as it is (any but the one of \n).
+  const windowsish = (value) => {
+    const place = value.replace(/^sqlite:/, '');
+    return /^[A-Za-z]:[\\/]/.test(place) || place.startsWith('\\\\') || /\\[^n]/.test(place) || place.endsWith('\\');
+  };
   // Spaces and tabs off both ends.
   const trim = (text) => text.replace(/^[ \t]+/, '').replace(/[ \t]+$/, '');
   // What Node.js does not expand in a path (a value that starts with ~, $, / or ., also after sqlite: in a database
@@ -127,6 +136,14 @@ function misread(bytes) {
       if (value.endsWith('\\') && body.slice(end + 1).includes('"')) {
         problem(at, `jukecord would end the value of ${name} at the \\": put the value in single quotes`);
       }
+      // \n in double quotes is a line break to Node.js, which a Windows folder may hold ("D:\new folder"): said of a
+      // value that looks like a path, without stopping, since a value over two lines can be meant.
+      if (value.includes('\\n') && windowsish(value)) {
+        note(
+          at,
+          `jukecord reads \\n in the value of ${name} as a line break: write a Windows path unquoted or in single quotes`,
+        );
+      }
       unexpanded(at, name, value);
       continue;
     }
@@ -154,9 +171,16 @@ function misread(bytes) {
 }
 
 // The bytes, as Node.js's --env-file gets them: no decoding that would take a mark away.
-const problems = misread(fs.readFileSync(file));
+const said = misread(fs.readFileSync(file));
+// The lines that stop the launcher, and the ones it only says (marked with ~), each under its own heading.
+const problems = said.filter((line) => !line.startsWith('~ '));
+const notes = said.filter((line) => line.startsWith('~ ')).map((line) => line.slice(2));
 if (problems.length > 0) {
   process.stderr.write(`jukecord: some lines of ${file} would not be read as written:\n`);
   for (const problem of problems) process.stderr.write(`- ${problem}\n`);
   process.exitCode = 2;
+}
+if (notes.length > 0) {
+  process.stderr.write(`jukecord: some lines of ${file} may not be read as meant:\n`);
+  for (const line of notes) process.stderr.write(`- ${line}\n`);
 }

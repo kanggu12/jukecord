@@ -273,6 +273,9 @@ All notable changes to jukecord are documented here. The format is based on
   (`./data`), where the next release did not find it. A value of nothing or only spaces, in `.env` or in the
   environment, now leaves each launcher's default in place (the data folder, FFmpeg, yt-dlp, the restart), as jukecord
   counts it; on Windows Node.js itself puts the defaults in place, once it has read `.env`.
+- A Windows path in double quotes in `.env` that holds `\n` (`"D:\new folder"`) was read with a line break there,
+  without a word. The release's programs now say so and go on, since a value over two lines can be meant, and the guide
+  and `.env.example` say to write a Windows path unquoted or in single quotes.
 - The split's guide said `up -d --build`, which with a released image (`JUKECORD_IMAGE`) built the checkout and tagged
   it with the release's name. A released image is now pulled and never built: with `--build`, Compose stops at once
   instead (in the split and in `compose.yaml` alike), and the guide starts a released split with `up -d`. Checked with
