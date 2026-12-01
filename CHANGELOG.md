@@ -391,6 +391,10 @@ All notable changes to jukecord are documented here. The format is based on
   yt-dlp, FFmpeg's source and the npm packages and never saw the proxy of `.env`. The build now goes through the
   proxy of `.env` or the shell (the split's: of `deploy/split/.env`), and through Docker's own proxies as before when
   neither sets one. The guide says that Docker pulls the images through a proxy of its own, and where to set it.
+- A first `./jukecord up` whose build could not reach the internet (no way out, or a proxy not yet in `.env`) ended on
+  BuildKit's error alone. The front door now says that the image could not be built and what to check: the proxy in
+  `.env` and Docker's own, or a released image, which needs no build. `./jukecord update` says the same, and says
+  what to check when its pull fails.
 - `./jukecord up` with a database beside jukecord could end at once with no word and exit 255: it read the first of
   the images Compose names through `head`, which left before Compose wrote the second, and Compose was cut off. It
   reads Compose's answer whole.

@@ -979,6 +979,44 @@ describe('the front door and the image', () => {
   });
 });
 
+describe('the front door when the image cannot be made', () => {
+  it('says what to check after a build that failed, at the first start and at an update', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // BuildKit's last line when the build cannot reach the internet (no way out, or a proxy not yet in .env): it was
+    // the last word, and the front door ended with Compose's exit code.
+    const failed = 'failed to solve: process did not complete successfully: exit code: 100';
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && echo jukecord:local ;;',
+        `      build) echo "${failed}" >&2; exit 17 ;;`,
+        '      up) echo "compose $*" ;;',
+      ].join('\n'),
+      '  image) exit 1 ;;',
+    );
+    try {
+      for (const words of [['up'], ['update']]) {
+        const ran = door('bash', bin, words, { folder });
+        assert.equal(ran.status, 1, `${words}: ${ran.stderr}`);
+        assert.ok(
+          ran.stderr.endsWith(
+            `${failed}\n` +
+              'jukecord: the image could not be built; the lines above say why\n' +
+              'jukecord: the build downloads from the internet: behind a proxy, set HTTPS_PROXY and HTTP_PROXY in .env and give Docker a proxy of its own (docs/INSTALL.md#behind-a-proxy); a released image needs no build (JUKECORD_IMAGE in .env)\n',
+          ),
+          `${words}: ${ran.stderr}`,
+        );
+        // Nothing started after it.
+        assert.doesNotMatch(ran.stdout, /^compose up/m, `${words}`);
+      }
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door with BusyBox', () => {
   it('knows a command of the first line of the list, with a sed that writes a line at a time', {
     skip: process.platform === 'win32',

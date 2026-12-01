@@ -318,6 +318,14 @@ unstarted() {
   say "${address%%$'\n'*} is in use already (by another program, or another copy of jukecord): set JUKECORD_PORT in .env to a free port (JUKECORD_PORT=8796, say), then run ./jukecord up again"
 }
 
+# After a build of this checkout's image that failed, below BuildKit's own words: what to check, since at a first start
+# it is most often the way out (the build downloads Debian's packages, yt-dlp, FFmpeg's source and the npm packages).
+unbuilt() {
+  say "the image could not be built; the lines above say why"
+  say "the build downloads from the internet: behind a proxy, set HTTPS_PROXY and HTTP_PROXY in .env and give Docker a proxy of its own (docs/INSTALL.md#behind-a-proxy); a released image needs no build (JUKECORD_IMAGE in .env)"
+  exit 1
+}
+
 # Runs the jukecord command inside the running container; it finds the host token there, so no login is needed.
 inside() {
   if ! running; then
@@ -626,7 +634,7 @@ case "$command" in
     image=$(local_image)
     if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
       say "building the image first (FFmpeg is compiled for audio: about two minutes on a fast desktop, six on four cores, longer on a small machine)"
-      compose build
+      compose build || unbuilt
     fi
     # A released image (JUKECORD_IMAGE, which compose.yaml never builds) that is not here yet is pulled before the first
     # start, by Docker itself, so one that cannot be pulled (a mistyped tag, a registry out of reach) is said in the
@@ -728,7 +736,13 @@ case "$command" in
     exit "$failed"
     ;;
   update)
-    if [ -n "$(local_image)" ]; then compose build --pull; else compose pull; fi
+    # This checkout's image built again, or the released images pulled; either one that fails says what to check.
+    if [ -n "$(local_image)" ]; then
+      compose build --pull || unbuilt
+    elif ! compose pull; then
+      say "the images could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
+      exit 1
+    fi
     if ! compose up -d; then
       unstarted
       exit 1
