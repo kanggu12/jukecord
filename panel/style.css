@@ -3995,8 +3995,10 @@ kbd {
   margin: 0;
   color: var(--ink-2);
 }
-/* A command to type, in a field's face and line (a chip in a sentence: its own corner, the smallest). */
-.login code {
+/* A command to type, in a field's face and line (a chip in a sentence: its own corner, the smallest): the login page's,
+   and the one a database move by hand is done with. */
+.login code,
+.set-by-hand code {
   font: var(--fs-sm) / var(--lh-sm) var(--mono);
   /* A command on one line, as it is typed (the longest, "node src/cli/main.ts link", is under 200 px). */
   white-space: nowrap;
@@ -6210,6 +6212,11 @@ button.lyric {
   display: flex;
   padding-top: var(--s-4);
   border-top: 1px solid var(--line);
+}
+/* Its quiet key's icon where the words above it start (its pane reaching out to the left of them, as a quiet key's
+   does, by its inset): it stood 13 px in from them, under "The copy failed". */
+.set-turn-row > .key.quiet:first-child {
+  margin-left: calc(-1 * var(--s-12));
 }
 .set-turn-row[hidden] {
   display: none;

@@ -756,7 +756,11 @@ export function summaryOf(
                       : words.moveCopying(move.rows, move.total),
                 ],
               ] as const)
-            : []),
+            : // Where nothing would start jukecord again, a move is done by hand: said before one is begun (its sheet
+              // says how), where the page let every row be copied and then could not switch.
+              view.restart.refusal !== null && setting?.locked === null
+              ? ([[words.factMove, words.moveByHandFact]] as const)
+              : []),
         ],
         key:
           setting?.locked !== null && setting?.locked !== undefined

@@ -2846,7 +2846,30 @@ async function movePage(page, step) {
 }
 // Each page a state of its own, named in full (the walk's groups find a state by the name written in its sweep: a
 // name made in a loop was never walked in groups).
-await sweep('settings-move-kind', SET_SIZES, (page) => movePage(page, 1));
+await sweep('settings-move-kind', SET_SIZES, async (page) => {
+  await movePage(page, 1);
+  // The two servers each with words of their own to choose by (they had the same).
+  const hints = await page.$$eval('.set-sheet .set-choice-hint', (found) => found.map((hint) => hint.textContent));
+  if (new Set(hints).size !== hints.length) throw new Error(`the kinds say the same: ${hints.join(' / ')}`);
+});
+// A jukecord nothing starts again (run by hand, as the walk's own server is): a move cannot end on the page, so its
+// tile and its first step say so before anything is copied, with the other way, and no copy can start (every row was
+// copied before the last step said it could not switch).
+await sweep('settings-move-by-hand', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  const tile = (await page.textContent('.set-area[data-area="database"] .set-facts')) ?? '';
+  if (!/By hand|직접/.test(tile)) throw new Error(`the database's tile says: ${tile}`);
+  await openArea(page, 'database');
+  await page.waitForSelector('.set-sheet .set-by-hand code');
+  const step = await page.evaluate(() => ({
+    kinds: document.querySelectorAll('.set-sheet .set-choice').length,
+    main: document.querySelectorAll('.set-sheet .set-sheet-foot .key.primary').length,
+    said: document.querySelector('.set-sheet .set-sheet-page')?.textContent ?? '',
+  }));
+  if (step.kinds > 0 || step.main > 0)
+    throw new Error(`the first step offers ${step.kinds} kinds, ${step.main} main keys`);
+  if (/\bnone\b/.test(step.said)) throw new Error(`the step names a "none": ${step.said}`);
+});
 await sweep('settings-move-address', SET_SIZES, (page) => movePage(page, 2));
 await sweep('settings-move-copy', SET_SIZES, (page) => movePage(page, 3));
 await sweep('settings-move-copied', SET_SIZES, (page) => movePage(page, 3.5));
@@ -2876,6 +2899,8 @@ async function failedMove(page, drop) {
     error: 'the server closed the connection',
   };
   let dropped = false;
+  // Under Docker's restart policy: a move a restart can end (the walk's own server runs by hand).
+  await underDocker(page);
   editView(page, (view) => {
     view.move = { state: dropped ? null : failed, lastFailure: null };
   });
@@ -2905,6 +2930,13 @@ async function failedMove(page, drop) {
   if (!lamp.bad) throw new Error(`the failed copy's lamp: ${lamp.said}`);
   await openArea(page, 'database');
   await page.waitForSelector('.set-sheet [data-key="move-cancel"]');
+  // Its key's icon where the words above it start (it stood 13 px in from them).
+  const apart = await page.evaluate(() => {
+    const icon = document.querySelector('.set-sheet [data-key="move-cancel"] .icon')?.getBoundingClientRect();
+    const words = document.querySelector('.set-sheet .set-progress-line .icon')?.getBoundingClientRect();
+    return icon && words ? Math.abs(icon.left - words.left) : 0;
+  });
+  if (apart > 1) throw new Error(`Cancel the move's icon stands ${apart.toFixed(1)} px off the words above it`);
   if (!drop) return;
   await page.click('.set-sheet [data-key="move-cancel"]');
   await page.waitForSelector('.set-sheet .set-choice');
@@ -3083,6 +3115,7 @@ await sweep('settings-ca-back', SET_SIZES, async (page) => {
   await asksBeforeDetails(page, async () => (await page.inputValue('#ca-paste')).includes('BEGIN CERTIFICATE'));
 });
 await sweep('settings-move-back', SET_SIZES, async (page) => {
+  await underDocker(page);
   await settingsPage(page);
   await openArea(page, 'database', 'details');
   await page.click('.set-sheet [data-key="change-database"]');

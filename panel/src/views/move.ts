@@ -73,7 +73,10 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
   // The kind of the database in use: SQLite's file is not moved into another (the data folder's is the only one a
   // move offers); a server of the same kind is another server, which can be.
   const inUse = KINDS.find((option) => option.said.test(shown))?.kind ?? null;
-  const who = words.supervisors[view.restart.supervisor] ?? view.restart.supervisor;
+  // What starts jukecord again on the new database; nothing does where jukecord runs by hand (the restart's refusal),
+  // which no sentence names ("none starts it again").
+  const refused = view.restart.refusal;
+  const who = words.supervisors[view.restart.supervisor] ?? '';
   // Typed and not used yet: an address (and its password) before the copy starts. A copy under way is no change
   // to lose: it goes on, and the tile's key comes back to it.
   box.changes = () => (move === null && (address.trim() !== '' || password !== '') ? 1 : 0);
@@ -97,8 +100,29 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
     return key;
   };
 
+  // Where nothing would start jukecord again (it runs by hand, as in a terminal), the move cannot end here: the first
+  // step says so before anything is copied, with the other way, and offers no kind to choose (every row was copied
+  // before the last step said it could not switch).
+  const byHand = () => {
+    head(1);
+    box.show(
+      h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, words.moveByHandWhy)),
+      // One run of words with the command in it (a note's parts stand side by side, so they are one span).
+      h(
+        'p',
+        { class: 'set-note set-by-hand' },
+        h('span', null, words.moveByHandWay[0], h('code', null, 'jukecord db copy'), words.moveByHandWay[1]),
+      ),
+    );
+    box.keys(backKey(null), null);
+  };
+
   // Step 1: which kind of database, a big choice each, the kind in use said on its own.
   const chooseKind = () => {
+    if (refused !== null) {
+      byHand();
+      return;
+    }
     head(1);
     const list = h('div', { class: 'set-choices', role: 'radiogroup', 'aria-label': words.moveKind });
     const next = footKey(words.wizardNext, true, 'next');
@@ -513,7 +537,6 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
     head(4);
     const go = footKey(words.moveSwitch, true, 'switch');
     fill(go, icon('rotate-ccw'), words.moveSwitch);
-    const refused = view.restart.refusal;
     go.disabled = refused !== null;
     const said = h('div', { class: 'set-move-found', 'aria-live': 'polite' });
     go.onclick = async () => {
@@ -548,10 +571,10 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
         h('b', { class: 'set-route-way' }, words.moveFromTo(current, foundText(move?.where ?? ''))),
         h('span', { class: 'faint' }, words.moveRowsCopied(copied)),
       ),
-      h('p', { class: 'set-note' }, words.moveSwitchText(who)),
+      // Who starts it again, where something does; where nothing does, why the page cannot switch.
       refused
         ? h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, words.moveNoRestart))
-        : null,
+        : h('p', { class: 'set-note' }, words.moveSwitchText(who)),
       said,
     );
     box.keys(

@@ -487,6 +487,25 @@ describe("the database's tile during a move", () => {
   });
 });
 
+describe("the database's tile where nothing starts jukecord again", () => {
+  it('says a move is done by hand there before one begins, and nothing of it under a supervisor', () => {
+    const view = freshView();
+    const fact = () =>
+      summaryOf(view, 'database', STATUS, words('en'), 'en').facts.find(([name]) => name === words('en').factMove);
+    assert.equal(fact(), undefined);
+    view.restart = {
+      pending: [],
+      supervisor: 'none',
+      refusal:
+        'nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and start it yourself',
+    };
+    assert.deepEqual(fact(), ['Moving', 'By hand, with jukecord stopped']);
+    // Said in Korean too, with the command of the move's first step in both languages' words around it.
+    assert.ok(words('ko').moveByHandFact.trim());
+    for (const lang of ['en', 'ko'] as const) assert.equal(words(lang).moveByHandWay.length, 2);
+  });
+});
+
 describe('turning a way of logging in off', () => {
   it('puts back every value of the way saved here, and asks nothing typed of a way turned off', () => {
     const view = freshView();
