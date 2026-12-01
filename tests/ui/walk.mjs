@@ -3469,8 +3469,8 @@ async function wrappedAt(page, period) {
   await page.goto(`${BASE}/stats/wrapped?period=${period}`);
   await page.waitForSelector('.wrapped .page-body > *');
 }
-// The page says one style of day, time and length (0.3.2 showed ISO days, a 12-hour clock beside a 24-hour
-// one, and "1:09:00 in all" beside "6 h 42 min"): no "2025-11-13", no "9:53 PM" or "오후 9:53", no length as a clock
+// The page says one style of day, time and length (0.3.2 showed ISO days, a 12-hour clock beside a 24-hour one, and
+// "1:09:00 in all" beside "6 h 42 min"): no "2025-11-13", no "9:53 PM" or "오후 9:53", no length as a clock
 // but a track's own (in a row's line, a seek bar, a result). `skip` names what may hold other text (a log's message).
 async function oneStyle(page, skip = '') {
   const wrong = await page.evaluate((skip) => {
@@ -3490,7 +3490,7 @@ async function oneStyle(page, skip = '') {
   if (wrong.length > 0)
     throw new Error(`a day, time or length off the panel's one style: ${wrong.slice(0, 3).join(' | ')}`);
 }
-// Wrapped says only what is true (0.3.2 said "Busiest day: Sundays · 1 play" from a tie of one play each,
+// Wrapped says only what is true (0.3.2 said "Busiest day: Sundays · 1 play" from a tie of one play each, and
 // "Time listened 5 min" over two days whose longest was "2 min"): a busiest day or hour only alone at the top and from
 // a week of days with music, no song of the time among tracks played once each, the longest day's time at most the
 // total and, times the days with music, at least the total; and on a wide window the first track's card is not a box
