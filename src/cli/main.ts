@@ -17,12 +17,13 @@
  */
 // First of all: an older Node.js than jukecord needs is told so and stops here, before any other module runs.
 import '../node-version.ts';
+// Then Node's notices about experimental features left out, before a module below loads one (node:sqlite).
+import './quiet.ts';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { readAuthorities, trustAuthorities, withAuthorityHint } from '../authorities.ts';
-import { holderOf } from '../folder-hold.ts';
 import { clusterLinkNote, commandWord, helpCommand, startCommand } from '../reach.ts';
 import { quietWhenReaderGoes } from '../util/pipes.ts';
 import { VERSION } from '../version.ts';
@@ -562,6 +563,9 @@ export async function run(
     return mistake(`there is no command "${words.args.join(' ')}" (see ${helpCommand(env)})`);
   }
   const { operation, command, rest } = found;
+  // Who holds the data folder (folder-hold.ts), loaded only here: the hold's file is read with node:sqlite, and Node's
+  // notice about that experimental feature is left out (quiet.ts) only for what loads after the command's own modules.
+  const { holderOf } = await import('../folder-hold.ts');
   // Where the command connects; what it logs in with is read on each try (see attempt).
   const url = address(words.flags, env);
   // Under --json a failure is said as JSON as well, with its code, on stderr; the exit code is the same.
