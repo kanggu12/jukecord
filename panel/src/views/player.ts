@@ -309,6 +309,29 @@ export function ago(at: number): string {
   return t().daysAgo(Math.floor(hours / 24));
 }
 
+/**
+ * The playing card's keys of the transport for this login: all of them for whoever may change the music, Skip alone for
+ * someone without the DJ role whose Skip is a vote, none for a guest or a login that may only look, and none with
+ * nothing to play (no track, an empty queue) or no state yet.
+ */
+function transportKeys(): 'all' | 'skip' | 'none' {
+  const player = state.player;
+  const track = player?.track ?? null;
+  const queued = (state.queue?.items.length ?? 0) > 0;
+  if (state.me?.kind === 'guest' || !player || (!track && !queued)) return 'none';
+  if (mayControl()) return 'all';
+  return maySkip() && track ? 'skip' : 'none';
+}
+
+/**
+ * Whether the playing card offers this browser's Listen key (listening.ts listenInCard): to whoever has no keys of the
+ * transport there, while a track plays and this browser does not listen yet. The listening bar's own key stands back
+ * meanwhile (two blue "Listen here" keys a screen apart said one thing twice).
+ */
+export function cardOffersListen(): boolean {
+  return listenInCard(transportKeys() !== 'none', state.listening, state.player);
+}
+
 /** What plays now. */
 export function nowCard(live: Live): HTMLElement {
   const pill = h('span', { class: 'pill tone-idle' });
@@ -579,25 +602,26 @@ export function nowCard(live: Live): HTMLElement {
     const control = mayControl();
     const moving = status === 'playing' || status === 'loading';
     const queued = (state.queue?.items.length ?? 0) > 0;
-    const keySet =
-      state.me?.kind === 'guest' || !player || (!track && !queued)
-        ? 'none'
-        : control
-          ? 'all'
-          : maySkip() && track
-            ? 'skip'
-            : 'none';
+    const keySet = transportKeys();
     // The key that has the keyboard focus now, to hand it on if it is not drawn any more (below); Listen here hands its
     // own on as it goes (to the bar's key).
     const focused =
       keys.contains(document.activeElement) && document.activeElement !== listenKey
         ? (document.activeElement as HTMLElement)
         : null;
-    // With no keys of the transport, this browser's Listen key while a track plays and it does not listen yet; once it
-    // listens the key goes, its focus handed to the bar's own key (which says it listens now).
-    const offered = listenInCard(keySet !== 'none', state.listening, player);
+    // With no keys of the transport, this browser's Listen key while a track plays and it does not listen yet (the bar's
+    // own stands back meanwhile: cardOffersListen); once it listens the key goes, its focus handed to the bar's key,
+    // which is back, saying it listens now.
+    const offered = cardOffersListen();
     (listenKey.lastElementChild as HTMLElement).textContent = words.listenHere;
-    setShown(listenKey, offered, document.querySelector<HTMLElement>('.listen [data-act="listen"]'));
+    // Going with the keyboard on it (its press made this browser listen), the focus goes to the bar's key, which the
+    // bar's own drawing of the same change shows again just after this one.
+    const handing = !offered && listenKey.contains(document.activeElement);
+    setShown(listenKey, offered);
+    if (handing)
+      queueMicrotask(() =>
+        document.querySelector<HTMLElement>('.listen [data-act="listen"]')?.focus({ preventScroll: true }),
+      );
     keys.hidden = keySet === 'none' && !offered;
     // Skip alone (a vote), or Listen here alone, is a key with its words and its face at every width: the narrow cards'
     // row of bare icons is for the whole transport (style.css).

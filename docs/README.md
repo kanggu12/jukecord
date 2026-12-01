@@ -24,7 +24,7 @@ with a name and a password, or a login link from the host ([who may do what](#wh
   play from there. When LRCLIB has none, a short message says so.
 - **Listen here**, at the bottom, plays the music in this browser in step with the voice channel, at this browser's
   own volume. The media keys and the lock screen control it. Whoever has no keys to change the music (a guest, a login
-  that may only look) has the same key in the player while a track plays, until this browser listens.
+  that may only look) has it in the player instead while a track plays, until this browser listens.
 - **The sleep timer**, beside **Listen here**, stops this browser alone after 15, 30 or 60 minutes or at the end of the
   track, fading out.
 

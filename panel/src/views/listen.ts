@@ -16,7 +16,7 @@ import type { Live } from '../live.ts';
 import { SoundGraph } from '../sound.ts';
 import { keep, mayControl, maySkip, positionNow, skipTitle, state, t, update, watch } from '../state.ts';
 import { followMusic } from './light.ts';
-import { act, disc, listenerFace, setShown, skipOrVote } from './player.ts';
+import { act, cardOffersListen, disc, listenerFace, setShown, skipOrVote } from './player.ts';
 import { sleepKey } from './sleep.ts';
 
 // How far this browser may drift from the server before it jumps back in line.
@@ -298,6 +298,10 @@ export function listenBar(live: Live): HTMLElement {
     if (state.listening && !retry)
       label(toggle, null, words.listeningOn, true, { short: words.listeningOnShort, title: words.stopListening });
     else label(toggle, null, words.listenHere, true);
+    // While the playing card offers its own Listen here (to whoever has no keys there, a track playing, this browser
+    // not listening yet), this one stands back: two blue "Listen here" keys a screen apart said one thing twice. Back
+    // once this browser listens, saying so; left with the keyboard on it, the card's key takes the focus.
+    setShown(toggle, !cardOffersListen(), document.querySelector<HTMLElement>('.now [data-act="listen-card"]'));
     // The sleep timer stops this browser's listening: there only while it listens.
     sleep.hidden = !state.listening;
     // Listening here: a phone's bar gives the small disc's room to the keys' words and the title (style.css).

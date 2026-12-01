@@ -4566,8 +4566,9 @@ if (!ONLY || ONLY.has('guest-paused')) {
   await until('playing');
 }
 // A guest's first open of a listening link, in a browser that holds sound back until a tap (as a phone's does): nothing
-// plays by itself, and both the bar and the playing card offer Listen here (the card said "Playing" over an empty row,
-// the bar's key in the window's far corner the only way to hear it), the bar saying nothing has gone wrong.
+// plays by itself, and the playing card offers Listen here (it said "Playing" over an empty row, the bar's key in the
+// window's far corner the only way to hear it), the bar's own key standing back meanwhile and the bar saying nothing
+// has gone wrong.
 async function soundHeldBack(page) {
   // The browser's rule, as a phone's: an audio element plays only after a tap on the page.
   await page.addInitScript(() => {
@@ -4581,13 +4582,14 @@ async function soundHeldBack(page) {
   await asGuest(page);
   await page.waitForSelector('.now [data-act="listen-card"]:not([hidden])');
   const before = await page.evaluate(() => ({
-    key: document.querySelector('.listen [data-act="listen"]')?.textContent ?? '',
+    // The bar's own key stands back while the card offers one (two blue "Listen here" keys a screen apart).
+    bar: document.querySelector('.listen [data-act="listen"]')?.getClientRects().length ?? 0,
     card: document.querySelector('.now [data-act="listen-card"]')?.textContent ?? '',
     said: document.querySelector('.listen .what span')?.textContent ?? '',
   }));
-  if (!/Listen here|여기서 듣기/.test(before.key) || !/Listen here|여기서 듣기/.test(before.card) || before.said)
+  if (before.bar > 0 || !/Listen here|여기서 듣기/.test(before.card) || before.said)
     throw new Error(
-      `a guest's first view: the bar's key says "${before.key}", the card's "${before.card}", the bar "${before.said}"`,
+      `a guest's first view: the bar's key ${before.bar ? 'shown' : 'hidden'}, the card's "${before.card}", the bar "${before.said}"`,
     );
 }
 // Before the tap, photographed on a tablet held upright and a laptop's 1024 too.
@@ -4607,6 +4609,9 @@ await sweep(
       .waitFor({ timeout: 20000 });
     if (await page.locator('.now [data-act="listen-card"]:visible').count())
       throw new Error('the card still offers Listen here while this browser listens');
+    // The bar's key is back, saying this browser listens.
+    const bar = (await page.locator('.listen [data-act="listen"]:visible').textContent()) ?? '';
+    if (!/Listening|듣는/.test(bar)) throw new Error(`the bar's key after the card's: "${bar}"`);
   },
   { login: false, shoot: [768, 1024] },
 );
