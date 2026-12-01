@@ -736,6 +736,28 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     'JUKECORD_DATABASE_URL sqlite: takes a path, not a host',
     'JUKECORD_DATABASE_URL: sqlite:에는 호스트 없이 경로만 씀',
   ],
+  // A request that does not fit its operation (src/web/server.ts unfit, src/web/schemas.ts misfit), by the field it
+  // names: last, so a message above that says the same of one field in its own words is the one taken.
+  ['the body must be a JSON object', '요청 본문은 JSON 객체여야 함'],
+  [/^([\w.]+) is not a field of this operation$/, '$1: 이 요청에는 없는 필드'],
+  [/^(\w+) is missing$/, '$1: 값이 없음'],
+  [/^(\w+) is empty$/, '$1: 비어 있음'],
+  [/^(\w+) is at most (\d+) characters$/, '$1: 최대 $2자'],
+  [/^(\w+) is at least (\d+) characters$/, '$1: 최소 $2자'],
+  [/^(\w+) is a whole number, (-?\d+) to (-?\d+)$/, '$1: $2부터 $3까지의 정수'],
+  [/^(\w+) is a whole number, (-?\d+) or more$/, '$1: $2 이상의 정수'],
+  [/^(\w+) is a whole number, (-?\d+) or less$/, '$1: $2 이하의 정수'],
+  [/^(\w+) is a whole number$/, '$1: 정수여야 함'],
+  [/^(\w+) is a number, (-?\d+) to (-?\d+)$/, '$1: $2부터 $3까지의 수'],
+  [/^(\w+) is a number, (-?\d+) or more$/, '$1: $2 이상의 수'],
+  [/^(\w+) is a number, (-?\d+) or less$/, '$1: $2 이하의 수'],
+  [/^(\w+) is a number$/, '$1: 수여야 함'],
+  [/^(\w+) is (-?\d+) to (-?\d+)$/, '$1: $2부터 $3까지'],
+  [/^(\w+) is (-?\d+) or more$/, '$1: $2 이상'],
+  [/^(\w+) is (-?\d+) or less$/, '$1: $2 이하'],
+  // A choice of fixed words ("mode is off, track or queue"): the words as they are typed, listed.
+  [/^(\w+) is ((?:[\w-]+, )*[\w-]+) or ([\w-]+)$/, '$1: $2, $3 중 하나'],
+  [/^guild is a Discord server ID, or "local"$/, 'guild: 디스코드 서버 ID나 "local"이어야 함'],
 ];
 
 // The few messages people read in other English words than the API's: [the API's message, the words for people].

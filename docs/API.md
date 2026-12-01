@@ -5,7 +5,9 @@ and the Discord bot calls the same actions inside the process, so the four alway
 
 - Every path is under `/api/v1`.
 - The whole API is described as OpenAPI 3.1 at `/api/v1/openapi.json` (any OpenAPI viewer or client generator reads it).
-- Requests and answers are JSON. Fields an operation does not know are ignored.
+- Requests and answers are JSON. A change's options are fields of a JSON object in its body; a field the operation
+  does not take is refused (`400`, "positon is not a field of this operation"), and nothing is done. A change sent
+  with no body sets no field: it is taken as `{}`.
 
 ## Logging in
 
@@ -93,7 +95,7 @@ Every error is the same shape, with the HTTP status that matches its code:
 
 | Status | Code           | Means                                                                                        |
 | -----: | :------------- | :------------------------------------------------------------------------------------------- |
-|    400 | `invalid`      | the request is not valid (a missing field, a value out of its range)                         |
+|    400 | `invalid`      | the request is not valid (a missing field, a field it does not take, a value out of range)   |
 |    401 | `unauthorized` | no login, or a token that is not valid                                                       |
 |    403 | `forbidden`    | not allowed: the DJ role, the token's scope, the host only, no CSRF header                   |
 |    404 | `not-found`    | no such server, queue item, playlist or token                                                |
@@ -279,6 +281,10 @@ and why (`skippedTooLong`, `skippedFull`, `skippedLimit`, `skippedNotFound`), an
 began playing at once. That one is the current track then, out of the queue. Each other `position` is the item's place
 once the player has started, which takes the queue's first track off it (the first item added, or the one at the front
 of a queue a stopped player left).
+
+`login-link` takes whom the link logs in as `scope`, in the body (`{"scope": "read"}`) or in the query
+(`?scope=read`): `admin` (the host itself, the default), or a friend who may `read` or `control`. The query's wins when
+both say one, and the answer says the `scope` the link has.
 
 `auth-test-oidc`, `auth-test-ldap` and `auth-test-discord` check the logins' settings and log nobody in.
 `{"settings": {...}}` tests values not saved yet, by their environment names (`JUKECORD_OIDC_ISSUER`,

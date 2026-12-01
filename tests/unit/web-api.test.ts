@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { InjectOptions } from 'fastify';
+import { sayError } from '../../src/core/say.ts';
 import { MediaCache } from '../../src/media/cache.ts';
 import { API, API_PREFIX, OPERATIONS } from '../../src/web/api.ts';
 import { CSRF_HEADER, SESSION_COOKIE } from '../../src/web/auth.ts';
@@ -132,15 +133,19 @@ describe('the HTTP API', () => {
       payload: { input: 'nothing' },
     });
     assert.equal(nothing.statusCode, 400);
-    // A field the operation does not know is dropped, not refused.
+    // A field the operation does not know is refused, named, and nothing is done: dropped, it let a typo pass as set.
     const extra = await inject({
       method: 'PUT',
       url: api(`/guilds/${GUILD}/player/repeat`),
       headers: asHost,
       payload: { mode: 'queue', volume: 11 },
     });
-    assert.equal(extra.statusCode, 200);
-    assert.equal(extra.json().repeat, 'queue');
+    assert.deepEqual(
+      [extra.statusCode, extra.json().error],
+      [400, { code: 'invalid', message: 'volume is not a field of this operation' }],
+    );
+    const player = await inject({ method: 'GET', url: api(`/guilds/${GUILD}/player`), headers: asHost });
+    assert.equal(player.json().repeat, 'off');
     const badJson = await inject({
       method: 'POST',
       url: api(`/guilds/${GUILD}/queue`),
@@ -179,6 +184,95 @@ describe('the HTTP API', () => {
       payload: { name: 'Mix', content: '' },
     });
     assert.deepEqual([empty.statusCode, empty.json().error.message], [400, 'content is empty']);
+  });
+
+  it('refuses a field an operation does not take, and names the body when it is no object', async () => {
+    const said = async (method: 'POST' | 'DELETE', url: string, payload?: unknown) => {
+      const answer = await inject({
+        method,
+        url: api(url),
+        headers: asHost,
+        ...(payload === undefined
+          ? {}
+          : { payload: JSON.stringify(payload), headers: { ...asHost, 'content-type': 'application/json' } }),
+      });
+      return [answer.statusCode, answer.json().error?.message ?? 'done'];
+    };
+    // A typo beside a field it takes, and a field sent to a change that takes none: each named, nothing done.
+    assert.deepEqual(await said('POST', `/guilds/${GUILD}/queue/99999/move`, { index: 3, positon: 1 }), [
+      400,
+      'positon is not a field of this operation',
+    ]);
+    assert.deepEqual(await said('POST', `/guilds/${GUILD}/player/stop`, { force: true }), [
+      400,
+      'force is not a field of this operation',
+    ]);
+    // A change sent with no body at all sets no field: one that needs a field says which ...
+    assert.deepEqual(await said('POST', `/guilds/${GUILD}/queue`), [400, 'input is missing']);
+    // ... and one whose fields are all optional takes it (the playlist is not there: its own refusal, not the body's).
+    assert.deepEqual(await said('POST', `/guilds/${GUILD}/playlists/Nope/load`), [
+      404,
+      'there is no playlist named "Nope"',
+    ]);
+    // A body that is not an object has no field to name: it is said to be no object, not " must be object".
+    assert.deepEqual(await said('POST', `/guilds/${GUILD}/queue`, []), [400, 'the body must be a JSON object']);
+    assert.deepEqual(await said('POST', `/guilds/${GUILD}/queue`, 'one'), [400, 'the body must be a JSON object']);
+    // A number that is not whole, and a path's item that is no number: what kind of number, with its range.
+    assert.deepEqual(await said('POST', `/guilds/${GUILD}/queue/1/move`, { index: 1.5 }), [
+      400,
+      'index is a whole number, 0 or more',
+    ]);
+    assert.deepEqual(await said('DELETE', `/guilds/${GUILD}/queue/abc`), [400, 'item is a whole number, 1 or more']);
+    // The OpenAPI document says a body is needed only where one of its fields is.
+    const document = (await inject({ method: 'GET', url: api('/openapi.json') })).json();
+    assert.equal(document.paths['/guilds/{guild}/queue'].post.requestBody.required, true);
+    assert.equal(document.paths['/guilds/{guild}/playlists/{name}/load'].post.requestBody.required, false);
+  });
+
+  it('has Korean for what a request that does not fit is told, the field kept as the API names it', () => {
+    // The panel shows these in Korean too: "Item is 1 or more" and "Name is empty" were shown in English.
+    const korean = (message: string) => sayError(message, 'ko').replaceAll(String.fromCharCode(0xa0), ' ');
+    assert.equal(korean('the body must be a JSON object'), '요청 본문은 JSON 객체여야 함');
+    assert.equal(korean('positon is not a field of this operation'), 'positon: 이 요청에는 없는 필드');
+    assert.equal(korean('input is missing'), 'input: 값이 없음');
+    assert.equal(korean('name is empty'), 'name: 비어 있음');
+    assert.equal(korean('name is at most 100 characters'), 'name: 최대 100자');
+    assert.equal(korean('item is a whole number, 1 or more'), 'item: 1 이상의 정수');
+    assert.equal(korean('limit is a whole number, 1 to 200'), 'limit: 1부터 200까지의 정수');
+    assert.equal(korean('positionMs is a number, 0 or more'), 'positionMs: 0 이상의 수');
+    assert.equal(korean('limit is 1 to 200'), 'limit: 1부터 200까지');
+    assert.equal(korean('tracks is 0 or more'), 'tracks: 0 이상');
+    assert.equal(korean('mode is off, track or queue'), 'mode: off, track, queue 중 하나');
+    assert.equal(korean('scope is read, control or admin'), 'scope: read, control, admin 중 하나');
+    // A message with words of its own for one field keeps them.
+    assert.equal(korean('days is 1 to 366'), '기간은 1일부터 366일까지');
+  });
+
+  it("takes a login link's scope from the body as from the query, the query's first", async () => {
+    const link = async (url: string, payload?: unknown) => {
+      const answer = await inject({
+        method: 'POST',
+        url: api(url),
+        headers: asHost,
+        ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }),
+      });
+      assert.equal(answer.statusCode, 200, url);
+      // Whom the link logs in, as the browser that follows it is told by /me.
+      const used = await inject({ method: 'GET', url: new URL(answer.json().url as string).pathname });
+      const cookie = String(used.headers['set-cookie']).split(';')[0] ?? '';
+      const me = (await inject({ method: 'GET', url: api('/me'), headers: { cookie } })).json();
+      return [answer.json().scope, me.kind, me.scope];
+    };
+    // The body's scope, as every other change takes its options: it was dropped, and the link logged in the host.
+    assert.deepEqual(await link('/login-links', { scope: 'read' }), ['read', 'friend', 'read']);
+    // The query's, as before, and the query's over the body's when both say one.
+    assert.deepEqual(await link('/login-links?scope=control'), ['control', 'friend', 'control']);
+    assert.deepEqual(await link('/login-links?scope=read', { scope: 'admin' }), ['read', 'friend', 'read']);
+    // Neither: the host's own link.
+    assert.deepEqual(await link('/login-links'), ['admin', 'host', 'admin']);
+    // A scope jukecord does not have is refused, in the body as in the query.
+    const wrong = await inject({ method: 'POST', url: api('/login-links'), headers: asHost, payload: { scope: 'dj' } });
+    assert.deepEqual([wrong.statusCode, wrong.json().error.message], [400, 'scope is read, control or admin']);
   });
 
   it('answers a playlist name that is taken with 409, as the guide’s table of errors says', async () => {

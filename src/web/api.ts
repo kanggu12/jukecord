@@ -143,7 +143,7 @@ const InGuildTrack = Type.Object({ guild: GuildId, track: Type.Integer({ minimum
 const Input = Type.String({ minLength: 1, maxLength: 500, description: 'An address or words to search for' });
 const At = Type.Union([Type.Literal('end'), Type.Literal('next')], { description: 'Where in the queue; default end' });
 
-// Request bodies refuse fields they do not know (removed silently by the validator), so a typo cannot pass as set.
+// Request bodies refuse fields they do not know (400, naming the field: src/web/server.ts), so a typo cannot pass as set.
 const strict = { additionalProperties: false } as const;
 
 // A host setting's name: its environment variable.
@@ -579,8 +579,11 @@ export const API = {
     tag: 'host',
     access: 'host',
     // Who the browser logs in as: the host itself (admin, the default), or a friend who may view (read) or control.
-    // In the query, so a request without a body (every one before friends) still makes the host's link.
+    // In the query, so a request without a body (every one before friends) still makes the host's link; and in the
+    // body, where every other change takes its options (a scope sent there was dropped, and the link was the host's).
+    // The query's wins when both say one.
     query: Type.Object({ scope: Type.Optional(ScopeSchema) }),
+    body: Type.Object({ scope: Type.Optional(ScopeSchema) }, strict),
     response: Type.Object({
       url: Type.String(),
       expiresAt: Type.Integer(),

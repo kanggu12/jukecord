@@ -305,11 +305,12 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
     const records = deps.host ? await deps.host.logs(asked) : readLogs(deps.logDir, asked, deps.logFiles);
     return records.map((record) => ({ ...record }));
   },
-  'login-link': async ({ caller, query, deps }) => {
+  'login-link': async ({ caller, query, body, deps }) => {
     // The host's own: a link makes a host's session (and from it a token that never expires) or a friend's of thirty
     // days, either of which would outlive the level a member's groups gave them at their login.
     if (caller?.principal.kind !== 'host') throw new ActionError('forbidden', 'only the host can make login links');
-    const scope = query.scope ?? 'admin';
+    // The query's scope, else the body's (where every other change takes its options), else the host's own.
+    const scope = query.scope ?? body.scope ?? 'admin';
     const link = await deps.auth.createLink(scope);
     // The same link at the addresses other machines reach, when its own address is this machine's alone.
     const others = (deps.elsewhere ?? []).map((base) => `${base}/auth/link/${link.code}`);

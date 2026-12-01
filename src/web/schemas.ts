@@ -38,13 +38,28 @@ export function misfit(schema: FieldSchema | undefined, value: unknown): string 
   const choices = (schema.anyOf ?? []).flatMap((option) => (option.const === undefined ? [] : [String(option.const)]));
   if (choices.length > 0) return choices.includes(String(value)) ? null : `is ${listed(choices)}`;
   if (schema.type === 'integer' || schema.type === 'number') {
-    const number = Number(value);
+    // Text that is no number at all ("abc" in a path) is not taken for zero: Number('') is 0, and a blank is no 0.
+    const number = typeof value === 'string' && value.trim() === '' ? Number.NaN : Number(value);
     const low = schema.minimum ?? Number.NEGATIVE_INFINITY;
     const high = schema.maximum ?? Number.POSITIVE_INFINITY;
     const whole = schema.type === 'number' || Number.isInteger(number);
     if (Number.isFinite(number) && whole && number >= low && number <= high) return null;
-    if (Number.isFinite(low) && Number.isFinite(high)) return `is ${low} to ${high}`;
-    return Number.isFinite(low) ? `is ${low} or more` : `is ${high} or less`;
+    // The range in words: both ends, or the one there is ("1 to 200", "0 or more").
+    const range =
+      Number.isFinite(low) && Number.isFinite(high)
+        ? `${low} to ${high}`
+        : Number.isFinite(low)
+          ? `${low} or more`
+          : Number.isFinite(high)
+            ? `${high} or less`
+            : '';
+    // A value that is no number, or no whole number where one is needed, is told what kind of number it takes, with
+    // the range: "1.5" was told "is 0 or more", which 1.5 is, and "abc" "is 1 or more", which says nothing of letters.
+    if (!Number.isFinite(number) || !whole) {
+      const kind = schema.type === 'integer' ? 'a whole number' : 'a number';
+      return range ? `is ${kind}, ${range}` : `is ${kind}`;
+    }
+    return `is ${range}`;
   }
   if (schema.maxLength !== undefined && String(value).length > schema.maxLength)
     return `is at most ${schema.maxLength} characters`;

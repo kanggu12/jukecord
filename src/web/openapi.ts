@@ -89,7 +89,8 @@ export function openApiDocument(serverUrl = API_PREFIX): Json {
     };
     if (spec.body) {
       operation.requestBody = {
-        required: true,
+        // A request without a body is taken as {} (src/web/server.ts): one is needed only for a field that is.
+        required: ((spec.body as { required?: readonly string[] }).required ?? []).length > 0,
         content: { 'application/json': { schema: referenced(spec.body, components) } },
       };
     }
