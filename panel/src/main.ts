@@ -137,10 +137,9 @@ async function boot(): Promise<void> {
     try {
       me = await api.me();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        toLogin();
-        return;
-      }
+      // The request went to the login page itself, with jukecord's reason (a login whose way in is off is told so):
+      // going again here, with no reason, took that page's place and its words.
+      if (error instanceof ApiError && error.status === 401) return;
       // A request that never got an answer is jukecord not answering; an answer that is a failure is its own.
       fill(root, waitingPage(state.status, error instanceof ApiError ? t().startFailed : t().offline));
       await new Promise((resolve) => window.setTimeout(resolve, wait));
@@ -155,10 +154,9 @@ async function boot(): Promise<void> {
     try {
       guilds = await api.guilds();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        toLogin();
-        return;
-      }
+      // The request went to the login page itself, with jukecord's reason (a login whose way in is off is told so):
+      // going again here, with no reason, took that page's place and its words.
+      if (error instanceof ApiError && error.status === 401) return;
       // 503: jukecord answers but cannot list them yet. Said as jukecord says why, in the panel's language: still
       // connecting to Discord (the panel's own words for it), or a split's core starting, restarting or away for a
       // while ("the core has not answered for 3 minutes; check that it is running"). Every 503 read as "connecting to

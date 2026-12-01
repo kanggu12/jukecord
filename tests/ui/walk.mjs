@@ -4297,13 +4297,31 @@ await sweep(
   { login: false },
 );
 // A login whose way in is off for now (SSO turned off): kept, and told to log in another way or once it is back, not
-// that it ended.
+// that it ended. Opened as a person opens the panel: jukecord answers its first request with the way's refusal, and
+// the panel goes to the login page with it (it went twice, the second time with no reason, which took the first's
+// place and its words).
 await sweep(
   'login-way-off',
   FEW,
   async (page) => {
-    await page.goto(`${BASE}/login?error=way-off`);
+    await page.route(/\/api\/v1\/me$/, (route) =>
+      route.fulfill({
+        status: 401,
+        json: {
+          error: {
+            code: 'unauthorized',
+            message: 'the way this login came in by (SSO) is not set up here now: it lets in again once it is',
+          },
+        },
+      }),
+    );
+    page.expectedErrors = [/401/];
+    await page.goto(`${BASE}/`);
+    await page.waitForURL(/\/login\?/);
     await page.waitForSelector('.login .card .notice:not([hidden])');
+    // Settled: a second trip to the login page would land a moment later.
+    await page.waitForTimeout(500);
+    if (!page.url().includes('error=way-off')) throw new Error(`the login page's address: ${page.url()}`);
     const said = ((await page.locator('.login .card .notice').textContent()) ?? '').replaceAll('\u00a0', ' ');
     if (!/another way|다른 방법/.test(said)) throw new Error(`the page says: ${said}`);
   },
