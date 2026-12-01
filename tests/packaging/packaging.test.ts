@@ -939,6 +939,48 @@ describe('the front door waiting for jukecord to answer', () => {
   }
   const tries = (bin: string) => Number(fs.readFileSync(path.join(bin, 'tries'), 'utf8'));
 
+  it("says the last start's reason when Docker held the container between two starts all through the wait", {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // Docker's restart policy waits longer between starts each time: the console since the wait began holds nothing
+    // (docker logs --since), the last start's reason is further back (docker logs --tail).
+    const bin = starting(
+      ['jukecord cannot start with these settings:', '- JUKECORD_QUEUE_MAX: "lots" is not a whole number', ''].join(
+        '\n',
+      ),
+    );
+    fs.writeFileSync(
+      path.join(bin, 'docker'),
+      fs
+        .readFileSync(path.join(bin, 'docker'), 'utf8')
+        .replace(
+          '  logs) cat "$(dirname "$0")/console" ;;',
+          '  logs) [ "$2" = --since ] || cat "$(dirname "$0")/console" ;;',
+        ),
+    );
+    try {
+      const up = door('bash', bin, ['up'], { folder, env: { FAILS: '100', STATE: 'restarting 4' } });
+      assert.equal(up.status, 1);
+      // It said "jukecord stopped at its start:" over a blank line.
+      assert.ok(
+        up.stderr.endsWith(
+          [
+            'jukecord: jukecord stopped at its start:',
+            '  jukecord cannot start with these settings:',
+            '  - JUKECORD_QUEUE_MAX: "lots" is not a whole number',
+            'jukecord: Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console',
+            '',
+          ].join('\n'),
+        ),
+        up.stderr,
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it('stops waiting when jukecord ends at its start, and says why in its words', {
     skip: process.platform === 'win32',
   }, () => {

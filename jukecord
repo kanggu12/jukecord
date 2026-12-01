@@ -822,10 +822,17 @@ reasons() {
 # Says why jukecord ended at its start, in its console's words (reasons, above), or else the console's last lines.
 # Docker goes on starting it again, as its restart policy says.
 ended() {
-  local why
-  why=$(reasons "$1")
+  local console=$1 why
+  why=$(reasons "$console")
+  # None in the wait's own window: Docker held the container between two starts all along (its restart policy waits
+  # longer each time), so the window has nothing of it. The last start's console instead, as stops reads it: the reason
+  # was empty ("jukecord stopped at its start:" over a blank line).
+  if [ -z "$why" ]; then
+    console=$(docker logs --tail 100 "$(container)" 2>&1) || console=$1
+    why=$(reasons "$console")
+  fi
   # Else its last lines, said as the warnings are: without the time, the level and the part of jukecord that wrote it.
-  [ -n "$why" ] || why=$(tail -n 5 <<<"$1" | sed 's/^[0-9][0-9T:.-]*Z [a-z][a-z]*  *[^ :]*: //')
+  [ -n "$why" ] || why=$(tail -n 5 <<<"$console" | sed 's/^[0-9][0-9T:.-]*Z [a-z][a-z]*  *[^ :]*: //')
   say "jukecord stopped at its start:"
   sed 's/^/  /' <<<"$why" >&2
   say "Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console"
