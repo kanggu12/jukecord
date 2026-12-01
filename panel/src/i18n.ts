@@ -259,8 +259,9 @@ const EN = {
   loggingIn: 'Logging in',
   loginHost: 'Ask the person who runs jukecord for a login link. On that machine:',
   loginGuest: 'Ask the person who shared the link for a new one.',
-  loginCompose: 'Docker Compose',
-  loginElsewhere: 'Kubernetes or from source',
+  loginCompose: "Docker Compose, or the release's programs",
+  loginElsewhere: 'Kubernetes, in its pod',
+  loginSource: 'From source, in its folder',
   loginErrors: {
     cancelled: 'The login was cancelled: log in again when you are ready',
     failed: 'Discord did not let the login through: try again',
@@ -997,8 +998,9 @@ const KO: Strings = {
   loggingIn: '로그인하는 중',
   loginHost: 'jukecord를 운영하는 사람에게 로그인 링크를 받으세요. jukecord가 실행 중인 컴퓨터에서:',
   loginGuest: '링크를 보내 준 사람에게 새 링크를 받으세요.',
-  loginCompose: 'Docker Compose로 실행할 때',
-  loginElsewhere: '쿠버네티스나 소스로 실행할 때',
+  loginCompose: 'Docker Compose나 릴리스 프로그램으로 실행할 때',
+  loginElsewhere: '쿠버네티스에서는 그 포드에서',
+  loginSource: '소스로 실행할 때는 그 폴더에서',
   loginErrors: {
     cancelled: '로그인이 취소됨: 준비되면 다시 로그인하세요',
     failed: '디스코드 로그인이 되지 않음: 다시 시도하세요',

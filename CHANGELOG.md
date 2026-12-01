@@ -137,6 +137,9 @@ All notable changes to jukecord are documented here. The format is based on
   the guide has it; a PostgreSQL database in LATIN1 is said as one jukecord cannot use, not one it cannot reach; and
   `jukecord db status` names a MariaDB reached by `mysql://` as MariaDB on its first line too.
 - Starting over had no guide: `./jukecord down -v` removes the data volume too, and the next `up` starts empty.
+- The login page's way in for the host named Compose's `./jukecord open` and, for Kubernetes and the source alike,
+  `jukecord link`, which a checkout has no program for. It names the release's programs beside Compose, `jukecord
+  link` in a Kubernetes pod, and `node src/cli/main.ts link` from source.
 
 ## [0.4.0] - 2026-11-26
 

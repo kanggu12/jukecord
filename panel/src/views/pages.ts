@@ -646,6 +646,8 @@ export function loginPage(status: Status | null, methods: AuthMethods | null, er
           h('dd', null, h('code', null, './jukecord open')),
           h('dt', null, words.loginElsewhere),
           h('dd', null, h('code', null, 'jukecord link')),
+          h('dt', null, words.loginSource),
+          h('dd', null, h('code', null, 'node src/cli/main.ts link')),
         ),
       );
   // The host's way under the others, apart from them by a line; alone, it is what the plate holds.

@@ -5,6 +5,7 @@
  * "YouTube" on one Korean screen.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, it } from 'node:test';
 import { words } from '../../panel/src/i18n.ts';
 import { sayError, sayNotice, together, translate } from '../../src/core/say.ts';
@@ -94,6 +95,23 @@ describe('lines that wrap keep what reads as one', () => {
   it('keeps the friend invite\'s "10 minutes" and "쓸 수 있음" whole, never split over two lines', () => {
     assert.ok(words('en').inviteFriendHint.includes(kept('within 10⍽minutes')));
     assert.ok(words('ko').inviteFriendHint.includes(kept('쓸⍽수⍽있음')));
+  });
+});
+
+describe('the login page’s way in for the host', () => {
+  it('names the release’s programs beside Compose, and the source’s own command, in both languages', () => {
+    for (const lang of ['en', 'ko'] as const) {
+      const said = words(lang);
+      // `./jukecord open` is the launcher's word as much as the front door's; from source there is no `jukecord`.
+      assert.match(said.loginCompose, lang === 'en' ? /release's programs/ : /릴리스 프로그램/);
+      assert.ok(said.loginSource.length > 0);
+      assert.doesNotMatch(said.loginElsewhere, lang === 'en' ? /source/ : /소스/);
+    }
+    // The commands themselves, as the page writes them.
+    const page = fs.readFileSync(new URL('../../panel/src/views/pages.ts', import.meta.url), 'utf8');
+    for (const command of ['./jukecord open', 'jukecord link', 'node src/cli/main.ts link']) {
+      assert.ok(page.includes(`h('code', null, '${command}')`), command);
+    }
   });
 });
 
