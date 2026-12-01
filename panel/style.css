@@ -50,10 +50,11 @@
      a haze, never as letters among its words. */
   --bar-glass: rgba(28, 28, 30, 0.62);
   --glass: blur(24px) saturate(1.8);
-  /* The layers over the page (sheets, dialogs, menus): a thicker glass, nearly opaque for reading, under a wider blur.
-     A toast is the thinnest, more see-through than the bars, yet thick and blurred enough (half, 12 px) that what
-     passes under it on a narrow window is a haze, never words among its words. */
-  --layer: rgba(30, 30, 32, 0.86);
+  /* The layers over the page (sheets, dialogs, menus): reading surfaces, all but opaque under a wider blur (thinner, the
+     shade under a light dialog greyed it, and a key's blue behind one showed through as a smudge). A toast is the
+     thinnest, more see-through than the bars, yet thick and blurred enough (half, 12 px) that what passes under it on
+     a narrow window is a haze, never words among its words. */
+  --layer: rgba(30, 30, 32, 0.95);
   --glass-thick: blur(28px) saturate(1.8);
   --toast-glass: rgba(30, 30, 32, 0.5);
   --glass-thin: blur(12px) saturate(1.7);
@@ -130,7 +131,7 @@
   --edge: rgba(255, 255, 255, 0.8);
   --glass-top: rgba(255, 255, 255, 0.95);
   --bar-glass: rgba(250, 250, 251, 0.66);
-  --layer: rgba(255, 255, 255, 0.88);
+  --layer: rgba(255, 255, 255, 0.97);
   --toast-glass: rgba(255, 255, 255, 0.5);
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.09);
   --raised: rgba(255, 255, 255, 0.7);
@@ -180,7 +181,7 @@
     --edge: rgba(255, 255, 255, 0.8);
     --glass-top: rgba(255, 255, 255, 0.95);
     --bar-glass: rgba(250, 250, 251, 0.66);
-    --layer: rgba(255, 255, 255, 0.88);
+    --layer: rgba(255, 255, 255, 0.97);
     --toast-glass: rgba(255, 255, 255, 0.5);
     --shadow: 0 8px 32px rgba(0, 0, 0, 0.09);
     --raised: rgba(255, 255, 255, 0.7);
