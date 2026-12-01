@@ -3126,6 +3126,10 @@ img {
   text-align: left;
   cursor: pointer;
 }
+/* A choice that goes somewhere (a track's source) is a link: a row as the others are, its words not underlined. */
+a.choice {
+  text-decoration: none;
+}
 /* Under a mouse only (see .server:hover). */
 @media (hover: hover) {
   .choice:hover {

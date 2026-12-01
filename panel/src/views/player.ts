@@ -249,6 +249,56 @@ function rowBy(id: string | null, name: string | null): HTMLElement {
   return h('span', { class: 'by' }, text);
 }
 
+// Whether the pointer is a finger (a phone, a tablet): a row is pressed whole there, never a few words of it.
+function touchScreen(): boolean {
+  return window.matchMedia('(pointer: coarse)').matches;
+}
+
+/**
+ * A track's title in a row or on the playing card: a link to where it plays from, but on a touch screen where its
+ * menu has "Open the source" (`menu`): there the title is the row's words (a finger aiming at the row met a link 15
+ * px high that left jukecord), and the menu's choice goes there instead. With no menu (a guest's row) it stays the
+ * link: its only way to the source.
+ */
+function titleOf(track: Track, menu: boolean): HTMLElement {
+  if (menu && touchScreen()) return h('span', null, track.title);
+  return h('a', { href: track.url, target: '_blank', rel: 'noopener noreferrer' }, track.title);
+}
+
+// "Open the source" in a menu titled with a track: its page where it plays from, in a new tab, as its title's link
+// opens it with a mouse. The menu closes once the link has been followed. `site`: the site's name under the words, in
+// a list whose choices each have a line under their name (the playing card's More), so every row's first line stands
+// where the others' do.
+function sourceChoice(track: Track, dialog: { close: () => void }, site = false): HTMLElement {
+  const words = t().openSource;
+  const link = h(
+    'a',
+    { class: 'choice', href: track.url, target: '_blank', rel: 'noopener noreferrer', dataset: { choice: 'source' } },
+    icon('external-link'),
+    site
+      ? h(
+          'span',
+          { class: 'grow' },
+          h('span', { class: 'choice-name' }, words),
+          h('span', { class: 'choice-hint' }, siteOf(track.url)),
+        )
+      : h('span', { class: 'grow' }, words),
+  );
+  // After the press (a link taken out of the page before its own default action is still followed, but the next turn
+  // leaves no doubt).
+  link.onclick = () => window.setTimeout(() => dialog.close(), 0);
+  return link;
+}
+
+// The site an address is on, as people say it ("youtube.com", not "www.youtube.com"), or the address itself.
+function siteOf(address: string): string {
+  try {
+    return new URL(address).hostname.replace(/^(www|m)\./, '');
+  } catch {
+    return address;
+  }
+}
+
 /** "3 min ago", "yesterday". */
 export function ago(at: number): string {
   const minutes = Math.floor((Date.now() - at) / 60_000);
@@ -465,11 +515,9 @@ export function nowCard(live: Live): HTMLElement {
     // name and the bar's label. An empty heading is no heading: left out.
     title.hidden = !player;
     if (track) {
-      refill(
-        title,
-        `${track.id}|${track.title}`,
-        h('a', { href: track.url, target: '_blank', rel: 'noopener noreferrer' }, track.title),
-      );
+      // A link, but where More holds "Open the source" on a touch screen (titleOf).
+      const linked = !(mayControl() && touchScreen());
+      refill(title, `${track.id}|${track.title}|${linked}`, titleOf(track, mayControl()));
       refill(
         meta,
         `${track.uploader}|${by}`,
@@ -968,11 +1016,12 @@ export function queueCard(): HTMLElement {
       h(
         'div',
         { class: 'text' },
-        // Two lines at most (style.css), the whole title its tooltip.
+        // Two lines at most (style.css), the whole title its tooltip. The title's link, but on a touch screen, where
+        // the row's menu opens the source (titleOf): the row has one for whoever may change the music or like.
         h(
           'div',
           { class: 'name', title: item.track.title, 'data-clip': 'ok' },
-          h('a', { href: item.track.url, target: '_blank', rel: 'noopener noreferrer' }, item.track.title),
+          titleOf(item.track, control || mayLike()),
         ),
         // Next, who added it, its length: the person before the length, so a narrow row leaves out the length.
         subLine(
@@ -1423,7 +1472,8 @@ function nowMenu(): void {
     dialog.close();
     if (still()) void act(null, () => api['remove-current'](guild()));
   };
-  fill(box, stopAfter, drop);
+  // Where it plays from, before Remove (which stays last, in its colour).
+  fill(box, stopAfter, sourceChoice(track, dialog, true), drop);
 }
 
 // Autoplay's three modes to choose from, each with what it does; the one in use marked.
@@ -1501,7 +1551,7 @@ function trackMenu(id: number): void {
     void toggleLike(item.track);
   };
   const control = mayControl();
-  // In the order of the row's keys: Play next, Play now; then the moves, Like, and Remove last.
+  // In the order of the row's keys: Play next, Play now; then the moves, Like, the source, and Remove last.
   fill(
     box,
     control && item.position > 0 ? choice('arrow-up-to-line', words.playNext, () => api.move(guild(), id, 0)) : null,
@@ -1513,6 +1563,8 @@ function trackMenu(id: number): void {
       ? choice('arrow-down', words.moveDown, (position) => api.move(guild(), id, position + 1))
       : null,
     mayLike() ? likeChoice : null,
+    // Where it plays from, which a touch screen's row title no longer opens (titleOf).
+    sourceChoice(item.track, dialog),
     control ? choice('x', words.remove, () => api.remove(guild(), id), true) : null,
   );
 }
@@ -2650,11 +2702,9 @@ function libraryRow(track: Track, id: string, sub: (HTMLElement | null)[]): HTML
       'div',
       { class: 'text' },
       // Two lines at most (style.css); the whole title is its title.
-      h(
-        'div',
-        { class: 'name', title: track.title, 'data-clip': 'ok' },
-        h('a', { href: track.url, target: '_blank', rel: 'noopener noreferrer' }, track.title),
-      ),
+      // The title's link, but on a touch screen where the row's list (for whoever may change the music) opens the
+      // source (titleOf).
+      h('div', { class: 'name', title: track.title, 'data-clip': 'ok' }, titleOf(track, mayControl())),
       subLine(...sub),
     ),
     // The heart, then the key that lists the rest.
@@ -2687,6 +2737,8 @@ function libraryMenu(track: Track): void {
     choice('again', 'list-plus', words.addAgain, async () => added(await api.add(guild(), track.url))),
     choice('next', 'arrow-up-to-line', words.playNext, async () => added(await api.add(guild(), track.url, 'next'))),
     choice('now', 'play', words.playNow, async () => added(await api['play-now'](guild(), track.url))),
+    // Where it plays from, which a touch screen's row title no longer opens (titleOf).
+    sourceChoice(track, dialog),
   );
 }
 

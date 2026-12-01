@@ -756,8 +756,8 @@ async function oneOrder(page) {
       'a result': [of('#add-found .picks', 'pick'), 'end,next,now'],
       // A history row's heart and the key that lists the rest in words, at every width (libraryKeys).
       'a history row': [of('.history .row .acts', 'key'), 'like,more'],
-      // That list, open: the add card's order.
-      "a history row's list": [of('.dialog .menu-list:has([data-choice="again"])', 'choice'), 'again,next,now'],
+      // That list, open: the add card's order, then where the track plays from (a touch screen's title is no link).
+      "a history row's list": [of('.dialog .menu-list:has([data-choice="again"])', 'choice'), 'again,next,now,source'],
       'a queued row': [of('.queue-list .row:not(.next) .acts', 'key'), 'next,jump,remove,more'],
     };
   });
@@ -1580,6 +1580,22 @@ await sweep(
   },
   { methods: ALL_WAYS },
 );
+// On a touch screen a track's title is the row's words where the row's menu opens its source (a link 15 px high that
+// left jukecord was the row's biggest target); with a mouse it is the link it always was.
+async function titlesByPointer(page) {
+  const off = await page.evaluate(() => {
+    const touch = matchMedia('(pointer: coarse)').matches;
+    // Rows with a menu (the host's: every queued and every played row), and the playing card, whose More has it too.
+    const titles = document.querySelectorAll(
+      '.queue-list .row .name, .history .row .name, .now .title:not(:has(.muted))',
+    );
+    const links = [...titles].filter((title) => title.querySelector('a[href]')).length;
+    if (touch && links > 0) return `${links} titles are links on a touch screen`;
+    if (!touch && links < titles.length) return `${titles.length - links} titles are no links with a mouse`;
+    return null;
+  });
+  if (off) throw new Error(off);
+}
 // A queued track's keys on a phone, behind the row's one key.
 await sweep(
   'track-menu',
@@ -1588,9 +1604,13 @@ await sweep(
     [390, 844],
   ],
   async (page) => {
+    // The rows' titles are words on a phone (the menu opens the source), and the menu has the source.
+    await titlesByPointer(page);
     await page.locator('.row .more-key:visible').first().click();
     await page.waitForSelector('.dialog .menu-list .choice');
     await listDocked(page);
+    if (!(await page.locator('.dialog .menu-list [data-choice="source"][href^="http"]').count()))
+      throw new Error("a queued track's menu has no way to its source");
     // Pressed for real: its close key closes it (nothing of the shade or a bar takes the press), and the row's key
     // opens it again for the picture.
     await page.click('.dialog [data-act="close"]');
@@ -3811,7 +3831,9 @@ await sweep('now-more', FEW, async (page) => {
   if (title !== track) throw new Error(`the playing track's More is titled "${title}", not "${track}"`);
   if ((await page.locator('.dialog [data-choice="drop"]').count()) === 0) throw new Error('More has no Remove');
   const choices = await page.$$eval('.dialog .menu-list > .choice', (found) => found.map((c) => c.dataset.choice));
-  if (choices.join() !== 'stop-after,drop') throw new Error(`the playing track's More holds ${choices.join(', ')}`);
+  // Where it plays from before Remove, which stays last in its colour.
+  if (choices.join() !== 'stop-after,source,drop')
+    throw new Error(`the playing track's More holds ${choices.join(', ')}`);
   await choicesInLine(page);
   await listDocked(page);
 });

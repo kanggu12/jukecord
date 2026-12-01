@@ -76,6 +76,8 @@ const EN = {
   moveUp: 'Move up',
   moveDown: 'Move down',
   trackMenu: 'More for this track',
+  // A track's page where it plays from (its address), from a row's or the playing card's menu.
+  openSource: 'Open the source',
   remove: 'Remove',
   dragToMove: 'Drag to move',
   next: 'Next',
@@ -1141,6 +1143,7 @@ const KO: Strings = {
   moveUp: '한 칸 위로',
   moveDown: '한 칸 아래로',
   trackMenu: '이 곡 메뉴',
+  openSource: '원래 페이지 열기',
   remove: '빼기',
   dragToMove: '끌어서 옮기기',
   next: '다음',
