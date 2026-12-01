@@ -676,7 +676,13 @@ export async function run(
         failed(error.code, message, `jukecord: ${message}`);
         return 1;
       }
-      const message = error instanceof Error ? error.message : String(error);
+      // jukecord's refusal of a change of the database's address names the move with a bare jukecord, as the API's
+      // words do ("jukecord settings move-database <address>"): said as the command is typed here (./jukecord with the
+      // front door and the programs). The panel offers only the move, so the API's words stay as they are.
+      const message = (error instanceof Error ? error.message : String(error)).replace(
+        'jukecord settings move-database',
+        () => `${word} settings move-database`,
+      );
       // jukecord's own sentences start with its name ("jukecord runs without a Discord bot here ..."): not twice.
       failed(
         error instanceof ApiError ? error.code : 'failed',

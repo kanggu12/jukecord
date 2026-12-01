@@ -820,6 +820,31 @@ describe('the jukecord command as its host types it', () => {
     assert.equal((await typed('help restore')).out.split('\n')[0], `Usage: ${word} restore <file>`);
     assert.equal((await typed('restore')).out, `jukecord restore: which backup? ${word} restore <file>`);
   });
+
+  it("names the command in jukecord's own hint, where a change of the database's address is refused", async () => {
+    // jukecord's refusal names the move as the API's words do, with a bare jukecord ("jukecord settings
+    // move-database <address>"), which the host does not type here.
+    const server = await testServer({ listen: true, hostSettings: {} });
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-move-'));
+    try {
+      fs.writeFileSync(path.join(dataDir, 'host-token'), `${HOST_TOKEN}\n`);
+      const err: string[] = [];
+      const code = await run(
+        ['settings', 'set', 'database-url', 'sqlite:elsewhere.db'],
+        { JUKECORD_SUPERVISOR: 'launcher', JUKECORD_DATA_DIR: dataDir, JUKECORD_URL: server.url },
+        (text, error) => {
+          if (error) err.push(text);
+        },
+      );
+      assert.equal(code, 1);
+      assert.deepEqual(err, [
+        `jukecord: JUKECORD_DATABASE_URL changes by moving the database, which copies its rows there first: ${word} settings move-database <address>, or POST /api/v1/settings/database-move`,
+      ]);
+    } finally {
+      await server.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the jukecord command without a Discord bot', () => {

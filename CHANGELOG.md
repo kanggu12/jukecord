@@ -475,9 +475,9 @@ All notable changes to jukecord are documented here. The format is based on
 - The command's usage lines (`Usage: jukecord add ...`, the help's, a group's, `db`'s and `restore`'s) and its hints
   that name another command (a server's ID: see servers; a channel's, a role's, a listening link's; `stop-after` for
   `stop after`, `jump 3` for `skip 3`, `help db`, `token create` for a token, `session list` for a login's ID,
-  `settings list` for a setting's name, `restart` and `settings move-switch`) name it as the host types it there,
-  `./jukecord` with the front door and the release programs, as its unknown-command line now does; they named a bare
-  `jukecord`.
+  `settings list` for a setting's name, `restart`, `settings move-switch`, and `settings move-database` where
+  `settings set database-url` is refused) name it as the host types it there, `./jukecord` with the front door and the
+  release programs, as its unknown-command line now does; they named a bare `jukecord`.
 - A guest of a paused player saw "In sync" with no sound: the listening bar says paused, and the card that the music
   plays here again when it resumes.
 - With no public address, the Invite dialog showed a QR code and "scan it with a phone" for a link that opens on the
