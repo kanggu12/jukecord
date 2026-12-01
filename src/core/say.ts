@@ -203,6 +203,7 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [REASONS.nothingFound, '검색 결과 없음'],
   [REASONS.failed, '가져오지 못함'],
   [REASONS.offline, 'jukecord가 인터넷에 연결하지 못함'],
+  [REASONS.refused, '사이트가 연결을 받지 않음'],
   [
     REASONS.ytdlpTooOld,
     '이 yt-dlp는 YouTube에 쓰기에는 너무 오래됨: 업데이트하거나 JUKECORD_YTDLP에 새 버전을 지정하세요',
@@ -875,6 +876,7 @@ const CAUSES: ReadonlyMap<string, { readonly en: string; readonly ko: string }> 
   // Not "it could not be downloaded": after "Could not play ... because" it said "could not" twice.
   [REASONS.failed, { en: 'the download failed', ko: '다운로드에 실패해' }],
   [REASONS.offline, { en: 'jukecord cannot reach the internet', ko: 'jukecord가 인터넷에 연결되지 않아' }],
+  [REASONS.refused, { en: 'the site did not take the connection', ko: '사이트가 연결을 받지 않아' }],
   [
     REASONS.ytdlpTooOld,
     { en: 'this yt-dlp is too old for YouTube', ko: '이 yt-dlp가 YouTube에 쓰기에는 너무 오래돼서' },
