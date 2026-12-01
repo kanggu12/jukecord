@@ -6,6 +6,117 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+jukecord in frosted glass, one jukecord to a database, and a stricter API: the panel takes a new look (white glass over
+the light of the cover that plays, small corners, one blue for what you act on), only one jukecord at a time acts on a
+database, a split's core that froze never writes over the next one, and a request with a field the operation does not
+take is refused instead of passing silently. The database stays at schema 11: 0.5.x and this release open each other's
+databases.
+
+### Added
+
+- The bot's token is checked at Discord before it is saved: the Settings page's **Check**,
+  `POST /api/v1/settings/test-bot` and `jukecord settings test-bot` name the bot, or say that Discord does not take the
+  token and where to get a new one, or that Discord could not be reached.
+- A guest of a listening link, or someone who may only look, gets **Listen here** in the playing card while a track
+  plays and the browser is not listening yet (the bar's key in the far corner was the only way to hear it).
+- The host's player page offers **Set up the bot** beside "No Discord bot here".
+- A track's menu has **Open the source**; on touch screens the title is plain text, so a tap on it no longer leaves
+  jukecord.
+- `doctor` tries the HTTPS proxy and names it when it does not answer.
+
+### Changed
+
+- Only one jukecord at a time acts on a database (plays, restores and writes the players, the queues and the history).
+  A second one-process jukecord on the same database is refused at its start, saying another jukecord acts on it and
+  what to do (stop that one, run this one as an edge of a split, or give it a database of its own); a split's second
+  core waits for it. The hold is a PostgreSQL advisory lock or a MySQL/MariaDB `GET_LOCK` on a kept connection (let go
+  within a minute when its machine vanishes), or a lock on the file beside a SQLite database. `jukecord db copy` into a
+  database a jukecord acts on, and a move to one, are refused.
+- API requests: a body field an operation does not take is refused (400, naming it) where it was dropped without a
+  word; `POST /api/v1/login-links` takes `scope` in the body as well as the query (the query wins); a change sent
+  without a body counts as `{}`; a body that is no object, a number that is not whole and an item that is not a number
+  are said plainly, in Korean too.
+- A lookup that met a moment's trouble (the time limit, no network, a proxy's refusal, YouTube's check for bots, a
+  site's 429 or 5xx) answers 503 with Retry-After, and the command line exits 4, so a script tries again; a yt-dlp too
+  old answers 503 without it. Nothing found, no such site and an unavailable video stay 404.
+- A token the host makes, of any scope, is held to the request rates, the busy answers and the live connections'
+  limits as a login of its own; only the host's token file and the browsers the host's link logged in are exempt.
+- The history, the statistics, Wrapped and autoplay count a play once it has played 30 seconds, or half of a track
+  shorter than a minute (it was one second), and a track kept across a restart is one play, written once.
+- A listening link's guests get no Discord IDs or pictures: who added a track by name, and how many listen.
+- Queue and player versions count on from the clock at each start, so they only grow across restarts.
+- Playlist names refuse line breaks, control characters and text-direction marks.
+- What a playlist file says of an address jukecord does not know stays with that playlist: the track is looked up on
+  its site when it is added or played, and its real length is held to the longest track allowed.
+- A database move where nothing would start jukecord again (run by hand) is refused before it copies a row; the
+  Database tile and the move's first step say so, with `jukecord db copy`.
+- Settings: a step's **Next** no longer goes on with a required field empty; a failed check never stands beside a blue
+  **Done**; a save the server refuses shows as a failed check, and **Put all N back** becomes the main key where
+  settings go back only together; after a restart from a sheet its progress and result replace the waiting lines;
+  fields with no default show an example of their form, never a grey "None"; F5, Ctrl+R and Cmd+R in a sheet with
+  unsaved changes ask first; every tile ends with the same **Details** key.
+- `settings reset` with several names puts back the ones it can and names the one it leaves out, with why (it failed
+  them all); `PATCH /api/v1/settings` with only nulls does the same and lists it under `refused`.
+- Under Compose, the server tile says where jukecord is published (127.0.0.1 and its port by default).
+- `./jukecord update` says first that it builds the checkout as it is, and in a git clone that `git pull` brings a newer
+  jukecord.
+- The top bar's pages keep their words wherever they fit (from 901 to 1100 px they were bare icons), and the Repeat key
+  says its mode in words wherever the other keys show theirs.
+- Korean: a track that could not play is named first ("Neon Rain: 나이 제한이 있는 곡이라 재생하지 못함"); autoplay's past
+  plays are the tracks played here (a jukecord may have no Discord server); Korean words wrap between words on English
+  pages too.
+- The login page has a title, and the host's commands wait behind **The commands on that machine** where other ways in
+  are offered; a login whose way in is off, with no other way on the page, is told to come back once it is on again.
+
+### Fixed
+
+- Split: a core frozen past its lease (a paused machine) no longer writes its stale players over the next core's on its
+  way out; it takes no command, sends no heartbeat past its lease, and leaves voice without telling Discord (the next
+  core plays with the same bot). Edges ignore a heartbeat from an older lease, so panels no longer reconnect twice.
+- Every stop halts the players first: a database move's last copy no longer misses what plays during it, and a restart
+  no longer turns into a failed exit when a track ends as the database closes.
+- Stopping jukecord ends the yt-dlp and FFmpeg of a track being fetched and of a lookup, with everything they started,
+  and waits for them; the next start passes a temporary file it cannot remove instead of failing (Windows).
+- A database copy (a move, `db copy`, a restore into another kind) carries each table's id counter, so a queue item's
+  id is never given again; a move's last copy into PostgreSQL empties the target in one statement (a large library
+  timed out).
+- A hold on the database lost with its connection is taken again at once; if a copy took the database meanwhile,
+  jukecord restarts and waits for it, and if another jukecord acts on it now, this one stops without writing. Kept
+  connections are kept alive (MySQL's eight-hour timeout dropped them).
+- Stop in a repeating queue keeps the track in the loop, as Skip does.
+- A track added with **Play now** from a direct link has the length its file measured in the player's answers (it had
+  none).
+- Audio: a Range past the end answers 416 with the file's size and no caching (a split's core answered 500); a Range
+  that does not parse is ignored.
+- Every jukecord command finds a jukecord whose port or address was changed from the panel or with `settings set` (it
+  waited 30 s and said jukecord was still starting); a start refused on a saved port says the value is saved, and that
+  `.env` or the environment wins over it.
+- Under Compose, a jukecord that stops at every start is told apart from one not running, with the reason and what to
+  do; plain `./jukecord logs` shows the console.
+- Behind an HTTPS proxy that does not answer, a track names the proxy (it said "getting it took too long" after a
+  minute).
+- The release's programs read a `.env` saved with a byte-order mark and Windows line endings, as Compose does.
+- A `JUKECORD_PORT` that is not a number is said as such (it said "Invalid URL"), and so is a `--url` that is no http(s)
+  address.
+- The jukecord command run from a checkout no longer prints Node's notice about SQLite.
+- Panel: the lyrics sheet's lines reach the window's edge; a wrapped lyric shares its words between its lines; a tablet
+  held upright shows the disc beside the track; a phone's listening bar gives the title its room; the Invite dialog's
+  links line up; the first field of a step gets the caret when it is an address; ranked tracks on Statistics are a
+  finger's height; the move's kinds say the versions they take.
+- docs/API.md lists the `votes` and `sound` live messages and which changes answer only that they were done; the
+  architecture guide's numbers match the code (a core steps down after 13 s; eighteen repositories); the install
+  guide's `db status` sample shows schema 11.
+
+### Security
+
+- `POST /api/v1/login-links` with `{"scope":"read"}` in its body made a host link: the body was dropped and the default
+  applied. The scope is read from the body too now, and unknown fields are refused.
+- A token the host made for a script or a friend could open live connections up to the server's whole limit and ask
+  without limit; it is held to a login's limits now.
+- A listening link handed every member's Discord ID to whoever opened it; its guests get names only now.
+- A playlist file could plant a title, uploader, cover and length for an address on every server, and slip a long
+  track past the length limit.
+
 ## [0.5.1] - 2026-12-01
 
 A patch of 0.5.0: the image and the release's programs carry the newest yt-dlp, and the directory login a newer ldapts.
