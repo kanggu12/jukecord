@@ -217,6 +217,19 @@ describe('the first start', () => {
     assert.equal(await stop(run), 0);
   });
 
+  it('says where it listens and how to log in whatever the log level, warn among them', {
+    timeout: LIMIT,
+  }, async () => {
+    // A log level of warn (the environment's here; one saved from the settings page alike) left the start's first line
+    // alone: the lines a host needs to use jukecord at all were dropped with the other info lines.
+    const run = jukecord(folder(), await freePort(), { JUKECORD_LOG_LEVEL: 'warn' });
+    await said(run, 'the panel and the API are up');
+    await said(run, 'log in to the panel from this computer');
+    // The rest of the info lines stay out, as the level says.
+    assert.doesNotMatch(run.output(), /running browser-only/);
+    assert.equal(await stop(run), 0);
+  });
+
   it('refuses a second jukecord on the same data folder, naming the folder and the first one', {
     timeout: LIMIT,
   }, async () => {

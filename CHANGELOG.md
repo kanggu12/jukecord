@@ -337,6 +337,9 @@ All notable changes to jukecord are documented here. The format is based on
   line for the way jukecord runs: `./jukecord open` for the release's programs, `node src/cli/main.ts link` from
   source, `jukecord link` in a container, `kubectl exec <pod> -- jukecord link` in a cluster. The command takes `open`,
   the guides' word, as `link` from source and in a container too (it was no command), and says to open the link.
+- With a log level of warn (saved from the settings page, or the environment's), the start said only its first line:
+  where the panel listens and how to log in went with the other info lines. They are said whatever the level, by one
+  process and by an edge.
 - With `JUKECORD_HOST=0.0.0.0` (or `::`) and no public address, the start's line and `open` gave only a localhost link,
   which another machine cannot open. The start's line names the addresses other machines reach the panel at
   (`network=`), and `jukecord link` and `open` give the login link at each of them too, on stderr (the link on stdout
