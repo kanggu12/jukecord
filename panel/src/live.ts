@@ -49,6 +49,9 @@ export class Live {
   // Whether the server shown has sent its state on this socket, and the wait before asking again when it was not ready.
   private subscribed = false;
   private resubscribe = 1000;
+  // Whether the whole state was asked for again (a queue patch that did not follow the queue held) and has not come
+  // yet: asked once, however many patches come meanwhile, so a gap is not a run of subscribes.
+  private askedAgain = false;
   private resubscribeTimer = 0;
   // Clock samples: offset (server minus this browser) and the round trip it was measured over.
   private samples: { offset: number; rtt: number }[] = [];
@@ -71,6 +74,8 @@ export class Live {
   show(guild: string): void {
     this.guild = guild;
     this.subscribed = false;
+    // The subscribe below asks for this server's whole state: nothing asked again for the one before stays waiting.
+    this.askedAgain = false;
     this.resubscribe = 1000;
     window.clearTimeout(this.resubscribeTimer);
     if (this.socket?.readyState === WebSocket.OPEN) {
@@ -83,6 +88,16 @@ export class Live {
       this.connect();
     }
     // A socket still connecting subscribes to the server chosen meanwhile as soon as it opens (onopen).
+  }
+
+  /**
+   * Asks for the whole state of the server shown again: a queue patch that did not follow the queue held (a gap)
+   * leaves the queue to be had whole.
+   */
+  again(): void {
+    if (!this.guild || this.askedAgain) return;
+    this.askedAgain = true;
+    this.send({ type: 'subscribe', guild: this.guild });
   }
 
   /** Tells the others whether this browser plays along. */
@@ -104,12 +119,16 @@ export class Live {
   private connect(): void {
     window.clearTimeout(this.retryTimer);
     this.subscribed = false;
+    // A new connection subscribes afresh: whatever was asked again on the old one is asked by that.
+    this.askedAgain = false;
     this.handlers.status('connecting');
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     const params = new URLSearchParams();
     if (this.guild) params.set('guild', this.guild);
     // Only a browser that can unpack gzip asks for it; any other gets every message as text.
     if (typeof DecompressionStream !== 'undefined') params.set('gzip', '1');
+    // The queue's changes as patches (queue-patch.ts applies them): the whole queue comes in the state alone.
+    params.set('patches', '1');
     // toString(), not .size: Safari before 17 has DecompressionStream but not URLSearchParams.size.
     const query = params.toString() ? `?${params.toString()}` : '';
     const socket = new WebSocket(`${scheme}://${location.host}/api/v1/events${query}`);
@@ -208,9 +227,14 @@ export class Live {
     } else if (message.type === 'state' && message.guild === this.guild) {
       // Only the state of the server shown counts: one for a server left behind can still be on its way.
       this.subscribed = true;
+      this.askedAgain = false;
       this.resubscribe = 1000;
       this.handlers.status('open');
-    } else if (message.type === 'error' && !this.subscribed && this.guild) {
+    } else if (message.type === 'error' && this.askedAgain) {
+      // The state asked for again was refused: the next gap asks again.
+      this.askedAgain = false;
+    }
+    if (message.type === 'error' && !this.subscribed && this.guild) {
       if (message.code === 'unavailable') {
         // Just started and not connected to Discord yet: asked again shortly, without a message each time.
         const guild = this.guild;

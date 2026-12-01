@@ -181,10 +181,12 @@ export interface WebServer {
   close(): Promise<void>;
 }
 
-// What the live connection's address may say: the server to show at once, and whether the browser takes gzip.
+// What the live connection's address may say: the server to show at once, whether the browser takes gzip, and
+// whether it takes the queue's changes as patches.
 interface LiveQuery {
   guild?: string;
   gzip?: string;
+  patches?: string;
 }
 
 // The changes that start a fetch somebody waits for (yt-dlp and ffmpeg, at once): the tighter rate applies to them.
@@ -1029,6 +1031,9 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
         guild: typeof request.query.guild === 'string' ? request.query.guild : undefined,
         // gzip=1: the panel can decompress (it has DecompressionStream), so big messages may come as gzip frames.
         gzip: request.query.gzip === '1',
+        // patches=1: it applies the queue's patches (queue-patch), so the whole queue comes only in its state and
+        // after a gap; a client that does not say so gets the whole queue at every change, as before.
+        patches: request.query.patches === '1',
         // For the cap per address: the browser's address (behind a trusted proxy, the one it forwarded).
         address: request.ip,
         // Handed over once, as the hub starts listening itself.

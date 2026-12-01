@@ -20,6 +20,7 @@ import {
 import { avatarUrl, cssUrl, face, fill, guildIconUrl, h, icon, refill } from './dom.ts';
 import { Live } from './live.ts';
 import { logoMark } from './logo.ts';
+import { applyQueuePatch, type QueuePatchMessage } from './queue-patch.ts';
 import {
   collect,
   hostLike,
@@ -636,6 +637,14 @@ function receive(message: Record<string, unknown>): void {
     case 'queue':
       update({ queue: message.queue as typeof state.queue });
       return;
+    case 'queue-patch': {
+      // The queue's changes since the version held (live.ts asks for them): applied to it, or, when they do not follow
+      // it (a gap), the whole state asked for again.
+      const next = state.queue ? applyQueuePatch(state.queue, message as unknown as QueuePatchMessage) : null;
+      if (next === null) live.again();
+      else if (next !== state.queue) update({ queue: next });
+      return;
+    }
     case 'voice':
       update({ voice: message.voice as typeof state.voice });
       return;

@@ -175,7 +175,12 @@ export function openApiDocument(serverUrl = API_PREFIX): Json {
       operationId: 'events',
       summary: 'Live updates over WebSocket (see docs/API.md for the messages)',
       tags: ['browser'],
-      parameters: [{ name: 'guild', in: 'query', required: false, schema: { type: 'string' } }],
+      parameters: [
+        { name: 'guild', in: 'query', required: false, schema: { type: 'string' } },
+        // Big messages as gzip frames; the queue's changes as patches (queue-patch) after the state's whole queue.
+        { name: 'gzip', in: 'query', required: false, schema: { type: 'string', enum: ['1'] } },
+        { name: 'patches', in: 'query', required: false, schema: { type: 'string', enum: ['1'] } },
+      ],
       responses: { '101': { description: 'Switching to WebSocket' } },
     },
   };
