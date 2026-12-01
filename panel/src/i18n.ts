@@ -666,6 +666,9 @@ const EN = {
   setOutside: (label: string, range: string, value: string) => `${label}: ${range}, not ${value}`,
   setProblemOf: (label: string, text: string) => `${label}: ${text}`,
   setSamePort: (value: string) => `Same as Port (${value})`,
+  // An empty field's grey words, said as what they are: an example of what to type, or the default it gives.
+  setExample: (example: string) => `e.g. ${example}`,
+  setDefaultHint: (value: string) => `Default: ${value}`,
   setSectionOf: (section: string, label: string) => `${section} · ${label}`,
   choiceNames: {
     deezer: 'Deezer',
@@ -1030,7 +1033,7 @@ const EN = {
   flowHappens: 'What will happen',
   flowNothing: 'Nothing changed: every value is as it was',
   flowSaved: 'Saved',
-  flowTypeIt: 'Type it to go on',
+  flowTypeIt: 'Required',
   flowCheckAgain: 'Check again',
   // The checks of a value before it is saved.
   ruleDefault: (value: string) => `Back to its default: ${value}`,
@@ -1615,6 +1618,8 @@ const KO: Strings = {
   setOutside: (label: string, range: string, value: string) => `${label}: ${range} 사이여야 함(입력: ${value})`,
   setProblemOf: (label: string, text: string) => `${label}: ${text}`,
   setSamePort: (value: string) => `포트와 같음(${value})`,
+  setExample: (example: string) => `예: ${example}`,
+  setDefaultHint: (value: string) => `기본값: ${value}`,
   setSectionOf: (section: string, label: string) => `${section} · ${label}`,
   choiceNames: {
     deezer: 'Deezer',
@@ -1955,7 +1960,7 @@ const KO: Strings = {
   flowHappens: '일어날 일',
   flowNothing: '바뀐 것이 없음. 모두 그대로임',
   flowSaved: '저장함',
-  flowTypeIt: '입력해야 넘어갈 수 있음',
+  flowTypeIt: '필수',
   flowCheckAgain: '다시 확인',
   ruleDefault: (value: string) => `기본값으로 돌아감: ${value}`,
   ruleSavedGoes: '저장한 값만 지우고 환경 변수의 값을 그대로 씀',

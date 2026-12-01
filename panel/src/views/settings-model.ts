@@ -136,14 +136,17 @@ const EXAMPLES: Readonly<Record<string, string>> = {
 };
 
 /**
- * The placeholder of a setting's empty field: where an empty field's default is made from something else, what it
- * gives ("Same as the port (8795)", "memberOf"); else an example of the field's form, or nothing. Never "None": grey in
- * the field, it read as a value typed, and showed nothing of what to type. A field whose default is a value holds it.
+ * The placeholder of a setting's empty field, said as what it is: where an empty field's default is made from
+ * something else, that default ("Default: an anonymous search", "Default: Same as Port (8795)"); else an example of
+ * the field's form, said as one ("e.g. ldaps://ldap.example.org"), or nothing. Bare, an example or a default in grey
+ * read as a value typed (in a field marked as needing one, over the words that asked for it), and "None" showed
+ * nothing of what to type. A field whose default is a value holds it.
  */
 export function placeholderOf(setting: HostSetting, words: Words, lang: Lang, named: Named): string {
   if (setting.default !== null) return '';
-  if (setting.defaultNote) return defaultWords(setting, words, lang, named);
-  return EXAMPLES[setting.name] ?? '';
+  if (setting.defaultNote) return words.setDefaultHint(defaultWords(setting, words, lang, named));
+  const example = EXAMPLES[setting.name];
+  return example ? words.setExample(example) : '';
 }
 
 /**
