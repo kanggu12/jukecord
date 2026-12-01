@@ -193,7 +193,7 @@ describe('the jukecord command', () => {
     assert.match(days.out, /^jukecord stats: --days is 1 to 366$/m);
     const guild = await cli('np --guild 123');
     assert.equal(guild.code, 2);
-    assert.match(guild.out, /^jukecord np: --guild takes a server ID \(see jukecord servers\)$/m);
+    assert.match(guild.out, /^jukecord np: --guild takes a server ID \(see node .*main\.ts servers\)$/m);
   });
 
   it('shows one command when asked for its help', async () => {
@@ -307,13 +307,13 @@ describe('the jukecord command', () => {
     const extra = { JUKECORD_GUILD: GUILD };
     const join = await cli('join abc', extra);
     assert.equal(join.code, 2);
-    assert.match(join.out, /^jukecord join: say a voice channel ID \(see jukecord channels\)$/m);
+    assert.match(join.out, /^jukecord join: say a voice channel ID \(see node .*main\.ts channels\)$/m);
     const dj = await cli('dj abc', extra);
     assert.equal(dj.code, 2);
-    assert.match(dj.out, /^jukecord dj: say a role ID \(see jukecord settings\) or none$/m);
+    assert.match(dj.out, /^jukecord dj: say a role ID \(see node .*main\.ts settings\) or none$/m);
     const alerts = await cli('alerts abc', extra);
     assert.equal(alerts.code, 2);
-    assert.match(alerts.out, /^jukecord alerts: say a channel ID \(see jukecord settings\) or none$/m);
+    assert.match(alerts.out, /^jukecord alerts: say a channel ID \(see node .*main\.ts settings\) or none$/m);
     const limit = await cli('limit 99999', extra);
     assert.equal(limit.code, 2);
     assert.match(limit.out, /^jukecord limit: say how many tracks, 0 to 1000 \(0 for no limit\)$/m);
