@@ -342,7 +342,9 @@ All notable changes to jukecord are documented here. The format is based on
   stays the one for this machine; the API's answer has them as `others`).
 - In a cluster with no public address (the chart's Ingress without a host, no `publicUrl`), `jukecord link` gave a
   localhost link that nothing served, with no word of it. It says the link opens through `kubectl port-forward <pod>
-  8795`, and that through an Ingress its path goes after the Ingress's address; the start says the same.
+  8795`, and that through an Ingress its path goes after the Ingress's address; the start says the same. These lines
+  and the start's `kubectl exec` name the pod's namespace (`kubectl -n <namespace> ...`), which the chart now gives the
+  pod (`POD_NAMESPACE`): they named the pod alone, as the service account's file that holds it is not mounted.
 - An IPv6 address is written in brackets where jukecord says where it listens: `listen=[::]:8795`, not `:::8795`.
 - The commonest failed first starts end on a sentence that says what to do, where they ended on Node's stack trace: a
   data folder this user may not make, open or write (a volume another user made, say), or a file in its place (said as
