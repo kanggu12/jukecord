@@ -336,6 +336,49 @@ function permission(access: Permission, caller: Caller | null): 'ok' | 'unauthor
   return hostLike(caller.principal) && caller.scope === 'admin' ? 'ok' : 'forbidden';
 }
 
+/** What is wrong with the panel's build in a folder: none there, or one older than the panel's source beside it. */
+export type PanelBuildProblem = 'missing' | 'stale';
+
+// The words of each, for the start's log and the page a browser is sent instead of the panel. Restarted: the panel's
+// files are found at the start.
+const UNBUILT: Readonly<Record<PanelBuildProblem, string>> = {
+  missing: 'the panel is not built here: run npm run build in jukecord’s folder, then start jukecord again',
+  stale:
+    'the panel built here is older than its source (panel/src): run npm run build in jukecord’s folder, then start jukecord again',
+};
+
+// The newest change of a file, or of any file in a folder (and its folders), in milliseconds; 0 for none there.
+function newest(at: string): number {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(at);
+  } catch {
+    return 0;
+  }
+  if (!stat.isDirectory()) return stat.mtimeMs;
+  return fs.readdirSync(at).reduce((latest, name) => Math.max(latest, newest(path.join(at, name))), stat.mtimeMs);
+}
+
+/**
+ * Whether the panel's build in `dir` (panel/dist) can be served: null when it is there and at least as new as the
+ * panel's own source beside it (panel/src, its stylesheet, its page and its theme script); "missing" without one (npm
+ * run build not run, from source); "stale" for one older than its source (a git pull, an edit, since the build). The
+ * image and the release's programs carry the build alone, with no source to be older than.
+ */
+export function panelBuildProblem(dir: string): PanelBuildProblem | null {
+  let built: number;
+  try {
+    built = fs.statSync(path.join(dir, 'index.html')).mtimeMs;
+  } catch {
+    return 'missing';
+  }
+  const panel = path.dirname(dir);
+  const source = Math.max(
+    ...['src', 'style.css', 'index.html', 'theme.js'].map((name) => newest(path.join(panel, name))),
+  );
+  return source > built ? 'stale' : null;
+}
+
 export async function createWebServer(options: WebServerOptions): Promise<WebServer> {
   const { deps, log } = options;
   const { auth } = deps;
@@ -653,9 +696,12 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       perMessageDeflate: false,
     },
   });
-  // The panel's files when it is built; otherwise only sendFile (for the audio) is set up.
-  const panelDir =
-    options.panelDir && fs.existsSync(path.join(options.panelDir, 'index.html')) ? options.panelDir : null;
+  // The panel's files when it is built, and as new as its source; otherwise only sendFile (for the audio) is set up,
+  // and the page says to build it (the not-found handler below). From source without npm run build, the start said
+  // the panel was up and a browser met a 404 in JSON; a build older than its source ran an old panel on a new API.
+  const unbuilt = options.panelDir ? panelBuildProblem(options.panelDir) : null;
+  const panelDir = options.panelDir && unbuilt === null ? options.panelDir : null;
+  if (unbuilt !== null) log.warn(UNBUILT[unbuilt]);
   await app.register(fastifyStatic, {
     // Without the panel, a folder that exists (sendFile needs a root; an edge has no media cache to name).
     root: panelDir ?? (options.edge ? os.tmpdir() : options.cache.dir),
@@ -1326,15 +1372,19 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     return reply.header('content-encoding', 'gzip').send(await gzipped(text));
   });
 
-  // Anything else: the panel's page for a browser asking for a page (the panel draws /stats, /login ... itself), a
-  // JSON 404 for the rest.
+  // Anything else: the panel's page for a browser asking for a page (the panel draws /stats, /login ... itself), and
+  // for / whatever it asks for (the panel's address itself); a JSON 404 for the rest.
   app.setNotFoundHandler(async (request, reply) => {
-    const wantsPage = request.method === 'GET' && String(request.headers.accept ?? '').includes('text/html');
+    const route = request.url.split('?')[0];
+    const wantsPage =
+      request.method === 'GET' && (route === '/' || String(request.headers.accept ?? '').includes('text/html'));
     if (wantsPage && !request.url.startsWith('/api/')) {
       if (panelDir) return reply.header('cache-control', 'no-cache').sendFile('index.html', panelDir);
+      // Not built (or built from an older source): what to do, in a plain page, where it said "no such address".
       return reply
         .type('text/html; charset=utf-8')
-        .send('<!doctype html><title>jukecord</title><p>The panel is not built here (npm run build).</p>');
+        .header('cache-control', 'no-store')
+        .send(`<!doctype html><title>jukecord</title><p>${UNBUILT[unbuilt ?? 'missing']}.</p>`);
     }
     return failure(reply, 'not-found', `no such address: ${request.method} ${request.url.split('?')[0]}`);
   });
