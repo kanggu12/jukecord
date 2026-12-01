@@ -6,8 +6,10 @@
  * is everything but the web server, with what its edges need of it instead (roles/core.ts), and an edge is the web
  * server over the core (roles/edge.ts). Each role starts what it needs and nothing else.
  *
- * This file only connects parts; each of them is tested on its own. The order matters in three places: a core takes
- * its lease on the bus before anything that only one core may do, the players are restored before the bot starts,
+ * This file only connects parts; each of them is tested on its own. The order matters in five places: the ports are
+ * tried before the database is opened, so a start that cannot listen changes nothing in it, the database is held
+ * before its schema is brought up to date, so a copy into it is waited for first, a core takes its lease on the bus
+ * before anything that only one core may do (its ports among them), the players are restored before the bot starts,
  * so a slash command never meets a half-restored player, and on shutdown the positions are saved before the database
  * closes.
  */
@@ -79,9 +81,9 @@ import { DatabaseMove } from './settings/move.ts';
 import { RESTART_EXIT_CODE, supervisorOf } from './settings/restart.ts';
 import { HostSettings } from './settings/service.ts';
 import { allSettings, dataFolderOf, firstSettings, settledProblems } from './settings/start.ts';
-import { dataFolderProblem, fileInTheWay, type StartContext, startFailure } from './start-failure.ts';
+import { dataFolderProblem, fileInTheWay, portsFree, type StartContext, startFailure } from './start-failure.ts';
 import { describeAddress } from './store/address.ts';
-import { holdDatabase } from './store/hold.ts';
+import { type DatabaseHold, holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
 import { openStore } from './store/open.ts';
 import { DatabaseOutage } from './store/outage.ts';
@@ -159,14 +161,13 @@ async function main(): Promise<number> {
     process.stderr.write(`jukecord could not start: ${folder.message}\n`);
     return 1;
   }
-  // What a failure from here on is said with: the ports this process listens on, by their setting, and the command.
-  startContext = {
-    ports: new Map([
-      [boot.port, 'JUKECORD_PORT'],
-      ...(boot.role === 'core' ? ([[boot.internal.port, 'JUKECORD_INTERNAL_PORT']] as const) : []),
-    ]),
-    command: commandHere({ supervisor: supervisorOf(boot.supervisor, env) }).command,
-  };
+  // The ports this process listens on, by their setting: the panel's and the API's, and a core's internal one.
+  const ports = new Map([
+    [boot.port, 'JUKECORD_PORT'],
+    ...(boot.role === 'core' ? ([[boot.internal.port, 'JUKECORD_INTERNAL_PORT']] as const) : []),
+  ]);
+  // What a failure from here on is said with: the ports by their setting, and the command.
+  startContext = { ports, command: commandHere({ supervisor: supervisorOf(boot.supervisor, env) }).command };
 
   // The two sinks are kept: their format and rotation change when the settings say so.
   const consoleSink = new ConsoleSink(boot.log.format);
@@ -201,6 +202,11 @@ async function main(): Promise<number> {
     process.stderr.write(`jukecord could not start: ${error.message}\n`);
     return 1;
   }
+  // Its ports, tried before anything is said or opened (start-failure.ts): one taken ends the start in the sentence a
+  // taken port always had, before the database is opened and brought up to date (it was found taken only once all of
+  // that was done, under an older jukecord still running there). A core tries its own once it holds its lease, below,
+  // so a second core waits for the first as it did.
+  if (boot.role !== 'core') await portsFree(boot.host, ports.keys());
   for (const warning of unknownVariables(env)) log.warn(warning);
   // The host's own certificate authorities (JUKECORD_CA_FILE, from the environment or settings.json), trusted from
   // here on by every TLS connection this process makes, in every role: the database's, the bus's, the identity
@@ -289,19 +295,37 @@ async function main(): Promise<number> {
       log: log.child('core'),
       lost: () => lostLease(),
     });
+    // Its two ports, now that it holds the lease, before its database is opened (as one process tries its port above).
+    try {
+      await portsFree(boot.host, ports.keys());
+    } catch (error) {
+      // Its lease given back first, as when its database cannot be had: another core need not wait for it to run out.
+      await beat.release();
+      await bus.close();
+      throw error;
+    }
   }
 
   // The database JUKECORD_DATABASE_URL names (the data folder's SQLite file by default); a server is waited for while it
   // does not answer yet, up to a minute. One that cannot be reached, or refuses jukecord, is said in its words and
   // jukecord ends: there is nothing it can do without its database. Each statement is reported for the metrics.
   let store: Store;
+  // Held while this jukecord runs, so `jukecord db copy` refuses to copy into it (store/hold.ts): taken once the
+  // database answers and before its schema is brought up to date, so a copy into it under way is waited for before
+  // anything is made or changed in it (the start migrated first, beside the copy, and waited only after).
+  let hold: DatabaseHold = { release: async () => {} };
   try {
     store = await openStore(boot.database.address, {
       pool: boot.database.pool,
       log: log.child('database'),
       report: databaseReport(registry),
+      beforeSchema: async () => {
+        hold = await holdDatabase(boot.database.address, log.child('database'));
+      },
     });
   } catch (error) {
+    // Given back as the start ends here, for a copy waiting for it.
+    await hold.release();
     // A database that refuses jukecord (a schema newer than this jukecord's, a server set up so that jukecord cannot
     // write) is said in one line too, as an unreachable one is: what to change, never a stack.
     if (!(error instanceof ConnectionError) && !(error instanceof StoreError)) throw error;
@@ -320,9 +344,6 @@ async function main(): Promise<number> {
   if (boot.database.address.kind !== 'sqlite') {
     log.info('the database is open', { server: `${store.sql.server.product} ${store.sql.server.version}` });
   }
-  // Held while this jukecord runs, so `jukecord db copy` refuses to copy into it (store/hold.ts); a copy into it under
-  // way is waited for first, before anything is read for the players.
-  const hold = await holdDatabase(boot.database.address, log.child('database'));
   // Every setting now, with the values saved in the database too. A saved value the rules refuse now is left out and
   // said (the page shows it); a problem of the environment's own keeps jukecord from starting, as before.
   const rows = await store.hostSettings.all();
@@ -1034,15 +1055,23 @@ async function runEdge(start: {
   const { boot, env, cwd, rules, log, registry, loop } = start;
   const name = serviceId('edge');
   const transport = await RedisTransport.open(boot.bus.url ?? '', { log: log.child('bus'), service: name });
-  // The database every service shares, opened as one process opens it (see main).
+  // The database every service shares, opened as one process opens it (see main), and held while this edge runs, as a
+  // core holds it: `jukecord db copy` refuses to copy into it, and a copy under way is waited for before the schema is
+  // brought up to date.
   let store: Store;
+  let hold: DatabaseHold = { release: async () => {} };
   try {
     store = await openStore(boot.database.address, {
       pool: boot.database.pool,
       log: log.child('database'),
       report: databaseReport(registry),
+      beforeSchema: async () => {
+        hold = await holdDatabase(boot.database.address, log.child('database'));
+      },
     });
   } catch (error) {
+    // Given back as the start ends here, for a copy waiting for it.
+    await hold.release();
     // As in main: a refusal said in one line, as an unreachable database is.
     if (!(error instanceof ConnectionError) && !(error instanceof StoreError)) throw error;
     log.error(error instanceof StoreError ? 'jukecord cannot use its database' : 'jukecord cannot reach its database', {
@@ -1051,8 +1080,6 @@ async function runEdge(start: {
     await transport.close();
     return 1;
   }
-  // Held while this edge runs, as a core holds it (see main): `jukecord db copy` refuses to copy into it.
-  const hold = await holdDatabase(boot.database.address, log.child('database'));
   // Every setting, with the values saved in the database (a split's settings.json ones come from the environment).
   const all = allSettings(
     env,

@@ -213,6 +213,25 @@ describe('the host’s settings in the API', () => {
     }
   });
 
+  it("sends a value saved under the environment's, which the page shows and takes away", async () => {
+    const server = await testServer({ hostSettings: { env: { JUKECORD_LOG_LEVEL: 'debug' } } });
+    try {
+      // Saved before the environment set it: in use again once the environment no longer sets it.
+      await server.store.hostSettings.write([{ name: 'JUKECORD_LOG_LEVEL', value: 'warn' }]);
+      const all = await asked(server, { method: 'GET', url: api('/settings') });
+      const one = await asked(server, { method: 'GET', url: api('/settings/JUKECORD_LOG_LEVEL') });
+      const listed = (name: string) =>
+        (all.json.settings as { name: string; savedUnder?: unknown }[]).find((setting) => setting.name === name);
+      // Through the answers' schema, which sends only the fields it names: the list's and the one setting's alike.
+      assert.deepEqual(listed('JUKECORD_LOG_LEVEL')?.savedUnder, { value: 'warn' });
+      assert.deepEqual(one.json.savedUnder, { value: 'warn' });
+      // Nothing under a setting the environment does not set: null, said as such.
+      assert.equal(listed('JUKECORD_QUEUE_MAX')?.savedUnder, null);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('refuses a change and a reset of the database’s address, and says where the move is', async () => {
     const server = await testServer({ hostSettings: {} });
     try {

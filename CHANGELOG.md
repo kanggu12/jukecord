@@ -99,8 +99,8 @@ All notable changes to jukecord are documented here. The format is based on
 - `jukecord db copy … --replace` emptied the database of a jukecord running on it. A running jukecord now holds its
   database (an advisory lock on PostgreSQL, named locks on MySQL and MariaDB, a lock of `jukecord.db.lock` beside a
   SQLite file), every service of a split at once, and a copy into a database one holds is refused with exit 1, naming
-  it. A jukecord that starts during a copy waits for it to end. The front door's restore stops jukecord first, as
-  before.
+  it. A jukecord that starts during a copy waits for it to end before it makes or changes anything in the database.
+  The front door's restore stops jukecord first, as before.
 - The bot answered a database that did not answer with "Something went wrong", and when even who asked could not be
   read, Discord said the application did not respond. It now says what the API says: the database does not answer,
   try again in a moment; a request the data does not allow says what is wrong. Suggestions that cannot be made are
@@ -217,11 +217,14 @@ All notable changes to jukecord are documented here. The format is based on
   (JUKECORD_LOG_LEVEL)", the name twice: it says where it is set and what to do. A reset of a change that waited for a
   restart said "true -> false, after a restart" though nothing waited: the command says it is back to the value in use,
   with nothing waiting.
-- Ending every panel login took one `session end` per login. `jukecord session end --all` (and `DELETE
-  /api/v1/sessions`) ends every one but the host's own. A login through SSO or a directory that has since been turned
-  off was refused but listed for its eight hours as any other: `session list` says it logs nobody in (`wayOff`), and it
-  lets in again once its way is back. The panel's menu lists such a login with the same words, and ends the other
-  logins at once from the foot of its list (End the others).
+- Ending every panel login took one `session end` per login. `DELETE /api/v1/sessions` ends every one but the one
+  asking, and `jukecord session end --all`, which asks with a token, every one. A login through SSO or a directory that
+  has since been turned off was refused but listed for its eight hours as any other, and its browser's first request
+  logged it out for good and counted as a failed login: twenty panels behind one address kept everyone there from
+  logging in for ten minutes. `session list` says it logs nobody in (`wayOff`); its browser is told why ("the way this
+  login came in by (SSO) is not set up here now") and keeps it, nothing counts it as a failed login, and it lets in
+  again once its way is back. The panel's menu lists such a login with the same words, and ends the other logins at
+  once from the foot of its list (End the others).
 - `./jukecord db status` and `db copy` in a terminal stopped at "tty[@]: unbound variable" under macOS's bash 3.2
   while jukecord was stopped. `sh ./jukecord` stopped at bash's first line on Debian and Ubuntu, whose sh is dash: the
   front door now runs itself with bash, or says that bash is missing.
@@ -304,6 +307,11 @@ All notable changes to jukecord are documented here. The format is based on
   data folder this user may not make or write, or a file in its place (said as the data folder, not as settings.json
   that cannot be read), a full disk, a `jukecord.db` that is no SQLite database or is damaged, a port another program
   holds, a `JUKECORD_HOST` this machine does not have, a port below 1024. `JUKECORD_LOG_LEVEL=debug` adds the trace.
+- A start whose port was taken (by another program, or a jukecord still running) found it so only once it had opened
+  its database and brought it up to date: this release, started on the port of a 0.4.0 still running on the same
+  data folder, made SQLite's queue table again under it, then stopped. Each role tries its ports first now (a split's
+  core once it holds its lease, so a second core still waits for the first) and ends with the same sentence, its
+  database untouched.
 - A database user that may not make tables (on PostgreSQL 15 and newer, one that does not own the database may not use
   `public`) stopped the start on a stack trace. It is refused as the database's other refusals are, naming the user and
   the statement that gives the right; `jukecord db copy` into such a database says the same.
@@ -313,12 +321,13 @@ All notable changes to jukecord are documented here. The format is based on
   lock of `jukecord.lock` in the data folder that the system lets go when jukecord ends, a crash included.
 - The release's programs had no way to put a backup back. `./jukecord restore <file>` (`node src/cli/main.ts restore`
   from source) does it as the front door's does with Compose: the file is checked whole first, a running jukecord
-  refuses it, the database it replaces is kept beside it, and a jukecord started meanwhile waits for it to end.
+  refuses it, the database it replaces is kept beside it, and a jukecord started meanwhile waits for it to end. On a
+  new machine it works before the first start too, making the data folder.
 - From source with a distribution's yt-dlp (Debian 13's 2025.04.30, Ubuntu's), nothing ever played and every add said
   "it could not be downloaded": jukecord gave it `--js-runtimes`, which yt-dlp takes since 2025.11.12. An older yt-dlp
   is given only what it takes, so direct links and the other sites play; `doctor` and the start say it is too old for
-  YouTube and what to do, and a YouTube add that fails says so. The guide and the README name the yt-dlp YouTube
-  needs.
+  YouTube and what to do, and a YouTube add that fails says so. Updated in place as they say (`yt-dlp -U`), it plays
+  YouTube from the next add on, without a restart. The guide and the README name the yt-dlp YouTube needs.
 - `doctor` said a newer yt-dlp was out "(a newer jukecord image brings it)", though no such image existed. It says only
   what the host can act on: a yt-dlp of the host's own and how to update it; jukecord's own (the image's, the release's
   folder's), which changes with jukecord, is no warning.

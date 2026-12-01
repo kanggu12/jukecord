@@ -1,8 +1,9 @@
 /**
  * The first start as a host meets it, with jukecord itself (src/main.ts) and its command (src/cli/main.ts) run as
  * processes: an older Node.js is told so in one sentence, the start says how to log in and where it listens, a second
- * jukecord on the same data folder is refused, the commonest failures end on a sentence instead of a stack, a restore
- * is refused while jukecord runs and works once it stopped, and the command ends quietly when its reader goes away.
+ * jukecord on the same data folder is refused, the commonest failures end on a sentence instead of a stack, a port
+ * another program holds ends each role's start before its database is opened, a restore is refused while jukecord runs
+ * and works once it stopped, and the command ends quietly when its reader goes away.
  * Each run is a jukecord of its own on a free port and a throwaway data folder, browser-only (nothing reaches Discord).
  */
 import assert from 'node:assert/strict';
@@ -11,8 +12,13 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { takeDatabase } from '../../src/store/hold.ts';
+import { openStore } from '../../src/store/open.ts';
+import { MIGRATIONS } from '../../src/store/schema.ts';
+import { TEST_BUS_URL } from '../support/bus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 // The longest one test may take: a start that never ends (a second jukecord that is not refused) fails, not hangs.
@@ -97,6 +103,26 @@ function jukecord(dataDir: string, port: number, env: Record<string, string> = {
 async function stop(run: Run): Promise<number | null> {
   run.child.kill('SIGTERM');
   return run.exited;
+}
+
+// A database as 0.4.0 left it: at schema 10 (this release's first start brings it to 11), in WAL mode as jukecord
+// keeps one.
+function olderDatabase(file: string): void {
+  const old = new DatabaseSync(file);
+  old.exec('PRAGMA journal_mode = WAL');
+  for (const migration of MIGRATIONS.filter((entry) => entry.version <= 10)) old.exec(migration.sql);
+  old.exec('PRAGMA user_version = 10');
+  old.close();
+}
+
+// The schema a SQLite database is at, read without changing it.
+function schemaOf(file: string): number {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    return Number(db.prepare('PRAGMA user_version').get()?.user_version);
+  } finally {
+    db.close();
+  }
 }
 
 // Whether this machine can listen on IPv6 at all (a container may have none).
@@ -222,6 +248,120 @@ describe('the first start', () => {
   });
 });
 
+describe('a port another program holds', () => {
+  // A port held by another program for as long as the test runs, as by a jukecord of an older release still running.
+  async function held(): Promise<{ readonly port: number; readonly close: () => void }> {
+    const port = await freePort();
+    const holder = net.createServer();
+    await new Promise<void>((resolve) => holder.listen(port, '127.0.0.1', () => resolve()));
+    return { port, close: () => holder.close() };
+  }
+  // The sentence a taken port has, naming the setting of that port: the last line of what the start says.
+  const taken = (port: number, setting = 'JUKECORD_PORT') =>
+    new RegExp(
+      `(^|\\n)jukecord could not start: 127\\.0\\.0\\.1:${port} is in use by another program \\(another jukecord\\? .+ status says\\); set ${setting} to a free port\\n$`,
+    );
+  // What a service of a split is given besides its role: addresses where nothing answers, which it must not reach.
+  async function split(role: 'core' | 'edge', bus: string | null): Promise<Record<string, string>> {
+    const nobody = await freePort();
+    return {
+      JUKECORD_ROLE: role,
+      JUKECORD_DATABASE_URL: `postgres://jukecord:jukecord@127.0.0.1:${nobody}/jukecord`,
+      JUKECORD_BUS_URL: bus ?? `redis://127.0.0.1:${nobody}`,
+      // A lease of its own on a bus other tests share.
+      JUKECORD_KEY_PREFIX: `jkt-first-${process.pid}`,
+      JUKECORD_INTERNAL_SECRET: 'made-up-internal-secret-of-32-characters',
+      JUKECORD_CORE_URL: `http://127.0.0.1:${nobody}`,
+    };
+  }
+
+  it('ends the start before the database is opened: an older jukecord’s, running there, stays as it was', {
+    timeout: LIMIT,
+  }, async () => {
+    const dataDir = folder();
+    const file = path.join(dataDir, 'jukecord.db');
+    // 0.4.0's database: that jukecord takes no hold of its data folder, so only its port is taken.
+    olderDatabase(file);
+    const before = fs.readFileSync(file);
+    const port = await held();
+    try {
+      const run = jukecord(dataDir, port.port);
+      assert.equal(await run.exited, 1);
+      // Not a byte changed: it was brought to schema 11 first, its queue table made again under the jukecord using it.
+      assert.ok(fs.readFileSync(file).equals(before), 'the database was changed');
+      // Said alone, before the start's first line.
+      assert.match(run.output(), taken(port.port));
+      assert.ok(run.output().startsWith('jukecord could not start: '), run.output());
+    } finally {
+      port.close();
+    }
+  });
+
+  it('ends an edge’s start before it reaches its bus or its database', { timeout: LIMIT }, async () => {
+    const port = await held();
+    try {
+      const run = launch(MAIN, [], {
+        JUKECORD_DATA_DIR: folder(),
+        JUKECORD_PORT: String(port.port),
+        ...(await split('edge', null)),
+      });
+      assert.equal(await run.exited, 1);
+      // Said alone, before the start's first line: nothing was asked of the bus or the database (each waited for at
+      // an address where nothing answers).
+      assert.match(run.output(), taken(port.port));
+      assert.ok(run.output().startsWith('jukecord could not start: '), run.output());
+    } finally {
+      port.close();
+    }
+  });
+
+  it('ends a core’s start once it holds its lease, before its database is opened, naming its internal port', {
+    timeout: LIMIT,
+    skip: TEST_BUS_URL === null && 'a core needs a bus: JUKECORD_TEST_BUS_URL names none',
+  }, async () => {
+    const internal = await held();
+    try {
+      const run = launch(MAIN, [], {
+        JUKECORD_DATA_DIR: folder(),
+        JUKECORD_PORT: String(await freePort()),
+        JUKECORD_INTERNAL_PORT: String(internal.port),
+        ...(await split('core', TEST_BUS_URL)),
+      });
+      assert.equal(await run.exited, 1);
+      // Said once it holds the lease, after the start's first line: a second core waits for the first one's lease, not
+      // its ports. Its database (where nothing answers) was not asked: that was waited for a minute, and said.
+      assert.match(run.output(), /starting jukecord/);
+      assert.match(run.output(), taken(internal.port, 'JUKECORD_INTERNAL_PORT'));
+      assert.doesNotMatch(run.output(), /does not answer yet|cannot reach its database/);
+    } finally {
+      internal.close();
+    }
+  });
+});
+
+describe('a start during a copy into its database', () => {
+  it('waits for the copy before it brings the database up to date', { timeout: LIMIT }, async () => {
+    const dataDir = folder();
+    const file = path.join(dataDir, 'jukecord.db');
+    olderDatabase(file);
+    // jukecord db copy … --replace into it, under way: the copy holds the database alone (store/hold.ts).
+    const copying = await takeDatabase({ kind: 'sqlite', file });
+    const run = jukecord(dataDir, await freePort());
+    try {
+      await said(run, 'jukecord db copy is copying into this database; jukecord waits for it before it starts');
+      // Nothing changed in it meanwhile: the start brought it to schema 11 first, beside the copy's transaction (on
+      // SQLite a write the copy's held up, on PostgreSQL tables made beside the copy's), and waited only after.
+      assert.equal(schemaOf(file), 10);
+    } finally {
+      await copying.release();
+    }
+    // The copy over: brought up to date, and started.
+    await said(run, 'the panel and the API are up');
+    assert.equal(schemaOf(file), MIGRATIONS.at(-1)?.version);
+    assert.equal(await stop(run), 0);
+  });
+});
+
 describe('putting a backup back without Docker', () => {
   it('is refused while jukecord runs on the data folder, and puts it back once jukecord stopped', {
     timeout: LIMIT,
@@ -264,5 +404,27 @@ describe('putting a backup back without Docker', () => {
     const again = jukecord(dataDir, port);
     await said(again, 'the panel and the API are up');
     assert.equal(await stop(again), 0);
+  });
+
+  it('puts one back before the first start, making the data folder for this user alone', {
+    timeout: LIMIT,
+  }, async () => {
+    const dir = folder();
+    // A backup brought from another machine: a jukecord database at the latest schema.
+    const file = path.join(dir, 'jukecord-20261201T031000Z.db');
+    await (await openStore({ kind: 'sqlite', file })).close();
+    // A new machine's data folder, not made yet (nothing has started there), two folders deep.
+    const dataDir = path.join(dir, 'new-machine', 'jukecord');
+    const restored = launch(CLI, ['restore', file], { JUKECORD_DATA_DIR: dataDir });
+    assert.equal(await restored.exited, 0, restored.output());
+    // Nothing was there before it to keep.
+    assert.equal(restored.output(), `restored ${file}\n`);
+    assert.ok(fs.existsSync(path.join(dataDir, 'jukecord.db')));
+    // Made as jukecord makes it, whatever the command's umask: it will hold logins and tokens.
+    if (process.platform !== 'win32') assert.equal(fs.statSync(dataDir).mode & 0o777, 0o700);
+    // jukecord starts on what was put back.
+    const run = jukecord(dataDir, await freePort());
+    await said(run, 'the panel and the API are up');
+    assert.equal(await stop(run), 0);
   });
 });

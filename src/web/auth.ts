@@ -88,6 +88,26 @@ export const TOKEN_NOT_VALID = 'that token is not valid (revoked, or made for an
 export const LOGIN_ENDED = 'the login has ended; log in again';
 
 /**
+ * What a browser is told whose login came in by a way that is not set up here now (`way`: SSO, the directory): the
+ * login is kept, and lets in again once the way is back. Short enough for a live connection's close (123 bytes).
+ */
+export function wayOffWords(way: string): string {
+  return `the way this login came in by (${way}) is not set up here now: it lets in again once it is`;
+}
+
+/**
+ * Who is calling (Auth.whoCalls): the caller, or null; and for a browser's login that is kept but lets nobody in, its
+ * way of logging in not set up here now, that way in words (else null).
+ */
+export interface Identified {
+  readonly caller: Caller | null;
+  readonly wayOff: string | null;
+}
+
+// Nobody: no credential, or one that names no login.
+const NOBODY: Identified = { caller: null, wayOff: null };
+
+/**
  * What a request is told when it names no login that works (401), by what it carried, read as Auth.identify reads it:
  * a token, a browser's login, a guest's, or nothing at all. Only nothing at all is "log in first".
  */
@@ -443,11 +463,20 @@ export class Auth {
    * A bearer header wins over a cookie: a script that also carries a browser's cookie means its token.
    */
   async identify(headers: { authorization?: string | undefined; cookie?: string | undefined }): Promise<Caller | null> {
+    return (await this.whoCalls(headers)).caller;
+  }
+
+  /**
+   * Who is calling, as identify reads it, and whether a browser's login is one kept but letting nobody in: its way of
+   * logging in is not set up here now (the web server keeps its cookie, counts no failed login, and says why).
+   */
+  async whoCalls(headers: { authorization?: string | undefined; cookie?: string | undefined }): Promise<Identified> {
     const bearer = /^Bearer\s+(\S+)$/i.exec(headers.authorization ?? '')?.[1];
-    if (bearer) return this.fromToken(bearer);
+    if (bearer) return { caller: await this.fromToken(bearer), wayOff: null };
     const secret = parseCookies(headers.cookie).get(SESSION_COOKIE);
-    if (!secret) return null;
-    return secret.startsWith(GUEST_PREFIX) ? this.fromGuest(secret) : this.fromSession(secret);
+    if (!secret) return NOBODY;
+    if (secret.startsWith(GUEST_PREFIX)) return { caller: await this.fromGuest(secret), wayOff: null };
+    return this.fromSession(secret);
   }
 
   /** Whether a change may go ahead: tokens always (they are not sent by browsers), sessions with their CSRF token. */
@@ -483,17 +512,18 @@ export class Auth {
   }
 
   // A session cookie.
-  private async fromSession(secret: string): Promise<Caller | null> {
+  private async fromSession(secret: string): Promise<Identified> {
     const hash = hashSecret(secret);
     const session = await this.options.store.sessions.get(hash);
-    if (!session) return null;
+    if (!session) return NOBODY;
     // Noted at most once a minute, like tokens.
     if (this.now() - session.seenAt > SEEN_EVERY_MS) await this.options.store.sessions.touch(hash);
     const principal = principalOf(session);
     // A row that names nobody it could be (a member without a key of theirs) logs nobody in.
-    if (!principal) return null;
+    if (!principal) return NOBODY;
     // Nor does a member's login through a way that is no longer set up: the host turned it off, or moved to another.
-    if (!this.wayIsOn(principal)) return null;
+    // It is kept for its hours all the same, and lets in again once the way is back: said with its way.
+    if (!this.wayIsOn(principal)) return { caller: null, wayOff: wayName(principal) };
     // What the login may call: a friend's view or control, a member's level, and for everyone else all their login
     // may (an OIDC login that is a Discord user too: its level only adds to its Discord rights, in Access).
     const scope =
@@ -504,7 +534,10 @@ export class Auth {
           : principal.kind === 'user' && principal.level
             ? 'admin'
             : session.scope;
-    return { principal, scope, via: 'session', sessionHash: hash, csrf: session.csrf, tokenId: null };
+    return {
+      caller: { principal, scope, via: 'session', sessionHash: hash, csrf: session.csrf, tokenId: null },
+      wayOff: null,
+    };
   }
 
   // A guest's session cookie (see useListenLink): looks and listens in its link's server, with a CSRF token like any
@@ -955,6 +988,13 @@ function principalOf(session: SessionRow): Principal | null {
   return session.kind === 'host' || session.userId === null
     ? { kind: 'host' }
     : { kind: 'user', userId: session.userId };
+}
+
+// The way a login came in by, in words, for one whose way is not set up here now (see Auth.wayIsOn): a member's
+// provider or directory; an SSO login linked to a Discord user needs the Discord login set up too.
+function wayName(principal: Principal): string {
+  if (principal.kind === 'member') return principal.provider === 'oidc' ? 'SSO' : 'the directory';
+  return 'SSO with the Discord login';
 }
 
 // Only paths on this site may be the place to go after logging in: "//evil.example", "/<tab>/evil.example" and full

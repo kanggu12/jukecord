@@ -220,4 +220,48 @@ describe('ending every login, and the logins of a way no longer set up', () => {
       await server.close();
     }
   });
+
+  it('leaves such a login its cookie, says why it is refused, and counts no failed login for it', async () => {
+    // No identity provider and no directory here, as while the host has SSO turned off for a moment.
+    const server = await testServer({ listen: true });
+    const words = 'the way this login came in by (SSO) is not set up here now: it lets in again once it is';
+    try {
+      const cookie =
+        (
+          await server.auth.startSession({
+            kind: 'member',
+            memberId: memberKey('oidc', 'sub-2', 'https://sso.example.test/realms/home'),
+            provider: 'oidc',
+            level: 'read',
+          })
+        ).split(';')[0] ?? '';
+      // More asks than the twenty failed logins that hold an address back: the panels of a household behind one
+      // address, each asking again.
+      for (let ask = 1; ask <= 21; ask += 1) {
+        const answer = await server.web.app.inject({ method: 'GET', url: api('/me'), headers: { cookie } });
+        assert.equal(answer.statusCode, 401, `ask ${ask}`);
+        // The browser keeps the login, which lets in again once SSO is set up again (it was removed at the first ask).
+        assert.equal(answer.headers['set-cookie'], undefined, `ask ${ask}`);
+        assert.equal(answer.json().error.message, words);
+      }
+      // A panel's live connection is closed with the same words (a close carries 123 bytes at most).
+      const socket = new WebSocket(`${server.url.replace('http', 'ws')}/api/v1/events?guild=${GUILD}`, {
+        headers: { cookie },
+      } as unknown as string[]);
+      const closed = await new Promise<{ code: number; reason: string }>((resolve) =>
+        socket.addEventListener('close', (event) => resolve({ code: event.code, reason: event.reason })),
+      );
+      assert.deepEqual(closed, { code: 4401, reason: words });
+      // A token that works nowhere is still a failed login, as before: the address is not held back by the login above,
+      // so it is refused as not valid, not as held back.
+      const guess = await server.web.app.inject({
+        method: 'GET',
+        url: api('/me'),
+        headers: { authorization: 'Bearer jkc_not-a-real-token' },
+      });
+      assert.equal(guess.statusCode, 401);
+    } finally {
+      await server.close();
+    }
+  });
 });

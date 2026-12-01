@@ -468,7 +468,8 @@ export async function run(
   // A jukecord on this machine that is starting (it holds its data folder, its port is not open yet: a split's edge
   // just after `up -d`, a database waited for) is waited for a while, the command said once, then run when it answers;
   // still not answering, it is said to be starting, with what its log said last. Nothing was sent while the connection
-  // was refused, so the command is run again from its start.
+  // was refused, so the command is run again from its start, with what the standard input gave the first try (it is
+  // read once and kept, see readImport).
   const dataDir = path.resolve(env.JUKECORD_DATA_DIR?.trim() || 'data');
   const until = Date.now() + startingMs;
   let waited = false;

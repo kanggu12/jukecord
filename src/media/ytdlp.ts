@@ -23,6 +23,16 @@ function isYouTube(url: URL): boolean {
   return /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(url.hostname);
 }
 
+// Whether a track's address, as text, is YouTube's: its download needs the scripts run as its lookup did.
+function youtubeAddress(address: string): boolean {
+  try {
+    return isYouTube(new URL(address));
+  } catch {
+    // Not an address at all: nothing of YouTube's.
+    return false;
+  }
+}
+
 /** The first yt-dlp that takes --js-runtimes, and runs YouTube's scripts with a JavaScript runtime it is given. */
 export const JS_RUNTIMES_SINCE = '2025.11.12';
 
@@ -238,7 +248,8 @@ async function runExplained(binary: string, args: readonly string[], options: Ru
 
 export class YtDlp {
   private readonly options: YtDlpOptions;
-  // The installed version, asked once (what the options given to it depend on); null until it has answered.
+  // The installed version as last asked (what the options given to it depend on); null until it has answered. Asked
+  // once, and again where it may have been updated in place since (see versionFor and version).
   private installed: Promise<string | null> | null = null;
 
   constructor(options: YtDlpOptions) {
@@ -256,6 +267,21 @@ export class YtDlp {
       return null;
     });
     return this.installed;
+  }
+
+  // The version a run's options go by: the one kept, asked again first by a YouTube run while the one kept is too old
+  // for YouTube. The start's warning and doctor tell the host to update it in place (yt-dlp -U, pipx, the system's
+  // package); every YouTube run then went on without --js-runtimes, said to be too old, until jukecord restarted.
+  private async versionFor(youtube: boolean): Promise<string | null> {
+    const asked = this.installedVersion();
+    const kept = await asked;
+    // Another site, or a version YouTube can use (or none to go by): as it is. A yt-dlp too old is asked once per
+    // YouTube run, which fails anyway with it.
+    if (!youtube || kept === null || !olderThan(kept, JS_RUNTIMES_SINCE)) return kept;
+    // Asked again once for the runs that found it too old together: the first starts the question, the others take
+    // its answer (and a newer answer already in, from doctor, is taken as it is).
+    if (this.installed === asked) this.installed = null;
+    return this.installedVersion();
   }
 
   // Whether a failure of a YouTube lookup comes from a yt-dlp too old for YouTube: said so, in place of its own words.
@@ -280,9 +306,10 @@ export class YtDlp {
 
   // Arguments every run shares: no config files, no warnings in the output we parse, Node as the JS runtime for a
   // yt-dlp that takes it (an older one refuses every run that names it; one that cannot be asked gets it, as before).
-  private async common(): Promise<string[]> {
+  // `youtube`: the run is YouTube's, which asks again for a version too old for it (see versionFor).
+  private async common(youtube: boolean): Promise<string[]> {
     const args = ['--ignore-config', '--no-warnings'];
-    const version = await this.installedVersion();
+    const version = await this.versionFor(youtube);
     if (version === null || !olderThan(version, JS_RUNTIMES_SINCE)) args.push('--js-runtimes', this.options.jsRuntime);
     if (this.options.cacheDir) args.push('--cache-dir', this.options.cacheDir);
     // Redirects, playlist entries and the media itself go through the guard, which connects to public addresses only.
@@ -292,10 +319,15 @@ export class YtDlp {
     return args;
   }
 
-  /** The installed yt-dlp version, for the doctor command and the update check. */
+  /**
+   * The installed yt-dlp version, asked now, for the doctor command, the update check and /readyz; what it says is
+   * what the runs go by from then on, so an update or a change doctor reads is no longer one only doctor sees.
+   */
   async version(signal?: AbortSignal): Promise<string> {
     const result = await run(this.options.binary, ['--version'], this.runOptions('version', 15_000, signal));
-    return result.stdout.trim();
+    const version = result.stdout.trim();
+    this.installed = Promise.resolve(version);
+    return version;
   }
 
   /**
@@ -303,8 +335,11 @@ export class YtDlp {
    * Flat listing keeps a 300-track playlist to one request instead of 300.
    */
   async lookup(input: Input, signal?: AbortSignal): Promise<NewTrack[]> {
+    // A search is YouTube's, and so is a YouTube address: its options go by the version asked again while the one kept
+    // is too old for YouTube, and a yt-dlp too old for it says so when it fails.
+    const youtube = input.kind === 'search' || youtubeVideoId(input.url) !== null || isYouTube(input.url);
     const args = [
-      ...(await this.common()),
+      ...(await this.common(youtube)),
       '-J',
       '--flat-playlist',
       '--playlist-end',
@@ -318,8 +353,6 @@ export class YtDlp {
       if (!isPlaylistAddress(input.url)) args.push('--no-playlist');
       args.push(input.url.href);
     }
-    // A search is YouTube's, and so is a YouTube address: a yt-dlp too old for it says so when it fails.
-    const youtube = input.kind === 'search' || youtubeVideoId(input.url) !== null || isYouTube(input.url);
     const result = await runExplained(
       this.options.binary,
       args,
@@ -357,7 +390,8 @@ export class YtDlp {
     onProgress?: (fraction: number) => void,
   ): Promise<void> {
     const args = [
-      ...(await this.common()),
+      // A YouTube track's by its address, as its lookup was (see versionFor).
+      ...(await this.common(youtubeAddress(url))),
       '--format',
       AUDIO_FORMAT,
       '--no-playlist',
@@ -412,7 +446,8 @@ export class YtDlp {
    */
   async audio(url: string): Promise<ChildProcess> {
     const args = [
-      ...(await this.common()),
+      // A YouTube track's by its address, as its lookup was (see versionFor).
+      ...(await this.common(youtubeAddress(url))),
       '--format',
       AUDIO_FORMAT,
       '--no-playlist',
@@ -437,7 +472,8 @@ export class YtDlp {
   async search(words: string, limit: number, signal?: AbortSignal): Promise<NewTrack[]> {
     const count = Math.max(1, Math.min(20, Math.floor(limit)));
     const args = [
-      ...(await this.common()),
+      // A search is YouTube's.
+      ...(await this.common(true)),
       '-J',
       '--flat-playlist',
       '--playlist-end',
@@ -456,7 +492,8 @@ export class YtDlp {
     // A watch address with the mix's list (RD and the video's ID) is the mix itself: without --no-playlist, yt-dlp
     // lists the playlist rather than the one video.
     const page = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&list=RD${encodeURIComponent(videoId)}`;
-    const args = [...(await this.common()), '-J', '--flat-playlist', '--playlist-end', String(count), page];
+    // A mix is YouTube's.
+    const args = [...(await this.common(true)), '-J', '--flat-playlist', '--playlist-end', String(count), page];
     return this.listing('mix', args, count, signal);
   }
 

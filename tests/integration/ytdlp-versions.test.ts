@@ -63,4 +63,49 @@ describe('a yt-dlp older than jukecord', () => {
       delete process.env.FAKE_YTDLP_FAIL;
     }
   });
+
+  it('takes an update made while jukecord runs: at the next YouTube run, and from what doctor read', async () => {
+    fs.chmodSync(FAKE, 0o755);
+    const info = path.join(dir, 'song.json');
+    fs.writeFileSync(
+      info,
+      JSON.stringify({
+        id: 'dQw4w9WgXcQ',
+        title: 'A song',
+        webpage_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      }),
+    );
+    process.env.FAKE_YTDLP_INFO = info;
+    process.env.FAKE_YTDLP_ARGS = path.join(dir, 'updated.log');
+    // The arguments of the last run.
+    const lastRun = (): string[] => {
+      const runs = fs.readFileSync(process.env.FAKE_YTDLP_ARGS ?? '', 'utf8');
+      return JSON.parse(runs.trim().split('\n').at(-1) ?? '[]');
+    };
+    const youtube = parseInput('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    // One YtDlp for it all, as one jukecord keeps one from its start.
+    process.env.FAKE_YTDLP_VERSION = '2025.04.30';
+    const ytdlp = new YtDlp({ binary: FAKE, jsRuntime: 'node', timeoutMs: 30_000, maxPlaylist: 10 });
+    await ytdlp.lookup(youtube);
+    assert.ok(!lastRun().includes('--js-runtimes'));
+    // Updated in place, as the start's warning and doctor say (yt-dlp -U): the next YouTube run is given its runtime,
+    // and a failure is its own, not the age of the yt-dlp that was there (both lasted until a restart).
+    process.env.FAKE_YTDLP_VERSION = '2026.10.26';
+    process.env.FAKE_YTDLP_FAIL = 'Requested format is not available';
+    try {
+      await assert.rejects(ytdlp.lookup(youtube), (error: Error) =>
+        /^yt-dlp failed: ERROR: Requested format/.test(error.message),
+      );
+    } finally {
+      delete process.env.FAKE_YTDLP_FAIL;
+    }
+    assert.equal(lastRun()[lastRun().indexOf('--js-runtimes') + 1], 'node');
+    // Put back to an older one: what doctor reads (it asks every time) is what the runs go by from then on, so a direct
+    // link plays, where the runtime was given and refused.
+    process.env.FAKE_YTDLP_VERSION = '2025.04.30';
+    assert.equal(await ytdlp.version(), '2025.04.30');
+    const [track] = await ytdlp.lookup(parseInput('https://example.com/song.ogg'));
+    assert.equal(track?.title, 'A song');
+    assert.ok(!lastRun().includes('--js-runtimes'));
+  });
 });

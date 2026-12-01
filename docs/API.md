@@ -374,7 +374,9 @@ its way of logging in is no longer set up here, so it logs nobody in (it lets in
 listening link's guests are not in it: they end with their link. `DELETE /api/v1/sessions/{id}` ends one, and its
 browser's live connection closes at once; `DELETE /api/v1/sessions` ends every one but the caller's own and answers
 `{"ended"}`, how many. A browser whose login has ended is answered `401` with "the login has ended; log in again", where
-a request with no login at all is told to log in first, and a token that does not work that it is not valid.
+a request with no login at all is told to log in first, and a token that does not work that it is not valid. A login
+whose way is off (`wayOff`) is answered `401` with why ("the way this login came in by (SSO) is not set up here now: it
+lets in again once it is"); its cookie stays, and it counts as no failed login.
 
 ## Live updates
 

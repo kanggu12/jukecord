@@ -286,8 +286,9 @@ the host's own sign-in and directory without logging anyone in
 ```
 
 `jukecord session list` shows every panel login that has not ended, `jukecord session end <login ID>` logs one out and
-`jukecord session end --all` every one but the host's own (`DELETE /api/v1/sessions`); `jukecord settings list` and the
-commands after it show and change jukecord's own settings ([the command](#the-command)).
+`jukecord session end --all` every one (`DELETE /api/v1/sessions`, which keeps the login of a browser that asks);
+`jukecord settings list` and the commands after it show and change jukecord's own settings
+([the command](#the-command)).
 
 ## Health and metrics
 
