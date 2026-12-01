@@ -501,6 +501,28 @@ describe('the guides beside the front door', () => {
     );
   });
 
+  it("start jukecord at boot with the front door's up, in this machine's time zone, from a folder of any name", {
+    skip: process.platform === 'win32',
+  }, () => {
+    // The unit ran docker compose up -d, with no TZ at boot: Compose made the container again in UTC, and the daily
+    // backup's time and "today" in the statistics moved, after every boot and every systemctl restart. The front door
+    // gives Compose this machine's zone (it runs itself with bash when sh reads it).
+    const unit = read('deploy/systemd/jukecord.service');
+    assert.match(unit, /^ExecStart=\/bin\/sh \.\/jukecord up$/m);
+    // The guide's install fills in the checkout's folder, named once and whole, a space in it too.
+    assert.match(
+      read('docs/INSTALL.md'),
+      /^sudo sed "s#\/opt\/jukecord#\$PWD#" deploy\/systemd\/jukecord\.service \| sudo tee \/etc\/systemd\/system\/jukecord\.service >\/dev\/null$/m,
+    );
+    const filled = execFileSync('sed', ['s#/opt/jukecord#/srv/my music#', 'deploy/systemd/jukecord.service'], {
+      encoding: 'utf8',
+    });
+    assert.deepEqual(filled.match(/^(WorkingDirectory|ExecStart)=.*$/gm), [
+      'WorkingDirectory=/srv/my music',
+      'ExecStart=/bin/sh ./jukecord up',
+    ]);
+  });
+
   it("move a jukecord into the split from a backup, whatever its database and its project's name", () => {
     const guide = read('docs/INSTALL.md');
     const move = guide.slice(

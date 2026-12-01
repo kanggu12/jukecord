@@ -11,14 +11,19 @@ After=docker.service network-online.target
 Wants=network-online.target
 
 [Service]
-# One command that returns once the container runs; the unit then stays active until it is stopped. Its state is what
-# systemd did, not whether jukecord runs now: after ./jukecord down it still reads "active (exited)". ./jukecord status
-# says whether jukecord runs, and systemctl restart jukecord starts it again.
+# One command that returns once jukecord answers, or has said why it could not start (journalctl -u jukecord shows
+# it); the unit then stays active until it is stopped. Its state is what systemd did, not whether jukecord runs now:
+# after ./jukecord down it still reads "active (exited)". ./jukecord status says whether jukecord runs, and systemctl
+# restart jukecord starts it again.
 Type=oneshot
 RemainAfterExit=yes
 # The folder of the jukecord checkout (where compose.yaml and .env are); the install command fills it in.
 WorkingDirectory=/opt/jukecord
-ExecStart=/usr/bin/docker compose up -d
+# The front door's up, as a person starts jukecord: it gives the container this machine's time zone, which a plain
+# docker compose up -d here, without one, replaced with UTC at every boot by making the container again (the daily
+# backup's time and "today" in the statistics moved with it). Through sh, which hands the front door to bash: the
+# checkout's folder is named once, above, and may have a space in its name.
+ExecStart=/bin/sh ./jukecord up
 # Stopped, not removed: the container and its console log are still there at the next start.
 ExecStop=/usr/bin/docker compose stop
 # A start that has to build the image first takes long; ./jukecord up once before enabling the unit builds it.
