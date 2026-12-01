@@ -421,6 +421,15 @@ function ruleOf(
   }
 }
 
+/**
+ * Whether a save's conflict is a value changed by someone else since the page read it (jukecord's "changed by someone
+ * else meanwhile: ..."), which the page reads again; jukecord's other conflicts (a setting the environment sets now,
+ * one set where jukecord starts, a restart or a switch under way) say their own reason, which the page says.
+ */
+export function staleConflict(message: string): boolean {
+  return /^changed by someone else meanwhile\b/.test(message);
+}
+
 // ---- the sheet's two decisions -----------------------------------------------------------------------------------
 
 /** A key pressed, as the sheet reads it. */

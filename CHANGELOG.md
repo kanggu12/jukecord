@@ -387,6 +387,9 @@ All notable changes to jukecord are documented here. The format is based on
   environment"), with **Remove the saved value**, and **Back to every default** takes such values away too.
 - Settings: putting back an identity provider's address alone was refused, with no way on from the page. The sheet
   names the settings that go back to their defaults together and puts all of them back in the same change.
+- Settings: every save jukecord refused as a conflict was said as "Changed meanwhile elsewhere", also when the
+  environment had come to set the setting, or a restart or a database's switch was under way. Only a value changed
+  elsewhere is said so now; any other is said in jukecord's own words.
 - Settings: Back to an area's details from its certificate authorities or from a database move dropped the
   certificates pasted or the address typed without a word. It asks first, as every other way out of a change does.
 - Settings: a failed move continued with **Continue the move** sent jukecord an empty address on **Copy again**,

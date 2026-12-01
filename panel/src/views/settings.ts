@@ -55,6 +55,7 @@ import {
   savedUnderWords,
   setDraft,
   settingsOfArea,
+  staleConflict,
   summaryOf,
   turnsOff,
   valueWords,
@@ -1911,12 +1912,19 @@ export function settingsPage(): HTMLElement {
       showStep(box, change);
     } catch (error) {
       key.disabled = false;
-      if (error instanceof ApiError && error.code === 'conflict') {
+      if (error instanceof ApiError && error.code === 'conflict' && staleConflict(error.message)) {
         // Changed meanwhile elsewhere: the page reads it again, and the change starts again from it.
         await load();
         change.problems.clear();
         fill(key, words.save);
         sayInSheet(box, words.setChangedElsewhere);
+        return;
+      }
+      if (error instanceof ApiError && error.code === 'conflict') {
+        // Any other conflict is said in jukecord's own words (in the page's language, settings by their labels): a
+        // setting the environment sets now was told as someone else's change, and its reason never said.
+        fill(key, words.save);
+        sayInSheet(box, labelled(messageOf(error)));
         return;
       }
       // Settings that go back to their defaults together or not at all (an identity provider's address and its

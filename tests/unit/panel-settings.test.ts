@@ -22,6 +22,7 @@ import {
   runningWords,
   savedUnderWords,
   setDraft,
+  staleConflict,
   submitsOnEnter,
   summaryOf,
   turnsOff,
@@ -413,6 +414,20 @@ describe('the checks before a save', () => {
     moved.set('JUKECORD_LDAP_BIND_PASSWORD', 'a-made-up-password');
     const again = ruleChecks(view.settings, moved, words('en'), 'en', named);
     assert.ok(!again.some((check) => check.status === 'fail'));
+  });
+});
+
+describe("a save's conflict", () => {
+  it("reads the page again only for a value changed elsewhere, and says jukecord's other reasons", () => {
+    // What jukecord answers with conflict (src/settings/service.ts): one stale revision, and reasons of their own.
+    assert.equal(staleConflict('changed by someone else meanwhile: JUKECORD_QUEUE_MAX; read them again'), true);
+    for (const reason of [
+      'JUKECORD_QUEUE_MAX is set in the environment jukecord starts with; change it there, then start jukecord again',
+      'JUKECORD_DATA_DIR is set where jukecord starts, not here',
+      "JUKECORD_CORE_URL comes from each service's environment in a split jukecord",
+      'jukecord is switching to another database; it starts again on it',
+    ])
+      assert.equal(staleConflict(reason), false, reason);
   });
 });
 

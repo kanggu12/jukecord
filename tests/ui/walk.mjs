@@ -2294,6 +2294,37 @@ await sweep('settings-refused', SET_SIZES, async (page) => {
   await sheetNext(page);
   await page.waitForSelector('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] .set-problem:not([hidden])');
 });
+// A save jukecord refuses as a conflict of another kind than a value changed elsewhere (the walk's own answer, as
+// jukecord gives it when the environment sets the setting now): its own reason is said, by the setting's label, in the
+// page's language (every conflict was "Changed meanwhile elsewhere", and the reason was never said).
+await sweep('settings-conflict', SET_SIZES, async (page) => {
+  page.expectedErrors = [/status of 409/];
+  page.saveAnswer = async () => ({
+    status: 409,
+    json: {
+      error: {
+        code: 'conflict',
+        message:
+          'JUKECORD_QUEUE_MAX is set in the environment jukecord starts with; change it there, then start jukecord again',
+      },
+    },
+  });
+  await settingsPage(page);
+  await openArea(page, 'media');
+  await choose(page, 'limits');
+  await sheetNext(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input', '250');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-sheet-error');
+  const said = await page.textContent('.set-sheet .set-sheet-error');
+  if (
+    /Changed\smeanwhile\selsewhere|그사이\s다른\s곳에서\s바뀜/.test(said) ||
+    !/(Longest\squeue|대기열\s길이)/.test(said)
+  )
+    throw new Error(`the conflict said: ${said}`);
+});
 // The tests run by themselves: a cache whose certificate's authority is not trusted (the place for it opens), and a
 // login's provider, check by check.
 await sweep('settings-test', SET_SIZES, async (page) => {
