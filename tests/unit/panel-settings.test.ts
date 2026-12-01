@@ -626,6 +626,39 @@ describe('the tiles of a new jukecord', () => {
     assert.ok(!areasOf(view).includes('services'));
   });
 
+  it('says where Docker Compose publishes jukecord, where it said where jukecord listens in its container', () => {
+    const view = freshView();
+    // In its container: every address, port 8795, as compose.yaml sets them; Compose publishes 47310 (JUKECORD_PORT).
+    Object.assign(setting(view, 'JUKECORD_HOST'), { value: '0.0.0.0', source: 'environment' });
+    Object.assign(setting(view, 'JUKECORD_PUBLISHED_PORT'), { value: '47310', source: 'environment' });
+    const tile = (lang: 'en' | 'ko') => {
+      const summary = summaryOf(view, 'server', STATUS, words(lang), lang);
+      return { sentence: plain(summary.sentence), listens: plain(summary.facts[0]?.[1] ?? '') };
+    };
+    // On this machine alone (Compose's default), where it said every network and port 8795, and "this machine's
+    // address", which reads as any of its addresses.
+    view.published = { address: '127.0.0.1', port: 47310 };
+    assert.deepEqual(tile('en'), {
+      sentence: 'People open the panel on this machine alone, on port 47310',
+      listens: 'This machine alone, port 47310',
+    });
+    assert.deepEqual(tile('ko'), {
+      sentence: '이 컴퓨터에서만, 포트 47310에서 패널을 엶',
+      listens: '이 컴퓨터만, 포트 47310',
+    });
+    // Opened to the network (JUKECORD_BIND=0.0.0.0), and on one address of the host.
+    view.published = { address: '0.0.0.0', port: 47310 };
+    assert.deepEqual(tile('en'), {
+      sentence: 'People open the panel at this machine’s address, on port 47310',
+      listens: 'Every network, port 47310',
+    });
+    view.published = { address: '192.0.2.20', port: 47310 };
+    assert.equal(tile('en').listens, '192.0.2.20, port 47310');
+    // Nothing publishes it (the release's programs, a checkout): where it listens, as before.
+    view.published = null;
+    assert.equal(tile('en').listens, 'Every network, port 8795');
+  });
+
   it('shows the details of a bot whose token the environment sets, where nothing sets it up', () => {
     const view = freshView();
     // Each service's own environment, in a split; the environment of the one process, else.

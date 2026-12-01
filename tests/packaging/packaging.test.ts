@@ -269,6 +269,13 @@ describe('Compose and the front door', () => {
     // The host's time zone, which the front door sets: the statistics' "today" and the backups' time of day.
     assert.match(compose, /^ {6}TZ: "\$\{TZ:-UTC\}"$/m);
     assert.match(read('jukecord'), /^export TZ$/m);
+    // Where the panel is published, passed in with the same default, for the settings page to say where jukecord is
+    // reached (it said where it listens inside the container: every network, port 8795); the split's front as well.
+    assert.match(compose, /^ {6}JUKECORD_PUBLISHED_PORT: "\$\{JUKECORD_PORT:-8795\}"$/m);
+    assert.match(compose, /^ {6}JUKECORD_BIND: "\$\{JUKECORD_BIND:-127\.0\.0\.1\}"$/m);
+    const split = read('deploy/split/compose.yaml');
+    assert.match(split, /"\$\{JUKECORD_BIND:-127\.0\.0\.1\}:\$\{JUKECORD_PORT:-8795\}:80"/);
+    assert.match(split, /^ {4}JUKECORD_BIND: "\$\{JUKECORD_BIND:-127\.0\.0\.1\}"$/m);
   });
 
   it('builds the image through the proxy jukecord is given, and names each without a value', () => {

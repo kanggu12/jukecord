@@ -309,6 +309,8 @@ logged in with `jukecord open`); a member at the admin level gets `403` there.
   `systemd`, `launcher` or `none`) and, with `none`, why a restart is refused.
 - `move`: a database move under way and the last switch that did not finish; `authorities`: the certificate
   authorities in use; `services`: the core and each edge of a split, with their version and readiness.
+- `published`: where Docker Compose publishes jukecord on its machine, `{"address": "127.0.0.1", "port": 8795}`
+  (`JUKECORD_BIND` and the port outside), which is where people reach it; null where nothing publishes it.
 - In a split, each setting's `service` says whose value it is: `edge` for the answering edge's own (what each edge
   reads from its own environment: everything `settings.json` would hold, and any edge setting its environment sets,
   such as `JUKECORD_PUBLISHED_PORT`), locked; `core` for the rest. `edge` names the edge that answered. Both are null

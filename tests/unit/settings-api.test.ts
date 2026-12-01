@@ -309,6 +309,22 @@ describe('the host’s settings in the API', () => {
     }
   });
 
+  it('says where Docker Compose publishes jukecord, and nothing where nothing publishes it', async () => {
+    // As compose.yaml passes them in: the address and the port of the machine Compose publishes the panel on.
+    const env = { JUKECORD_BIND: '127.0.0.1', JUKECORD_PUBLISHED_PORT: '47310' };
+    const composed = await testServer({ hostSettings: { supervisor: 'docker', env } });
+    // The same variables carried over in a .env of the release's programs, which publish nothing.
+    const launched = await testServer({ hostSettings: { supervisor: 'launcher', env } });
+    try {
+      const view = await asked(composed, { method: 'GET', url: api('/settings') });
+      assert.deepEqual(view.json.published, { address: '127.0.0.1', port: 47310 });
+      assert.equal((await asked(launched, { method: 'GET', url: api('/settings') })).json.published, null);
+    } finally {
+      await composed.close();
+      await launched.close();
+    }
+  });
+
   it('never sends a secret back: only whether it is set', async () => {
     const server = await testServer({ hostSettings: {} });
     try {

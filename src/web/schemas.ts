@@ -862,6 +862,16 @@ export const SettingsViewSchema = Type.Object(
         description: 'The edge that answered (its name on the bus), whose own values the settings marked edge are',
       }),
     ),
+    // Where Docker Compose publishes jukecord on its machine; null where nothing publishes it.
+    published: Nullable(
+      Type.Object(
+        {
+          address: Type.String({ description: 'The address of its machine Compose publishes it on (JUKECORD_BIND)' }),
+          port: Type.Integer({ description: 'The port it is published on there (JUKECORD_PUBLISHED_PORT)' }),
+        },
+        { description: 'Where Docker Compose publishes jukecord on its machine; null where nothing publishes it' },
+      ),
+    ),
   },
   { title: 'HostSettings' },
 );

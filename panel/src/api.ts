@@ -488,6 +488,8 @@ export interface HostSettingsView {
   authorities: Authorities;
   /** The edge that answered, by its run's name, whose own values the settings marked `edge` are; null in one process. */
   edge?: string | null;
+  /** Where Docker Compose publishes jukecord on its machine (an address and a port); null where nothing publishes it. */
+  published?: { address: string; port: number } | null;
 }
 /** One certificate of the host's authorities. */
 export interface Certificate {

@@ -47,6 +47,9 @@ services:
       JUKECORD_DATA_DIR: /data
       # The port outside the container, for links and the Discord login when there is no public address.
       JUKECORD_PUBLISHED_PORT: "${JUKECORD_PORT:-8795}"
+      # And the address it is published on (the ports below), for the settings page to say where jukecord is reached:
+      # this machine alone unless JUKECORD_BIND opens it wider.
+      JUKECORD_BIND: "${JUKECORD_BIND:-127.0.0.1}"
       # What starts jukecord again when it restarts itself (the panel's Restart, a database move): Docker, by the restart
       # policy below.
       JUKECORD_SUPERVISOR: docker

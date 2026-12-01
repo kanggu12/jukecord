@@ -191,6 +191,13 @@ export interface HostSettingsView {
   readonly authorities: AuthoritiesView;
   /** The edge that answered, by its run's name on the bus, whose own values the settings marked `edge` are; null in one process. */
   readonly edge: string | null;
+  /**
+   * Where Docker Compose publishes jukecord on its machine, as compose.yaml passes it in: the address (JUKECORD_BIND,
+   * 127.0.0.1 unless the host opens it wider) and the port (JUKECORD_PUBLISHED_PORT). The page said where jukecord
+   * listens inside its container (every network, port 8795), which no one outside it reaches. Null where nothing
+   * publishes it (it listens where JUKECORD_HOST and JUKECORD_PORT say).
+   */
+  readonly published: { readonly address: string; readonly port: number } | null;
 }
 
 /** The host's certificate authorities as the page, the API and the command show them. */
@@ -375,7 +382,16 @@ export class HostSettings {
     }
     const services = (await this.options.services?.()) ?? [];
     const shown = this.viewOf(layers);
-    return { ...shown, services, authorities: this.authoritiesOf(shown), edge: null };
+    return { ...shown, services, authorities: this.authoritiesOf(shown), edge: null, published: this.published() };
+  }
+
+  // Where Compose publishes this process (see HostSettingsView.published): Docker's supervisor, with the address
+  // compose.yaml passes in; null anywhere else (a JUKECORD_BIND carried over in a .env moved from Compose is no
+  // publishing of anything's).
+  private published(): HostSettingsView['published'] {
+    const address = this.options.env.JUKECORD_BIND?.trim();
+    if (this.options.supervisor !== 'docker' || !address) return null;
+    return { address, port: this.current.publishedPort };
   }
 
   /**
@@ -385,7 +401,13 @@ export class HostSettings {
    * Marked `service: 'edge'`; the others `core`. This service is the edge's own settings (its environment, its start).
    */
   edgeView(view: HostSettingsView, edge: string): HostSettingsView {
-    return { ...view, settings: view.settings.map((setting) => this.edgeSetting(setting)), edge };
+    // Where this edge is published, by its own environment (the front's address and port in a split's Compose).
+    return {
+      ...view,
+      settings: view.settings.map((setting) => this.edgeSetting(setting)),
+      edge,
+      published: this.published(),
+    };
   }
 
   /** Whether this edge's own environment sets a setting (a change of it through this edge would change nothing here). */
@@ -424,7 +446,9 @@ export class HostSettings {
   }
 
   // The authorities as the view's setting has them, with what the file holds now.
-  private authoritiesOf(shown: Omit<HostSettingsView, 'services' | 'authorities' | 'edge'>): AuthoritiesView {
+  private authoritiesOf(
+    shown: Omit<HostSettingsView, 'services' | 'authorities' | 'edge' | 'published'>,
+  ): AuthoritiesView {
     const setting = shown.settings.find((entry) => entry.name === CA_FILE);
     const dataDir = this.options.started.dataDir;
     const named = setting?.value ?? null;
@@ -446,7 +470,7 @@ export class HostSettings {
   }
 
   // The view over layers already read (the services are added by view()).
-  private viewOf(layers: SavedLayers): Omit<HostSettingsView, 'services' | 'authorities' | 'edge'> {
+  private viewOf(layers: SavedLayers): Omit<HostSettingsView, 'services' | 'authorities' | 'edge' | 'published'> {
     const { env, rules, started } = this.options;
     const usable = this.usable(layers);
     // As it would read after a restart; when that cannot be read (a saved value refused meanwhile), what runs.
