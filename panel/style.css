@@ -371,8 +371,9 @@ textarea {
 .ambient > div.on {
   opacity: var(--ambient);
 }
-/* Korean breaks between words, not inside them ("컴퓨/터"); a long address with no spaces still breaks (above). */
-:root:lang(ko) body {
+/* Korean breaks between words, not inside them ("컴퓨/터"), on an English page too (a Korean title in the log broke
+   "옥/상에서" on a phone); a long address with no spaces still breaks (above). Words in Latin letters are as before. */
+body {
   word-break: keep-all;
 }
 button,
@@ -3570,6 +3571,23 @@ kbd {
   gap: var(--s-6);
   min-width: 0;
 }
+/* On a touch screen a ranked track's whole row is its link's target, a finger's height (the title alone was 19 px
+   high): the rows a little taller, the room between them inside them. */
+@media (pointer: coarse) {
+  .ranks:has(> .rank > a) {
+    gap: 0;
+  }
+  .rank:has(> a) {
+    position: relative;
+    min-height: 44px;
+    padding-block: var(--s-4);
+  }
+  .rank > a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+}
 
 /* ---- wrapped --------------------------------------------------------------------------------------------------- */
 /* A server's time in music, under the statistics: the key back to them, the time's title with its days beside it,
@@ -4625,8 +4643,14 @@ kbd {
   .page-head:has(.log-filter) .refresh-key {
     order: 1;
   }
+  /* The levels across the line, each its share of it, as the statistics' range is (beside a filter across the line, a
+     row of levels that stopped short read as a part of the head left over). */
   .page-head:has(.log-filter) .seg {
     order: 2;
+    flex: 1 1 100%;
+  }
+  .page-head:has(.log-filter) .seg button {
+    flex: 1;
   }
   .page-tools .log-filter {
     order: 3;

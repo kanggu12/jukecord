@@ -1824,6 +1824,22 @@ await sweep('stats', SIZES, async (page) => {
   });
   if (chart.labels !== '0,6,12,18,24') problems.push(`the hours read ${chart.labels}`);
   if (chart.grey) problems.push("the charts' bars are grey");
+  // On a touch screen a ranked track's link is its whole row, a finger's height (its title alone was 19 px high).
+  const short = await page.evaluate(() => {
+    if (!matchMedia('(pointer: coarse)').matches) return 0;
+    // The page where it was, after: its picture is the top of the page.
+    const at = window.scrollY;
+    const found = [...document.querySelectorAll('.rank > a')].filter((link) => {
+      // In sight first: a point off the window is no one's.
+      link.parentElement.scrollIntoView({ block: 'center' });
+      const row = link.parentElement.getBoundingClientRect();
+      const top = document.elementFromPoint(row.left + row.width / 2, row.top + 2);
+      return row.height < 43.5 || !link.contains(top);
+    }).length;
+    window.scrollTo(0, at);
+    return found;
+  });
+  if (short > 0) problems.push(`${short} ranked tracks are less than a finger's height to press`);
   if (problems.length > 0) throw new Error(problems.join('; '));
 });
 // The column a chart's tip is about: lit, alone, and the tip at it, over it with its point at the column's middle, or
@@ -1917,6 +1933,15 @@ await sweep('logs', FEW, async (page) => {
   }));
   if (look.tinted > 0) problems.push(`${look.tinted} log levels coloured though they are neither warnings nor errors`);
   if (!look.refresh) problems.push('Refresh shows its icon alone');
+  // On a phone the levels take the line across, as the statistics' range does (they stopped short of the filter's
+  // width under them).
+  const levels = await page.evaluate(() => {
+    if (!matchMedia('(max-width: 680px)').matches) return 0;
+    const seg = document.querySelector('.page-head .seg')?.getBoundingClientRect();
+    const filter = document.querySelector('.page-head .log-filter')?.getBoundingClientRect();
+    return seg && filter ? Math.abs(seg.width - filter.width) : 0;
+  });
+  if (levels > 1) problems.push(`the levels are ${Math.round(levels)} px narrower than the filter under them`);
   if (look.hole > 12.5) problems.push(`${Math.round(look.hole)} px between the widest level and the component`);
   if (problems.length > 0) throw new Error(problems.join('; '));
   // The records fade out at an edge with more beyond it (the first one in sight was sliced through its letters).
