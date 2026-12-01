@@ -144,6 +144,10 @@ All notable changes to jukecord are documented here. The format is based on
   checkout with a project name of its own, and gave no way for a jukecord on a database server (moved there from the
   panel, say). The move now goes through a backup, whatever the database and the name. `split.env.example` names
   `COMPOSE_PROJECT_NAME`, which a second split on the same machine needs.
+- The chart's notes after an install, behind an Ingress without a host or a public address (k3s's Traefik, say), left
+  out the port-forward lines and said nothing of where the login link goes: they now say that its path goes after the
+  Ingress's address. With a database and no `networkPolicy.egressTo`, they say that only a database in the release's
+  namespace is in reach, which a pod waiting for one elsewhere never said.
 
 ## [0.4.0] - 2026-11-26
 

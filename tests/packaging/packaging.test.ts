@@ -1171,6 +1171,66 @@ describe('the Helm chart', () => {
     assert.equal(schema.additionalProperties, false);
   });
 
+  it('says after an install where the login link goes behind an Ingress without a host, and what a database elsewhere needs', {
+    skip: !have('helm') && 'helm is not installed',
+  }, () => {
+    // The notes as an install prints them: helm template leaves NOTES.txt out, so a copy of the chart names it as any
+    // other template, and --debug prints it (it is no YAML, which helm template then says).
+    const chart = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-notes-'));
+    try {
+      fs.cpSync('deploy/helm/jukecord', path.join(chart, 'jukecord'), { recursive: true });
+      fs.renameSync(
+        path.join(chart, 'jukecord', 'templates', 'NOTES.txt'),
+        path.join(chart, 'jukecord', 'templates', 'notes.txt'),
+      );
+      const notes = (...values: string[]) => {
+        const ran = spawnSync(
+          'helm',
+          [
+            'template',
+            't',
+            path.join(chart, 'jukecord'),
+            '--show-only',
+            'templates/notes.txt',
+            '--debug',
+            ...values.flatMap((value) => ['--set', value]),
+          ],
+          { encoding: 'utf8' },
+        );
+        const text = `${ran.stdout}${ran.stderr}`;
+        return text.slice(
+          text.indexOf('# Source: jukecord/templates/notes.txt'),
+          text.indexOf('\nError: YAML parse error'),
+        );
+      };
+      // k3s's Traefik, say: no host and no public address. The port-forward lines are out, and the link names
+      // localhost, which said nothing of where its path goes.
+      assert.match(
+        notes('ingress.enabled=true'),
+        /The link starts with http:\/\/localhost:8795, which nothing serves from here: open the rest of it \(\/auth\/link\/\.\.\.\)\n {2}at the address the Ingress answers on\./,
+      );
+      assert.doesNotMatch(notes('ingress.enabled=true', 'ingress.host=music.example.com'), /The link starts with/);
+      // A database with no egress rule: only the release's namespace is in reach, and the pod went into CrashLoopBackOff
+      // without a word on why.
+      const elsewhere = notes('database.url=postgres://jukecord:pw@postgres.databases:5432/jukecord');
+      assert.match(
+        elsewhere,
+        /The NetworkPolicy lets jukecord reach its database in default only \(any pod there, on 5432 and 3306\)\./,
+      );
+      assert.match(elsewhere, /needs a rule of its own in\nnetworkPolicy\.egressTo/);
+      assert.doesNotMatch(
+        notes(
+          'database.url=postgres://jukecord:pw@postgres.databases:5432/jukecord',
+          'networkPolicy.egressTo[0].ports[0].port=5432',
+        ),
+        /The NetworkPolicy lets/,
+      );
+      assert.doesNotMatch(notes(), /The NetworkPolicy lets/);
+    } finally {
+      fs.rmSync(chart, { recursive: true, force: true });
+    }
+  });
+
   it('works out the panel address in one place, for the pod and for the notes after an install', () => {
     for (const file of ['NOTES.txt', 'deployment.yaml']) {
       assert.match(read(`deploy/helm/jukecord/templates/${file}`), /include "jukecord\.publicUrl"/, file);
