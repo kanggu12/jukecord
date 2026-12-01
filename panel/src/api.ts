@@ -391,6 +391,11 @@ export interface HostSetting {
   pending: boolean;
   running: string | null;
   refused: string | null;
+  /**
+   * Whose value this is in a split: the answering edge's own (a setting each edge reads from its own environment), or
+   * the core's; null in one process. Absent from a jukecord before 0.4.1.
+   */
+  service?: 'core' | 'edge' | null;
 }
 /** A service of a split jukecord: the core or an edge. */
 export interface ServiceInfo {
@@ -431,6 +436,8 @@ export interface HostSettingsView {
   move: { state: MoveState | null; lastFailure: MoveFailure | null };
   services: ServiceInfo[];
   authorities: Authorities;
+  /** The edge that answered, by its run's name, whose own values the settings marked `edge` are; null in one process. */
+  edge?: string | null;
 }
 /** One certificate of the host's authorities. */
 export interface Certificate {
