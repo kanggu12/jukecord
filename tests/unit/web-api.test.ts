@@ -46,6 +46,7 @@ describe('the HTTP API', () => {
     assert.deepEqual(Object.keys(status.json()).sort(), [
       'database',
       'discord',
+      'discordTrouble',
       'login',
       'lyrics',
       'mode',

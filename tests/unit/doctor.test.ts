@@ -63,6 +63,9 @@ function setup(options: {
         discordLogin: options.discordLogin ?? false,
         latestYtDlp: async () => (options.latest === undefined ? '2026.10.26' : options.latest),
         backupFailure: () => options.failure ?? null,
+        // A clock on UTC, whatever this machine's: the times of day are said in its zone.
+        env: { TZ: 'UTC' },
+        offsets: [0, 0],
       }),
   };
 }
@@ -233,7 +236,7 @@ describe('runDoctor', () => {
       const late = (await daily.run()).checks.find((entry) => entry.name === 'backups');
       assert.deepEqual(
         [late?.status, late?.detail],
-        ['warn', 'the newest 3 days ago (2.0 KiB), 1 kept; daily at 04:30, keeping 14'],
+        ['warn', 'the newest 3 days ago (2.0 KiB), 1 kept; daily at 04:30 UTC, keeping 14'],
       );
     } finally {
       fs.rmSync(daily.dir, { recursive: true, force: true });
@@ -272,7 +275,7 @@ describe('runDoctor', () => {
         [check?.status, check?.detail],
         [
           'warn',
-          'the scheduled backup failed 2 h ago: ENOSPC: no space left on device; none made yet; daily at 04:30, keeping 7',
+          'the scheduled backup failed 2 h ago: ENOSPC: no space left on device; none made yet; daily at 04:30 UTC, keeping 7',
         ],
       );
     } finally {
@@ -289,7 +292,7 @@ describe('runDoctor', () => {
         [check?.status, check?.detail],
         [
           'warn',
-          'the scheduled backup failed 2 h ago: ENOSPC: no space left on device; the newest 24 h ago (2.0 KiB), 1 kept; daily at 04:30, keeping 7',
+          'the scheduled backup failed 2 h ago: ENOSPC: no space left on device; the newest 24 h ago (2.0 KiB), 1 kept; daily at 04:30 UTC, keeping 7',
         ],
       );
     } finally {

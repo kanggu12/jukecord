@@ -36,6 +36,18 @@ own message, from yt-dlp, is in `./jukecord logs`.
 - Three tracks in a row that fail stop the player and leave the queue as it was: the network or the site is then the
   cause.
 
+## The bot is not connected to Discord
+
+jukecord runs browser-only while its bot cannot log in, and says why in Discord's terms: in its log, in
+`./jukecord status`, in `./jukecord doctor`, and on the panel's Discord tile and in its bar.
+
+- **Discord could not be reached**, with what the connection met (`this machine cannot look up discord.com`,
+  `... refused the connection`): the machine is off the network, or its network keeps Discord out. jukecord tries again
+  after 5 s, then after longer waits up to five minutes, and logs in once Discord answers.
+- **Discord refused the bot token**: reset the token in the Developer Portal's **Bot** page, then give jukecord the new
+  one on the panel's Discord sheet (or `jukecord settings set JUKECORD_DISCORD_TOKEN -`) and restart it. A refused
+  token is not tried again until then.
+
 ## The bot does not join or is silent
 
 - It needs the **View Channels**, **Connect** and **Speak** permissions in that channel; jukecord says which one is

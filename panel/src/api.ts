@@ -365,6 +365,8 @@ export interface Settings {
 export interface Status {
   version: string;
   discord: boolean;
+  /** Why the bot is not logged in, after a login that failed (jukecord runs browser-only meanwhile); null otherwise. */
+  discordTrouble?: { kind: 'unreachable' | 'refused'; why: string | null } | null;
   mode: 'discord' | 'browser-only';
   uptimeMs: number;
   login: { discord: boolean };
@@ -496,6 +498,8 @@ export interface HostSettingsView {
    * there, and the database in use as `db copy` takes it. Null where the page can move it.
    */
   byHand?: { command: string; database: string } | null;
+  /** Where the data of the SQLite database in use was copied to be used, and when; null when it was not. */
+  copiedTo?: { to: string; at: number } | null;
 }
 /** One certificate of the host's authorities. */
 export interface Certificate {

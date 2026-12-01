@@ -13,9 +13,9 @@
  *    place. A database server: what it holds is copied into jukecord-before-restore-<time>.db in the data folder
  *    first, then the backup into the database in one transaction (jukecord db copy --replace: all of it, or nothing).
  *
- * Exit codes, as the other commands': 0 done, 1 refused (jukecord runs there, the database refused, a full disk), 2 a
- * typing mistake, a file that is not a backup or a data folder that cannot be made or written, 3 the database did not
- * answer.
+ * Exit codes, as the other commands': 0 done, 1 refused (a file that is not a whole backup, jukecord runs there, the
+ * database refused, a full disk), 2 a typing mistake (no file named, or none there) or a data folder that cannot be
+ * made or written, 3 the database did not answer.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,6 +28,7 @@ import { dataFolderProblem } from '../start-failure.ts';
 import { type DatabaseAddress, describeAddress } from '../store/address.ts';
 import { takeDatabase } from '../store/hold.ts';
 import { ConnectionError } from '../store/network.ts';
+import { clearCopiedOut } from '../store/note.ts';
 import { StoreError } from '../store/sql.ts';
 import { copy, hostConfig } from './db.ts';
 
@@ -42,9 +43,14 @@ export function restoreHelp(word = commandWord()): string {
   ].join('\n');
 }
 
-/** A mistake in the words, or a file that is not a backup: exit code 2. */
+/** A mistake in the words (no file named, or none there): exit code 2. */
 class Usage extends Error {
   override name = 'Usage';
+}
+
+/** A file that is not a whole backup: refused, exit code 1, as the other commands' refusals (it was said as 2). */
+class NotABackup extends Error {
+  override name = 'NotABackup';
 }
 
 // The first bytes of every SQLite database.
@@ -108,6 +114,8 @@ function swapFile(target: string, backup: string, stamp: string): string | null 
     if (fs.existsSync(`${target}${part}`)) fs.renameSync(`${target}${part}`, `${saved}${part}`);
   }
   fs.renameSync(incoming, target);
+  // The file holds the backup's data now: a note of its data copied elsewhere is no longer so (store/note.ts).
+  clearCopiedOut(target);
   return kept;
 }
 
@@ -126,7 +134,8 @@ export async function runRestore(
     if (!fs.existsSync(file) || !fs.statSync(file).isFile())
       throw new Usage(`${file} is not there; nothing was changed`);
     const problem = backupProblem(file);
-    if (problem !== null) throw new Usage(`${file} is not a whole jukecord backup (${problem}); nothing was changed`);
+    if (problem !== null)
+      throw new NotABackup(`${file} is not a whole jukecord backup (${problem}); nothing was changed`);
     const config = hostConfig(env);
     const address: DatabaseAddress = config.database.address;
     // The data folder, made when it is not there yet (a backup put back before the first start) and written once, as
@@ -187,9 +196,13 @@ export async function runRestore(
         if (!(error instanceof StoreError) || !/holds no jukecord data/.test(error.message)) throw error;
         kept = null;
       }
-      // The backup into the database, in one transaction: all of it, or the database as it was.
-      await copy({ kind: 'sqlite', file }, address, true, config.dataDir, false);
-      print(`restored ${file} into ${describeAddress(address)}${kept ? ` (what it held before: ${kept})` : ''}`);
+      // The backup into the database, in one transaction: all of it, or the database as it was. Named as its server
+      // says it is, as db status and db copy name it (a MariaDB reached by mysql:// was said here as MySQL).
+      const copied = JSON.parse(await copy({ kind: 'sqlite', file }, address, true, config.dataDir, true)) as {
+        to?: string;
+      };
+      const into = copied.to ?? describeAddress(address);
+      print(`restored ${file} into ${into}${kept ? ` (what it held before: ${kept})` : ''}`);
       return 0;
     } finally {
       folder.release();
@@ -198,6 +211,11 @@ export async function runRestore(
     if (error instanceof Usage || error instanceof ConfigError) {
       failed(error.message);
       return 2;
+    }
+    // Refused, as a refusal is: the file was found, and it is not a backup.
+    if (error instanceof NotABackup) {
+      failed(error.message);
+      return 1;
     }
     if (error instanceof ConnectionError) {
       failed(error.message);
