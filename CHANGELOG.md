@@ -214,7 +214,8 @@ All notable changes to jukecord are documented here. The format is based on
   stayed away, hours on end. After its first minute away the edge says for how long the core has not answered, and to
   check that it is running. An edge also refused a server's playlists, which only read the database every service
   shares: it answers them itself, without the core, to the logins whose rights are not Discord's word (the host,
-  friends, members).
+  friends, members). An edge's `doctor` ran nothing while its core was away (the same "starting or restarting"): it
+  checks what the edge reaches (its data folder, the database, the bus, the shared cache) and says the core is down.
 - A value saved under the environment's could not be put back: `settings reset` was refused ("set by the environment")
   and the value came back unseen once the environment no longer set it. A reset takes it away, and the API shows it
   while it is there (`savedUnder`: the saved value, or that a secret is saved).

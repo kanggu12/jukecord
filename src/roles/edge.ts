@@ -19,7 +19,7 @@
  * an edge that hears no core has nothing to serve, so a front that asks /readyz sends it no browsers.
  */
 import { contextWithoutDiscord, type Principal } from '../app/access.ts';
-import type { ActionContext } from '../app/actions.ts';
+import { type ActionContext, ActionError } from '../app/actions.ts';
 import {
   type Check,
   type DoctorReport,
@@ -343,11 +343,23 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
       // core's folder, disk and environment as if they were its own (the core's free space for a 64 MiB tmpfs, the
       // core's port). Logins happen here, so their settings and the link of an SSO login to Discord are this edge's.
       doctor: async () => {
-        const report = await client.call<DoctorReport>('core.doctor', [options.auth.discordLogin]);
+        // The core's self-check; while the core is away (stopped, restarting, cut off), what it would say is the core
+        // being down, and this edge checks what it reaches itself. Doctor ran nothing at all then ("jukecord is starting
+        // or restarting"), though the database, the bus and the shared cache answered, and /readyz named the core.
+        let report: DoctorReport | null = null;
+        let away: string | null = null;
+        try {
+          report = await client.call<DoctorReport>('core.doctor', [options.auth.discordLogin]);
+        } catch (error) {
+          if (!(error instanceof ActionError) || error.code !== 'unavailable') throw error;
+          away = error.message;
+        }
         const config = options.config();
-        const core = report.checks
-          .filter((check) => check.name !== 'sso discord link')
-          .map((check) => ({ ...check, service: 'core' as const }));
+        const core: Check[] = report
+          ? report.checks
+              .filter((check) => check.name !== 'sso discord link')
+              .map((check) => ({ ...check, service: 'core' as const }))
+          : [{ name: 'core', status: 'fail', detail: away ?? 'it does not answer', service: 'core' }];
         // This edge's own parts, each run on its own (one that cannot run is a failed check, as in runDoctor).
         const own: Check[] = [];
         const parts: [string, () => Omit<Check, 'name'> | Promise<Omit<Check, 'name'>>][] = [
@@ -362,18 +374,37 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
             own.push({ name, status: 'fail', detail, service: 'edge' });
           }
         }
+        // Without the core, its bus and its shared cache as /readyz sees them: whether the core is away for want of a
+        // bus, or is away itself.
+        if (!report) {
+          const parts = (await health.read()).parts;
+          for (const [part, name] of [
+            ['bus', 'bus'],
+            ['cache', 'shared cache'],
+          ] as const) {
+            const seen = parts[part];
+            if (!seen) continue;
+            const kind = seen.kind ? `${seen.kind}, ` : '';
+            own.push({
+              name,
+              status: seen.state === 'ok' ? 'ok' : 'fail',
+              detail: `${kind}${seen.state === 'ok' ? 'answers' : 'does not answer'}`,
+              service: 'edge',
+            });
+          }
+        }
         const link = settings.loginSettings
           ? discordLinkCheck(settings.loginSettings, options.auth.discordLogin)
           : null;
         const checks = [...core, ...own, ...(link ? [{ ...link, service: 'edge' as const }] : [])];
         // The core's settings with this edge's logins in place of the core's (a split's core has none), as 0.4 answered;
-        // this edge's own settings beside them, its logins among them.
-        const theirs = Object.entries(report.settings).filter(([key]) => !/^(sso|directory) /.test(key));
+        // this edge's own settings beside them, its logins among them. Without the core, its settings are not known.
+        const theirs = Object.entries(report?.settings ?? {}).filter(([key]) => !/^(sso|directory) /.test(key));
         const logins = settings.loginSettings ? describeAuth(settings.loginSettings) : {};
         return {
           ok: checks.every((check) => check.status !== 'fail'),
           checks,
-          settings: settings.loginSettings ? { ...Object.fromEntries(theirs), ...logins } : report.settings,
+          settings: settings.loginSettings ? { ...Object.fromEntries(theirs), ...logins } : (report?.settings ?? {}),
           edge: { name: options.name, settings: { ...edgeSettings(config), ...logins } },
         };
       },

@@ -396,6 +396,36 @@ describe('a split jukecord whose core is away', () => {
       await pieces.close();
     }
   });
+
+  it("runs an edge's self-check without its core: what the edge reaches, and the core down", async () => {
+    const { memoryBus } = await import('../support/bus.ts');
+    const pieces = await split(memoryBus(), { coreLostAfterMs: 400 });
+    try {
+      const core = await pieces.core();
+      const edge = await pieces.edge(core);
+      await eventually(() => edge.edge.watch.seen, 'the core heard');
+      await core.stop();
+      await eventually(() => !edge.edge.watch.seen, 'the core gone');
+      // It ran nothing at all: "jukecord is starting or restarting; try again in a moment", though the database, the
+      // bus and the shared cache answered.
+      const doctor = await ask(edge, 'GET', '/doctor');
+      assert.equal(doctor.status, 200, JSON.stringify(doctor.body));
+      const checks = (doctor.body as { checks: { name: string; status: string; service?: string }[] }).checks;
+      assert.deepEqual(
+        checks.map((check) => [check.name, check.status, check.service]),
+        [
+          ['core', 'fail', 'core'],
+          ['data directory', 'ok', 'edge'],
+          ['database', 'ok', 'edge'],
+          ['bus', 'ok', 'edge'],
+          ['shared cache', 'ok', 'edge'],
+        ],
+      );
+      assert.equal(doctor.body.ok, false);
+    } finally {
+      await pieces.close();
+    }
+  });
 });
 
 describe('a split jukecord whose edge is cut off from the bus', () => {
