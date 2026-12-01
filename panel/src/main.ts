@@ -241,19 +241,26 @@ function frame(): void {
   );
   const pill = h('span', { class: 'pill' });
   const toasts = h('div', { class: 'toasts', 'aria-live': 'polite' });
+  // The room between the bar's parts, where the toasts live.
+  const spacer = h('div', { class: 'spacer' }, toasts);
   const nav = h('nav', { class: 'nav' });
   const account = h('button', { class: 'account', type: 'button', 'data-act': 'menu' });
-  const bar = h(
-    'header',
-    { class: 'bar' },
-    brand,
-    h('span', { class: 'divider' }),
-    server,
-    pill,
-    h('div', { class: 'spacer' }, toasts),
-    nav,
-    account,
-  );
+  const bar = h('header', { class: 'bar' }, brand, h('span', { class: 'divider' }), server, pill, spacer, nav, account);
+  // The pages keep their words in the bar while they fit beside its other parts with room left for a toast (a toast
+  // lives in the bar, on two lines where it needs them): tried with the words, and their icons alone where they do not
+  // fit. The window's width alone could not say it (the language, the pages a login has, a server's name change what
+  // fits): from 901 to 1100 px the pages were four bare icons beside about 450 px of empty bar.
+  const TOAST_ROOM = 200;
+  const fitNav = () => {
+    bar.classList.remove('nav-icons');
+    // The spacer gets what the other parts leave (nothing of its own): its width is the room left with the words.
+    if (!nav.hidden && nav.getClientRects().length > 0 && spacer.clientWidth < TOAST_ROOM)
+      bar.classList.add('nav-icons');
+  };
+  // Again whenever the bar's width changes (its own size never follows the words, so this does not run in turn), and
+  // once a font has come in (the words measured in the one standing in for it).
+  new ResizeObserver(() => fitNav()).observe(bar);
+  document.fonts.addEventListener('loadingdone', () => fitNav());
 
   // The pages. The player screen is built once and kept; the others are built on each visit.
   // Each page has one level-one heading: the player's is for screen readers (the cards carry their own titles).
@@ -450,6 +457,8 @@ function frame(): void {
     const accountName = name ? `${name}, ${words.menu}` : words.menu;
     account.setAttribute('aria-label', accountName);
     account.title = accountName;
+    // The words may fit now, or no longer (another language, the server's name, the pages this login has).
+    fitNav();
   };
   server.onclick = () => serversSheet(choose);
   // The key says whether its menu is open (screen readers, and the bar shows it held while it is).

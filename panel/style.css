@@ -4253,9 +4253,10 @@ kbd {
   .charts {
     grid-template-columns: minmax(0, 1fr);
   }
-  .nav a .label {
-    display: none;
-  }
+}
+/* The pages' icons alone where their words do not fit beside the bar's other parts with a toast's room (main.ts). */
+.bar.nav-icons .nav a .label {
+  display: none;
 }
 /* One column: the page scrolls as a whole; long lists scroll inside their card, so the page keeps a sane length.
    Narrow windows, short windows up to 1100 px wide, and touch screens of any width below 820 px of height (their keys

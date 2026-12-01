@@ -982,12 +982,32 @@ await sweep(
     await choicesInBlue(page);
     await iconKeysNamed(page);
     await searchWhole(page);
+    await navWords(page);
     await repeatInWords(page);
     await discBeside(page);
     await titlesByPointer(page);
   },
   { shoot: [768, 1024] },
 );
+// The bar's pages keep their words while they fit beside its other parts with a toast's room (200 px) left: from 901 to
+// 1100 px they were four bare icons beside about 450 px of empty bar.
+async function navWords(page) {
+  const off = await page.evaluate(() => {
+    const labels = [...document.querySelectorAll('.bar .nav a .label')];
+    const spacer = document.querySelector('.bar .spacer');
+    if (!spacer || labels.length === 0 || !document.querySelector('.bar .nav')?.getClientRects().length) return null;
+    const shown = labels.every((label) => label.getClientRects().length > 0);
+    // The room the words leave, as they would leave it: shown for the measure (on each element: the page's policy
+    // takes no style sheet of the walk's), then as they were.
+    for (const label of labels) label.style.setProperty('display', 'inline', 'important');
+    const room = spacer.getBoundingClientRect().width;
+    for (const label of labels) label.style.removeProperty('display');
+    if (!shown && room >= 200) return `the pages' words fit with ${Math.round(room)} px left, and are hidden`;
+    if (shown && room < 199.5) return `the pages' words leave ${Math.round(room)} px for a toast`;
+    return null;
+  });
+  if (off) throw new Error(off);
+}
 // The app's version beside the mark at every width, read where people look for it (the narrowest phones hid it for the
 // server's name), the mark at the page's side as the cards' edges are (the version's room is the server's name's to
 // give, cut short, then the connection's word's).
@@ -1016,6 +1036,7 @@ await sweep(
   async (page) => {
     await versionBesideMark(page);
     await iconKeysNamed(page);
+    await navWords(page);
   },
   { discord: true },
 );
@@ -1032,7 +1053,10 @@ await sweep(
     [600, 900],
     [1024, 768],
   ],
-  versionBesideMark,
+  async (page) => {
+    await versionBesideMark(page);
+    await navWords(page);
+  },
   { discord: { name: 'Maximilian Alexander von Hohenau', guild: 'The Late Night Listening Society' } },
 );
 // A phone with a notch and a home bar, held upright and sideways (its safe-area insets, emulated by the browser): the
