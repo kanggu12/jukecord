@@ -254,4 +254,34 @@ describe('Player repeat with skips', () => {
     );
     assert.equal(media.last().track.title, 'Track 2');
   });
+
+  it('keeps a stopped track in the loop when the queue repeats, as a skip does', async () => {
+    const { media, player, queue } = await setup(4);
+    await player.play();
+    media.finish(SONG);
+    await flush();
+    await player.setRepeat('queue');
+    assert.equal(await player.stop(), true);
+    // Track 1 went back to the end and comes round again with the loop: it left the loop for good before.
+    assert.deepEqual(
+      (await queue.list(GUILD)).map((item) => item.track.title),
+      ['Track 2', 'Track 3', 'Track 4', 'Track 1'],
+    );
+    assert.equal(player.snapshot().status, 'idle');
+    // Stopped once more with nothing current: nothing changes.
+    assert.equal(await player.stop(), false);
+    assert.equal((await queue.list(GUILD)).length, 4);
+  });
+
+  it('does not put a stopped track back when the queue does not repeat', async () => {
+    const { media, player, queue } = await setup(2);
+    await player.play();
+    media.finish(SONG);
+    await flush();
+    await player.stop();
+    assert.deepEqual(
+      (await queue.list(GUILD)).map((item) => item.track.title),
+      ['Track 2'],
+    );
+  });
 });

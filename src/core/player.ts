@@ -363,6 +363,9 @@ export class Player {
   stop(): Promise<boolean> {
     return this.turn(async () => {
       if (this.status === 'idle') return false;
+      // With the queue on repeat, a stopped track stays in the loop: it goes back to the end, as a skipped one and one
+      // stopped after does. It left the loop for good before, neither current nor queued.
+      await this.loopBack();
       // Its play goes into the history first; then the player lets it go and goes idle, in one step.
       await this.record();
       this.failedInRow = [];
