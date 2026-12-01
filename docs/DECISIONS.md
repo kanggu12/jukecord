@@ -388,6 +388,15 @@ of the track it becomes, so the content security policy allows pictures from juk
 (people's avatars, the servers' icons) only. Discord's cards keep the site's address: Discord fetches pictures itself,
 through its own proxy, and cannot reach jukecord.
 
+## What counts as a play
+
+A play goes into the history, which Recently played, the statistics, Wrapped and autoplay's past plays are counted
+from, once it has played 30 seconds, or half of a track shorter than a minute (so a short one played to its end always
+counts). It counted from one second, so a skip after two was a play, and a track skipped again and again filled the
+lists. How far it played is its place in the track, which a restart keeps: a track brought back after one and played
+on is the same play, written once when it ends. jukecord's stop hands the play to the next start (it no longer moves
+on to the next track meanwhile), which wrote it twice before: once as the stop went on, once at the end of the rest.
+
 ## The song of the year
 
 Wrapped's song of the year is the track played on the most days, then the most times. The most played track already

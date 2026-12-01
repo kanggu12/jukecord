@@ -62,6 +62,9 @@ search words. A link pasted anywhere on the page, or dropped on it, is added too
   titles, lengths and pictures. **Import** takes any of those, or a pasted list: a line that is not an address is
   searched on YouTube, up to a hundred lines.
 - **Statistics** (top bar) cover 7, 30 or 90 days or a year, and each chart has a table view.
+- A play counts, in **Recently played**, the statistics, Wrapped and autoplay's past plays, once it has played 30
+  seconds, or half of a track shorter than a minute: a skip in the first seconds is no listen. A track brought back
+  after a restart and played on is one play, counted once.
 - **Wrapped**, a key on the statistics, is the server's year in music, a month, or the last 12 months; its song of
   the year is the track played on the most days. **Save as picture** makes a story (1080 by 1920) or square (1080 by
   1080) PNG, which **Share** hands on from a phone. The address names the time: `/stats/wrapped?period=2026-03`.
