@@ -42,8 +42,11 @@ outside its lane ever sees a half-changed player.
 ## Live updates for a crowd
 
 Every panel showing a server gets the same messages, so each is made once for all of them (`src/web/events.ts`). The
-queue goes out whole, at most four times a second: changes made close together are one message with the queue as it
-ended, and the panel replaces its queue with each one. Who is listening goes out at most once a second, naming the
+queue goes out at most four times a second: changes made close together are one message. A panel gets the queue whole
+in its state, then only what changed (`queue-patch`, worked out from the queue as last sent and the queue now,
+`src/web/queue-patch.ts`), which it applies to the queue it holds; a shuffle or a clear goes out whole, and so does the
+queue to a panel holding another version than a patch is from. A client that does not ask for patches gets the queue
+whole with every change. Who is listening goes out at most once a second, naming the
 first twenty people. A big message is compressed once, as gzip, and the same bytes go to every panel whose browser can
 unpack it; the WebSocket's own compression, which compressed every message again for each connection and kept a
 compressor per connection, is off. A server's queue is serialised once per change, and a panel subscribing takes it

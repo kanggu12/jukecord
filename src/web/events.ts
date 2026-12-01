@@ -3,11 +3,13 @@
  *
  * A browser connects to /api/v1/events, says which server it shows ({"type":"subscribe","guild":...}), and gets that
  * server's whole state once, then every change as it happens: the player (every snapshot, at most four a second while
- * a track loads), the queue (all of it), the voice channel, and who is listening in a browser. Every message carries
- * `v`, the protocol version, so an old panel left open across an upgrade can tell it must reload.
+ * a track loads), the queue (what changed in it to a connection that takes patches, `patches=1`, see queue-patch.ts;
+ * all of it to the others), the voice channel, and who is listening in a browser. Every message carries `v`, the
+ * protocol version, so an old panel left open across an upgrade can tell it must reload.
  *
  * A crowd costs little more than one panel. The queue of a server goes out at most four times a second, each message
- * carrying the latest queue (a burst of changes becomes one message), and who is listening at most once a second.
+ * carrying every change since the last (a burst of changes becomes one message), and who is listening at most once a
+ * second.
  * Each message is made once for everyone showing that server: a panel that can decompress (it says so with `gzip=1`
  * when it connects) gets a big one as one gzip binary frame, the same bytes for every panel; the others get the JSON
  * as text. Nothing is compressed per connection. How many connections there may be is capped in total, per login and
@@ -44,6 +46,7 @@ import { addressKey, type Caller, hostItself } from './auth.ts';
 import type { AccessPort, ActionsPort } from './core.ts';
 import { compressStart, gzip, gzipJoined, type Start } from './gzip.ts';
 import { forGuest, type Presenter, queueForGuest } from './present.ts';
+import { type QueuePatch, queuePatch, type ShownItem } from './queue-patch.ts';
 import { TOO_MANY_READS } from './replies.ts';
 
 /** The protocol version; raised when a message changes in a way an older panel would misread. */
@@ -179,6 +182,9 @@ interface Client {
   asking: number;
   // The newest queue version it has, so a combined queue message is not sent to a panel whose state already had it.
   queueVersion: number;
+  // Whether it takes the queue's changes as patches (it said so when it connected, `patches=1`): it is sent the whole
+  // queue in its state and when it holds another version than the one a patch is from, and patches otherwise.
+  readonly patches: boolean;
   // What it may still send (see LIVE_SENDS), and whether it was closed for sending past it (what it sent after is
   // left unread).
   readonly sends: { readonly any: Allowance; readonly subscribe: Allowance; readonly ping: Allowance };
@@ -194,14 +200,28 @@ interface QueueStart {
   compressed: Start | null;
 }
 
-// Everything kept per server that some connection shows: those connections, the queue start, who listens, and the
-// timers that hold back the queue and listener messages.
+// The queue as the panels are sent it (the presenter's form).
+type Shown = Awaited<ReturnType<Presenter['queue']>>;
+
+// One read of a server's queue, made once per version of it: the queue as the panels are sent it, and the starts of
+// the messages that carry it whole, made the first time one is needed (a crowd whose panels all take patches never
+// needs one, and a long queue's start is megabytes of JSON). The guests' start is the same queue with who added each
+// track by name only (see forGuest).
+interface QueueRead {
+  readonly version: number;
+  readonly shown: Shown;
+  start: QueueStart | null;
+  guestStart: QueueStart | null;
+}
+
+// Everything kept per server that some connection shows: those connections, its queue, who listens, and the timers
+// that hold back the queue and listener messages.
 interface Room {
   readonly clients: Set<Client>;
-  queue: QueueStart | null;
-  // The same for the guests of listening links, who are shown who added each track by name only (see forGuest); made
-  // only while a guest shows the server.
-  guestQueue: QueueStart | null;
+  // The newest read of its queue (each subscribe's state carries it), and the one its connections were last sent in a
+  // queue message, which a patch is worked out from: they differ while changes wait for the next message.
+  latest: QueueRead | null;
+  sent: QueueRead | null;
   queueTimer: NodeJS.Timeout | null;
   // When the last queue and listener messages went, on the steady clock (core/clock.ts): never a date.
   queueSentAt: number;
@@ -288,6 +308,8 @@ export interface AttachOptions {
   readonly guild?: string | undefined;
   /** Whether the browser can decompress gzip messages. */
   readonly gzip?: boolean;
+  /** Whether it takes the queue's changes as patches (`queue-patch`) rather than the whole queue each time. */
+  readonly patches?: boolean;
   /** The address it comes from, for the per-address cap. */
   readonly address?: string | undefined;
   /**
@@ -321,6 +343,18 @@ function isGuest(client: Client): boolean {
 // What a guest is told of who listens: how many, not who (their names, IDs and pictures are the server's people's).
 function guestListeners(listeners: Listeners): Listeners {
   return { people: [], count: listeners.count };
+}
+
+// A queue's patch as a guest is sent it: the items it brings with who added each by name only (see forGuest), as the
+// guest's whole queue has them.
+function patchForGuest<Item extends ShownItem & { readonly addedBy: string | null }>(
+  patch: QueuePatch<Item>,
+): QueuePatch<Item> {
+  return {
+    ...patch,
+    added: patch.added.map((entry) => ({ index: entry.index, item: forGuest(entry.item) })),
+    changed: patch.changed.map((item) => forGuest(item)),
+  };
 }
 
 // The context for what one connection may see: its own person (voice channels are listed as they see them in
@@ -620,6 +654,7 @@ export class EventHub {
       pongAt: steadyNow(),
       asking: 0,
       queueVersion: -1,
+      patches: options.patches === true,
       // Every kind's allowance full at the start: the panel's first messages (a subscribe, "listening", three pings)
       // come together.
       sends: {
@@ -929,7 +964,7 @@ export class EventHub {
         this.newestPlayer.set(guildId, Math.max(snapshot.version, this.newestPlayer.get(guildId) ?? -1));
         // The queue, the big part, is the start made once per version (a guest's, its own form); only the end is this
         // connection's own.
-        const start = await this.queueStart(guildId, room, isGuest(client));
+        const start = this.startOf(guildId, await this.queueRead(guildId, room), isGuest(client));
         const voice = await actions.voiceChannels(viewer(client, guildId));
         // The votes as this connection's person sees them: with whether they voted (their panel's Skip says so).
         const votes = await actions.skipVotes(viewer(client, guildId));
@@ -1012,10 +1047,10 @@ export class EventHub {
     if (!room) {
       room = {
         clients: new Set(),
-        queue: null,
+        latest: null,
+        sent: null,
         queueTimer: null,
         queueSentAt: Number.NEGATIVE_INFINITY,
-        guestQueue: null,
         listeners: null,
         listenersTimer: null,
         listenersSentAt: Number.NEGATIVE_INFINITY,
@@ -1049,24 +1084,34 @@ export class EventHub {
     room.votesTimer = null;
   }
 
-  // The start of every message with this server's queue, made again only when the queue has changed since. Made in
-  // the server's turn of the outbox, so two are never made at once.
-  // A guest's (`guest`) is the same queue with who added each track by name only (see forGuest), made from the same read
-  // while a guest shows the server.
-  private async queueStart(guildId: string, room: Room, guest = false): Promise<QueueStart> {
-    const kept = guest ? room.guestQueue : room.queue;
+  // This server's queue as it is now, read again only when it has changed since. Made in the server's turn of the
+  // outbox, so two are never read at once. The first read of a room is what its first connection is sent in its
+  // state, so the room's next queue message is worked out from it.
+  private async queueRead(guildId: string, room: Room): Promise<QueueRead> {
+    const kept = room.latest;
     if (kept && kept.version === this.options.queueVersion(guildId)) return kept;
     const { actions, presenter } = this.options;
-    const queue = await presenter.queue(await actions.queue(reader(guildId)));
-    const startOf = (shown: typeof queue): QueueStart => ({
-      version: shown.version,
+    const shown = await presenter.queue(await actions.queue(reader(guildId)));
+    const read: QueueRead = { version: shown.version, shown, start: null, guestStart: null };
+    room.latest = read;
+    room.sent ??= read;
+    return read;
+  }
+
+  // The start of every message with a read's queue whole, made the first time one is needed; a guest's (`guest`) is
+  // the same queue with who added each track by name only (see forGuest).
+  private startOf(guildId: string, read: QueueRead, guest: boolean): QueueStart {
+    const made = (shown: Shown): QueueStart => ({
+      version: read.version,
       bytes: Buffer.from(`{"v":${EVENTS_VERSION},"guild":${JSON.stringify(guildId)},"queue":${JSON.stringify(shown)}`),
       compressed: null,
     });
-    room.queue = startOf(queue);
-    // The guests' form beside it, from the same read, while any guest shows the server (and for the one asking).
-    room.guestQueue = guest || [...room.clients].some(isGuest) ? startOf(queueForGuest(queue)) : null;
-    return (guest ? room.guestQueue : room.queue) ?? room.queue;
+    if (guest) {
+      read.guestStart ??= made(queueForGuest(read.shown));
+      return read.guestStart;
+    }
+    read.start ??= made(read.shown);
+    return read.start;
   }
 
   private compressedStart(start: QueueStart): Start {
@@ -1088,23 +1133,57 @@ export class EventHub {
         // The room may have closed meanwhile (its last connection left); then this is the old room, and nobody needs
         // it.
         if (this.rooms.get(guildId) !== room) return;
-        const start = await this.queueStart(guildId, room);
+        const read = await this.queueRead(guildId, room);
+        // What its connections were last sent, which a patch starts from; this read is that from now on.
+        const base = room.sent;
+        room.sent = read;
+        // The patch from it, worked out only when a connection that takes patches holds that version (null: sent
+        // whole, a shuffle or a clear).
+        const patch =
+          base !== null &&
+          base.version < read.version &&
+          [...room.clients].some((client) => client.patches && client.queueVersion === base.version)
+            ? queuePatch(base.shown, read.shown)
+            : null;
+        // Each kind of message made once, the first time a connection needs it: the whole queue (the members' form and
+        // the guests'), and the patch (the same two forms).
         const ending = Buffer.from(',"type":"queue"}');
-        const frameOf = (made: QueueStart) =>
+        const wholeOf = (made: QueueStart) =>
           outgoing(
             made.bytes.length + ending.length,
             () => Buffer.concat([made.bytes, ending]),
             () => gzipJoined(this.compressedStart(made), ending),
           );
-        const frame = frameOf(start);
-        // The guests' form, made from the same read as the members' (see queueStart), while a guest shows the server.
-        const guestStart = [...room.clients].some(isGuest) ? await this.queueStart(guildId, room, true) : start;
-        const guestFrame = guestStart === start ? frame : frameOf(guestStart);
+        const patchOf = (changes: QueuePatch<Shown['items'][number]>) => {
+          const bytes = json({ type: 'queue-patch', guild: guildId, ...changes });
+          return outgoing(
+            bytes.length,
+            () => bytes,
+            () => gzip(bytes),
+          );
+        };
+        const frames = new Map<string, (client: Client) => Frame>();
+        const frameFor = (client: Client): Frame => {
+          const guest = isGuest(client);
+          // A patch to a connection that takes them and holds the version it is from; the whole queue to the others.
+          const patched = patch !== null && client.patches && client.queueVersion === base?.version;
+          const key = `${patched ? 'patch' : 'whole'} ${guest ? 'guest' : 'member'}`;
+          let frame = frames.get(key);
+          if (!frame) {
+            frame =
+              patch !== null && patched
+                ? patchOf(guest ? patchForGuest(patch) : patch)
+                : wholeOf(this.startOf(guildId, read, guest));
+            frames.set(key, frame);
+          }
+          return frame(client);
+        };
         for (const client of room.clients) {
           // A state sent since (a subscribe) had this queue already.
-          if (client.queueVersion >= start.version) continue;
-          client.queueVersion = start.version;
-          this.write(client, (isGuest(client) ? guestFrame : frame)(client));
+          if (client.queueVersion >= read.version) continue;
+          const frame = frameFor(client);
+          client.queueVersion = read.version;
+          this.write(client, frame);
         }
       }).catch((error: unknown) => this.unsent(error, 'queue', guildId, true, () => this.queueAgain(guildId)));
     }, wait);

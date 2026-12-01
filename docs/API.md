@@ -439,7 +439,8 @@ version (now `1`), and `type`:
 | `hello`       | on connecting                                                                      | `serverTime`, `you` (the login's name)                                                |
 | `state`       | after `subscribe`                                                                  | the server's `player`, `queue`, `voice`, `listeners`, `votes` and `sound`             |
 | `player`      | every change of the player                                                         | `player` (the same shape as `GET .../player`)                                         |
-| `queue`       | a change of the queue, at most four times a second                                 | `queue`: the whole queue as it is now (as `GET .../queue`)                            |
+| `queue`       | a change of the queue, at most four times a second (see `patches=1` below)         | `queue`: the whole queue as it is now (as `GET .../queue`)                            |
+| `queue-patch` | instead of `queue`, to a connection that asked for patches                         | `from`, `to`, and what changed: `removed`, `moved`, `added`, `changed`                |
 | `voice`       | joining or leaving voice                                                           | `voice` (as `GET .../voice`)                                                          |
 | `listeners`   | a browser starts or stops playing along, at most once a second                     | `listeners`: `people` (the first twenty; none to a guest) and `count` (every browser) |
 | `votes`       | a vote to skip, or a change of whether Skip is a vote, at most four times a second | `votes`: `on` (Skip is a vote here), `votes`, `needed`, `voted` (this person voted)   |
@@ -457,6 +458,17 @@ Add `gzip=1` to the address (`/api/v1/events?gzip=1`) when the client can decomp
 everyone showing that server. The panel asks for it when the browser has `DecompressionStream`, and handles messages
 strictly in the order they arrived, since unpacking one takes a moment. Without `gzip=1` every message is text. jukecord
 does not use the WebSocket's own per-message compression.
+
+Add `patches=1` to the address when the client applies the queue's patches: after the `state`, a change of the queue
+then comes as a `queue-patch` with `from` (the version it applies to), `to` (the version it makes), `removed` (the IDs
+of the items that left), `moved` (each item that stayed but moved: its `id` and new `index`), `added` (each new item:
+its `index` and the `item`, as in the queue) and `changed` (each item whose fields changed, whole). To apply one, take
+the removed and the moved items out, put the moved and the added ones in at their indexes from the lowest up, put the
+changed ones in place of the items with their IDs, number the positions from 0, and keep `to` as the version. A patch
+whose `from` is not the version held is a gap: send `subscribe` again for the whole state. jukecord sends the whole
+`queue` instead of a patch to a connection that holds another version than the patch is from, and for a shuffle, a
+clear or a change of more than half the queue. Without `patches=1` every change comes as the whole queue, as before;
+the panel asks for patches.
 
 | To jukecord | Does                                                                            |
 | :---------- | :------------------------------------------------------------------------------ |

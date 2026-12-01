@@ -379,14 +379,23 @@ holds icons to the centre of their words, and a row's controls to one height and
 
 ## Live messages made once, not compressed per connection
 
-The panel replaces its whole queue with every queue message, which keeps it simple and always right, but a
-thousand-track queue is about 350 KB of JSON. With the WebSocket's per-message compression, every change was
+A thousand-track queue is about 350 KB of JSON. With the WebSocket's per-message compression, every change was
 compressed again for every panel (about 3 ms of a processor each) and every connection kept a compressor (about a
 quarter of a MiB): on two cores, 200 panels at three changes a second used the machine up and the slowest panels were
-cut off. Sending only what changed would be smaller still, but every panel would then have to apply changes in order
-and ask again after a gap. Instead the queue's messages are combined (at most four a second, each with the latest
-queue) and each message is compressed once, as gzip that the browser unpacks itself (`DecompressionStream`), and sent
-as the same bytes to every panel; a client that cannot unpack gzip gets the JSON as text.
+cut off. So the queue's messages are combined (at most four a second) and each message is compressed once, as gzip
+that the browser unpacks itself (`DecompressionStream`), and sent as the same bytes to every panel; a client that
+cannot unpack gzip gets the JSON as text.
+
+The queue went whole with every change all the same, which kept the panel simple and always right, but the bytes grew
+with the queue and the crowd: 42 KB of gzip per panel per change with a thousand tracks (a thousand panels at three
+changes a second: 125 MB a second), 415 KB with ten thousand (two hundred panels: 247 MB a second and half of two
+cores). Now a panel gets the queue whole in its state and then only what changed: a patch from the version it holds
+to the new one, worked out from the two queues (so a burst of changes, and a title found meanwhile, are one patch),
+the items that keep their order being the longest run of them in the same order in both (a move to the front is one
+move). Applying patches in order is the panel's work, and a patch from another version than the one it holds is a gap
+it closes by asking for the whole state again; jukecord itself sends the whole queue to a panel holding another version,
+and for a shuffle or a clear, which touch most of the queue. A client that does not ask for patches (a script, an
+overlay, a panel from before them) gets the whole queue with every change, as it always did.
 
 ## Rates per login and address, and shedding by the event loop's delay
 
