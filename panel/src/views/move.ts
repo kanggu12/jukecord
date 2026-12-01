@@ -78,7 +78,8 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
   const refused = view.restart.refusal;
   const who = words.supervisors[view.restart.supervisor] ?? '';
   // Typed and not used yet: an address (and its password) before the copy starts. A copy under way is no change
-  // to lose: it goes on, and the tile's key comes back to it.
+  // to lose: it goes on, and the tile's key comes back to it. Nothing of it is kept for a reload (settings-draft.ts):
+  // the address may carry a password, and the password is one.
   box.changes = () => (move === null && (address.trim() !== '' || password !== '') ? 1 : 0);
   // The head and its four steps, the one shown marked.
   const head = (step: number) => box.head(options.icon, options.title, words.moveSteps, step - 1);

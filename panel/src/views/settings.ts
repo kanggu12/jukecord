@@ -30,6 +30,19 @@ import { lengthText, rounded } from '../time.ts';
 import { confirmDialog, foundText, messageOf, problem, toast } from '../ui/layers.ts';
 import { moveFlow, waitForRestart } from './move.ts';
 import {
+  clearDraft,
+  type DraftStart,
+  type KeptAuthorities,
+  keepDraft,
+  keptAuthorities,
+  keptChange,
+  readDraft,
+  resumeAt,
+  resumeAuthorities,
+  resumeChange,
+  sessionDraftStorage,
+} from './settings-draft.ts';
+import {
   type AreaId,
   areasOf,
   areaTitle,
@@ -113,6 +126,8 @@ type Step =
 /** A change under way in the sheet: what was chosen, where it stands, and what is typed. */
 interface Run {
   readonly area: AreaId;
+  /** How it was started (the area's steps, one setting alone, straight to the check), for a reload to start it again. */
+  readonly start: DraftStart;
   readonly flow: ChangeFlow;
   /** Where it was opened from: a tile (its first page cancels) or the details (its first page goes back to them). */
   readonly from: 'tile' | 'details';
@@ -140,6 +155,38 @@ interface Run {
    * change moves on.
    */
   refusal?: Refusal | null;
+  /**
+   * The secrets typed before a reload, which the tab never keeps: each field open and empty, marked to be typed again,
+   * until it is typed, kept or removed.
+   */
+  readonly retype: Set<string>;
+}
+
+/** A change started with nothing typed yet (or with `draft`, the values a key of the details puts in it). */
+function newRun(
+  area: AreaId,
+  start: DraftStart,
+  flow: ChangeFlow,
+  from: 'tile' | 'details',
+  draft = new Map<string, string | null>(),
+): Run {
+  return {
+    area,
+    start,
+    flow,
+    from,
+    chosen: null,
+    at: 0,
+    draft,
+    problems: new Map(),
+    more: new Set(),
+    authority: '',
+    lookup: '',
+    saved: null,
+    lines: [],
+    botId: null,
+    retype: new Set(),
+  };
 }
 
 /** A save jukecord refused, as the check's page says it: its words, and the key that mends it when there is one. */
@@ -168,6 +215,9 @@ export function settingsPage(): HTMLElement {
   // An area whose change the address asks for (/settings?change=discord, the player's "Set up the bot"): opened once
   // the settings are first read.
   let asked = new URLSearchParams(location.search).get('change');
+  // A change this tab kept unsaved (a reload, a tab opened again, Back out of the panel and Forward again), looked for
+  // once, when the settings are first read: see settings-draft.ts.
+  let resume = true;
 
   // The settings read again, and the page drawn from them; a failure is said, and the page keeps what it showed.
   const load = async (): Promise<void> => {
@@ -178,6 +228,12 @@ export function settingsPage(): HTMLElement {
       return;
     }
     draw();
+    // Once only: every later read (a sheet closed, a save, a restart) finds the open sheet's own draft, not one to
+    // bring back. An area asked for by the address is opened instead, unless the draft is that area's own.
+    if (resume) {
+      resume = false;
+      if (resumeKept(view)) asked = null;
+    }
     if (asked !== null) {
       const area = areasOf(view).find((each) => each === asked);
       asked = null;
@@ -422,16 +478,123 @@ export function settingsPage(): HTMLElement {
   const openArea = (area: AreaId, start: 'change' | 'details', focus?: string): void => {
     const shown = view;
     if (!shown) return;
+    const box = sheetOf(shown, area);
+    if (start === 'details') showDetails(box, area, focus);
+    else startChange(box, area, 'tile');
+  };
+
+  // An area's sheet, empty, in place of the one open before. Once it closes, however that happened (saved, cancelled,
+  // discarded, done), nothing of it is kept for a reload, and the tiles are read again.
+  const sheetOf = (shown: HostSettingsView, area: AreaId): AreaSheet => {
     open?.sheet.close();
     const box = areaSheet(areaTitle(shown, area, state.lang), edge, () => {
       if (open?.sheet === box) open = null;
+      // What it kept is its own, and it is gone: a reload brings nothing back now.
+      clearDraft(sessionDraftStorage());
       // The tiles read again once it closes: a copy goes on after its sheet closes, a test may have changed nothing,
       // a save everything (the tile's key keeps the keyboard: the layer gives it back by its data-key).
       if (page.isConnected) void load();
     });
     open = { sheet: box, area };
-    if (start === 'details') showDetails(box, area, focus);
-    else startChange(box, area, 'tile');
+    return box;
+  };
+
+  // ---- a change kept unsaved through a reload ----
+
+  // The change this tab kept unsaved, opened again where it stood (its sheet, its choice, its step), its values back
+  // in their fields, with a quiet line that says so; the secrets typed before are empty, each marked to be typed again.
+  // Values changed elsewhere since are not put back over the new ones. True when a sheet opened.
+  const resumeKept = (shown: HostSettingsView): boolean => {
+    const storage = sessionDraftStorage();
+    const kept = readDraft(storage);
+    if (kept === null) return false;
+    const area: AreaId = kept.sheet === 'change' ? kept.area : 'authorities';
+    // Another area asked for by the address comes first, and what was kept goes (it is that sheet's no more).
+    if (asked !== null && asked !== area) {
+      clearDraft(storage);
+      return false;
+    }
+    // The area asked for is the one kept: the page's own address again before its sheet opens, as an ask is met (a
+    // reload after the sheet closed would open its change once more).
+    if (asked !== null) history.replaceState(history.state, '', location.pathname);
+    const words = t();
+    if (kept.sheet === 'authorities') {
+      const back = resumeAuthorities(kept, shown);
+      if (back === null) {
+        clearDraft(storage);
+        // Changed meanwhile elsewhere: said, as a save that met the change would say it.
+        toast(words.setChangedElsewhere);
+        return false;
+      }
+      const box = sheetOf(shown, 'authorities');
+      authoritiesFlow(box, shown, back.from, back);
+      sayResumed(box, 0);
+      return true;
+    }
+    const { resumed, dropped } = resumeChange(kept, shown, words, state.lang);
+    if (resumed === null) {
+      clearDraft(storage);
+      if (dropped > 0) toast(words.setChangedElsewhere);
+      return false;
+    }
+    const box = sheetOf(shown, resumed.area);
+    const change = newRun(resumed.area, resumed.start, resumed.flow, resumed.from, resumed.draft);
+    change.chosen = resumed.chosen;
+    change.lookup = resumed.lookup;
+    change.authority = resumed.authority;
+    for (const step of resumed.more) change.more.add(step);
+    // Each secret typed before: its field open and empty, marked to be typed again (the mark goes once it is).
+    for (const name of resumed.retype) {
+      change.retype.add(name);
+      change.problems.set(name, words.draftRetype);
+    }
+    box.changes = () => change.draft.size;
+    change.at = resumeAt(stepsOf(change), resumed.at, change.retype);
+    showStep(box, change);
+    sayResumed(box, dropped);
+    // The step put the keyboard where it is needed first (a secret to type again); the sheet, a moment after it opens,
+    // gives it to its first field, and it is given back after that.
+    const first = document.activeElement;
+    queueMicrotask(() => {
+      if (first instanceof HTMLElement && first.isConnected && box.isOpen()) first.focus({ preventScroll: true });
+    });
+    return true;
+  };
+
+  // The quiet line at the top of a sheet opened again from what the tab kept: its values are back (and, where some
+  // changed elsewhere since, that those show their new values). It goes with the page once the change moves on.
+  const sayResumed = (box: AreaSheet, dropped: number): void => {
+    const words = t();
+    box.page.prepend(
+      h(
+        'p',
+        { class: 'set-note set-resumed', role: 'status' },
+        icon('history'),
+        h('span', null, dropped > 0 ? words.draftBackMoved : words.draftBack),
+      ),
+    );
+  };
+
+  // What a change holds, kept for a reload as it moves (settings-draft.ts): taken away once it holds nothing to keep.
+  const keepChange = (change: Run): void => {
+    keepDraft(
+      sessionDraftStorage(),
+      keptChange(
+        {
+          area: change.area,
+          start: change.start,
+          from: change.from,
+          chosen: change.chosen?.id ?? null,
+          at: change.at,
+          draft: change.draft,
+          retype: change.retype,
+          more: change.more,
+          lookup: change.lookup,
+          authority: change.authority,
+        },
+        named,
+      ),
+    );
   };
 
   // A change of an area by its own steps: the database's move, the authorities' file, or the steps of its flow.
@@ -457,21 +620,7 @@ export function settingsPage(): HTMLElement {
       showDetails(box, area);
       return;
     }
-    run(box, {
-      area,
-      flow,
-      from,
-      chosen: null,
-      at: 0,
-      draft: new Map(),
-      problems: new Map(),
-      more: new Set(),
-      authority: '',
-      lookup: '',
-      saved: null,
-      lines: [],
-      botId: null,
-    });
+    run(box, newRun(area, { kind: 'area' }, flow, from));
   };
 
   // ---- the details ----
@@ -483,6 +632,8 @@ export function settingsPage(): HTMLElement {
     if (!shown) return;
     const words = t();
     box.changes = () => 0;
+    // A change left for the details was dropped (asked first when it held something): nothing of it is kept now.
+    clearDraft(sessionDraftStorage());
     box.head(AREA_ICON[area], areaTitle(shown, area, state.lang), null, 0);
     const settings = settingsOfArea(shown, area);
     // The rows, in parts for the logins.
@@ -531,21 +682,7 @@ export function settingsPage(): HTMLElement {
         const all = new Map<string, string | null>(saved.map((setting) => [setting.name, null]));
         run(
           box,
-          {
-            area,
-            flow: { area, step: null, question: null, choices: [] },
-            from: 'details',
-            chosen: null,
-            at: 0,
-            draft: all,
-            problems: new Map(),
-            more: new Set(),
-            authority: '',
-            lookup: '',
-            saved: null,
-            lines: [],
-            botId: null,
-          },
+          newRun(area, { kind: 'review' }, { area, step: null, question: null, choices: [] }, 'details', all),
           true,
         );
       };
@@ -608,21 +745,7 @@ export function settingsPage(): HTMLElement {
       icon('chevron-right', 'set-row-go'),
     );
     row.onclick = () =>
-      run(box, {
-        area,
-        flow: oneSetting(area, setting.name, words),
-        from: 'details',
-        chosen: null,
-        at: 0,
-        draft: new Map(),
-        problems: new Map(),
-        more: new Set(),
-        authority: '',
-        lookup: '',
-        saved: null,
-        lines: [],
-        botId: null,
-      });
+      run(box, newRun(area, { kind: 'one', name: setting.name }, oneSetting(area, setting.name, words), 'details'));
     return row;
   };
 
@@ -638,21 +761,13 @@ export function settingsPage(): HTMLElement {
       event.stopPropagation();
       run(
         box,
-        {
+        newRun(
           area,
-          flow: { area, step: null, question: null, choices: [] },
-          from: 'details',
-          chosen: null,
-          at: 0,
-          draft: new Map([[setting.name, null]]),
-          problems: new Map(),
-          more: new Set(),
-          authority: '',
-          lookup: '',
-          saved: null,
-          lines: [],
-          botId: null,
-        },
+          { kind: 'review' },
+          { area, step: null, question: null, choices: [] },
+          'details',
+          new Map([[setting.name, null]]),
+        ),
         true,
       );
     };
@@ -892,6 +1007,8 @@ export function settingsPage(): HTMLElement {
     const steps = stepsOf(change);
     const step = steps[change.at] ?? steps[0];
     if (!step) return;
+    // Where it stands now kept for a reload, with what it holds (nothing once saved: the draft is empty then).
+    keepChange(change);
     // A save's refusal is the check page's: moved on from it, the change is another (its values may change).
     if (step.kind !== 'check') change.refusal = null;
     // One setting alone has no steps to show beside its own page's name.
@@ -978,6 +1095,8 @@ export function settingsPage(): HTMLElement {
         if (before?.id !== option.id) {
           change.chosen = option;
           applyChoice(change, before, option);
+          // The choice and the values it sets kept for a reload.
+          keepChange(change);
         }
         for (const other of cards.children) other.setAttribute('aria-checked', String(other === card));
         next.disabled = false;
@@ -1030,6 +1149,8 @@ export function settingsPage(): HTMLElement {
         list.hidden = !now;
         if (now) change.more.add(fieldsOf.step);
         else change.more.delete(fieldsOf.step);
+        // Open or closed as it was after a reload too.
+        keepChange(change);
         toggle.setAttribute('aria-expanded', String(now));
         fill(
           toggle,
@@ -1164,6 +1285,10 @@ export function settingsPage(): HTMLElement {
     const changed = (value: string | null | undefined) => {
       setDraft(change.draft, setting, value);
       change.problems.delete(setting.name);
+      // A secret marked to be typed again is typed, kept or removed now: marked no more.
+      change.retype.delete(setting.name);
+      // Kept for a reload as it is typed (a secret by its name alone: settings-draft.ts).
+      keepChange(change);
       drawState();
     };
     const control = controlOf(change, setting, id, changed);
@@ -1532,10 +1657,11 @@ export function settingsPage(): HTMLElement {
       fill(element, address?.box ?? h('span', { class: 'field set-input' }, input), keep);
       if (focus) input.focus();
     };
-    // Typed already (back on this page), or needed and not there yet (no token, a cache in memory where a server's
-    // address is asked for): the field itself.
+    // Typed already (back on this page), needed and not there yet (no token, a cache in memory where a server's
+    // address is asked for), or typed before a reload and to be typed again: the field itself.
     if (change.draft.has(setting.name) && change.draft.get(setting.name) !== null) opened(false);
     else if (!holdsValue(setting) && change.chosen?.required.includes(setting.name)) opened(false);
+    else if (change.retype.has(setting.name)) opened(false);
     else closed();
     return {
       element,
@@ -1770,6 +1896,8 @@ export function settingsPage(): HTMLElement {
         });
         name.oninput = () => {
           change.lookup = name.value.trim();
+          // Kept with the change for a reload (the check looks it up again then).
+          keepChange(change);
         };
         const again = footKey(words.flowCheckAgain);
         again.onclick = () => void runTest();
@@ -1887,6 +2015,8 @@ export function settingsPage(): HTMLElement {
     paste.value = change.authority;
     paste.oninput = () => {
       change.authority = paste.value;
+      // Kept with the change for a reload (never with a private key in it: settings-draft.ts).
+      keepChange(change);
     };
     const picker = h('input', { type: 'file', accept: '.pem,.crt,.cer,.txt', hidden: true });
     const choose = h('button', { class: 'key', type: 'button' }, icon('folder-open'), words.chooseFile);
@@ -1896,6 +2026,7 @@ export function settingsPage(): HTMLElement {
       if (!file || file.size > 1024 * 1024) return;
       paste.value = await file.text();
       change.authority = paste.value;
+      keepChange(change);
     };
     const check = h('button', { class: 'key', type: 'button' }, words.flowCheckAgain);
     check.onclick = again;
@@ -2043,6 +2174,8 @@ export function settingsPage(): HTMLElement {
       if (error instanceof ApiError && error.code === 'conflict' && staleConflict(error.message)) {
         // Changed meanwhile elsewhere: the page reads it again, and the change starts again from it.
         await load();
+        // What is typed now stands over the settings just read: kept with their revisions, for a reload to bring back.
+        keepChange(change);
         change.problems.clear();
         fill(key, words.save);
         sayInSheet(box, words.setChangedElsewhere);
@@ -2323,12 +2456,18 @@ export function settingsPage(): HTMLElement {
   // ---- the authorities ----
 
   // The authorities' change: what to do with the saved ones (where there are some), the certificates pasted or read
-  // from a file, their check (how many, no private key, not too large) with what will happen, and the save.
-  const authoritiesFlow = (box: AreaSheet, shown: HostSettingsView, from: 'tile' | 'details'): void => {
+  // from a file, their check (how many, no private key, not too large) with what will happen, and the save. `resumed`:
+  // what this tab kept of it before a reload, which it starts from (where it stood, the certificates back).
+  const authoritiesFlow = (
+    box: AreaSheet,
+    shown: HostSettingsView,
+    from: 'tile' | 'details',
+    resumed: KeptAuthorities | null = null,
+  ): void => {
     const words = t();
     const saved = shown.authorities.source === 'saved';
-    let mode: 'replace' | 'remove' = 'replace';
-    let pem = '';
+    let mode: 'replace' | 'remove' = resumed?.mode ?? 'replace';
+    let pem = resumed?.pem ?? '';
     let refused: string | null = null;
     let answer: SettingsChanged | null = null;
     const steps = () => [
@@ -2337,8 +2476,15 @@ export function settingsPage(): HTMLElement {
       words.stepCheck,
       words.stepSave,
     ];
-    let at = 0;
+    // Where a change kept before a reload stood, no further than its check (a draft never stands past the save).
+    let at = resumed ? Math.min(resumed.at, steps().indexOf(words.stepCheck)) : 0;
     box.changes = () => (mode === 'remove' && at > 0 && !answer ? 1 : pem.trim() !== '' && !answer ? 1 : 0);
+    // What it holds, kept for a reload as it moves (nothing once saved, nor a private key ever: settings-draft.ts).
+    const keep = () =>
+      keepDraft(
+        sessionDraftStorage(),
+        answer ? null : keptAuthorities({ from, mode, at, pem }, shown.authorities.revision),
+      );
     const head = () => box.head(AREA_ICON.authorities, areaTitle(shown, 'authorities', state.lang), steps(), at);
     const back = () => {
       const key = footKey(at === 0 && from === 'tile' ? words.cancel : words.wizardBack);
@@ -2360,6 +2506,8 @@ export function settingsPage(): HTMLElement {
     const pageOf = () => steps()[at];
     const show = () => {
       head();
+      // Each step drawn kept where it stands.
+      keep();
       const name = pageOf();
       if (name === words.stepWhat) {
         const next = footKey(words.wizardNext, true, 'next');
@@ -2393,6 +2541,7 @@ export function settingsPage(): HTMLElement {
             mode = id;
             for (const other of cards.children) other.setAttribute('aria-checked', String(other === card));
             head();
+            keep();
           };
           cards.append(card);
         }
@@ -2418,6 +2567,8 @@ export function settingsPage(): HTMLElement {
           pem = paste.value;
           refused = null;
           problemLine.hidden = true;
+          // Kept for a reload as it is pasted.
+          keep();
         };
         const picker = h('input', { type: 'file', accept: '.pem,.crt,.cer,.txt', hidden: true });
         const choose = h('button', { class: 'key', type: 'button' }, icon('folder-open'), words.chooseFile);
@@ -2433,6 +2584,7 @@ export function settingsPage(): HTMLElement {
           }
           paste.value = await file.text();
           pem = paste.value;
+          keep();
         };
         const next = footKey(words.wizardNext, true, 'next');
         next.onclick = () => {
@@ -2575,21 +2727,8 @@ export function settingsPage(): HTMLElement {
   };
 
   // A run with nothing in it (a page drawn outside a change's steps).
-  const emptyRun = (area: AreaId): Run => ({
-    area,
-    flow: { area, step: null, question: null, choices: [] },
-    from: 'tile',
-    chosen: null,
-    at: 0,
-    draft: new Map(),
-    problems: new Map(),
-    more: new Set(),
-    authority: '',
-    lookup: '',
-    saved: null,
-    lines: [],
-    botId: null,
-  });
+  const emptyRun = (area: AreaId): Run =>
+    newRun(area, { kind: 'review' }, { area, step: null, question: null, choices: [] }, 'tile');
 
   // The certificates of a file: each one's name (whole, wrapping), who signed it and until when, on lines laid out
   // alike for every certificate.
