@@ -44,6 +44,7 @@ import { addressKey, type Caller, hostItself } from './auth.ts';
 import type { AccessPort, ActionsPort } from './core.ts';
 import { compressStart, gzip, gzipJoined, type Start } from './gzip.ts';
 import { forGuest, type Presenter, queueForGuest } from './present.ts';
+import { TOO_MANY_READS } from './replies.ts';
 
 /** The protocol version; raised when a message changes in a way an older panel would misread. */
 export const EVENTS_VERSION = 1;
@@ -62,6 +63,53 @@ const LISTENERS_EVERY_MS = 1000;
 const LISTENERS_NAMED = 20;
 // Messages bigger than this go as gzip to a panel that takes it; smaller ones are not worth the work on either side.
 const GZIP_OVER = 2048;
+
+/** A steady rate of messages and the most that may come at once. */
+export interface SendRate {
+  readonly perSecond: number;
+  readonly burst: number;
+}
+
+/**
+ * What one live connection may send, on its own: any message ten a second (twenty at once); a subscribe, answered with
+ * the server's whole state (a quarter of a megabyte with a thousand tracks queued), two a second (five at once, a
+ * person switching servers quickly); a ping one a second (three at once: the panel's first three). A connection past
+ * one of them is closed (1008) with the reason: a 36-byte subscribe sent as fast as a loop goes made jukecord send
+ * gigabytes in seconds and keep cores busy, as a guest of a listening link too.
+ */
+export const LIVE_SENDS: { readonly any: SendRate; readonly subscribe: SendRate; readonly ping: SendRate } = {
+  any: { perSecond: 10, burst: 20 },
+  subscribe: { perSecond: 2, burst: 5 },
+  ping: { perSecond: 1, burst: 3 },
+};
+
+/** Why a connection that sent more than LIVE_SENDS allows was closed (1008). */
+export const TOO_MUCH_SENT = 'this connection sent too many messages at once';
+
+// One connection's allowance of one kind of message (see LIVE_SENDS): a bucket that fills at the rate, up to the burst,
+// on the steady clock (a clock set back must not refill it, nor one set forward empty it).
+class Allowance {
+  private readonly rate: SendRate;
+  // The messages it may send now, and when that was worked out.
+  private tokens: number;
+  private at: number;
+
+  constructor(rate: SendRate, now: number) {
+    this.rate = rate;
+    this.tokens = rate.burst;
+    this.at = now;
+  }
+
+  // Takes one message's place: false when there is none, which is the connection sending past its rate.
+  take(now: number): boolean {
+    // Refilled for the time since, never past the burst.
+    this.tokens = Math.min(this.rate.burst, this.tokens + ((now - this.at) / 1000) * this.rate.perSecond);
+    this.at = now;
+    if (this.tokens < 1) return false;
+    this.tokens -= 1;
+    return true;
+  }
+}
 
 /** Someone listening in a browser, as the panel shows them. */
 export interface Listener {
@@ -131,6 +179,10 @@ interface Client {
   asking: number;
   // The newest queue version it has, so a combined queue message is not sent to a panel whose state already had it.
   queueVersion: number;
+  // What it may still send (see LIVE_SENDS), and whether it was closed for sending past it (what it sent after is
+  // left unread).
+  readonly sends: { readonly any: Allowance; readonly subscribe: Allowance; readonly ping: Allowance };
+  cut: boolean;
 }
 
 // A server's queue as the start of a message, `{"v":1,"guild":"…","queue":{…}`, made once per version of the queue:
@@ -217,6 +269,13 @@ export interface EventHubOptions {
    * the message sent again once it answers (store/outage.ts).
    */
   readonly outage?: Outage;
+  /**
+   * Counts a subscribe, which reads a server's whole state, against its login's rate of reads (the API's GETs): 0 when
+   * it may go ahead, else the milliseconds until it may. None: subscribes are held to LIVE_SENDS alone.
+   */
+  readonly readRate?: (caller: Caller) => Promise<number>;
+  /** What one connection may send (default LIVE_SENDS; tests set others). */
+  readonly sends?: typeof LIVE_SENDS;
 }
 
 // The labels of the two kinds of frame, made once (every message to every panel is counted).
@@ -303,6 +362,11 @@ export class EventHub {
   private limits: LiveLimits;
   private readonly queueEveryMs: number;
   private readonly listenersEveryMs: number;
+  // What one connection may send (see LIVE_SENDS).
+  private readonly sends: typeof LIVE_SENDS;
+  // Connections closed for sending too much since the log last said so, and when that was (once a minute at most).
+  private cutOff = 0;
+  private cutOffToldAt = Number.NEGATIVE_INFINITY;
   private readonly clients = new Set<Client>();
   // The servers some connection shows, each with its connections and what is kept for them.
   private readonly rooms = new Map<string, Room>();
@@ -356,6 +420,7 @@ export class EventHub {
     this.limits = options.limits ?? DEFAULT_LIVE_LIMITS;
     this.queueEveryMs = options.queueEveryMs ?? QUEUE_EVERY_MS;
     this.listenersEveryMs = options.listenersEveryMs ?? LISTENERS_EVERY_MS;
+    this.sends = options.sends ?? LIVE_SENDS;
     const { bus, presenter, actions } = options;
     const onPlayer = (snapshot: PlayerSnapshot) => {
       // Built only if someone is there to get it; small, so sent at once (the browsers follow the clock with it), in
@@ -555,6 +620,14 @@ export class EventHub {
       pongAt: steadyNow(),
       asking: 0,
       queueVersion: -1,
+      // Every kind's allowance full at the start: the panel's first messages (a subscribe, "listening", three pings)
+      // come together.
+      sends: {
+        any: new Allowance(this.sends.any, steadyNow()),
+        subscribe: new Allowance(this.sends.subscribe, steadyNow()),
+        ping: new Allowance(this.sends.ping, steadyNow()),
+      },
+      cut: false,
     };
     this.clients.add(client);
     if (login !== null) this.perLogin.set(login, (this.perLogin.get(login) ?? 0) + 1);
@@ -750,6 +823,11 @@ export class EventHub {
 
   // One message from a browser. Anything unexpected is ignored: a panel from a newer version may say more.
   private async onMessage(client: Client, text: string): Promise<void> {
+    // A connection closed for sending too much: what it sent after is not read.
+    if (client.cut) return;
+    // Every message counts, read or not (one that is no JSON costs its parse too).
+    const now = steadyNow();
+    if (!client.sends.any.take(now)) return this.sentTooMuch(client);
     let message: { type?: unknown; guild?: unknown; on?: unknown; t?: unknown };
     try {
       message = JSON.parse(text) as typeof message;
@@ -757,7 +835,12 @@ export class EventHub {
       return;
     }
     if (message.type === 'subscribe' && typeof message.guild === 'string') {
+      // Each is answered with the server's whole state: held to a rate of its own.
+      if (!client.sends.subscribe.take(now)) return this.sentTooMuch(client);
       await this.subscribe(client, message.guild);
+    } else if (message.type === 'ping' && !client.sends.ping.take(now)) {
+      // A ping is answered at once: held to its own rate too (the panel sends three, then one a half minute).
+      return this.sentTooMuch(client);
     } else if (message.type === 'listening' && typeof message.on === 'boolean') {
       if (client.listening === message.on) return;
       client.listening = message.on;
@@ -768,8 +851,35 @@ export class EventHub {
     }
   }
 
+  // Closes a connection that sent more than it may (see LIVE_SENDS), once, with why (1008: the rules of the
+  // connection were broken); said in the log at most once a minute, with how many since.
+  private sentTooMuch(client: Client): void {
+    if (client.cut) return;
+    client.cut = true;
+    client.socket.close(1008, TOO_MUCH_SENT);
+    this.cutOff += 1;
+    if (steadyNow() - this.cutOffToldAt < 60_000) return;
+    this.options.log.warn('closed live connections that sent too many messages', {
+      count: this.cutOff,
+      login: client.login ?? 'the host',
+    });
+    this.cutOff = 0;
+    this.cutOffToldAt = steadyNow();
+  }
+
   // Switches a connection to a server and sends that server's whole state.
   private async subscribe(client: Client, guildId: string): Promise<void> {
+    // The whole state is a read of the server, held to the login's rate of reads as the API's are (the host's own
+    // apart, as there): past it, the connection is asked to come back later (1013), as a read is answered 429. Asked
+    // only where there is a rate to ask (a hub without one goes on in the same turn).
+    const rate = this.options.readRate;
+    if (rate && (await rate(client.caller)) > 0) {
+      if (!client.cut) {
+        client.cut = true;
+        client.socket.close(1013, TOO_MANY_READS);
+      }
+      return;
+    }
     // The access check may wait for Discord; a subscribe that began later (another server chosen meanwhile) wins.
     client.asking += 1;
     const mine = client.asking;

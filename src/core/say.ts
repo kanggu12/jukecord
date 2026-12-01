@@ -120,6 +120,8 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['the login has ended', '로그인이 끝남'],
   ['no longer allowed in that server', '그 서버를 더는 열 수 없음'],
   ['connections come from the panel only', '패널에서만 연결할 수 있음'],
+  // A live connection that sent more than it may (src/web/events.ts LIVE_SENDS), closed with 1008.
+  ['this connection sent too many messages at once', '이 연결에서 메시지를 한꺼번에 너무 많이 보냄'],
   // Refusals of the web server and the database that a panel can meet.
   [
     "the change came without the panel's CSRF token; reload the panel",

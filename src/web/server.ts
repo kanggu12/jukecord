@@ -292,6 +292,14 @@ function loginKey(caller: Caller): string {
   return caller.sessionHash ? `session ${caller.sessionHash}` : `token ${caller.tokenId ?? 'host'}`;
 }
 
+// The keys a logged-in caller's reads are counted under: the person behind it, whatever login or token they use, or
+// the login itself for one that is nobody's (a friend, a guest, a token of the host's). The API's GETs and the live
+// connections' subscribes share them.
+function readKeys(caller: Caller): string[] {
+  const person = personOf(caller.principal);
+  return [person !== null ? `person ${person}` : `login ${loginKey(caller)}`];
+}
+
 // OpenAPI paths use {name}; Fastify uses :name.
 function routePath(spec: OperationSpec): string {
   return `${API_PREFIX}${spec.path.replace(/\{(\w+)\}/g, ':$1')}`;
@@ -456,6 +464,9 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     // An edge's: the other edges' listeners, the endings they must hear, and reads that are the core's commands.
     ...(options.edge ? { elsewhere: options.edge.elsewhere, endings: options.edge.endings, remote: true } : {}),
     stillValid: (caller) => auth.stillValid(caller),
+    // A subscribe reads a server's whole state: counted as a GET is, by the same keys, the host itself held to none.
+    // Asked only once a connection subscribes, long after the rates below are made.
+    readRate: (caller) => (hostItself(caller) ? Promise.resolve(0) : reads.spend(readKeys(caller))),
     limits: { ...DEFAULT_LIVE_LIMITS, ...options.live },
     ...(options.outage ? { outage: options.outage } : {}),
     // Only the cap of every live connection is jukecord's trouble; one login's or one address's is that person's.
@@ -788,10 +799,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
         // (a household, an office, Docker's bridge, a proxy not trusted): counted by it, fifteen panels opening at
         // once behind one were refused, and a refused /me shows the panel's start-failed page.
         if (spec.method === 'GET' && !(caller && hostItself(caller))) {
-          const person = caller ? personOf(caller.principal) : null;
-          const keys = caller
-            ? [person !== null ? `person ${person}` : `login ${loginKey(caller)}`]
-            : [`address ${addressKey(request.ip)}`];
+          const keys = caller ? readKeys(caller) : [`address ${addressKey(request.ip)}`];
           // A search, which starts yt-dlp, is held to its own rate as well, by the same keys (both must have a token).
           const searching = name === 'search';
           const forSearch = searching ? await searches.spend(keys) : 0;
