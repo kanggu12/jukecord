@@ -912,17 +912,47 @@ describe('the front door and the image', () => {
     // Compose's up, as with an image it cannot pull: it builds instead, and the build stops on the released image.
     const built =
       'echo "resolve : lstat /checkout/JUKECORD_IMAGE-is-a-released-image-pulled-not-built: no such file or directory" >&2; exit 17';
-    const docker = (pull: string, up: string) =>
-      stubDocker(
-        ['      config) [ "$2" = --images ] && echo ghcr.io/example/jukecord:9.9.9 ;;', `      up) ${up} ;;`].join(
-          '\n',
-        ),
-        `  image) exit 1 ;;\n  pull) ${pull} ;;`,
+    // Compose's answers for a checkout with a database beside jukecord (compose.override.yaml, as the guide sets it):
+    // `config --images jukecord` lists the database's image too, since jukecord depends on it, and `config` shows each
+    // service's own. Both lines went to docker pull as one name.
+    const compose = (image: string, others = 'postgres:18-alpine') =>
+      [
+        `      config) case "$2" in --images) printf '%s\\n%s\\n' '${image}' '${others}' ;; '') cat "$(dirname "$0")/config.yaml" ;; esac ;;`,
+        'config.yaml',
+        [
+          'name: jukecord',
+          'services:',
+          '  database:',
+          `    image: ${others}`,
+          '  jukecord:',
+          '    depends_on:',
+          '      database:',
+          '        condition: service_healthy',
+          `    image: ${image}`,
+          'volumes:',
+          '  jukecord-data: {}',
+          '',
+        ].join('\n'),
+      ] as const;
+    // Docker's pull: one name a pull (a name of two lines is no name), then what is given.
+    const pull = (then: string) =>
+      `[ "$(printf '%s' "$2" | wc -l)" -eq 0 ] || { echo "invalid reference format" >&2; exit 1; }; ${then}`;
+    const docker = (pulled: string, up: string, image = 'ghcr.io/example/jukecord:9.9.9') => {
+      const [config, name, text] = compose(image);
+      const bin = stubDocker(
+        [config, `      up) ${up} ;;`].join('\n'),
+        `  image) exit 1 ;;\n  pull) ${pull(pulled)} ;;`,
       );
+      fs.writeFileSync(path.join(bin, name), text);
+      return bin;
+    };
     const failing = docker(`echo "${refused}" >&2; exit 1`, built);
     const pulling = docker('echo "pulled $2"', 'echo "compose $*"');
+    // An image an override names for jukecord, with JUKECORD_IMAGE not set: Compose's own (a pull, else a build).
+    const own = docker('echo "pulled $2"', 'echo "compose $*"', 'example/jukecord:dev');
+    const env = { JUKECORD_IMAGE: 'ghcr.io/example/jukecord:9.9.9' };
     try {
-      const up = door('bash', failing, ['up'], { folder });
+      const up = door('bash', failing, ['up'], { folder, env });
       assert.equal(up.status, 1);
       assert.match(
         up.stderr,
@@ -933,14 +963,18 @@ describe('the front door and the image', () => {
       // Nothing was started, nor built.
       assert.doesNotMatch(up.stderr, /pulled-not-built/);
       assert.doesNotMatch(fs.readFileSync(path.join(failing, 'calls'), 'utf8'), /^compose (up|build)/m);
-      // Pulled, then started.
-      const pulled = door('bash', pulling, ['up'], { folder });
+      // jukecord's own image pulled, alone (Compose pulls the database's), then started.
+      const pulled = door('bash', pulling, ['up'], { folder, env });
       assert.equal(pulled.status, 0, pulled.stderr);
       assert.match(pulled.stdout, /^pulled ghcr\.io\/example\/jukecord:9\.9\.9\ncompose up -d$/m);
+      // Without JUKECORD_IMAGE, an image of the checkout's own naming is Compose's to pull or build, as before.
+      const mine = door('bash', own, ['up'], { folder });
+      assert.equal(mine.status, 0, mine.stderr);
+      assert.doesNotMatch(fs.readFileSync(path.join(own, 'calls'), 'utf8'), /^pull /m);
+      assert.match(mine.stdout, /^compose up -d$/m);
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });
-      fs.rmSync(failing, { recursive: true, force: true });
-      fs.rmSync(pulling, { recursive: true, force: true });
+      for (const bin of [failing, pulling, own]) fs.rmSync(bin, { recursive: true, force: true });
     }
   });
 });

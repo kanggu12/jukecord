@@ -495,6 +495,20 @@ local_image() {
   printf '%s' "${images%%$'\n'*}"
 }
 
+# The image Compose runs jukecord with, as Compose itself reads the settings and the files (compose.override.yaml
+# too): jukecord's own, where `config --images jukecord` also lists the images of what it depends on, such as a
+# database beside it. Taken from Compose's whole answer (read first, so that Compose is never cut off), in which the
+# services' names stand two spaces in and each one's keys four.
+jukecord_image() {
+  local config
+  config=$(compose config)
+  awk -v want="  $service:" '
+    /^[^ ]/ { services = ($0 == "services:") }
+    services && /^  [^ ]/ { ours = ($0 == want) }
+    services && ours && /^    image: / { sub(/^    image: /, ""); gsub(/^["\047]|["\047]$/, ""); print; exit }
+  ' <<<"$config"
+}
+
 # The address the panel is reached at from this machine: the public one when set, else where Compose really published
 # the port (which also follows JUKECORD_PORT and JUKECORD_BIND from the shell, not only from .env).
 panel_url() {
@@ -614,12 +628,13 @@ case "$command" in
       say "building the image first (FFmpeg is compiled for audio: about two minutes on a fast desktop, six on four cores, longer on a small machine)"
       compose build
     fi
-    # A released image (JUKECORD_IMAGE) that is not here yet is pulled before the first start, by Docker itself, so one
-    # that cannot be pulled (a mistyped tag, a registry out of reach) is said in the pull's own words. Compose would go
-    # on from a failed pull to a build, which a released image refuses, and that refusal was all it said.
-    if [ -z "$image" ]; then
-      image=$(compose config --images "$service")
-      if ! docker image inspect "$image" >/dev/null 2>&1 && ! docker pull "$image"; then
+    # A released image (JUKECORD_IMAGE, which compose.yaml never builds) that is not here yet is pulled before the first
+    # start, by Docker itself, so one that cannot be pulled (a mistyped tag, a registry out of reach) is said in the
+    # pull's own words. Compose would go on from a failed pull to a build, which a released image refuses, and that
+    # refusal was all it said. jukecord's own image alone: a database beside it brings its own, which Compose pulls.
+    if [ -z "$image" ] && [ -n "${JUKECORD_IMAGE:-$(setting JUKECORD_IMAGE)}" ]; then
+      image=$(jukecord_image)
+      if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1 && ! docker pull "$image"; then
         say "$image could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
         exit 1
       fi
