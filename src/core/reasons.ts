@@ -23,7 +23,8 @@ export const REASONS = {
   nothingFound: 'nothing was found',
   failed: 'it could not be downloaded',
   offline: 'jukecord cannot reach the internet',
-  ytdlpTooOld: "jukecord's yt-dlp is too old for YouTube",
+  // A yt-dlp too old for YouTube whose version is not known (one that is, is named by it: YTDLP_TOO_OLD).
+  ytdlpTooOld: 'this yt-dlp is too old for YouTube; update it, or name a newer one in JUKECORD_YTDLP',
 } as const;
 
 /**
@@ -33,6 +34,13 @@ export const REASONS = {
  */
 export const PROXY_ANSWERED = /^the proxy at (\S+) answered (\d{3})(?: (.+))?$/;
 export const PROXY_AWAY = /^the proxy at (\S+) did not answer$/;
+
+/**
+ * The reason a yt-dlp too old for YouTube is said with, by its version and the version YouTube needs, with the way on:
+ * "yt-dlp 2025.04.30 is too old for YouTube, which needs 2025.11.12 or newer; update it (...), or name a newer one in
+ * JUKECORD_YTDLP". It was "jukecord's yt-dlp is too old for YouTube", from source the system's own, with no way on.
+ */
+export const YTDLP_TOO_OLD = /^yt-dlp (\S+) is too old for YouTube, which needs (\S+) or newer; /;
 
 // What the proxy the environment names said when it did not carry a request, as the address guard passes it on
 // (media/egress.ts: "the proxy <its address> answered <status and words> for <site>", "the proxy <its address> did not
@@ -60,7 +68,11 @@ function proxyReason(message: string): string | null {
 
 /** The short reason for a failure, from the full text of the error. */
 export function plainReason(message: string): string {
-  // A yt-dlp older than YouTube needs (media/ytdlp.ts says so before its own words): whatever it said after.
+  // A yt-dlp older than YouTube needs (media/ytdlp.ts says so before its own words): whatever it said after, named by
+  // its version (YTDLP_TOO_OLD).
+  const old = /yt-dlp (\S+) is too old for YouTube, which needs (\S+) or newer/i.exec(message);
+  if (old)
+    return `yt-dlp ${old[1]} is too old for YouTube, which needs ${old[2]} or newer; update it (yt-dlp -U, pipx upgrade yt-dlp or the system's package), or name a newer one in JUKECORD_YTDLP`;
   if (/too old for YouTube/i.test(message)) return REASONS.ytdlpTooOld;
   if (BOT_CHECK.test(message)) return REASONS.botCheck;
   if (/private network/i.test(message)) return REASONS.privateNetwork;

@@ -327,7 +327,8 @@ All notable changes to jukecord are documented here. The format is based on
   It ends quietly, with its own exit code; jukecord itself goes on writing its log file when its console goes so.
 - The first start gave no word of how to log in, the only way in for a browser-only jukecord. The start says it in one
   line for the way jukecord runs: `./jukecord open` for the release's programs, `node src/cli/main.ts link` from
-  source, `jukecord link` in a container, `kubectl exec <pod> -- jukecord link` in a cluster.
+  source, `jukecord link` in a container, `kubectl exec <pod> -- jukecord link` in a cluster. The command takes `open`,
+  the guides' word, as `link` from source and in a container too (it was no command), and says to open the link.
 - With `JUKECORD_HOST=0.0.0.0` (or `::`) and no public address, the start's line and `open` gave only a localhost link,
   which another machine cannot open. The start's line names the addresses other machines reach the panel at
   (`network=`), and `jukecord link` and `open` give the login link at each of them too, on stderr (the link on stdout
@@ -367,7 +368,8 @@ All notable changes to jukecord are documented here. The format is based on
 - From source with a distribution's yt-dlp (Debian 13's 2025.04.30, Ubuntu's), nothing ever played and every add said
   "it could not be downloaded": jukecord gave it `--js-runtimes`, which yt-dlp takes since 2025.11.12. An older yt-dlp
   is given only what it takes, so direct links and the other sites play; `doctor` and the start say it is too old for
-  YouTube and what to do, and a YouTube add that fails says so. Updated in place as they say (`yt-dlp -U`), it plays
+  YouTube and what to do, and a YouTube add that fails says so, with the yt-dlp's version and how to update it (it
+  said "jukecord's yt-dlp", though from source it is the system's). Updated in place as they say (`yt-dlp -U`), it plays
   YouTube from the next add on, without a restart. The guide and the README name the yt-dlp YouTube needs.
 - `doctor` said a newer yt-dlp was out "(a newer jukecord image brings it)", though no such image existed. It says only
   what the host can act on: a yt-dlp of the host's own and how to update it; jukecord's own (the image's, the release's

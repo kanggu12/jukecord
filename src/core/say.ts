@@ -7,7 +7,7 @@
  * message is never lost, only untranslated until it gets its line here. Nothing here needs Node or a browser: the
  * panel's bundle takes this file as it is.
  */
-import { PROXY_ANSWERED, PROXY_AWAY, REASONS } from './reasons.ts';
+import { PROXY_ANSWERED, PROXY_AWAY, REASONS, YTDLP_TOO_OLD } from './reasons.ts';
 
 /** The languages people read jukecord in. */
 export type Lang = 'en' | 'ko';
@@ -195,7 +195,10 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [REASONS.nothingFound, '검색 결과 없음'],
   [REASONS.failed, '가져오지 못함'],
   [REASONS.offline, 'jukecord가 인터넷에 연결하지 못함'],
-  [REASONS.ytdlpTooOld, 'jukecord의 yt-dlp가 YouTube에 쓰기에는 너무 오래됨'],
+  [
+    REASONS.ytdlpTooOld,
+    '이 yt-dlp는 YouTube에 쓰기에는 너무 오래됨: 업데이트하거나 JUKECORD_YTDLP에 새 버전을 지정하세요',
+  ],
   // A site's answer by its status ("the site answered 404") is said in words, in either language: siteAnswer() below.
   // The audio of a long track for a browser that needs MP3, while its copy is still being made.
   [
@@ -810,7 +813,7 @@ const CAUSES: ReadonlyMap<string, { readonly en: string; readonly ko: string }> 
   [REASONS.offline, { en: 'jukecord cannot reach the internet', ko: 'jukecord가 인터넷에 연결되지 않아' }],
   [
     REASONS.ytdlpTooOld,
-    { en: "jukecord's yt-dlp is too old for YouTube", ko: 'jukecord의 yt-dlp가 YouTube에 쓰기에는 너무 오래돼서' },
+    { en: 'this yt-dlp is too old for YouTube', ko: '이 yt-dlp가 YouTube에 쓰기에는 너무 오래돼서' },
   ],
 ]);
 
@@ -860,9 +863,19 @@ export function together(text: string): string {
   return kept;
 }
 
-// What a proxy said (core/reasons.ts: PROXY_ANSWERED, PROXY_AWAY): in English the reason itself; in Korean as a state
-// ("프록시(proxy.example:3128)가 거절함: 407 ...") and as the cause in a sentence (sayFailure). Null for anything else.
-function proxySaid(message: string): { readonly en: string; readonly ko: string; readonly koCause: string } | null {
+// What a proxy said (core/reasons.ts: PROXY_ANSWERED, PROXY_AWAY), or a yt-dlp too old for YouTube by its version
+// (YTDLP_TOO_OLD): in English the reason itself; in Korean as a state ("프록시(proxy.example:3128)가 거절함: 407 ...")
+// and as the cause in a sentence (sayFailure). Null for anything else.
+function patternSaid(message: string): { readonly en: string; readonly ko: string; readonly koCause: string } | null {
+  const old = YTDLP_TOO_OLD.exec(message);
+  if (old) {
+    const [, version, needs] = old;
+    return {
+      en: message,
+      ko: `yt-dlp(${version})는 YouTube에 쓰기에는 너무 오래됨(${needs} 이상 필요): 설치한 방법으로 업데이트하거나(yt-dlp -U, pipx upgrade yt-dlp, 시스템 패키지) JUKECORD_YTDLP에 새 버전을 지정하세요`,
+      koCause: `yt-dlp(${version})가 YouTube에 쓰기에는 너무 오래돼서`,
+    };
+  }
   const answered = PROXY_ANSWERED.exec(message);
   if (answered) {
     const [, at, status, words] = answered;
@@ -886,9 +899,9 @@ export function translate(message: string, lang: Lang): string {
   // A site's answer, in words in either language.
   const status = SITE_ANSWERED.exec(message)?.[1];
   if (status) return together(siteAnswer(Number(status))[lang]);
-  // A proxy's answer, or its silence, naming it.
-  const proxy = proxySaid(message);
-  if (proxy) return together(proxy[lang]);
+  // A proxy's answer or its silence, naming it, and a yt-dlp too old for YouTube, by its version.
+  const patterned = patternSaid(message);
+  if (patterned) return together(patterned[lang]);
   for (const [english, said] of lang === 'ko' ? KOREAN : ENGLISH) {
     if (typeof english === 'string' ? english === message : english.test(message)) {
       // Read by people: a line that wraps keeps "할 수 있음" whole.
@@ -913,11 +926,11 @@ export function sayFailure(error: string, lang: Lang): string {
   const reason = error.slice(at + 2);
   const status = SITE_ANSWERED.exec(reason)?.[1];
   const answer = status ? siteAnswer(Number(status)) : null;
-  const proxy = proxySaid(reason);
+  const patterned = patternSaid(reason);
   const cause = answer
     ? { en: answer.en, ko: answer.koCause }
-    : proxy
-      ? { en: proxy.en, ko: proxy.koCause }
+    : patterned
+      ? { en: patterned.en, ko: patterned.koCause }
       : CAUSES.get(reason);
   // A reason with no cause here yet is still said, after the track (one colon): never lost, only less plain.
   if (!cause)

@@ -70,6 +70,28 @@ describe('plainReason behind a proxy that does not carry the request', () => {
   });
 });
 
+describe('plainReason for a yt-dlp too old for YouTube', () => {
+  it('names it by its version, with the way on, in English and Korean', () => {
+    const reason = plainReason(
+      "yt-dlp 2025.04.30 is too old for YouTube, which needs 2025.11.12 or newer (other sites and direct links play): update it the way it was installed (yt-dlp -U for yt-dlp's own program, pipx upgrade yt-dlp, the system's package), or name a newer one in JUKECORD_YTDLP; yt-dlp failed: ERROR: Requested format is not available",
+    );
+    assert.equal(
+      reason,
+      "yt-dlp 2025.04.30 is too old for YouTube, which needs 2025.11.12 or newer; update it (yt-dlp -U, pipx upgrade yt-dlp or the system's package), or name a newer one in JUKECORD_YTDLP",
+    );
+    const plain = (text: string) => text.replaceAll('\u00a0', ' ');
+    assert.equal(
+      plain(saidError(reason, 'ko')),
+      'yt-dlp(2025.04.30)는 YouTube에 쓰기에는 너무 오래됨(2025.11.12 이상 필요): 설치한 방법으로 업데이트하거나(yt-dlp -U, pipx upgrade yt-dlp, 시스템 패키지) JUKECORD_YTDLP에 새 버전을 지정하세요',
+    );
+    assert.equal(
+      plain(saidFailure(`Neon Rain: ${reason}`, 'ko')),
+      'yt-dlp(2025.04.30)가 YouTube에 쓰기에는 너무 오래돼서 Neon Rain 재생하지 못함',
+    );
+    assert.equal(plain(saidFailure(`Neon Rain: ${reason}`, 'en')), `Could not play Neon Rain because ${reason}`);
+  });
+});
+
 describe('permanentFailure', () => {
   it('tells a track that is gone for good from a moment of trouble', () => {
     // What the track is: trying again will not change it, so a looping queue lets it go.

@@ -118,6 +118,9 @@ const ALIASES: readonly (readonly [readonly string[], readonly string[]])[] = [
   [['playlist', 'list'], ['playlists']],
   [['likes', 'show'], ['likes']],
   [['likes', 'remove'], ['unlike']],
+  // The guides' word for logging in, which the front door and the release's launcher take (and open a browser with):
+  // a login link from the command itself too, from source or in a container, where it was "no command".
+  [['open'], ['link']],
 ];
 
 /** Splits the command line into options and words. "--name value" and "--name=value" both work. */
@@ -560,6 +563,10 @@ export async function run(
       // the addresses other machines reach, beside it (on stderr: the link alone stays on stdout, for `open` to take).
       const others = operation === 'login-link' ? ((answer as { others?: string[] }).others ?? []) : [];
       if (!json) for (const other of others) print(`From another machine: ${other}`, true);
+      // Typed as open: the command opens no browser of its own (the front door's and the launcher's open do), so it
+      // says what to do with the link, after the others.
+      if (!json && operation === 'login-link' && words.args[0] === 'open')
+        print('jukecord: open the link above in a browser on this machine to log in', true);
       // In a cluster's pod, a link to localhost is the one jukecord makes without a public address: where it opens.
       const link = operation === 'login-link' ? (answer as { url?: string }).url : undefined;
       if (!json && link !== undefined && /^http:\/\/localhost[:/]/.test(link)) {
