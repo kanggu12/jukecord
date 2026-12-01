@@ -18,6 +18,8 @@ const EN = {
   connected: 'Connected',
   reconnecting: 'Reconnecting',
   connectingLive: 'Connecting',
+  // Where the player's and the queue's content would be, until the first state comes.
+  connectingTo: 'Connecting to jukecord…',
   seekLabel: 'Place in the track',
   networkFailed: 'Could not reach jukecord; check the connection',
   browserOnly: 'Browser only',
@@ -61,9 +63,12 @@ const EN = {
   save: 'Save',
   // A playlist's key in the playlists dialog: it adds the playlist's tracks to the queue, as its toast then says
   // ("Added 4 tracks"), and as Korean's 추가 says.
-  load: 'Add',
+  // A saved playlist's key: what it adds to ("Add" alone did not say where).
+  load: 'Add to queue',
   clear: 'Clear',
   searchQueue: 'Search the queue',
+  // In the field where its whole words have no room (a phone's queue head, beside Shuffle and the tools).
+  searchQueueShort: 'Search',
   queueEmpty: 'The queue is empty',
   noMatch: 'No track matches',
   playNow: 'Play now',
@@ -77,7 +82,9 @@ const EN = {
   total: (time: string) => `${time} in all`,
   showMore: (n: number, left: number) => (n >= left ? `Show the last ${left}` : `Show ${n} more (${left} left)`),
   queueTools: 'More queue tools',
-  deduped: (n: number) => (n === 0 ? 'No duplicates' : n === 1 ? 'Removed 1 duplicate' : `Removed ${n} duplicates`),
+  // Nothing removed says what there was nothing of ("No duplicates" read as a state of the queue, not the key's answer).
+  deduped: (n: number) =>
+    n === 0 ? 'No duplicates to remove' : n === 1 ? 'Removed 1 duplicate' : `Removed ${n} duplicates`,
   // Adding.
   addPlaceholder: 'An address or search words',
   add: 'Add',
@@ -94,6 +101,9 @@ const EN = {
   noBot: 'No Discord bot here: the music plays in browsers',
   noChannels: 'No voice channel the bot may join',
   listeningHere: 'Listening in browsers',
+  // The same row's words where the whole ones leave its faces no room (a narrow column): a place, as the channels'
+  // names above are, its headphones saying the rest.
+  listeningShort: 'In browsers',
   nobody: 'Nobody',
   // A guest's card with nobody listening in a browser yet (the guest among them once it listens).
   nobodyListening: 'Nobody is listening yet',
@@ -114,6 +124,8 @@ const EN = {
   inSync: 'In sync',
   catchingUp: 'Catching up',
   waiting: 'Waiting for a track',
+  // A guest of a paused player, under the track: no key of theirs resumes it.
+  resumesHere: 'Plays here again when the music resumes',
   blocked: 'The browser held the sound back: press Listen here',
   listenFailed: 'This browser cannot play the track',
   volume: 'Volume',
@@ -140,6 +152,8 @@ const EN = {
   scopeControl: 'Control',
   scopeAdmin: 'Manage',
   tokenAccess: 'What the token may do',
+  // The dialog that shows a new token once: what happened, and the token's name.
+  tokenMade: (name: string) => `Token made: ${name}`,
   create: 'Create',
   revoke: 'Revoke',
   copy: 'Copy',
@@ -193,6 +207,10 @@ const EN = {
   keySeek: 'Back or forward 10 seconds',
   keyNext: 'Next track',
   keySearch: 'Add a track',
+  // In the add field, after "/" took the keyboard there: what is typed or chosen, as the card's three keys do.
+  keyAddEnd: 'Add it to the queue',
+  keyAddNext: 'Play it next',
+  keyAddNow: 'Play it now',
   keyMove: 'Move the queue row in focus',
   keyHelp: 'This list',
   // Statistics.
@@ -257,7 +275,10 @@ const EN = {
   loginUser: 'User name',
   loginPassword: 'Password',
   loggingIn: 'Logging in',
-  loginHost: 'Ask the person who runs jukecord for a login link. On that machine:',
+  // The ask, then on a line of its own what the commands under it are for: run on as one paragraph, its lines broke
+  // inside the ask ("... for a login / link. On that machine:").
+  loginHost: 'Ask the person who runs jukecord for a login link.',
+  loginHostWhere: 'On that machine:',
   loginGuest: 'Ask the person who shared the link for a new one.',
   loginCompose: 'Docker Compose',
   loginElsewhere: 'Kubernetes or from source',
@@ -455,6 +476,11 @@ const EN = {
   // The same key once a link is shown, quiet beside the link's Copy.
   inviteMakeAnother: 'Make another',
   inviteShownOnce: 'Shown once: copy it now, or scan it with a phone',
+  // A link at this machine's own address (no public address set): no QR code, and where it opens.
+  inviteShownOnceHere: 'Shown once: copy it now',
+  // The path's names are the settings page's own (tests/unit/panel-links.test.ts holds them to its table).
+  inviteHereOnly:
+    'This link opens on this computer only. For phones and other computers, the host sets a public address in Settings › Server and network › Public address.',
   inviteUntil: (date: string) => `Works until ${date}`,
   inviteOnce: (time: string) => `Works once, until ${time}`,
   inviteLinks: 'Active links',
@@ -481,6 +507,8 @@ const EN = {
   shareFound: 'Shared link',
   // "Night Owls' queue", "jukecord's queue".
   shareServer: (name: string) => `${name}${/s$/i.test(name) ? "'" : "'s"} queue`,
+  // Browser-only, where there is one queue and no server to name ("jukecord's queue" named the program).
+  shareHere: 'This queue',
   shareNothing: 'Nothing to add came with it',
   shareOther: 'Another server',
   // The share page for someone who may not add: the way back.
@@ -495,7 +523,8 @@ const EN = {
   voteSkipNoRole: 'Works once a DJ role is chosen above',
   voteToSkip: 'Vote to skip',
   // The count of a vote to skip on the Skip key, saying what it counts and whether this person's vote is in it.
-  votesCount: (votes: number, needed: number, voted: boolean) => `${voted ? 'vote cast' : 'votes'} ${votes}/${needed}`,
+  // After the key's word and a dot ("Skip · voted 1/2"): "Skip vote cast 1/2" ran on as one phrase.
+  votesCount: (votes: number, needed: number, voted: boolean) => `${voted ? 'voted' : 'votes'} ${votes}/${needed}`,
   // The count in words, after the key's name ("Vote to skip: 1 of 2 votes").
   skipVotes: (votes: number, needed: number) => `${votes} of ${needed} votes`,
   votedToSkip: (votes: number, needed: number) => `Voted to skip: ${votes} of ${needed}`,
@@ -540,7 +569,6 @@ const EN = {
   searching: 'Searching YouTube',
   foundNone: 'Nothing found for these words',
   foundCount: (n: number) => (n === 1 ? '1 found' : `${n} found`),
-  foundKeys: 'Enter: add · Shift+Enter: play next · Ctrl+Enter: play now',
   dropHere: 'Drop the link here to add it',
   // Likes.
   like: 'Like',
@@ -564,11 +592,6 @@ const EN = {
   autoplayRelated: 'Related to the last track',
   autoplayRelatedHint: "Picks from YouTube's mix of the last track, or from past plays when there is no mix",
   autoplayRepeat: 'While a repeat is on, the queue does not run out',
-  // Shown while the queue is empty, also with nothing playing: what follows the last track, not "when it runs out".
-  autoplayNote: {
-    history: 'Autoplay is on: after the last track, one from past plays follows',
-    related: 'Autoplay is on: after the last track, a related one follows',
-  } as Record<string, string>,
   byAutoplay: 'added by Autoplay',
   // Playlists in and out.
   exportKey: 'Export',
@@ -1033,6 +1056,7 @@ const KO: Strings = {
   connected: '연결됨',
   reconnecting: '다시 연결 중',
   connectingLive: '연결 중',
+  connectingTo: 'jukecord에 연결하는 중…',
   seekLabel: '재생 위치',
   networkFailed: 'jukecord에 연결하지 못함: 네트워크를 확인하세요',
   browserOnly: '브라우저 전용',
@@ -1047,7 +1071,8 @@ const KO: Strings = {
   paused: '일시정지',
   loading: '준비 중',
   idle: '재생 중인 곡 없음',
-  stopped: '멈춤',
+  // One word for the player's stop: 정지 on the key, 정지됨 for the state (멈춤 beside 정지 read as two things).
+  stopped: '정지됨',
   idleHint: '아래에서 곡을 추가하면 바로 재생',
   idleQueued: '재생을 누르면 대기열 첫 곡부터 재생',
   play: '재생',
@@ -1069,9 +1094,10 @@ const KO: Strings = {
   shuffle: '섞기',
   dedupe: '중복 제거',
   save: '저장',
-  load: '추가',
+  load: '대기열에 추가',
   clear: '비우기',
   searchQueue: '대기열에서 찾기',
+  searchQueueShort: '찾기',
   queueEmpty: '대기열이 비어 있음',
   noMatch: '맞는 곡 없음',
   playNow: '바로 재생',
@@ -1085,7 +1111,7 @@ const KO: Strings = {
   total: (time: string) => `총 ${time}`,
   showMore: (n: number, left: number) => (n >= left ? `남은 ${left}곡 보기` : `${n}곡 더 보기 (${left}곡 남음)`),
   queueTools: '대기열 도구 더 보기',
-  deduped: (n: number) => (n === 0 ? '중복 없음' : `중복 ${n}곡 제거함`),
+  deduped: (n: number) => (n === 0 ? '중복된 곡 없음' : `중복 ${n}곡 제거함`),
   addPlaceholder: '링크 또는 검색어',
   add: '추가',
   adding: '찾는 중',
@@ -1100,6 +1126,7 @@ const KO: Strings = {
   noBot: '디스코드 봇 없이 실행 중: 브라우저에서만 들을 수 있음',
   noChannels: '봇이 들어갈 수 있는 음성 채널 없음',
   listeningHere: '브라우저로 듣는 사람',
+  listeningShort: '브라우저에서',
   nobody: '없음',
   nobodyListening: '아직 듣는 사람 없음',
   history: '최근 들은 곡',
@@ -1115,6 +1142,7 @@ const KO: Strings = {
   inSync: '맞춰 재생 중',
   catchingUp: '위치 맞추는 중',
   waiting: '곡을 기다리는 중',
+  resumesHere: '음악이 다시 재생되면 여기서도 이어서 들림',
   blocked: '브라우저가 자동 재생을 막음: "여기서 듣기"를 누르세요',
   listenFailed: '이 브라우저는 이 곡을 틀 수 없음',
   volume: '음량',
@@ -1139,6 +1167,7 @@ const KO: Strings = {
   scopeControl: '조작',
   scopeAdmin: '관리',
   tokenAccess: '토큰 권한',
+  tokenMade: (name: string) => `토큰 만듦: ${name}`,
   create: '만들기',
   revoke: '폐기',
   copy: '복사',
@@ -1188,6 +1217,9 @@ const KO: Strings = {
   keySeek: '10초 뒤로 또는 앞으로',
   keyNext: '다음 곡',
   keySearch: '곡 추가',
+  keyAddEnd: '대기열에 추가',
+  keyAddNext: '다음에 재생',
+  keyAddNow: '바로 재생',
   keyMove: '선택한 대기열 곡 옮기기',
   keyHelp: '단축키 목록',
   statsEmpty: '이 기간에 들은 곡 없음',
@@ -1243,7 +1275,8 @@ const KO: Strings = {
   loginUser: '사용자 이름',
   loginPassword: '암호',
   loggingIn: '로그인하는 중',
-  loginHost: 'jukecord를 운영하는 사람에게 로그인 링크를 받으세요. jukecord가 실행 중인 컴퓨터에서:',
+  loginHost: 'jukecord를 운영하는 사람에게 로그인 링크를 받으세요.',
+  loginHostWhere: 'jukecord가 실행 중인 컴퓨터에서:',
   loginGuest: '링크를 보내 준 사람에게 새 링크를 받으세요.',
   loginCompose: 'Docker Compose로 실행할 때',
   loginElsewhere: '쿠버네티스나 소스로 실행할 때',
@@ -1356,8 +1389,8 @@ const KO: Strings = {
   lyricsGoTo: (time: string) => `${time}부터 재생`,
   nowMore: '지금 곡 메뉴',
   stopAfter: '이 곡이 끝나면 정지',
-  stopAfterHint: '끝까지 재생하고 멈춤',
-  stopsAfter: '이 곡이 끝나면 멈춤',
+  stopAfterHint: '끝까지 재생하고 정지',
+  stopsAfter: '이 곡이 끝나면 정지됨',
   keepPlaying: '계속 재생',
   keepPlayingHint: '이 곡 뒤에도 계속 재생',
   sleep: '취침 타이머',
@@ -1381,6 +1414,9 @@ const KO: Strings = {
   inviteMake: '링크 만들기',
   inviteMakeAnother: '하나 더 만들기',
   inviteShownOnce: '한 번만 보임: 지금 복사하거나 휴대폰으로 스캔하세요',
+  inviteShownOnceHere: '한 번만 보임: 지금 복사하세요',
+  inviteHereOnly:
+    '이 링크는 이 컴퓨터에서만 열림. 휴대폰이나 다른 컴퓨터에서는 호스트가 설정 › 서버와 네트워크 › 공개 주소를 정해야 열림.',
   inviteUntil: (date: string) => `${date}까지 쓸 수 있음`,
   inviteOnce: (time: string) => `${time}까지 한 번 쓸 수 있음`,
   inviteLinks: '유효한 링크',
@@ -1402,6 +1438,7 @@ const KO: Strings = {
   shareTitle: '대기열에 추가',
   shareFound: '공유받은 링크',
   shareServer: (name: string) => `${name} 대기열`,
+  shareHere: '이 대기열',
   shareNothing: '추가할 내용이 함께 오지 않음',
   shareOther: '다른 서버',
   shareBack: '플레이어로 돌아가기',
@@ -1425,17 +1462,17 @@ const KO: Strings = {
   noLimit: '없음',
   leftLimit: (n: number) => `${n}곡은 한 사람당 곡 수 제한으로 추가하지 못함`,
   voiceVolume: '음성 채널 음량',
-  soundName: '음향 효과',
+  soundName: '음향',
   soundHint: '음성 채널과 브라우저로 같이 듣는 사람 모두에게 적용됨',
   presets: {
-    off: '효과 없음',
+    off: '원음',
     bass: '저음 강조',
     voices: '목소리 또렷하게',
     bright: '밝게',
     night: '밤 모드',
   },
   presetsShort: {
-    off: '효과 없음',
+    off: '원음',
     bass: '저음',
     voices: '목소리',
     bright: '밝게',
@@ -1452,7 +1489,6 @@ const KO: Strings = {
   searching: 'YouTube에서 찾는 중',
   foundNone: '이 검색어로 찾은 곡 없음',
   foundCount: (n: number) => `${n}곡 찾음`,
-  foundKeys: 'Enter: 추가 · Shift+Enter: 다음에 재생 · Ctrl+Enter: 바로 재생',
   dropHere: '링크를 여기에 놓으면 대기열에 들어감',
   like: '좋아요',
   unlike: '좋아요 취소',
@@ -1464,16 +1500,12 @@ const KO: Strings = {
   autoplay: '자동 재생',
   autoplayKey: { off: '자동 재생 끔', history: '자동 재생: 들은 곡', related: '자동 재생: 비슷한 곡' },
   autoplayOff: '끔',
-  autoplayOffHint: '대기열이 비면 음악이 멈춤',
+  autoplayOffHint: '대기열이 비면 음악이 정지됨',
   autoplayHistory: '들은 곡',
   autoplayHistoryHint: '이 서버의 재생 기록에서 고름. 많이 듣고 좋아요를 누른 곡일수록 자주 나오고, 최근 30곡은 빠짐',
   autoplayRelated: '마지막 곡과 비슷한 곡',
   autoplayRelatedHint: '마지막 곡의 YouTube 믹스에서 고르고, 믹스가 없으면 들은 곡에서 고름',
   autoplayRepeat: '반복이 켜져 있으면 대기열이 비지 않음',
-  autoplayNote: {
-    history: '자동 재생 켜짐: 마지막 곡 뒤에 들은 곡 중 하나가 이어짐',
-    related: '자동 재생 켜짐: 마지막 곡 뒤에 그 곡과 비슷한 곡이 이어짐',
-  },
   byAutoplay: '자동 재생이 추가',
   exportKey: '내보내기',
   exportTitle: (name: string) => `"${name}" 내보내기`,
@@ -1892,13 +1924,36 @@ const KO: Strings = {
   openLog: '로그 열기',
 };
 
+// A sentence's words, six or more apart by plain spaces (what together() kept whole counts as one): shorter lines (a
+// key's, a heading's, a span of days) never leave a word alone below the others. A long one, nine words or more.
+const SENTENCE = /^[^ ]+(?: +[^ ]+){5,}$/;
+const LONG = /^[^ ]+(?: +[^ ]+){8,}$/;
+
+/**
+ * A sentence's last words kept together, two of them (three of a long sentence), so where it wraps its last line is
+ * never a word or two under a full line: the panel's paragraphs fill their lines ("pretty": style.css), which keeps a
+ * single word off the last line, and the words kept together count as one word there (". . . ending a login logs that
+ * browser out at / once", then "out at once" under a full line, and ". . . so it cannot join / voice"). Shorter lines
+ * are left as they are. Running it again changes nothing.
+ */
+export function wholeEnd(text: string): string {
+  const plain = text.trim();
+  const space = String.fromCharCode(0xa0);
+  // Kept together already (its last words joined by no-break spaces), or too short to need it.
+  if (!SENTENCE.test(plain) || plain.slice(plain.lastIndexOf(' ') + 1).includes(space)) return text;
+  // The spaces between the last words, from the end: one for two words, two for three.
+  const kept = text.replace(/ (?=[^ ]+ *$)/, space);
+  return LONG.test(plain) ? kept.replace(/ (?=[^ ]+ *$)/, space) : kept;
+}
+
 /**
  * A table's words as the panel shows them, kept whole where a line wraps (core/say.ts together(): "10 minutes",
- * "Nov 14", "쓸 수 있음" never split): each string, each line a function gives (with what was put in it), and the
- * lists and records inside. Done to the whole table, so a line added later is kept too.
+ * "Nov 14", "쓸 수 있음" never split, and a sentence's last two words: wholeEnd): each string, each line a function
+ * gives (with what was put in it), and the lists and records inside. Done to the whole table, so a line added later is
+ * kept too.
  */
 function kept<T>(value: T): T {
-  if (typeof value === 'string') return together(value) as T;
+  if (typeof value === 'string') return wholeEnd(together(value)) as T;
   // A function's line is kept when it is made: its values (a name, a count) are part of the line.
   if (typeof value === 'function')
     return ((...args: unknown[]) => kept((value as (...args: unknown[]) => unknown)(...args))) as T;

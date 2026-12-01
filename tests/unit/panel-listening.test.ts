@@ -1,0 +1,46 @@
+/**
+ * What the listening bar says of this browser playing along, and what a guest of a paused player is told
+ * (panel/src/listening.ts). A guest listening along to a paused player saw "Listening" and "In sync" with no sound, and
+ * the card's "Paused · Nobody was listening", with no word of what brings the music back.
+ */
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { Player } from '../../panel/src/api.ts';
+import { words } from '../../panel/src/i18n.ts';
+import { restingSync, resumesForGuest, syncText } from '../../panel/src/listening.ts';
+
+// A player's state as the snapshots carry it, with only what these rules read.
+const track = { id: 7, title: 'Paper Boats on the River' } as Player['track'];
+const player = (status: Player['status'], withTrack = true) => ({ status, track: withTrack ? track : null });
+
+describe('the listening bar', () => {
+  it('says paused while the server’s player is paused, never in sync over no sound', () => {
+    assert.equal(restingSync(true, player('paused')), 'paused');
+    for (const lang of ['en', 'ko'] as const) {
+      const said = syncText(restingSync(true, player('paused')) ?? 'in-sync', words(lang));
+      assert.equal(said, words(lang).paused, lang);
+      assert.notEqual(said, words(lang).inSync, lang);
+    }
+  });
+
+  it('waits with no track or one getting ready, says nothing while this browser does not listen, and leaves playing to the audio', () => {
+    assert.equal(restingSync(true, player('idle', false)), 'waiting');
+    assert.equal(restingSync(true, player('loading')), 'waiting');
+    assert.equal(restingSync(true, null), 'waiting');
+    assert.equal(restingSync(false, player('paused')), 'off');
+    assert.equal(syncText('off', words('en')), '');
+    assert.equal(restingSync(true, player('playing')), null);
+  });
+});
+
+describe('a guest of a paused player', () => {
+  it('is told the music plays here again when it resumes; whoever may resume it is not', () => {
+    assert.equal(resumesForGuest({ kind: 'guest' }, player('paused')), true);
+    assert.equal(resumesForGuest({ kind: 'host' }, player('paused')), false);
+    assert.equal(resumesForGuest({ kind: 'user' }, player('paused')), false);
+    assert.equal(resumesForGuest({ kind: 'guest' }, player('playing')), false);
+    assert.equal(resumesForGuest({ kind: 'guest' }, player('paused', false)), false);
+    assert.equal(resumesForGuest(null, player('paused')), false);
+    for (const lang of ['en', 'ko'] as const) assert.ok(words(lang).resumesHere.trim(), lang);
+  });
+});

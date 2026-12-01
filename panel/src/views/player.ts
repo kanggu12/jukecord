@@ -22,8 +22,9 @@ import {
   type Track,
 } from '../api.ts';
 import { ONE_COLUMN } from '../columns.ts';
-import { avatarUrl, clock, cssUrl, face, fill, h, icon, keepingFocus, refill, setOff, subLine } from '../dom.ts';
+import { avatarUrl, cssUrl, face, fill, h, icon, keepingFocus, refill, setOff, subLine } from '../dom.ts';
 import type { IconName } from '../icons.ts';
+import { resumesForGuest } from '../listening.ts';
 import type { Live } from '../live.ts';
 import {
   isLiked,
@@ -40,9 +41,9 @@ import {
   update,
   watch,
 } from '../state.ts';
-import { lengthText, rounded } from '../time.ts';
+import { clock, lengthText, rounded } from '../time.ts';
 import { fadeEdges } from '../ui/fade.ts';
-import { askDialog, confirmDialog, messageOf, problem, showDialog, toast } from '../ui/layers.ts';
+import { askDialog, confirmDialog, menuDialog, messageOf, problem, showDialog, toast } from '../ui/layers.ts';
 import { inviteDialog, mayInvite } from './invite.ts';
 import { lightGlow } from './light.ts';
 import { lyricsOpen, toggleLyrics, whenLyricsChange } from './lyrics.ts';
@@ -272,6 +273,9 @@ export function nowCard(live: Live): HTMLElement {
   const error = h('div', { class: 'error', role: 'status' });
   // What the player did by itself (paused with nobody listening, a track taken out of the loop), until a person acts.
   const notice = h('div', { class: 'player-note', role: 'status' });
+  // A guest of a paused player, who has no key to resume it: that it plays here again when the music resumes (the
+  // guest was told only "Paused · Nobody was listening", over a bar that said "In sync").
+  const resumes = h('div', { class: 'player-note', role: 'status', hidden: true }, icon('play'), h('span'));
   // While the player is to stop when this track ends: said under the track, with the key that undoes it beside the
   // words (in the card's head beside the state, the words pushed the head's keys onto a second line on a phone, and
   // undoing it meant finding More).
@@ -286,6 +290,9 @@ export function nowCard(live: Live): HTMLElement {
   );
   // Why there are no live updates, while there are none for a reason: in whole, where a touch screen shows it too.
   const liveNote = h('div', { class: 'live-note', role: 'status' });
+  // Before the first state, while the live connection is being made: said where the track would be (a blank disc
+  // over an empty card said nothing, beside an add card that looked ready).
+  const connecting = h('div', { class: 'connecting', role: 'status' }, icon('loader-circle', 'spin'), h('span'));
   const fillBar = h('div', { class: 'fill' });
   const knob = h('div', { class: 'knob' });
   const tip = h('div', { class: 'tip', hidden: true });
@@ -309,7 +316,20 @@ export function nowCard(live: Live): HTMLElement {
     icon('heart'),
   );
   const titleRow = h('div', { class: 'title-row' }, title, like);
-  const info = h('div', { class: 'info' }, titleRow, meta, error, notice, stopNote, liveNote, progress, keys);
+  const info = h(
+    'div',
+    { class: 'info' },
+    connecting,
+    titleRow,
+    meta,
+    error,
+    notice,
+    resumes,
+    stopNote,
+    liveNote,
+    progress,
+    keys,
+  );
   const body = h('div', { class: 'now' }, art, info);
   // The keys in the card's head: the lyrics (they open beside the player, or as a sheet on a phone). Quiet, as every
   // key in a card's head is.
@@ -466,6 +486,8 @@ export function nowCard(live: Live): HTMLElement {
       refill(meta, `idle|${hint}`, h('span', null, hint));
     }
     notice.hidden = !player?.notice;
+    resumes.hidden = !resumesForGuest(state.me, player);
+    (resumes.lastElementChild as HTMLElement).textContent = words.resumesHere;
     // Signed with the language too: switched, the line is said again in the new one.
     refill(
       notice,
@@ -484,6 +506,9 @@ export function nowCard(live: Live): HTMLElement {
     // Refused for good, or turned away for now (jukecord full): the reason, which the bar keeps in its title only.
     const why = liveWhy();
     liveNote.hidden = !why;
+    // Connecting, with no reason to give: said where the track will be, its loader turning.
+    connecting.hidden = Boolean(player) || state.live === 'refused' || Boolean(why);
+    (connecting.lastElementChild as HTMLElement).textContent = words.connectingTo;
     liveNote.classList.toggle('refused', state.live === 'refused');
     refill(liveNote, why ?? '', why ? icon('wifi-off') : null, why ? h('span', null, why) : null);
     progress.hidden = !track;
@@ -511,25 +536,25 @@ export function nowCard(live: Live): HTMLElement {
     for (const key of [pause, stop, repeat]) key.hidden = keySet !== 'all';
     skip.hidden = keySet === 'none';
     // While the track gets ready (waiting for its turn to download, or downloading) there is nothing to press: Pause
-    // then only marked the track to start paused, which nothing showed (see pause.onclick). The main key's place says
-    // the state instead, quietly: the loader turning and "Getting ready", with no key's fill (a dim slab of the brand's
-    // blue saying "Pause" was the loudest thing on the card, and named what was not happening).
+    // then only marked the track to start paused, which nothing showed (see pause.onclick). The card's head says the
+    // state (waiting, or getting ready with how far); the main key is Play, turned off, its loader turning in place of
+    // its icon: what comes once the track is ready, never the head's words again (it said "Getting ready" under a head
+    // saying "Waiting to download", and under "Getting ready 42%" said it twice).
     const getting = status === 'loading';
-    // The main key: Pause while the music plays, Resume while paused, Play with nothing playing, the state while the
-    // track gets ready. Its four faces share one place, those not shown hidden in it, so the key is as wide as its
-    // widest face whatever it says: Skip, Stop and Repeat after it stay put as the music pauses or gets ready (Resume
-    // was 11 px wider than Pause, 14 in Korean, and moved them).
+    // The main key: Pause while the music plays, Resume while paused, Play with nothing playing, Play with its loader
+    // while the track gets ready. Its four faces share one place, those not shown hidden in it, so the key is as wide as
+    // its widest face whatever it says: Skip, Stop and Repeat after it stay put as the music pauses or gets ready
+    // (Resume was 11 px wider than Pause, 14 in Korean, and moved them).
     const face = getting ? 'getting' : moving ? 'pause' : status === 'paused' ? 'resume' : 'play';
-    const faceWords = { pause: words.pause, resume: words.resume, play: words.play, getting: words.loading };
+    const faceWords = { pause: words.pause, resume: words.resume, play: words.play, getting: words.play };
     refill(
       pause,
       `${face}|${Object.values(faceWords).join('|')}`,
       ...(['pause', 'resume', 'play', 'getting'] as const).map((name) =>
         h(
           'span',
-          // The faces not shown are hidden from screen readers too: the key's name is the one it shows. The state's
-          // face is of its own (style.css: its weight in every state, so the key's width never changes).
-          { class: name === 'getting' ? 'face status' : 'face', 'aria-hidden': name === face ? null : 'true' },
+          // The faces not shown are hidden from screen readers too: the key's name is the one it shows.
+          { class: 'face', 'aria-hidden': name === face ? null : 'true' },
           // The loader turns only while it is seen.
           name === 'getting'
             ? icon('loader-circle', name === face ? 'spin' : '')
@@ -538,7 +563,8 @@ export function nowCard(live: Live): HTMLElement {
         ),
       ),
     );
-    // The state's look (style.css): no fill, the quiet ink, not dimmed as a key turned off is.
+    // The listening bar's key keeps its own look while the track gets ready (style.css); the main key is a key turned
+    // off, as any (below).
     pause.classList.toggle('getting', getting);
     // Nothing to press, said to screen readers as a busy key's is (aria-disabled keeps the keyboard's focus on it, where
     // disabled would drop it, and it is a key again once the track plays); a press under way (act()) sets and clears it
@@ -562,6 +588,9 @@ export function nowCard(live: Live): HTMLElement {
       `${words.skip}|${count}`,
       icon('skip-forward'),
       h('span', { class: 'label' }, words.skip),
+      // "Skip · voted 1/2": the key's word and the vote's count apart by a dot (run on, "Skip vote cast 1/2" read as one
+      // phrase); the dot goes with the word where a narrow row shows the icon and the count alone (style.css).
+      counting ? h('span', { class: 'votes-dot', 'aria-hidden': 'true' }, '·') : null,
       counting ? h('span', { class: 'votes num', 'aria-hidden': 'true' }, count) : null,
     );
     // Its name says the same in words, the count too ("1/2" is read out as a half).
@@ -726,6 +755,23 @@ export function queueCard(): HTMLElement {
     icon('x'),
   );
   const searchField = h('label', { class: 'field head-search' }, icon('search'), search, clearSearch);
+  // The search's words in whole where they fit in the field, else short ("Search": on a phone's head, beside Shuffle
+  // and the tools, "Search the queue" was cut to "Search the queu"); its name for screen readers is whole either way.
+  // Measured in the field's own font, again whenever the field's width changes.
+  let pen: CanvasRenderingContext2D | null = null;
+  const fitSearchWords = () => {
+    const words = t();
+    const style = getComputedStyle(search);
+    const room = search.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+    pen ??= document.createElement('canvas').getContext('2d');
+    if (pen) pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    // Not laid out yet (a hidden card), or no way to measure: the whole words.
+    const fits = !pen || room <= 0 || pen.measureText(words.searchQueue).width <= room;
+    search.placeholder = fits ? words.searchQueue : words.searchQueueShort;
+  };
+  new ResizeObserver(fitSearchWords).observe(search);
+  // A font coming in (the words measured in the one standing in for it) measures them again.
+  document.fonts.addEventListener('loadingdone', fitSearchWords);
   const tool = (name: Parameters<typeof icon>[0], act: string) =>
     h('button', { class: 'key sm quiet', type: 'button', 'data-act': act }, icon(name), h('span', { class: 'label' }));
   const shuffle = tool('shuffle', 'shuffle');
@@ -1069,7 +1115,7 @@ export function queueCard(): HTMLElement {
         : searching
           ? words.tracksOf(matching, items.length)
           : `${words.tracks(items.length)} · ${words.total(lengthText(rounded(total), state.lang))}`;
-    search.placeholder = words.searchQueue;
+    fitSearchWords();
     search.setAttribute('aria-label', words.searchQueue);
     clearSearch.hidden = !searching;
     clearSearch.title = words.clearSearch;
@@ -1122,8 +1168,14 @@ export function queueCard(): HTMLElement {
     // keyboard focus back.
     keepingFocus(list, () => {
       if (!state.queue) {
-        // No state yet (connecting): an empty list, not "the queue is empty".
-        fill(list);
+        // No state yet: while connecting, said where the rows will be (an empty box said nothing), not "the queue is
+        // empty"; refused for good, an empty list (the playing card says why).
+        fill(
+          list,
+          state.live === 'refused'
+            ? null
+            : h('li', { class: 'empty connecting' }, icon('loader-circle', 'spin'), words.connectingTo),
+        );
       } else if (items.length === 0) {
         // Empty: what to add, and where (the add card is right above), for someone who may add.
         fill(
@@ -1242,7 +1294,7 @@ export function queueCard(): HTMLElement {
   toolsMore.onclick = () => {
     const words = t();
     const box = h('div', { class: 'menu-list' });
-    const dialog = showDialog(words.queue, box);
+    const dialog = menuDialog(words.queue, box);
     const choice = (source: HTMLButtonElement, name: IconName, text: string, bad = false) => {
       if (source.hidden || source.getClientRects().length > 0) return null;
       const button = h(
@@ -1311,7 +1363,7 @@ export function queueCard(): HTMLElement {
     // The new server's rows are not new to its queue: none slides in as if just added.
     drawnIds = null;
   });
-  watch(['queue', 'lang', 'guild', 'me'], draw);
+  watch(['queue', 'lang', 'guild', 'me', 'live'], draw);
   // Whether there is anything to save (a track playing, with nothing queued) follows the player too.
   watch(['player'], drawTools);
   draw();
@@ -1328,7 +1380,7 @@ function nowMenu(): void {
   const track = state.player?.track;
   if (!track) return;
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(track.title, box);
+  const dialog = menuDialog(track.title, box);
   // Whether the list's track is still the one playing.
   const still = () => state.player?.track?.id === track.id;
   const stopAfter = h(
@@ -1379,7 +1431,7 @@ function autoplayDialog(): void {
   const words = t();
   const mode = state.player?.autoplay ?? 'off';
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(words.autoplay, box);
+  const dialog = menuDialog(words.autoplay, box);
   const option = (value: Player['autoplay'], label: string, hint: string) => {
     const button = h(
       'button',
@@ -1419,7 +1471,7 @@ function trackMenu(id: number): void {
   if (!item) return;
   const length = state.queue?.items.length ?? 0;
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(item.track.title, box);
+  const dialog = menuDialog(item.track.title, box);
   const choice = (name: IconName, text: string, run: (position: number) => Promise<unknown>, bad = false) => {
     const button = h(
       'button',
@@ -1471,7 +1523,7 @@ async function playlistsDialog(): Promise<void> {
   const box = h('ul', { class: 'list' });
   // For someone who may only look: why the list has no keys.
   const why = mayControl() ? null : h('p', { class: 'look-only' }, words.playlistsLookOnly);
-  // A playlist from a file or a pasted list, beside the Close key (for those who may change the music).
+  // A playlist from a file or a pasted list, after the Close key (for those who may change the music).
   const importKey = h(
     'button',
     { class: 'key', type: 'button', 'data-act': 'import' },
@@ -1481,9 +1533,8 @@ async function playlistsDialog(): Promise<void> {
   importKey.hidden = !mayControl();
   importKey.onclick = () => importDialog(() => void draw());
   const dialog = showDialog(words.playlists, why ? h('div', null, why, box) : box, [importKey]);
-  // The dialog's Close key (the last of its keys): where the keyboard goes when no playlist is left to stand on.
-  const closeKey = () =>
-    [...(box.closest('.dialog')?.querySelectorAll<HTMLElement>('.dialog-keys .key') ?? [])].at(-1) ?? null;
+  // The dialog's Close key: where the keyboard goes when no playlist is left to stand on.
+  const closeKey = () => box.closest('.dialog')?.querySelector<HTMLElement>('.dialog-keys [data-act="close"]') ?? null;
   const draw = async () => {
     let playlists: Awaited<ReturnType<typeof api.playlists>>;
     try {
@@ -1569,7 +1620,7 @@ async function playlistsDialog(): Promise<void> {
 function playlistMenu(name: string, changed: () => void): void {
   const words = t();
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(name, box);
+  const dialog = menuDialog(name, box);
   const choice = (key: string, glyph: IconName, text: string, run: () => void, bad = false) => {
     const button = h(
       'button',
@@ -1612,7 +1663,7 @@ function playlistMenu(name: string, changed: () => void): void {
 function exportDialog(name: string): void {
   const words = t();
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(words.exportTitle(name), box);
+  const dialog = menuDialog(words.exportTitle(name), box);
   const kind = (format: PlaylistFile['format'], label: string, hint: string) => {
     const button = h(
       'button',
@@ -1780,7 +1831,6 @@ export function addCard(): HTMLElement {
     'aria-autocomplete': 'list',
     'aria-expanded': 'false',
     'aria-controls': 'add-found',
-    'aria-describedby': 'add-found-keys',
   });
   const field = h('label', { class: 'field' }, icon('link'), input);
   // Add is the main key, as it is what Enter does: in a shared queue, the key that draws the eye must not be Play now,
@@ -1794,8 +1844,9 @@ export function addCard(): HTMLElement {
   // The results fade out at an edge with more beyond it, as every list that scrolls.
   fadeEdges(list);
   const searchState = h('p', { class: 'found-state' });
-  const keysHint = h('p', { class: 'found-keys', id: 'add-found-keys' });
-  const found = h('div', { class: 'found', hidden: true }, searchState, list, keysHint);
+  // The keys that pick from the keyboard are each key's own (its title and aria-keyshortcuts below, and the shortcuts'
+  // list): a line of them under the results told everyone how to use the card.
+  const found = h('div', { class: 'found', hidden: true }, searchState, list);
   // How many were found, said to screen readers as the list changes.
   const said = h('p', { class: 'sr', role: 'status' });
   // What someone who may only look may do, in place of the field and its keys (a field that looked usable and three
@@ -1804,21 +1855,10 @@ export function addCard(): HTMLElement {
   // Why the last add from the field did not go through, under the field (the bar is far from it on a desktop). It is
   // said here alone, out loud too: a toast saying the same in the bar showed the reason twice.
   const failed = h('p', { class: 'add-failed', role: 'alert', hidden: true });
-  // While a link brought in from outside is held over the page: where it goes.
+  // While a link brought in from outside is held over the page: where it goes. (What autoplay does when the queue
+  // runs out is the queue's to say, on its autoplay key: a line here said it again.)
   const dropNote = h('p', { class: 'drop-note', hidden: true }, icon('list-plus'), h('span'));
-  // With autoplay on and nothing waiting: what happens when the queue runs out.
-  const autoNote = h('p', { class: 'auto-note', hidden: true }, icon('infinity'), h('span'));
-  const card = h(
-    'section',
-    { class: 'card add-card', 'aria-label': 'add' },
-    form,
-    failed,
-    found,
-    said,
-    why,
-    autoNote,
-    dropNote,
-  );
+  const card = h('section', { class: 'card add-card', 'aria-label': 'add' }, form, failed, found, said, why, dropNote);
 
   // The key whose add is running: its words and its busy state stay while the card redraws for other reasons.
   let busy: HTMLButtonElement | null = null;
@@ -1837,11 +1877,23 @@ export function addCard(): HTMLElement {
     if (busy !== add) fill(add, icon('list-plus'), words.add);
     if (busy !== next) fill(next, icon('arrow-up-to-line'), words.playNext);
     if (busy !== now) fill(now, icon('play'), words.playNow);
+    // Each key's key in the field (Enter, Shift+Enter, Ctrl+Enter or Cmd+Enter), in its title and for screen readers.
+    for (const [key, name, keys, aria] of [
+      [add, words.add, 'Enter', 'Enter'],
+      [next, words.playNext, 'Shift+Enter', 'Shift+Enter'],
+      [now, words.playNow, 'Ctrl+Enter', 'Control+Enter Meta+Enter'],
+    ] as const) {
+      key.title = `${name} (${keys})`;
+      key.setAttribute('aria-keyshortcuts', aria);
+    }
     const control = mayControl();
-    input.disabled = !control;
+    // Before the first state (connecting) there is nothing to add to yet: the field and its keys are off until the
+    // player's state comes (they looked ready beside a card saying it was connecting).
+    const ready = state.player !== null;
+    input.disabled = !control || !ready;
     // While an add runs the keys are busy, not disabled: a disabled key drops the keyboard focus.
     for (const key of [add, next, now]) {
-      key.disabled = !control;
+      key.disabled = !control || !ready;
       if (busy !== null) key.setAttribute('aria-disabled', 'true');
       else key.removeAttribute('aria-disabled');
     }
@@ -1853,11 +1905,6 @@ export function addCard(): HTMLElement {
     why.hidden = !lookOnly;
     (why.lastElementChild as HTMLElement).textContent = lookOnlyWhy();
     list.setAttribute('aria-label', words.foundLabel);
-    keysHint.textContent = words.foundKeys;
-    // Autoplay on and the queue empty: the card says what happens when it runs out.
-    const mode = state.player?.autoplay ?? 'off';
-    autoNote.hidden = mode === 'off' || (state.queue?.items.length ?? 0) > 0;
-    (autoNote.lastElementChild as HTMLElement).textContent = words.autoplayNote[mode] ?? '';
   };
 
   // ---- what a search found -----------------------------------------------------------------------------------
@@ -1938,8 +1985,10 @@ export function addCard(): HTMLElement {
     fitFound();
   };
 
-  // One result as an option: its cover, title, channel and length, and the three picks a pointer can press (the
-  // keyboard picks with Enter, Shift+Enter and Ctrl+Enter, which the line under the list says).
+  // One result as an option: its cover, title, channel and length, and the picks a pointer can press (the keyboard picks
+  // with Enter, Shift+Enter and Ctrl+Enter, which the card's keys say in their titles). A phone's narrow card shows the
+  // Add pick alone (three icons a row squeezed the titles onto two lines): there a tap on the row chooses it, and Play
+  // next and Play now are the keys above, in words, which act on the result chosen.
   const option = (result: SearchResult, index: number): HTMLElement => {
     const words = t();
     // From jukecord, as every cover is (api.ts), never from the image host.
@@ -1982,6 +2031,12 @@ export function addCard(): HTMLElement {
     element.onpointerdown = (event) => event.preventDefault();
     element.onclick = (event) => {
       const where = (event.target as Element).closest<HTMLElement>('[data-pick]')?.dataset.pick as Where | undefined;
+      // A narrow card, where Play next's pick is not shown: a tap beside the Add pick chooses the row, for the keys above.
+      const narrow = element.querySelector('[data-pick="next"]')?.getClientRects().length === 0;
+      if (!where && narrow) {
+        setActive(index);
+        return;
+      }
       void submit(where ?? 'end', result.url);
     };
     return element;
@@ -2402,8 +2457,10 @@ export function voiceCard(): HTMLElement {
     presetWords.textContent = words.presets[sound.preset] ?? sound.preset;
     drawListening();
   };
-  // Who listens in browsers: the words, as many faces as the row holds with Invite at its end (six at most), and the
-  // number of the rest. Five faces and "+1" beside the words sent Invite onto a line of its own at 1440 px.
+  // Who listens in browsers: the words, as many faces as the row holds with Invite at its end (six at most), and how
+  // many listen, in words, as the channels above say theirs ("3 people": faces alone, with no count, said nothing of
+  // how many, and "+2" counted only the ones beyond the faces). Five faces and "+1" beside the words sent Invite onto
+  // a line of its own at 1440 px.
   let fittedWidth = -1;
   // The row's words as drawn last, and whether Invite stands on their line (its top above their foot: a wrapped
   // Invite starts under the line).
@@ -2414,31 +2471,47 @@ export function voiceCard(): HTMLElement {
     const people = state.listeners.people;
     (invite.querySelector('.label') as HTMLElement).textContent = words.invite;
     invite.title = words.inviteToListen;
-    label = h('span', { class: 'grow' }, words.listeningHere);
     const most = Math.min(6, people.length);
     // The faces made once, so fitting moves them rather than making them (and their pictures) again.
     const faces = people.slice(0, most).map((person) => listenerFace(person));
-    const row = (shown: number) =>
+    // The row with as many faces, and its whole words or its short ones ("In browsers", the whole ones its title).
+    const row = (shown: number, short = false) => {
+      label = h(
+        'span',
+        { class: 'grow', title: short ? words.listeningHere : null },
+        short ? words.listeningShort : words.listeningHere,
+      );
       fill(
         listening,
         icon('headphones'),
         label,
-        shown > 0
-          ? h('span', { class: 'faces' }, ...faces.slice(0, shown))
-          : h('span', { class: 'faint' }, words.nobody),
-        // Faces say who; a number only for the browsers beyond the faces shown.
-        state.listeners.count > shown ? h('span', { class: 'faint num' }, `+${state.listeners.count - shown}`) : null,
+        shown > 0 ? h('span', { class: 'faces' }, ...faces.slice(0, shown)) : null,
+        // Faces say who; the count says how many, all of them (nobody, with no face).
+        h(
+          'span',
+          { class: 'faint num' },
+          state.listeners.count > 0 ? words.people(state.listeners.count) : words.nobody,
+        ),
         mayInvite() ? invite : null,
       );
+    };
     row(most);
     fittedWidth = listening.clientWidth;
-    // Nothing to give up (no Invite, one face or none), or not laid out (a hidden card): as drawn.
-    if (!mayInvite() || most <= 1 || fittedWidth === 0 || together()) return;
-    for (let shown = most - 1; shown >= 1; shown -= 1) {
-      row(shown);
-      if (together()) return;
+    // Nothing to give up (no Invite), or not laid out (a hidden card): as drawn.
+    if (!mayInvite() || fittedWidth === 0 || together()) return;
+    // The most faces that stand beside Invite, each person's colour: with the whole words, else with the short ones
+    // (in English the count's words left a 1024 px window's column no room for a face, and 1440 px two of five); a
+    // face is given up only where the short words leave it no room either.
+    for (let shown = most; shown >= 1; shown -= 1) {
+      for (const short of shown === most ? [true] : [false, true]) {
+        row(shown, short);
+        if (together()) return;
+      }
     }
-    // Not even one face beside it (a narrow column): every face on the first line, and Invite under them as before.
+    // No face beside it: the count alone, with the short words.
+    row(0, true);
+    if (together()) return;
+    // Not even the count beside it (a narrow column): every face on the first line, and Invite under them as before.
     row(most);
   };
   // Fitted again in the next frame (never inside the observer's own call, whose sizes it would change) when the row
@@ -2450,7 +2523,7 @@ export function voiceCard(): HTMLElement {
     refit = window.requestAnimationFrame(() => {
       refit = 0;
       const wrapped = mayInvite() && listening.contains(invite) && !together();
-      if (listening.clientWidth !== fittedWidth || (wrapped && listening.querySelectorAll('.faces > *').length > 1))
+      if (listening.clientWidth !== fittedWidth || (wrapped && listening.querySelectorAll('.faces > *').length > 0))
         drawListening();
     });
   };
@@ -2497,7 +2570,7 @@ export function voiceCard(): HTMLElement {
 function soundDialog(): void {
   const words = t();
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(
+  const dialog = menuDialog(
     words.soundName,
     h('div', null, h('p', { class: 'faint dialog-note' }, words.soundHint), box),
   );
@@ -2587,7 +2660,7 @@ function libraryRow(track: Track, id: string, sub: (HTMLElement | null)[]): HTML
 function libraryMenu(track: Track): void {
   const words = t();
   const box = h('div', { class: 'menu-list' });
-  const dialog = showDialog(track.title, box);
+  const dialog = menuDialog(track.title, box);
   // Each named for what it does (data-choice), as the row's keys were, so their order can be told.
   const choice = (key: string, name: IconName, text: string, run: () => Promise<unknown>) => {
     const button = h(

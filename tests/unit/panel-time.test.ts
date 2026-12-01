@@ -8,6 +8,7 @@ import { describe, it } from 'node:test';
 import { words } from '../../panel/src/i18n.ts';
 import {
   apportioned,
+  clock,
   clockTime,
   dayRangeText,
   dayText,
@@ -170,5 +171,40 @@ describe('a total and its parts agree as shown', () => {
         if ((parts[index] ?? 0) === 0) assert.equal(part.count, 0, `an empty part shown with time: ${why}`);
       });
     }
+  });
+});
+
+describe("a track's length and a place in it, as the panel writes both", () => {
+  it('writes whole seconds rounded to the nearest, m:ss, or h:mm:ss from an hour up', () => {
+    assert.equal(clock(0), '0:00');
+    assert.equal(clock(499), '0:00');
+    assert.equal(clock(500), '0:01');
+    assert.equal(clock(59_400), '0:59');
+    assert.equal(clock(59_500), '1:00');
+    assert.equal(clock(231_400), '3:51');
+    assert.equal(clock(231_600), '3:52');
+    assert.equal(clock(3_599_600), '1:00:00');
+    assert.equal(clock(3_725_000), '1:02:05');
+    // Never below nothing (a place read a moment before the track's start).
+    assert.equal(clock(-1200), '0:00');
+  });
+
+  it('gives the playing card and the lists one length for one track, the file measured or the site said', () => {
+    // A three-minute and fifty-two-second track: the file made of it measures 231.6 s, the site said 232. The card,
+    // which read the file's length, said 3:51 beside the lists' 3:52 while lengths were cut down to the second.
+    assert.equal(clock(231_600), clock(232_000));
+    // And the place at the end of the track is the length itself, as the bar ends ("3:52 / 3:52").
+    assert.equal(clock(231_600), '3:52');
+  });
+
+  it('reads the bar at a track’s end as its place over its length, one figure: 2:17 / 2:17', () => {
+    // A file of 136.6 s, which the site gave as 137 s (2:17 in the lists). At the end the place is the file's length
+    // (state.ts positionNow() stops there), and the bar writes both with clock(): cut down to the second, it read
+    // 2:16 / 2:16 under the lists' 2:17.
+    const length = 136_600;
+    assert.equal(`${clock(length)} / ${clock(length)}`, '2:17 / 2:17');
+    assert.equal(clock(137_000), clock(length));
+    // A moment before the end, the place is still the second before it, as a clock that runs reads.
+    assert.equal(clock(length - 600), '2:16');
   });
 });

@@ -121,7 +121,13 @@ export function addPage(navigate: (path: string) => void, chooseServer: () => vo
             'div',
             { class: 'line share-server' },
             icon('list-music'),
-            h('span', { class: 'grow' }, server ? words.shareServer(server.name) : ''),
+            // The server's queue by its name; browser-only has one queue and no server ("jukecord's queue" named the
+            // program): this one.
+            h(
+              'span',
+              { class: 'grow' },
+              state.status?.mode === 'browser-only' ? words.shareHere : server ? words.shareServer(server.name) : '',
+            ),
             other,
           )
         : null,
@@ -129,7 +135,7 @@ export function addPage(navigate: (path: string) => void, chooseServer: () => vo
       h('div', { class: 'share-keys' }, leave(keys.length > 0 ? words.cancel : words.shareBack), ...keys),
     );
   };
-  watch(['lang', 'guild', 'me', 'guilds'], draw);
+  watch(['lang', 'guild', 'me', 'guilds', 'status'], draw);
   draw();
   return page;
 }

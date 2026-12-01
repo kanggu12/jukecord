@@ -420,7 +420,11 @@ describe('the tiles of a new jukecord', () => {
     assert.deepEqual(discord.lamp, { tone: 'idle', word: 'Browser only' });
     assert.equal(discord.key?.words, 'Set up the bot');
     assert.equal(summaryOf(view, 'logins', STATUS, words('en'), 'en').lamp?.word, 'Host only');
-    assert.equal(summaryOf(view, 'database', STATUS, words('en'), 'en').sentence, 'jukecord keeps its data in SQLite');
+    // (A sentence's last words are kept together by a no-break space: compared as plain words.)
+    assert.equal(
+      plain(summaryOf(view, 'database', STATUS, words('en'), 'en').sentence),
+      'jukecord keeps its data in SQLite',
+    );
     assert.equal(summaryOf(view, 'backups', STATUS, words('ko'), 'ko').lamp?.word, '꺼짐');
     // One process has no services' tile.
     assert.ok(!areasOf(view).includes('services'));

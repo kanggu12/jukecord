@@ -349,7 +349,14 @@ function frame(): void {
               ? words.skipByVoteHint
               : lookOnlyWhy()
             : '';
-    refill(pill, label, h('span', { class: 'dot' }), label);
+    // Its word cut short on a phone's bar, where the version beside the mark and the server's name share its room (the
+    // whole word is its title).
+    refill(
+      pill,
+      label,
+      h('span', { class: 'dot' }),
+      h('span', { class: 'pill-word', title: label, 'data-clip': 'ok' }, label),
+    );
     // The links and the account key are rebuilt only when what they show changes: a click or the focus on them
     // must survive the status and guild updates.
     const host = hostLike();
@@ -403,8 +410,12 @@ function frame(): void {
         h('span', { class: 'name', title: name, 'data-clip': 'ok' }, name),
         icon('menu'),
       );
-    // The name the key shows, then what it opens (a screen reader hears what is on the key).
-    account.setAttribute('aria-label', name ? `${name}, ${words.menu}` : words.menu);
+    // The name the key shows, then what it opens (a screen reader hears what is on the key). Its title says the same:
+    // on a phone the key is a face and the menu's icon alone, its name hidden for the bar's room, as the server's key
+    // has its title.
+    const accountName = name ? `${name}, ${words.menu}` : words.menu;
+    account.setAttribute('aria-label', accountName);
+    account.title = accountName;
   };
   server.onclick = () => serversSheet(choose);
   // The key says whether its menu is open (screen readers, and the bar shows it held while it is).
