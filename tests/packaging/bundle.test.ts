@@ -372,7 +372,8 @@ describe('the launcher for Linux and macOS', () => {
       // "down" was no command at all, and "stop" stops the music: it ends with the jukecord command's words.
       const none = spawnSync(launcher, ['down'], { env, encoding: 'utf8' });
       assert.equal(none.status, 0, none.stderr);
-      assert.equal(none.stderr, 'jukecord: jukecord is not running from this folder\n');
+      // The name once: the prefix says it ("jukecord: jukecord is not running" said it twice).
+      assert.equal(none.stderr, 'jukecord: not running from this folder\n');
       const child = spawn(launcher, ['start'], { env, stdio: ['ignore', 'pipe', 'inherit'] });
       started = child;
       let out = '';
@@ -507,6 +508,43 @@ describe('the launcher for Linux and macOS', () => {
       json(run(['status'], {}, path.join(bin, 'jukecord'))).ffmpeg,
       path.join(dir, 'lib', 'ffmpeg', 'ffmpeg'),
     );
+  });
+
+  it("says its programs' version before jukecord runs, and a command's own help after help", () => {
+    // The command as it is before a first start: its status cannot reach jukecord (exit 3), and --version needs none.
+    const command = path.join(dir, 'lib', 'app', 'src', 'cli', 'main.js');
+    const kept = fs.readFileSync(command, 'utf8');
+    fs.writeFileSync(
+      command,
+      `const args = process.argv.slice(2);
+       if (args.includes('--version')) console.log('jukecord 9.9.9');
+       else if (args[0] === 'status') { console.error('jukecord is not answering at http://127.0.0.1:8795'); process.exitCode = 3; }
+       else console.log(JSON.stringify({ args }));`,
+    );
+    const env = { PATH: process.env.PATH ?? '', HOME: home };
+    try {
+      // The status's own words, then the version of the programs in this folder (no version at all before), and the
+      // status's exit code.
+      const version = spawnSync(launcher, ['version'], { env, encoding: 'utf8' });
+      assert.equal(version.stdout, 'jukecord 9.9.9\n');
+      assert.equal(version.stderr, 'jukecord is not answering at http://127.0.0.1:8795\n');
+      assert.equal(version.status, 3);
+      // In JSON, for a script, the status's answer alone.
+      assert.equal(spawnSync(launcher, ['version', '--json'], { env, encoding: 'utf8' }).stdout, '');
+      // help with a word after it is that command's help, as the help says to type it: the words were dropped, and the
+      // whole list came instead.
+      for (const words of [
+        ['help', 'db'],
+        ['--help', 'restore'],
+      ]) {
+        const help = spawnSync(launcher, words, { env, encoding: 'utf8' });
+        assert.deepEqual((JSON.parse(help.stdout) as { args: string[] }).args, ['help', words[1]], words.join(' '));
+      }
+      // The launcher's own words keep its lines with the whole list.
+      assert.match(spawnSync(launcher, ['help', 'start'], { env, encoding: 'utf8' }).stdout, /^ {2}start, up /m);
+    } finally {
+      fs.writeFileSync(command, kept);
+    }
   });
 
   it('prints the login link alone where no one looks at a terminal, and says start and open in its help', () => {
@@ -735,7 +773,7 @@ describe('the launcher for Windows', () => {
     assert.match(cmd, /^set preload="--require=%here%\\lib\\defaults\.cjs"$/m);
     // Every Node.js that runs jukecord or its command takes them (the check of .env before them needs none).
     const runs = [...cmd.matchAll(/^"%node%" (.*)"%app%\\src\\(?:cli\\)?main\.js"/gm)];
-    assert.equal(runs.length, 5);
+    assert.equal(runs.length, 7);
     for (const run of runs) assert.match(run[1] ?? '', /^%envfile% %preload% /, run[0]);
     // Each Windows program carries the file, beside its check of .env.
     assert.match(
@@ -829,6 +867,16 @@ describe('the launcher for Windows', () => {
         check < at('"%node%" %envfile% %preload% %quiet% "%app%\\src\\cli\\main.js" %*'),
     );
     assert.match(cmd, /^if \/i "%~1"=="up" goto start$/m);
+    // Before jukecord runs, version says the programs' version after the status's own words, and keeps its exit code
+    // (not in JSON); help with a command after it is that command's help, the launcher's own words its list.
+    assert.match(
+      cmd,
+      /^set "code=%errorlevel%"\nif "%code%"=="0" exit \/b 0\nfor %%w in \(%\*\) do if \/i "%%~w"=="--json" exit \/b %code%\n"%node%" %envfile% %preload% %quiet% "%app%\\src\\cli\\main\.js" --version\nexit \/b %code%$/m,
+    );
+    assert.match(
+      cmd,
+      /^:help\n(rem .*\n)*if "%~2"=="" goto helpall\nfor %%w in \(start up down open version help\) do if \/i "%~2"=="%%w" goto helpall\n"%node%" %envfile% %preload% %quiet% "%app%\\src\\cli\\main\.js" help %2 %3 %4 %5 %6 %7 %8 %9$/m,
+    );
     assert.match(
       cmd,
       /^:version\n(rem .*\n)*"%node%" %envfile% %preload% %quiet% "%app%\\src\\cli\\main\.js" status %2 %3 %4 %5 %6 %7 %8 %9$/m,
@@ -852,6 +900,8 @@ describe('the launcher for Windows', () => {
       const text = readme(target);
       // Every word of the template filled in.
       assert.doesNotMatch(text, /@[A-Z]+@/, target);
+      // Every line within 120 columns, whatever the system's data folder is called (macOS's is the longest).
+      for (const line of text.split('\n')) assert.ok(line.length <= 120, `${target}: ${line.length} columns: ${line}`);
       // Each command the text names, as it is typed there: .\jukecord open on Windows, ./jukecord open elsewhere.
       const named = new Set([...text.matchAll(/\.[\\/]jukecord (\w+)/g)].map((match) => match[1] ?? ''));
       assert.ok(named.has('start') && named.has('open'), `${target}: ${[...named].join(', ')}`);

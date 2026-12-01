@@ -12,10 +12,10 @@ To play in a Discord voice channel too, copy .env.example to .env, set JUKECORD_
 https://github.com/kanggu12/jukecord#the-discord-bot says how to make the bot. The panel's Settings page, in the
 host's menu, changes settings while jukecord runs, and its Restart works under "@RUN@ start".
 
-The data and the settings saved from the panel stay in @DATA@ (JUKECORD_DATA_DIR in .env moves them), and
-JUKECORD_DATABASE_URL in .env puts the database on a PostgreSQL or MySQL/MariaDB server instead. For a newer release,
-stop this one first (Ctrl+C where it runs), then unpack the newer one beside this folder, copy .env into it and start
-it there: it finds the same data.
+The data and the settings saved from the panel stay in @DATA@
+(JUKECORD_DATA_DIR in .env moves them), and JUKECORD_DATABASE_URL in .env puts the database on a PostgreSQL or
+MySQL/MariaDB server instead. For a newer release, stop this one first (Ctrl+C where it runs), then unpack the newer
+one beside this folder, copy .env into it and start it there: it finds the same data.
 
 Guide: https://github.com/kanggu12/jukecord/blob/main/docs/INSTALL.md#without-docker
 Licences: LICENSE (jukecord, MIT) and THIRD_PARTY_NOTICES.md (Node.js, FFmpeg, yt-dlp and the rest).

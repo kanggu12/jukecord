@@ -10,9 +10,9 @@ All notable changes to jukecord are documented here. The format is based on
 
 - The release's programs take the front door's words for the same things: `./jukecord up` starts jukecord as `start`
   does, `./jukecord down` stops the jukecord started from that folder from another terminal, as Ctrl+C does (it was no
-  command; `stop` stops the music, as before), and `./jukecord version` is its status. The install guide's everyday
-  table has a column for the programs. On Windows `.\jukecord up` and `version` do the same, and `down` says that
-  Ctrl+C in jukecord's window stops it.
+  command; `stop` stops the music, as before), and `./jukecord version` is its status, or before jukecord runs the
+  version of the programs in the folder. The install guide's everyday table has a column for the programs. On Windows
+  `.\jukecord up` and `version` do the same, and `down` says that Ctrl+C in jukecord's window stops it.
 
 ### Changed
 
@@ -73,6 +73,12 @@ All notable changes to jukecord are documented here. The format is based on
 - The command line reaches jukecord when `.env` was copied from `.env.example`, as the guides say to: an empty
   `JUKECORD_PORT=` (or URL, token or data folder) counts as unset. It sent every command to port 80, so `open` and
   `link` could not log the host in.
+- A MariaDB 11 beside jukecord, set up as the guide said ("as `deploy/split/compose.mysql.yaml` has them"), never
+  became healthy: its health check asked `mysqladmin`, which MariaDB 11 no longer has, and `./jukecord up` waited
+  three minutes and ended on Compose's "is unhealthy". The check asks whichever of `mariadb-admin` and `mysqladmin`
+  the image has, in the split and in a MySQL or MariaDB beside jukecord that the guide now gives whole (checked with
+  MariaDB 10.11, 11.4 and 11.8 and MySQL 8.0 and 8.4). The front door names a service jukecord waits for that did not
+  become healthy, with `docker compose logs` for its own words.
 - The guide's PostgreSQL beside jukecord, and the split's, say where PostgreSQL 14 to 17 keep their data. Given the
   place 18 uses, an older image kept its data in a volume of its own, and the next `down` and `up` started empty.
 - A track that ended while PostgreSQL or MySQL did not answer stopped jukecord, every server's music with it ("jukecord
@@ -186,6 +192,9 @@ All notable changes to jukecord are documented here. The format is based on
   `jukecord sound original` takes the word (`off` still works). The bot says the panel's Korean words now: 음향, 원음 for
   the track as it is, and 정지 and 정지됨 for the player's stop (멈춤 before); the names people type in Discord stay as they
   were.
+- With the release's programs, `./jukecord help db` (and `help` with any command after it, as the command's list says
+  to type it) printed the whole list: the launcher dropped the words after `help`. It is that command's help now, on
+  Windows too.
 - `jukecord settings` (a server's settings) and `jukecord settings list` (jukecord's own) read alike in the help and in
   what they print. Each says whose settings it shows, in its line of the help and at the top of its output. A group's
   help named a choice once for each of its commands ("ca|ca|ca"): once now.
@@ -394,6 +403,10 @@ All notable changes to jukecord are documented here. The format is based on
   yt-dlp, FFmpeg's source and the npm packages and never saw the proxy of `.env`. The build now goes through the
   proxy of `.env` or the shell (the split's: of `deploy/split/.env`), and through Docker's own proxies as before when
   neither sets one. The guide says that Docker pulls the images through a proxy of its own, and where to set it.
+- A first `./jukecord up` whose build could not reach the internet (no way out, or a proxy not yet in `.env`) ended on
+  BuildKit's error alone. The front door now says that the image could not be built and what to check: the proxy in
+  `.env` and Docker's own, or a released image, which needs no build. `./jukecord update` says the same, and says
+  what to check when its pull fails.
 - `./jukecord up` with a database beside jukecord could end at once with no word and exit 255: it read the first of
   the images Compose names through `head`, which left before Compose wrote the second, and Compose was cut off. It
   reads Compose's answer whole.

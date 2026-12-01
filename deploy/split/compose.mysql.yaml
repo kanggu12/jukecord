@@ -18,9 +18,14 @@ services:
       MYSQL_RANDOM_ROOT_PASSWORD: "yes"
     volumes: !override
       - database-data:/var/lib/mysql
-    # Ready once it answers jukecord's own account (the first start creates it after the server is up).
+    # Ready once the server answers on its port, which its first start opens only after it has made jukecord's account.
+    # Asked with whichever of the two programs the image has: MariaDB 11 has only mariadb-admin, MySQL only mysqladmin.
     healthcheck: !override
-      test: [CMD-SHELL, 'mysqladmin ping -h 127.0.0.1 -ujukecord -p"$$MYSQL_PASSWORD" --silent']
+      test:
+        [
+          CMD-SHELL,
+          '$$(command -v mariadb-admin || command -v mysqladmin) ping -h 127.0.0.1 -ujukecord -p"$$MYSQL_PASSWORD" --silent',
+        ]
       interval: 5s
       timeout: 3s
       retries: 40

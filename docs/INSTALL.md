@@ -533,7 +533,40 @@ JUKECORD_DATABASE_URL=postgres://jukecord:choose-a-password@database:5432/jukeco
 ```
 
 `./jukecord up` and `./jukecord down` then start and stop the database with jukecord. A MySQL or MariaDB goes the
-same way with its own image and variables, as `deploy/split/compose.mysql.yaml` has them.
+same way, with `JUKECORD_DATABASE_URL=mysql://jukecord:choose-a-password@database:3306/jukecord` in `.env`:
+
+```yaml
+# compose.override.yaml: a MySQL or MariaDB for jukecord, on Compose's network only.
+services:
+  database:
+    # Or mysql:8.4. The health check asks whichever of the two programs the image has: MariaDB 11 has only
+    # mariadb-admin, MySQL only mysqladmin.
+    image: mariadb:11.8
+    environment:
+      MYSQL_DATABASE: jukecord
+      MYSQL_USER: jukecord
+      MYSQL_PASSWORD: choose-a-password
+      # The root account gets a random password nobody needs: jukecord uses its own.
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - database-data:/var/lib/mysql
+    healthcheck:
+      test:
+        [
+          CMD-SHELL,
+          '$$(command -v mariadb-admin || command -v mysqladmin) ping -h 127.0.0.1 -ujukecord -p"$$MYSQL_PASSWORD" --silent',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+    restart: unless-stopped
+  jukecord:
+    depends_on:
+      database:
+        condition: service_healthy
+volumes:
+  database-data:
+```
 
 ### Moving to another database
 
