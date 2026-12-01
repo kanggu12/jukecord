@@ -885,8 +885,11 @@ export class QueueRepository {
       const { ids, at } = await this.order(guildId);
       const from = ids.indexOf(itemId);
       if (from === -1) throw new NotInQueue(itemId);
+      // Past the end: said with the queue's length, by the field the API names (it said "position", with a range).
       if (index < 0 || index >= ids.length)
-        throw new StoreError(`position ${index} is outside the queue (0-${ids.length - 1})`);
+        throw new StoreError(
+          `the queue has ${ids.length} ${ids.length === 1 ? 'track' : 'tracks'}: index ${index} is past its end (0 to ${ids.length - 1})`,
+        );
       // Take it out and put it back at the target place.
       ids.splice(from, 1);
       ids.splice(index, 0, itemId);
