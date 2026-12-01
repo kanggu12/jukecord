@@ -6,6 +6,8 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
 jukecord in frosted glass, one jukecord to a database, and a stricter API: the panel takes a new look (white glass over
 the light of the cover that plays, small corners, one blue for what you act on), only one jukecord at a time acts on a
 database, a split's core that froze never writes over the next one, and a request with a field the operation does not
@@ -26,6 +28,11 @@ databases.
 
 ### Changed
 
+- The panel's look: frosted white glass over the light of the cover that plays, in place of navy panes under blue and
+  violet lights. The cover lights the page from its top left (when nothing plays, the last one played at half its
+  strength; on a fresh install, a soft white light), cards are white glass with a light edge and a deep, soft shadow,
+  the bars are frosted glass, keys are flat with a thin edge, corners are small, and the one blue for what you act on
+  is a clearer blue. The disc's breathing glow is gone. Reduced transparency makes the cards opaque.
 - Only one jukecord at a time acts on a database (plays, restores and writes the players, the queues and the history).
   A second one-process jukecord on the same database is refused at its start, saying another jukecord acts on it and
   what to do (stop that one, run this one as an edge of a split, or give it a database of its own); a split's second
@@ -1431,16 +1438,5 @@ Hardened before the release, after a review of the web side, the fetching and th
 - Everything jukecord writes is readable by its own user only, and a database copied in with a looser mode is made so
   again when it is opened.
 
-[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.5.1...HEAD
-[0.5.1]: https://github.com/kanggu12/jukecord/compare/v0.5.0...v0.5.1
-[0.5.0]: https://github.com/kanggu12/jukecord/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/kanggu12/jukecord/compare/v0.3.4...v0.4.0
-[0.3.4]: https://github.com/kanggu12/jukecord/compare/v0.3.3...v0.3.4
-[0.3.3]: https://github.com/kanggu12/jukecord/compare/v0.3.2...v0.3.3
-[0.3.2]: https://github.com/kanggu12/jukecord/compare/v0.3.1...v0.3.2
-[0.3.1]: https://github.com/kanggu12/jukecord/compare/v0.3.0...v0.3.1
-[0.3.0]: https://github.com/kanggu12/jukecord/compare/v0.2.1...v0.3.0
-[0.2.1]: https://github.com/kanggu12/jukecord/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/kanggu12/jukecord/compare/v0.1.1...v0.2.0
-[0.1.1]: https://github.com/kanggu12/jukecord/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/kanggu12/jukecord/releases/tag/v0.1.0
+[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/kanggu12/jukecord/releases/tag/v0.6.0
