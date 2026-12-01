@@ -3,6 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -498,16 +499,13 @@ describe('the host token, which never leaves this machine', () => {
       t.skip('this machine has no address but the loopback');
       return;
     }
-    // This machine's network address, counted as another machine's: the interfaces given are the loopback's alone (an
-    // address written as one is not looked up).
+    // This machine's network address, counted as another machine's: the interfaces given are the loopback's alone.
     const loopbackOnly: Here = {
       interfaces: () => ({
         lo: Object.values(os.networkInterfaces())
           .flat()
           .filter((entry): entry is os.NetworkInterfaceInfo => entry?.internal === true),
       }),
-      lookup: async () => [],
-      lookupMs: 1000,
     };
     const jukecord = await standIn(network);
     try {
@@ -520,18 +518,39 @@ describe('the host token, which never leaves this machine', () => {
     }
   });
 
-  it('is not sent to a name that resolves to another machine', async () => {
-    // localhost, looked up as a name of another machine's (203.0.113.7); the connection still reaches the stand-in.
-    const remote: Here = {
-      interfaces: () => os.networkInterfaces(),
-      lookup: async () => ['203.0.113.7'],
-      lookupMs: 1000,
-    };
-    const jukecord = await standIn('127.0.0.1', '::1');
+  it('is not sent to a name, even one of this machine’s, and the command says how to do without it', async (t) => {
+    // This machine's own name, or the IPv6 loopback's in Debian's hosts file: the first that resolves here. A name is
+    // not looked up for the host token, whatever it resolves to: whoever answers for it could answer this machine to
+    // that lookup, and another to the connection's own.
+    let name: string | null = null;
+    let found: string | null = null;
+    for (const candidate of [os.hostname(), 'ip6-localhost', 'ip6-loopback']) {
+      try {
+        found = (await dns.lookup(candidate)).address;
+        name = candidate;
+        break;
+      } catch {
+        // Not a name this machine knows: the next.
+      }
+    }
+    if (!name || !found) {
+      t.skip('no name here resolves to this machine but localhost');
+      return;
+    }
+    const jukecord = await standIn(found);
     try {
-      const url = `http://localhost:${jukecord.port}`;
-      const got = await servers(url, remote);
-      assert.deepEqual([got.code, jukecord.sent, got.err], [1, [undefined], elsewhere(url)]);
+      const got = await servers(`http://${name}:${jukecord.port}`);
+      // No token sent (the host token was, the name resolving to this machine), and how to do without it.
+      assert.deepEqual(
+        [got.code, jukecord.sent, got.err],
+        [
+          1,
+          [undefined],
+          [
+            "jukecord: needs a token: give the command one with --token or JUKECORD_TOKEN, or reach this machine's jukecord by 127.0.0.1 or its address (the host token is not sent to a name, which a lookup could turn elsewhere)",
+          ],
+        ],
+      );
     } finally {
       await jukecord.close();
     }
