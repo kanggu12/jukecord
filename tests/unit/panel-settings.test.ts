@@ -725,7 +725,7 @@ describe('the tiles of a new jukecord', () => {
       listens: 'This machine alone, port 47310',
     });
     assert.deepEqual(tile('ko'), {
-      sentence: '이 컴퓨터에서만, 포트 47310에서 패널을 엶',
+      sentence: '이 컴퓨터에서만 패널을 열 수 있음(포트 47310)',
       listens: '이 컴퓨터만, 포트 47310',
     });
     // Opened to the network (JUKECORD_BIND=0.0.0.0), and on one address of the host.

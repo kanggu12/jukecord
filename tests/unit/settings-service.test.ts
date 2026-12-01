@@ -554,7 +554,7 @@ describe('a restart and a move’s switch', () => {
     assert.equal(fs.existsSync(path.join(dataDir, 'moved.db')), false);
     assert.equal(
       sayError(refused.message, 'ko').replaceAll(String.fromCharCode(0xa0), ' '),
-      '데이터베이스 옮기기는 다시 시작으로 끝나는데 여기서는 jukecord를 다시 띄워 줄 것이 없음(터미널처럼 감독 프로그램 없이 실행 중): jukecord를 멈추고 jukecord db copy로 복사하세요',
+      '데이터베이스 옮기기는 다시 시작으로 끝나는데, 여기서는 jukecord를 다시 시작해 줄 프로그램이 없음(터미널 등에서 직접 실행 중): jukecord를 멈추고 jukecord db copy로 복사하세요',
     );
   });
 
