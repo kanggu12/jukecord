@@ -624,6 +624,22 @@ describe('the HTTP API', () => {
     const part = await inject({ method: 'GET', url, headers: { ...asHost, range: 'bytes=100-199' } });
     assert.equal(part.statusCode, 206);
     assert.equal(part.rawPayload.length, 100);
+    // Past the end: 416 with the file's size, which a player learns it by, and nothing kept (it was kept for a day).
+    const past = await inject({ method: 'GET', url, headers: { ...asHost, range: 'bytes=99999999-' } });
+    assert.equal(past.statusCode, 416);
+    assert.equal(past.headers['content-range'], 'bytes */1000');
+    assert.equal(past.headers['cache-control'], 'no-store');
+    assert.deepEqual(past.json(), { error: { code: 'invalid', message: 'that range is past the end of the audio' } });
+    // A Range that does not parse is no Range at all: the file goes whole (it was a 416 too).
+    for (const range of ['bytes=abc', 'bytes=5-2', 'items=0-10', 'bytes=']) {
+      const ignored = await inject({ method: 'GET', url, headers: { ...asHost, range } });
+      assert.deepEqual([ignored.statusCode, ignored.rawPayload.length], [200, 1000], range);
+    }
+    // The last bytes, and one range of a list that has bytes in it, are served as before.
+    const tail = await inject({ method: 'GET', url, headers: { ...asHost, range: 'bytes=-10' } });
+    assert.deepEqual([tail.statusCode, tail.rawPayload.length], [206, 10]);
+    const within = await inject({ method: 'GET', url, headers: { ...asHost, range: 'bytes=5000-6000, 0-9' } });
+    assert.equal(within.statusCode === 206 || within.statusCode === 200, true);
     assert.equal((await inject({ method: 'GET', url })).statusCode, 401);
     // Through another server's path: that server does not have it.
     assert.equal(

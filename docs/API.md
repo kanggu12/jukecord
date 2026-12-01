@@ -103,6 +103,7 @@ Every error is the same shape, with the HTTP status that matches its code:
 |    403 | `forbidden`    | not allowed: the DJ role, the token's scope, the host only, no CSRF header                      |
 |    404 | `not-found`    | no such server, queue item, playlist or token; nothing to play at an address                    |
 |    409 | `conflict`     | not possible now: nothing is playing, the queue is full, a playlist name that is taken          |
+|    416 | `invalid`      | the audio's `Range` is past the end of its file; `Content-Range` says its size                  |
 |    429 | `too-many`     | too many failed logins from this address; `Retry-After` says when the block ends                |
 |    429 | `rate-limited` | changes faster than the rates below; `Retry-After` says when to try again                       |
 |    503 | `unavailable`  | a part jukecord needs is missing: no bot (browser-only), a feature turned off, a yt-dlp too old |
@@ -448,7 +449,9 @@ clock and the server's: `serverTime - (t + time the pong arrived) / 2`, from the
 Ogg Opus, or with `?format=mp3` an MP3 copy (made the first time someone asks, for browsers without Opus; two at a
 time, `503` past that). A request waits up to 5 s for its copy; a longer one (a long track) answers `503` with
 `Retry-After` while the copy goes on, and the same address sends it once it is made. Range requests work, so a player
-can start in the middle. Any other track answers `404`, and one not prepared yet `409`.
+can start in the middle: a Range with no byte of the file in it answers `416` with the file's size
+(`Content-Range: bytes */<size>`), and one that does not parse is ignored (the whole file, `200`). Any other track
+answers `404`, and one not prepared yet `409`.
 
 ## Covers
 

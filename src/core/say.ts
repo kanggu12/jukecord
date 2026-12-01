@@ -128,6 +128,8 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ["the logout came without the panel's CSRF token", '로그아웃 요청에 CSRF 토큰이 없음'],
   ['that track is not playing or queued in this server', '이 서버에서 재생 중이거나 대기열에 있는 곡이 아님'],
   ['the track is not prepared yet', '아직 준비되지 않은 곡'],
+  // A Range past the end of a track's audio (416, src/web/files.ts).
+  ['that range is past the end of the audio', '오디오 끝을 넘는 범위'],
   [
     'jukecord is making other MP3 copies right now; try again in a moment',
     '다른 MP3를 만드는 중: 잠시 뒤 다시 시도하세요',

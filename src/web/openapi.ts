@@ -116,6 +116,7 @@ export function openApiDocument(serverUrl = API_PREFIX): Json {
         '206': { description: 'Part of the audio (Range)' },
         '404': { description: 'The track is not playing or queued in this server' },
         '409': { description: 'The track is not prepared yet' },
+        '416': { description: 'The Range is past the end of the file; Content-Range says its size' },
         '503': { description: 'Too many MP3 copies are being made; try again in a moment' },
       },
     },
