@@ -83,6 +83,21 @@ export function lyricsView(live: Live): HTMLElement {
   const body = h('div', { class: 'lyrics-body scroll', tabindex: '0' });
   // The lines fade out at an edge with more beyond it, over a line and more: a line the edge halves reads as going on.
   fadeEdges(body);
+  // The fade as tall as a line is here, at least: a long line that wraps to two in a narrow column (a guest's 1024 px
+  // window) was 64 px under a 48 px fade, which cut it through its words. The middle line's height, so one long line
+  // among short ones changes nothing; measured as the lines are drawn and as the box's width changes, before the edges'
+  // next look (fadeEdges looks a frame later), and dropped for the stylesheet's own where lines are short.
+  const fitFade = () => {
+    const heights = [...body.querySelectorAll<HTMLElement>('.lyrics-lines > li:not(.pause)')]
+      .map((line) => line.getBoundingClientRect().height)
+      .filter((height) => height > 0)
+      .sort((a, b) => a - b);
+    const middle = heights[Math.floor(heights.length / 2)] ?? 0;
+    if (middle > 48) body.style.setProperty('--fade', `${Math.ceil(middle)}px`);
+    else body.style.removeProperty('--fade');
+  };
+  new ResizeObserver(fitFade).observe(body);
+  new MutationObserver(fitFade).observe(body, { childList: true, subtree: true });
   const credit = h('p', { class: 'lyrics-credit' });
   const content = h('div', { class: 'lyrics', id: 'lyrics-view' }, head, body, credit);
   const card = h('section', { class: 'card fill lyrics-card', 'aria-labelledby': 'lyrics-h', hidden: true });
