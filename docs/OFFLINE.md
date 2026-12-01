@@ -98,6 +98,15 @@ And loaded on the other machine as jukecord's image is:
 gunzip -c jukecord-services.tar.gz | docker load
 ```
 
+The split runs jukecord's image under a name of its own, `jukecord-split-jukecord:local` (a second split's with its
+`COMPOSE_PROJECT_NAME` in front), which the image loaded above takes too; the split then starts with `up -d`, without
+`--build`, which would need the internet:
+
+```bash
+docker tag jukecord-jukecord:local jukecord-split-jukecord:local
+docker compose -f deploy/split/compose.yaml up -d
+```
+
 ## Moving the data
 
 The data is one folder: `/data` in the container, the `jukecord_jukecord-data` volume with Compose. `./jukecord backup`
