@@ -653,3 +653,99 @@ describe('.env as the guide writes it', () => {
     }
   });
 });
+
+describe('the launcher for Windows', () => {
+  const cmd = read('deploy/bundle/jukecord.cmd');
+
+  it('takes a setting as given as Node.js reads the line: spaces around the =, an export before it', () => {
+    // findstr's patterns in :default, at the start of a line (/b): [ ], * and plain letters mean what they mean here.
+    const line =
+      /^if exist "%settings%" findstr \/r \/b (.*) "%settings%" >nul 2>&1 && exit \/b 0$/m.exec(cmd)?.[1] ?? '';
+    const patterns = [...line.matchAll(/\/c:"([^"]*)"/g)].map(
+      (match) => new RegExp(`^${(match[1] ?? '').replaceAll('%~1', 'JUKECORD_DATA_DIR')}`),
+    );
+    assert.ok(patterns.length > 0, 'no findstr in :default');
+    const given = (text: string) => patterns.some((pattern) => pattern.test(text));
+    for (const text of [
+      'JUKECORD_DATA_DIR=D:\\music',
+      'JUKECORD_DATA_DIR = D:\\music',
+      '\tJUKECORD_DATA_DIR\t=\tD:\\music',
+      'export JUKECORD_DATA_DIR=D:\\music',
+    ])
+      assert.ok(given(text), text);
+    for (const text of [
+      'JUKECORD_DATA_DIR=',
+      'JUKECORD_DATA_DIR = ',
+      'JUKECORD_DATA_DIR= # none',
+      '# JUKECORD_DATA_DIR=D:\\music',
+    ])
+      assert.ok(!given(text), text);
+  });
+
+  it('checks .env before anything but the help and down, and has up, down and version', () => {
+    const at = (text: string) => cmd.indexOf(text);
+    const check = at('if exist "%settings%" "%node%" "%here%\\lib\\envfile.cjs" "%settings%" || exit /b 2');
+    assert.ok(check > 0, 'no check of .env');
+    assert.ok(at('if /i "%~1"=="--help" goto help') < check && at('if /i "%~1"=="down" goto down') < check);
+    assert.ok(
+      check < at('if /i "%~1"=="start" goto start') &&
+        check < at('"%node%" %envfile% %quiet% "%app%\\src\\cli\\main.js" %*'),
+    );
+    assert.match(cmd, /^if \/i "%~1"=="up" goto start$/m);
+    assert.match(
+      cmd,
+      /^:version\n(rem .*\n)*"%node%" %envfile% %quiet% "%app%\\src\\cli\\main\.js" status %2 %3 %4 %5 %6 %7 %8 %9$/m,
+    );
+    assert.match(
+      cmd,
+      /^:down\n(rem .*\n)*>&2 echo jukecord: on Windows, jukecord stops with Ctrl\+C in the window where \.\\jukecord start runs\nexit \/b 1$/m,
+    );
+    // The check goes into each Windows program, beside Node.js.
+    assert.match(
+      read('scripts/bundle.ts'),
+      /fs\.copyFileSync\('deploy\/bundle\/envfile\.cjs', path\.join\(stage, 'lib', 'envfile\.cjs'\)\)/,
+    );
+  });
+
+  it('says when .env is UTF-16, or has a byte-order mark before a setting, in the words of the launcher for Linux', () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cmd-env-'));
+    const checked = (bytes: Buffer) => {
+      const file = path.join(folder, '.env');
+      fs.writeFileSync(file, bytes);
+      return { file, ...spawnSync(process.execPath, ['deploy/bundle/envfile.cjs', file], { encoding: 'utf8' }) };
+    };
+    try {
+      const utf16 = checked(Buffer.from('\ufeffJUKECORD_DISCORD_TOKEN=abc\r\n', 'utf16le'));
+      assert.equal(utf16.status, 2);
+      assert.equal(
+        utf16.stderr,
+        `jukecord: some lines of ${utf16.file} would not be read as written:\n- line 1: the file is saved as UTF-16: save it as UTF-8\n`,
+      );
+      const marked = checked(Buffer.from('\ufeffJUKECORD_DATA_DIR=D:\\music\r\nJUKECORD_PORT=8801\r\n'));
+      assert.equal(marked.status, 2);
+      assert.equal(
+        marked.stderr,
+        `jukecord: some lines of ${marked.file} would not be read as written:\n` +
+          '- line 1: the file starts with a byte-order mark, which hides JUKECORD_DATA_DIR from jukecord: save it as UTF-8 without one\n',
+      );
+      // The same lines as the launcher for Linux and macOS says them, for the same files.
+      const reader = path.join(folder, 'envfile.sh');
+      fs.writeFileSync(reader, envfileOf('deploy/bundle/jukecord'));
+      for (const each of [utf16, marked]) {
+        fs.writeFileSync(
+          each.file,
+          each === utf16
+            ? Buffer.from('\ufeffJUKECORD_DISCORD_TOKEN=abc\r\n', 'utf16le')
+            : Buffer.from('\ufeffJUKECORD_DATA_DIR=D:\\music\r\nJUKECORD_PORT=8801\r\n'),
+        );
+        const sh = spawnSync('sh', ['-c', '. "$0"; envfile node "$1"', reader, each.file], { encoding: 'utf8' });
+        assert.equal(`- ${sh.stdout}`, each.stderr.split('\n').slice(1).join('\n'));
+      }
+      // A mark before a comment hides nothing; a file without one is read as it is.
+      assert.equal(checked(Buffer.from('\ufeff# settings\r\nJUKECORD_PORT=8801\r\n')).status, 0);
+      assert.equal(checked(Buffer.from('JUKECORD_PORT=8801\n')).status, 0);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});

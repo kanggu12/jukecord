@@ -11,7 +11,8 @@ All notable changes to jukecord are documented here. The format is based on
 - The release's programs take the front door's words for the same things: `./jukecord up` starts jukecord as `start`
   does, `./jukecord down` stops the jukecord started from that folder from another terminal, as Ctrl+C does (it was no
   command; `stop` stops the music, as before), and `./jukecord version` is its status. The install guide's everyday
-  table has a column for the programs.
+  table has a column for the programs. On Windows `.\jukecord up` and `version` do the same, and `down` says that
+  Ctrl+C in jukecord's window stops it.
 
 ### Changed
 
@@ -129,6 +130,10 @@ All notable changes to jukecord are documented here. The format is based on
   stops at a line Node.js would read otherwise than written, saying its number and what to change. The front door
   reads `.env` as Compose does (spaces, `export`, quotes, comments), so `open` keeps a public address written with
   spaces, and the time zone of `.env` reaches the container.
+- On Windows, a `.env` line with spaces around the `=` or an `export` before the name was taken for no value, so the
+  launcher's default data folder hid the file's; and a `.env` saved as UTF-16 (PowerShell 5's `>`) or with a byte-order
+  mark before its first setting lost settings without a word. The launcher takes those lines, and says what to change
+  about the file's encoding before anything runs.
 
 ## [0.4.0] - 2026-11-26
 

@@ -309,6 +309,9 @@ function addLauncher(target: Target, stage: string): void {
   if (isWindows(target)) {
     const template = fs.readFileSync('deploy/bundle/jukecord.cmd', 'utf8');
     fs.writeFileSync(path.join(stage, 'jukecord.cmd'), crlf(template.replaceAll('@YTDLP@', YTDLP_PROGRAM[target])));
+    // Its check of .env's encoding, which cmd cannot read (the launcher for Linux and macOS has its own, in sh).
+    fs.mkdirSync(path.join(stage, 'lib'), { recursive: true });
+    fs.copyFileSync('deploy/bundle/envfile.cjs', path.join(stage, 'lib', 'envfile.cjs'));
   } else {
     const template = fs.readFileSync('deploy/bundle/jukecord', 'utf8');
     fs.writeFileSync(
