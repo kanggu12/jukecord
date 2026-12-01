@@ -140,20 +140,27 @@ function launch(args: readonly string[]): { file: string; args: string[]; verbat
   return { file: process.env.ComSpec ?? 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], verbatim: true };
 }
 /**
- * A jukecord command through the launcher, and what it printed. Not waited for in a blocking way: the tone is served
- * from this process, which must stay free to answer while jukecord fetches it.
+ * A jukecord command through the launcher, and what it printed: all of it (`text`, said when a check fails) and its
+ * standard output alone (`out`, what --json prints). Not waited for in a blocking way: the tone is served from this
+ * process, which must stay free to answer while jukecord fetches it.
  */
-function jukecord(args: readonly string[]): Promise<{ status: number | null; text: string }> {
+function jukecord(args: readonly string[]): Promise<{ status: number | null; text: string; out: string }> {
   const how = launch(args);
   const child = spawn(how.file, how.args, { env, windowsVerbatimArguments: how.verbatim });
   const text: string[] = [];
-  child.stdout.on('data', (chunk: Buffer) => text.push(chunk.toString()));
+  // The JSON a command prints is its standard output alone: a note on the standard error (a restart's "jukecord is
+  // starting; waiting for it to answer") came before it in one text, and JSON.parse stopped at its first word.
+  const out: string[] = [];
+  child.stdout.on('data', (chunk: Buffer) => {
+    text.push(chunk.toString());
+    out.push(chunk.toString());
+  });
   child.stderr.on('data', (chunk: Buffer) => text.push(chunk.toString()));
   const timer = setTimeout(() => child.kill(), 120_000);
   return new Promise((resolve) =>
     child.on('close', (status) => {
       clearTimeout(timer);
-      resolve({ status, text: text.join('') });
+      resolve({ status, text: text.join(''), out: out.join('') });
     }),
   );
 }
@@ -206,7 +213,7 @@ let playing = '';
 for (let waited = 0; !playing && waited < 90_000; waited += 1000) {
   const now = await jukecord(['--json', 'np']);
   if (now.status === 0) {
-    const player = JSON.parse(now.text) as { status?: string; track?: { title?: string } };
+    const player = JSON.parse(now.out) as { status?: string; track?: { title?: string } };
     if (player.status === 'playing' && player.track) playing = player.track.title ?? '(no title)';
   }
   if (!playing) await new Promise((r) => setTimeout(r, 1000));
@@ -230,7 +237,7 @@ let again = false;
 for (let waited = 0; !again && exited === undefined && waited < 90_000; waited += 1000) {
   const got = await jukecord(['--json', 'settings', 'get', 'database-pool']);
   if (got.status === 0) {
-    const setting = JSON.parse(got.text) as { value?: string; source?: string; pending?: boolean };
+    const setting = JSON.parse(got.out) as { value?: string; source?: string; pending?: boolean };
     again = setting.value === '3' && setting.source === 'saved' && setting.pending === false;
   }
   if (!again) await new Promise((r) => setTimeout(r, 1000));
