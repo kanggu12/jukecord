@@ -768,7 +768,7 @@ start_again() {
 # (Docker starts it again by the restart policy, which counts it) has said why on its console: that is shown at once,
 # and the wait ends there, since waiting would not change it.
 wait_ready() {
-  local tries=60 began=$SECONDS id first now console said='' line
+  local tries=60 began=$SECONDS id first now console said='' line longer=0 more
   id=$(container)
   first=$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null) || first=0
   while [ "$tries" -gt 0 ]; do
@@ -794,10 +794,31 @@ wait_ready() {
       return 1
     fi
     warnings_once
+    # A start that says it waits, and for how long: for its own earlier connection to the database, which the server
+    # ends after its idle limit ("seconds=60", and a margin), or for a database server that does not answer yet (up to
+    # a minute of its own). Waited for that long more, once: up gave up after a minute while the start went on waiting
+    # for as long as 75 s, and came up by itself after up said it did not answer.
+    if [ "$longer" = 0 ]; then
+      more=$(sed -n 's/.*jukecord waits for that, then starts seconds=\([0-9][0-9]*\).*/\1/p' <<<"$console" | tail -n 1)
+      if [ -n "$more" ]; then
+        tries=$((tries + more + 30))
+        longer=1
+      elif grep -q 'the database does not answer yet' <<<"$console"; then
+        tries=$((tries + 60))
+        longer=1
+      fi
+    fi
     sleep 1
     tries=$((tries - 1))
   done
-  say "jukecord did not answer within a minute; its console says why: ./jukecord logs -f"
+  # Still starting at the end of it: what it waits for, as it said last, where it said only that it did not answer.
+  line=$(sed -n -e 's/ in[A-Z][A-Za-z]*=[0-9.]*//g' -e 's/ seconds=[0-9]*//' -e 's/ reason=/: /' \
+    -e 's/^[0-9][0-9T:.-]*Z warn  *[^ :]*: //p' <<<"$console" | tail -n 1)
+  if [ -n "$line" ]; then
+    say "jukecord is still starting, and said what it waits for: $line; ./jukecord status says once it is up"
+  else
+    say "jukecord did not answer within a minute; its console says why: ./jukecord logs -f"
+  fi
   return 1
 }
 

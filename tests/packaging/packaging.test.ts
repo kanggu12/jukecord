@@ -939,6 +939,39 @@ describe('the front door waiting for jukecord to answer', () => {
   }
   const tries = (bin: string) => Number(fs.readFileSync(path.join(bin, 'tries'), 'utf8'));
 
+  it('waits as long as the start says it waits for its own earlier connection, and says what for if it still waits', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // The start's own words for a restart soon after its connection to the database was cut on the way: it waits for
+    // the server to end that session, up to its idle limit and a margin (75 s), longer than up's minute.
+    const own =
+      '2026-12-01T10:00:00.000Z warn  jukecord: this jukecord’s own earlier connection to the database still holds it (cut on the way; the server ends it once it has heard nothing on it for a while); jukecord waits for that, then starts seconds=60\n';
+    const bin = starting(own);
+    // A second of each wait is none here: the tries are counted, not the time.
+    fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    try {
+      // Up after 70 tries: it said that it did not answer within a minute, and jukecord came up by itself after.
+      const up = door('bash', bin, ['up'], { folder, env: { FAILS: '70', STATE: 'running 0' } });
+      assert.equal(up.status, 0, up.stderr);
+      assert.match(up.stdout, /^jukecord is up: /m);
+      assert.equal(tries(bin), 71);
+      // Still waiting at the end of that: what for, as it said.
+      fs.rmSync(path.join(bin, 'tries'));
+      const still = door('bash', bin, ['up'], { folder, env: { FAILS: '1000', STATE: 'running 0' } });
+      assert.equal(still.status, 1);
+      assert.ok(
+        still.stderr.endsWith(
+          'jukecord: jukecord is still starting, and said what it waits for: this jukecord’s own earlier connection to the database still holds it (cut on the way; the server ends it once it has heard nothing on it for a while); jukecord waits for that, then starts; ./jukecord status says once it is up\n',
+        ),
+        still.stderr,
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it("says the last start's reason when Docker held the container between two starts all through the wait", {
     skip: process.platform === 'win32',
   }, () => {
