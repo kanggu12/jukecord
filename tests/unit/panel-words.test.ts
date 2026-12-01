@@ -288,3 +288,37 @@ describe('a login held back, and an add that started playing', () => {
     assert.equal(plain(words('ko').addedPlaying(3)), '바로 재생함 · 2곡은 대기열에 추가함');
   });
 });
+
+describe('Korean written for the page', () => {
+  // What is said, with no-break spaces read as spaces.
+  const plain = (text: string) => text.replaceAll(NBSP, ' ');
+
+  it('says the server tile, the restart, the invitation and a secret to type again as Korean says them', () => {
+    const ko = words('ko');
+    // Where people open the panel: "열 수 있음", not the rare "엶" of "opens the panel" put word by word.
+    assert.equal(plain(ko.areaServerAt('music.example.net')), 'music.example.net에서 패널을 열 수 있음');
+    assert.equal(plain(ko.areaServerLocal('8795')), '이 컴퓨터 주소로 패널을 열 수 있음(포트 8795)');
+    assert.ok(!lines(ko).some((line) => line.includes('엶')));
+    // The restart's question: the panel connects again once jukecord is back ("패널도 함께 돌아옴" read as translated).
+    assert.equal(
+      plain(ko.setRestartText('Docker')),
+      'jukecord가 멈춘 뒤 Docker가 다시 시작함. 그동안 음악이 몇 초 멈추고, 패널은 jukecord가 돌아오면 다시 연결됨.',
+    );
+    // What the host does in Discord, as a Korean page says it (Discord "asked the server to put" read as translated).
+    assert.equal(plain(ko.inviteText), '디스코드에서 봇을 넣을 서버를 고르고 채널 보기, 연결, 말하기 권한을 허용함.');
+    // One register through the line (it asked "…하세요" and then said "…않음").
+    assert.equal(plain(ko.setRetype), '다시 입력해야 함. 저장한 비밀 값은 새 주소로 보내지 않음');
+    // Where nothing starts jukecord again, said in the page's words for it, never "감독 프로그램" (a supervisor put word
+    // by word), for a restart and for a move alike.
+    for (const refusal of [
+      'nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and start it yourself',
+      'a database move ends in a restart, and nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and copy with jukecord db copy',
+    ]) {
+      const said = plain(sayError(refusal, 'ko'));
+      assert.ok(
+        !said.includes('감독') && said.includes('다시 시작해 줄 프로그램이 없음(터미널 등에서 직접 실행 중)'),
+        said,
+      );
+    }
+  });
+});
