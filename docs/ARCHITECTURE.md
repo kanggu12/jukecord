@@ -193,9 +193,16 @@ the requests that used it, and the pool opens another when the server answers.
 
 Every running service holds its database (`src/store/hold.ts`), with locks of the database's own: a shared hold that
 `jukecord db copy` respects, and, for the one jukecord that plays (one process, or a split's core), a hold of its own
-that one jukecord at a time may have, taken before the schema is brought up to date. A second one process on the same
-database is refused at its start, saying so; a second core waits for it, as for the lease. A hold lost with its
-connection is taken again at once; one found taken by then (a copy, another jukecord) stops the service.
+that one jukecord at a time may have, taken before the schema is brought up to date. Both are keyed by the database the
+server says their connection reaches (`src/store/identity.ts`: PostgreSQL's schema in use, MySQL's database, a SQLite
+file's real path), whatever the address's spelling. A second one process on the same database is refused at its start,
+saying so, when it runs by hand; one a supervisor runs (Docker, Kubernetes, systemd, the launcher) waits, as a second
+core does for it and for the lease, and says so in its log, on `/readyz` and to `jukecord status`
+(`src/roles/waiting.ts`). The jukecord that plays checks its lock on its connection's own session every second, and
+writes what only it writes (players, queues, history) only while it found it there within the last three seconds
+(`src/core/fence.ts`): a hold lost with its connection is taken again at once and then every second, nothing is written
+meanwhile, and one found taken by then (a copy, another jukecord) stops the service. Every copy into a database
+(`jukecord db copy`, a restore, a move from the panel) takes it alone first (`src/store/copy-into.ts`).
 
 A backup is a consistent copy of the whole database as a SQLite file, while jukecord runs: SQLite's own `VACUUM INTO`,
 or for a server a copy read as one moment's view. So any backup goes back into any kind of database, with
