@@ -22,7 +22,7 @@ import type { API, OperationName, OperationSpec } from './api.ts';
 import type { Auth, Caller } from './auth.ts';
 import type { AccessPort, ActionsPort, BotAccount, HostJobs } from './core.ts';
 import { readLogs } from './logs.ts';
-import type { Presenter } from './present.ts';
+import { forGuest, type Presenter, queueForGuest } from './present.ts';
 
 /** What handlers reach for. */
 export interface HandlerDeps {
@@ -125,7 +125,11 @@ function trustOf(caller: Caller | null, ca: string | undefined): readonly string
 
 /** Every operation's handler; a missing one fails the type check. */
 export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]> } = {
-  'now-playing': async ({ context, deps }) => deps.presenter.player(await deps.actions.nowPlaying(context)),
+  // A guest of a listening link is shown who added a track by name only (see forGuest).
+  'now-playing': async ({ context, caller, deps }) => {
+    const player = await deps.presenter.player(await deps.actions.nowPlaying(context));
+    return caller?.principal.kind === 'guest' ? forGuest(player) : player;
+  },
   'play-now': async ({ context, body, deps }) => {
     const result = await deps.actions.playNow(context, body.input);
     return { ...result, items: await deps.presenter.items(result.items) };
@@ -141,7 +145,10 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
   repeat: async ({ context, body, deps }) => deps.presenter.player(await deps.actions.repeat(context, body.mode)),
   stop: async ({ context, deps }) => deps.presenter.player(await deps.actions.stop(context)),
 
-  queue: async ({ context, deps }) => deps.presenter.queue(await deps.actions.queue(context)),
+  queue: async ({ context, caller, deps }) => {
+    const queue = await deps.presenter.queue(await deps.actions.queue(context));
+    return caller?.principal.kind === 'guest' ? queueForGuest(queue) : queue;
+  },
   add: async ({ context, body, deps }) => {
     const result = await deps.actions.add(context, body.input, body.at ?? 'end');
     return { ...result, items: await deps.presenter.items(result.items) };

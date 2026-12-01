@@ -43,7 +43,7 @@ import type { UserRepository } from '../store/store.ts';
 import { addressKey, type Caller, hostItself } from './auth.ts';
 import type { AccessPort, ActionsPort } from './core.ts';
 import { compressStart, gzip, gzipJoined, type Start } from './gzip.ts';
-import type { Presenter } from './present.ts';
+import { forGuest, type Presenter, queueForGuest } from './present.ts';
 
 /** The protocol version; raised when a message changes in a way an older panel would misread. */
 export const EVENTS_VERSION = 1;
@@ -147,6 +147,9 @@ interface QueueStart {
 interface Room {
   readonly clients: Set<Client>;
   queue: QueueStart | null;
+  // The same for the guests of listening links, who are shown who added each track by name only (see forGuest); made
+  // only while a guest shows the server.
+  guestQueue: QueueStart | null;
   queueTimer: NodeJS.Timeout | null;
   // When the last queue and listener messages went, on the steady clock (core/clock.ts): never a date.
   queueSentAt: number;
@@ -249,6 +252,16 @@ function reader(guildId: string): ActionContext {
 // not which, nor the server's other channels.
 function guestVoice(voice: VoiceView): VoiceView {
   return { current: voice.current ? { channelId: '', name: '' } : null, channels: [] };
+}
+
+// Whether a connection is a guest's (a listening link's), who is given no Discord ID or picture of anyone.
+function isGuest(client: Client): boolean {
+  return client.principal.kind === 'guest';
+}
+
+// What a guest is told of who listens: how many, not who (their names, IDs and pictures are the server's people's).
+function guestListeners(listeners: Listeners): Listeners {
+  return { people: [], count: listeners.count };
 }
 
 // The context for what one connection may see: its own person (voice channels are listed as they see them in
@@ -360,14 +373,22 @@ export class EventHub {
         const room = this.rooms.get(snapshot.guildId);
         if (!room) return;
         const bytes = json({ type: 'player', guild: snapshot.guildId, player });
-        this.broadcast(
-          room,
-          outgoing(
-            bytes.length,
-            () => bytes,
-            () => gzip(bytes),
-          ),
+        const frame = outgoing(
+          bytes.length,
+          () => bytes,
+          () => gzip(bytes),
         );
+        // A guest's form only when a guest shows the server: who added the track by name only.
+        const guests = [...room.clients].some(isGuest);
+        const guestBytes = guests ? json({ type: 'player', guild: snapshot.guildId, player: forGuest(player) }) : bytes;
+        const guestFrame = guests
+          ? outgoing(
+              guestBytes.length,
+              () => guestBytes,
+              () => gzip(guestBytes),
+            )
+          : frame;
+        this.broadcast(room, (client) => (isGuest(client) ? guestFrame : frame)(client));
       });
     };
     const onQueue = ({ guildId }: { guildId: string }) => {
@@ -796,8 +817,9 @@ export class EventHub {
         // Gone meanwhile (closed, or every connection told to reconnect): its number would outlive it.
         if (generation !== this.generation || client.asking !== mine || !this.clients.has(client)) return;
         this.newestPlayer.set(guildId, Math.max(snapshot.version, this.newestPlayer.get(guildId) ?? -1));
-        // The queue, the big part, is the start made once per version; only the end is this connection's own.
-        const start = await this.queueStart(guildId, room);
+        // The queue, the big part, is the start made once per version (a guest's, its own form); only the end is this
+        // connection's own.
+        const start = await this.queueStart(guildId, room, isGuest(client));
         const voice = await actions.voiceChannels(viewer(client, guildId));
         // The votes as this connection's person sees them: with whether they voted (their panel's Skip says so).
         const votes = await actions.skipVotes(viewer(client, guildId));
@@ -822,11 +844,16 @@ export class EventHub {
       }
       const { snapshot, voice, votes, sound, start } = state;
       client.queueVersion = start.version;
-      const player = await presenter.player(snapshot);
+      const presented = await presenter.player(snapshot);
+      // A guest is told who added the track by name only, of the voice channel that the bot is in one, and of who
+      // listens how many: no Discord ID, name of a channel or picture of anyone.
+      const guest = isGuest(client);
+      const player = guest ? forGuest(presented) : presented;
+      const listeners = this.listenersOf(room, guildId);
       const ending = Buffer.from(
         `,"type":"state","player":${JSON.stringify(player)},` +
-          `"voice":${JSON.stringify(client.principal.kind === 'guest' ? guestVoice(voice) : voice)},` +
-          `"listeners":${JSON.stringify(this.listenersOf(room, guildId))},` +
+          `"voice":${JSON.stringify(guest ? guestVoice(voice) : voice)},` +
+          `"listeners":${JSON.stringify(guest ? guestListeners(listeners) : listeners)},` +
           `"votes":${JSON.stringify(votes)},` +
           `"sound":${JSON.stringify(sound)}}`,
       );
@@ -878,6 +905,7 @@ export class EventHub {
         queue: null,
         queueTimer: null,
         queueSentAt: Number.NEGATIVE_INFINITY,
+        guestQueue: null,
         listeners: null,
         listenersTimer: null,
         listenersSentAt: Number.NEGATIVE_INFINITY,
@@ -913,17 +941,22 @@ export class EventHub {
 
   // The start of every message with this server's queue, made again only when the queue has changed since. Made in
   // the server's turn of the outbox, so two are never made at once.
-  private async queueStart(guildId: string, room: Room): Promise<QueueStart> {
-    const kept = room.queue;
+  // A guest's (`guest`) is the same queue with who added each track by name only (see forGuest), made from the same read
+  // while a guest shows the server.
+  private async queueStart(guildId: string, room: Room, guest = false): Promise<QueueStart> {
+    const kept = guest ? room.guestQueue : room.queue;
     if (kept && kept.version === this.options.queueVersion(guildId)) return kept;
     const { actions, presenter } = this.options;
     const queue = await presenter.queue(await actions.queue(reader(guildId)));
-    const bytes = Buffer.from(
-      `{"v":${EVENTS_VERSION},"guild":${JSON.stringify(guildId)},"queue":${JSON.stringify(queue)}`,
-    );
-    const made: QueueStart = { version: queue.version, bytes, compressed: null };
-    room.queue = made;
-    return made;
+    const startOf = (shown: typeof queue): QueueStart => ({
+      version: shown.version,
+      bytes: Buffer.from(`{"v":${EVENTS_VERSION},"guild":${JSON.stringify(guildId)},"queue":${JSON.stringify(shown)}`),
+      compressed: null,
+    });
+    room.queue = startOf(queue);
+    // The guests' form beside it, from the same read, while any guest shows the server (and for the one asking).
+    room.guestQueue = guest || [...room.clients].some(isGuest) ? startOf(queueForGuest(queue)) : null;
+    return (guest ? room.guestQueue : room.queue) ?? room.queue;
   }
 
   private compressedStart(start: QueueStart): Start {
@@ -947,16 +980,21 @@ export class EventHub {
         if (this.rooms.get(guildId) !== room) return;
         const start = await this.queueStart(guildId, room);
         const ending = Buffer.from(',"type":"queue"}');
-        const frame = outgoing(
-          start.bytes.length + ending.length,
-          () => Buffer.concat([start.bytes, ending]),
-          () => gzipJoined(this.compressedStart(start), ending),
-        );
+        const frameOf = (made: QueueStart) =>
+          outgoing(
+            made.bytes.length + ending.length,
+            () => Buffer.concat([made.bytes, ending]),
+            () => gzipJoined(this.compressedStart(made), ending),
+          );
+        const frame = frameOf(start);
+        // The guests' form, made from the same read as the members' (see queueStart), while a guest shows the server.
+        const guestStart = [...room.clients].some(isGuest) ? await this.queueStart(guildId, room, true) : start;
+        const guestFrame = guestStart === start ? frame : frameOf(guestStart);
         for (const client of room.clients) {
           // A state sent since (a subscribe) had this queue already.
           if (client.queueVersion >= start.version) continue;
           client.queueVersion = start.version;
-          this.write(client, frame(client));
+          this.write(client, (isGuest(client) ? guestFrame : frame)(client));
         }
       }).catch((error: unknown) => this.unsent(error, 'queue', guildId, true, () => this.queueAgain(guildId)));
     }, wait);
@@ -1019,15 +1057,21 @@ export class EventHub {
       // In its turn, after a state being made (which counts the listeners as they are then).
       void this.post(guildId, () => {
         if (this.rooms.get(guildId) !== room) return;
-        const bytes = json({ type: 'listeners', guild: guildId, listeners: this.listenersOf(room, guildId) });
-        this.broadcast(
-          room,
-          outgoing(
-            bytes.length,
-            () => bytes,
-            () => gzip(bytes),
-          ),
+        const listeners = this.listenersOf(room, guildId);
+        const bytes = json({ type: 'listeners', guild: guildId, listeners });
+        const frame = outgoing(
+          bytes.length,
+          () => bytes,
+          () => gzip(bytes),
         );
+        // A guest hears how many listen, not who.
+        const guestBytes = json({ type: 'listeners', guild: guildId, listeners: guestListeners(listeners) });
+        const guestFrame = outgoing(
+          guestBytes.length,
+          () => guestBytes,
+          () => gzip(guestBytes),
+        );
+        this.broadcast(room, (client) => (isGuest(client) ? guestFrame : frame)(client));
       }).catch(throwFromTimer);
     }, wait);
     room.listenersTimer.unref();

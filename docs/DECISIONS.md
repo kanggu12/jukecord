@@ -462,7 +462,10 @@ what is forbidden, so a new operation is closed to guests until it is opened. Th
 hash; it travels after a `#` in the link, which browsers never send to a server, so it never lands in a server's or a
 reverse proxy's log, and the panel's page sends it to jukecord in a request of its own (from the panel's own pages
 only). A link takes 25 browsers at most, a server keeps 50 links at most, and failed codes count against an address as
-failed logins do. Revoking deletes the link and its guests' sessions, and their live connections end at once.
+failed logins do. Revoking deletes the link and its guests' sessions, and their live connections end at once. A link
+is often posted where anyone finds it, so a guest is told nothing of the server's people but their names: who added a
+track by name, with `addedBy` as "someone" in place of the Discord ID, and of who listens in browsers only how many,
+with no names, IDs or pictures; the voice channel is said to be there, not named.
 
 ## Friends let in by the host
 

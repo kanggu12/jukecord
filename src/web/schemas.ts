@@ -94,7 +94,10 @@ export const QueueItemSchema = Type.Object(
     position: Type.Integer({ description: '0 is next' }),
     track: TrackSchema,
     addedBy: Nullable(
-      Type.String({ description: 'Discord user ID; "autoplay" for what autoplay queued; null for the host' }),
+      Type.String({
+        description:
+          'Discord user ID; "autoplay" for what autoplay queued; null for the host; "someone" for anyone else, to a guest of a listening link, who is given names, not IDs',
+      }),
     ),
     addedByName: Nullable(Type.String()),
     addedAt: Type.Integer(),
@@ -123,7 +126,12 @@ export const PlayerSchema = Type.Object(
       Type.Literal('paused'),
     ]),
     track: Nullable(TrackSchema),
-    addedBy: Nullable(Type.String()),
+    addedBy: Nullable(
+      Type.String({
+        description:
+          'Who added the track, as a queue item says it ("someone" for anyone but the host and autoplay, to a guest)',
+      }),
+    ),
     addedByName: Nullable(Type.String()),
     positionMs: Type.Number({ description: 'Where the track was at time "at"; while playing, add the time since' }),
     at: Type.Integer({ description: 'Server time of positionMs, in milliseconds since the epoch' }),

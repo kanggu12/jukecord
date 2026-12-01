@@ -406,18 +406,18 @@ lets in again once it is"); its cookie stays, and it counts as no failed login.
 panel's cookie; a cookie is accepted from the panel's own pages only). Every message is JSON with `v`, the protocol
 version (now `1`), and `type`:
 
-| From jukecord | When                                                                               | Carries                                                                             |
-| :------------ | :--------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------- |
-| `hello`       | on connecting                                                                      | `serverTime`, `you` (the login's name)                                              |
-| `state`       | after `subscribe`                                                                  | the server's `player`, `queue`, `voice`, `listeners`, `votes` and `sound`           |
-| `player`      | every change of the player                                                         | `player` (the same shape as `GET .../player`)                                       |
-| `queue`       | a change of the queue, at most four times a second                                 | `queue`: the whole queue as it is now (as `GET .../queue`)                          |
-| `voice`       | joining or leaving voice                                                           | `voice` (as `GET .../voice`)                                                        |
-| `listeners`   | a browser starts or stops playing along, at most once a second                     | `listeners`: `people` (the first twenty) and `count` (every browser)                |
-| `votes`       | a vote to skip, or a change of whether Skip is a vote, at most four times a second | `votes`: `on` (Skip is a vote here), `votes`, `needed`, `voted` (this person voted) |
-| `sound`       | a change of the voice channel's volume or sound                                    | `sound` (as `PUT .../voice/sound` answers: `volume`, `preset`)                      |
-| `pong`        | answer to `ping`                                                                   | `t` (yours) and `serverTime`                                                        |
-| `error`       | a refused `subscribe`                                                              | `code` and `message`                                                                |
+| From jukecord | When                                                                               | Carries                                                                               |
+| :------------ | :--------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------ |
+| `hello`       | on connecting                                                                      | `serverTime`, `you` (the login's name)                                                |
+| `state`       | after `subscribe`                                                                  | the server's `player`, `queue`, `voice`, `listeners`, `votes` and `sound`             |
+| `player`      | every change of the player                                                         | `player` (the same shape as `GET .../player`)                                         |
+| `queue`       | a change of the queue, at most four times a second                                 | `queue`: the whole queue as it is now (as `GET .../queue`)                            |
+| `voice`       | joining or leaving voice                                                           | `voice` (as `GET .../voice`)                                                          |
+| `listeners`   | a browser starts or stops playing along, at most once a second                     | `listeners`: `people` (the first twenty; none to a guest) and `count` (every browser) |
+| `votes`       | a vote to skip, or a change of whether Skip is a vote, at most four times a second | `votes`: `on` (Skip is a vote here), `votes`, `needed`, `voted` (this person voted)   |
+| `sound`       | a change of the voice channel's volume or sound                                    | `sound` (as `PUT .../voice/sound` answers: `volume`, `preset`)                        |
+| `pong`        | answer to `ping`                                                                   | `t` (yours) and `serverTime`                                                          |
+| `error`       | a refused `subscribe`                                                              | `code` and `message`                                                                  |
 
 Changes made close together come as one `queue` message with the queue as it is after the last of them, so its `version`
 can jump by more than one: keep the message with the highest `version`, there is nothing to fetch. The queue's and the
@@ -447,6 +447,10 @@ places are pinged then, and the ones that do not answer within 15 s are closed. 
 the panel waits 15 s, doubling up to a minute. `voice` lists the
 channels the connection's own person can see in Discord (the host sees them all); when the bot is in a channel that
 person cannot see, `current` has its ID and an empty `name`.
+
+A guest of a listening link gets no Discord ID or picture of anyone, asked (`GET .../player`, `GET .../queue`) or live:
+`addedBy` is `"someone"` where a person added the track (their name stays in `addedByName`; the host's is still null,
+autoplay's `"autoplay"`), `listeners` has the `count` alone, and `voice` says only whether the bot is in a channel.
 
 The player is the clock. A snapshot says where the track was (`positionMs`) at server time `at`; while `status` is
 `playing`, the place now is `positionMs + (server time now - at)`. Use `pong` to learn the difference between your

@@ -29,6 +29,30 @@ export function track(value: Track) {
   };
 }
 
+/**
+ * What stands for a person in `addedBy` where a guest of a listening link is shown who added a track: a word no ID is,
+ * as "autoplay" is. A guest gets the name alone (`addedByName`), never the Discord user ID or a member's key: the link
+ * is posted for people without Discord, and gives them the least that listening needs.
+ */
+export const SOMEONE = 'someone';
+
+/** Who added something, as a guest sees it: the host (null) and autoplay as they are, anyone else as SOMEONE. */
+export function guestAddedBy(addedBy: string | null): string | null {
+  return addedBy === null || addedBy === AUTOPLAY ? addedBy : SOMEONE;
+}
+
+/** A queue's items or a player as a guest of a listening link sees them: who added each by name only. */
+export function forGuest<T extends { readonly addedBy: string | null }>(value: T): T {
+  return { ...value, addedBy: guestAddedBy(value.addedBy) };
+}
+
+/** A whole queue as a guest sees it (see forGuest). */
+export function queueForGuest<T extends { readonly items: readonly { readonly addedBy: string | null }[] }>(
+  value: T,
+): T {
+  return { ...value, items: value.items.map((item) => forGuest(item)) };
+}
+
 /** Looks up names for the IDs in a response, once per response (read from the database, so each answers later). */
 export class Presenter {
   private readonly users: UserRepository;
