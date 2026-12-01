@@ -22,36 +22,41 @@
 /* ---- tokens: dark (the default) ----------------------------------------------------------------------------- */
 :root {
   color-scheme: dark;
-  /* The field: a deep blue-black, a step lighter at the top of the window, with the brand's two lights far behind the
-     glass (blue from the top left, violet from the bottom right, as the first panel had them, much softer); the cover
-     of the track playing lights it from the top. */
-  --bg: #0b0d17;
-  --bg-top: #121627;
-  --glow-a: rgba(70, 104, 255, 0.15);
-  --glow-b: rgba(146, 84, 230, 0.11);
-  --ambient: 0.24;
-  --ambient-tone: saturate(0.45) brightness(0.7);
-  /* The glass of the cards: one flat translucent pane (the field's light shows through it). */
-  --panel: rgba(26, 30, 48, 0.58);
-  --panel-solid: rgba(19, 22, 36, 0.96);
+  /* The field: a neutral grey-black, a step lighter at the top of the window, with no hue of its own. A soft white
+     light falls on it from the top left (all that lights the glass on a new jukecord, where nothing has played yet);
+     the colour comes from the music, the cover behind the glass (.ambient). */
+  --bg: #141416;
+  --bg-top: #18181a;
+  --field-light: rgba(255, 255, 255, 0.06);
+  /* The cover's light: saturated, as glass makes the colour behind it richer rather than greyer, and dimmed until every
+     word on the panes over it reads at 4.5:1 with the brightest covers (tests/ui/walk.mjs, cover-light). At rest, with
+     nothing playing, the last track's cover at half this strength. */
+  --ambient: 0.8;
+  --ambient-tone: saturate(1.8) brightness(0.26);
+  /* The panes: white at a low alpha over the field, so a card lifts the field a little and lets its colour through. */
+  --panel: rgba(255, 255, 255, 0.07);
+  /* A pane that reads the same over any light (the add card while its results show, a badge's ground). */
+  --panel-solid: rgba(36, 36, 38, 0.95);
   /* The same, with nothing showing through (less transparency). */
-  --panel-opaque: #151a2b;
-  --edge: rgba(255, 255, 255, 0.085);
+  --panel-opaque: #242426;
+  /* A pane's edge: a 1px line of light, and a brighter one along its top inside edge, where glass catches the light. */
+  --edge: rgba(255, 255, 255, 0.11);
+  --glass-top: rgba(255, 255, 255, 0.13);
   --glass: blur(24px);
-  /* One soft shadow under what floats over the field: a card, a sheet, a dialog. */
-  --shadow: 0 16px 40px -24px rgba(0, 0, 0, 0.7);
+  /* One deep, soft shadow under what floats over the field: a card, a sheet, a dialog. */
+  --shadow: 0 8px 40px rgba(0, 0, 0, 0.45);
   /* A key's face and the face under the pointer (or chosen); a field's face, darker than the glass it is in. */
-  --raised: rgba(255, 255, 255, 0.06);
-  --raised-2: rgba(255, 255, 255, 0.1);
-  --sunk: rgba(0, 0, 0, 0.28);
-  --line: rgba(255, 255, 255, 0.07);
-  --line-2: rgba(255, 255, 255, 0.13);
-  --hover-tint: rgba(255, 255, 255, 0.055);
-  --ink: #eef0f4;
-  /* The second and the faint ink, lifted enough to stay readable on glass lit by a bright cover (a white one made the
-     faint ink 3.6:1), and as far apart as before. */
-  --ink-2: #c2c6d1;
-  --ink-3: #a7acba;
+  --raised: rgba(255, 255, 255, 0.07);
+  --raised-2: rgba(255, 255, 255, 0.12);
+  --sunk: rgba(0, 0, 0, 0.26);
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.14);
+  --hover-tint: rgba(255, 255, 255, 0.06);
+  /* The inks, with no hue: the second and the faint one lifted enough to stay readable on panes lit by the brightest
+     cover, and as far apart as before. */
+  --ink: #f2f2f3;
+  --ink-2: #c8c8cc;
+  --ink-3: #b0b0b5;
   /* The brand's blue: the main key, the page in use, the choice made. One colour for "this is what you act on",
      beside the colours of what things are (play, pause, load, a problem) and the mark's rainbow. */
   --accent: #7c95ff;
@@ -70,10 +75,10 @@
      ground, in either theme), so a dialog's edge across a line of them cuts nothing that is read. The light theme's is
      thicker: the light page's dark words read through a shade this thin (3.8:1, "Voice channel" sliced under a
      phone's dialog). tests/ui/audit.js holds both to it. */
-  --scrim: rgba(3, 4, 8, 0.66);
+  --scrim: rgba(4, 4, 5, 0.66);
   --focus: #8ea4ff;
   --groove: rgba(255, 255, 255, 0.045);
-  --disc: #0b0c10;
+  --disc: #0c0c0d;
   /* A meter's fill that counts no plays (the database move's copy): ink, as the rest of the page's figures.
      Every mix with transparent is made in srgb, which keeps the colour as it is and thins it. In oklch a colour of
      little chroma (the inks, the light field) lost its hue against transparent's, and the browser drew the chroma
@@ -92,27 +97,26 @@
 /* ---- tokens: light -------------------------------------------------------------------------------------------- */
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f1f3fa;
-  --bg-top: #f9faff;
-  --glow-a: rgba(84, 116, 255, 0.11);
-  --glow-b: rgba(160, 96, 235, 0.08);
-  --ambient: 0.16;
-  --ambient-tone: saturate(0.45) brightness(1.2);
-  --panel: rgba(255, 255, 255, 0.62);
-  --panel-solid: rgba(255, 255, 255, 0.97);
+  --bg: #f2f2f4;
+  --bg-top: #f8f8fa;
+  --field-light: rgba(255, 255, 255, 0.9);
+  --ambient: 0.32;
+  --ambient-tone: saturate(1.6) brightness(1.12);
+  --panel: rgba(255, 255, 255, 0.6);
+  --panel-solid: rgba(255, 255, 255, 0.96);
   --panel-opaque: #ffffff;
-  --edge: rgba(255, 255, 255, 0.75);
+  --edge: rgba(255, 255, 255, 0.8);
   --glass-top: rgba(255, 255, 255, 0.95);
-  --shadow: 0 12px 32px -20px rgba(30, 35, 60, 0.28);
+  --shadow: 0 8px 32px rgba(0, 0, 0, 0.09);
   --raised: rgba(255, 255, 255, 0.7);
   --raised-2: rgba(255, 255, 255, 0.95);
-  --sunk: rgba(225, 229, 238, 0.7);
-  --line: rgba(20, 25, 45, 0.08);
-  --line-2: rgba(20, 25, 45, 0.14);
-  --hover-tint: rgba(20, 25, 45, 0.05);
-  --ink: #14161d;
-  --ink-2: #464b5c;
-  --ink-3: #5b6174;
+  --sunk: rgba(0, 0, 0, 0.045);
+  --line: rgba(0, 0, 0, 0.08);
+  --line-2: rgba(0, 0, 0, 0.14);
+  --hover-tint: rgba(0, 0, 0, 0.05);
+  --ink: #1d1d1f;
+  --ink-2: #47474c;
+  --ink-3: #58585d;
   --accent: #3d5bea;
   --accent-soft: rgba(61, 91, 234, 0.11);
   --key: #3d5bea;
@@ -125,38 +129,37 @@
   --bad-key: oklch(0.5 0.19 25);
   --bad-key-hi: oklch(0.46 0.19 25);
   --soft: 11%;
-  --scrim: rgba(10, 12, 20, 0.7);
+  --scrim: rgba(10, 10, 12, 0.7);
   --focus: oklch(0.55 0.15 250);
   --groove: rgba(255, 255, 255, 0.06);
-  --disc: #16181f;
+  --disc: #17171a;
   --series: color-mix(in srgb, var(--ink) 52%, transparent);
   --plays: #a060eb;
-  --rest: #aab0c0;
+  --rest: #aeaeb4;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
-    --bg: #f1f3fa;
-    --bg-top: #f9faff;
-    --glow-a: rgba(84, 116, 255, 0.11);
-    --glow-b: rgba(160, 96, 235, 0.08);
-    --ambient: 0.16;
-    --ambient-tone: saturate(0.45) brightness(1.2);
-    --panel: rgba(255, 255, 255, 0.62);
-    --panel-solid: rgba(255, 255, 255, 0.97);
+    --bg: #f2f2f4;
+    --bg-top: #f8f8fa;
+    --field-light: rgba(255, 255, 255, 0.9);
+    --ambient: 0.32;
+    --ambient-tone: saturate(1.6) brightness(1.12);
+    --panel: rgba(255, 255, 255, 0.6);
+    --panel-solid: rgba(255, 255, 255, 0.96);
     --panel-opaque: #ffffff;
-    --edge: rgba(255, 255, 255, 0.75);
+    --edge: rgba(255, 255, 255, 0.8);
     --glass-top: rgba(255, 255, 255, 0.95);
-    --shadow: 0 12px 32px -20px rgba(30, 35, 60, 0.28);
+    --shadow: 0 8px 32px rgba(0, 0, 0, 0.09);
     --raised: rgba(255, 255, 255, 0.7);
     --raised-2: rgba(255, 255, 255, 0.95);
-    --sunk: rgba(225, 229, 238, 0.7);
-    --line: rgba(20, 25, 45, 0.08);
-    --line-2: rgba(20, 25, 45, 0.14);
-    --hover-tint: rgba(20, 25, 45, 0.05);
-    --ink: #14161d;
-    --ink-2: #464b5c;
-    --ink-3: #5b6174;
+    --sunk: rgba(0, 0, 0, 0.045);
+    --line: rgba(0, 0, 0, 0.08);
+    --line-2: rgba(0, 0, 0, 0.14);
+    --hover-tint: rgba(0, 0, 0, 0.05);
+    --ink: #1d1d1f;
+    --ink-2: #47474c;
+    --ink-3: #58585d;
     --accent: #3d5bea;
     --accent-soft: rgba(61, 91, 234, 0.11);
     --key: #3d5bea;
@@ -169,13 +172,13 @@
     --bad-key: oklch(0.5 0.19 25);
     --bad-key-hi: oklch(0.46 0.19 25);
     --soft: 11%;
-    --scrim: rgba(10, 12, 20, 0.7);
+    --scrim: rgba(10, 10, 12, 0.7);
     --focus: oklch(0.55 0.15 250);
     --groove: rgba(255, 255, 255, 0.06);
-    --disc: #16181f;
+    --disc: #17171a;
     --series: color-mix(in srgb, var(--ink) 52%, transparent);
     --plays: #a060eb;
-    --rest: #aab0c0;
+    --rest: #aeaeb4;
   }
 }
 
@@ -216,12 +219,13 @@
   --s-20: 20px;
   --s-24: 24px;
   --s-32: 32px;
-  /* Corners, by what holds what: a frame (a card, a sheet, a dialog), what sits in a frame (a key, a field, a row, a
-     box, a tooltip), what sits in that (a choice in a row of choices, a cover, a key cap), and round (a label, a face,
-     a switch, a lamp). */
-  --r-lg: 16px;
-  --r: 8px;
-  --r-sm: 6px;
+  /* Corners: one small corner for every box, a frame (a card, a sheet, a dialog), what sits in a frame (a key, a field,
+     a row, a box, a tooltip) and what sits in that (a choice in a row of choices, a cover, a key cap), so its edges read
+     as cut glass and not as a soft tile; round only what is round by nature (a face, a lamp, a switch and its knob,
+     the record). The names say what holds what, for the rules that use them. */
+  --r-lg: 2px;
+  --r: 2px;
+  --r-sm: 2px;
   --r-round: 999px;
   /* The icons: one size beside words and in keys. */
   --icon: 16px;
@@ -255,8 +259,6 @@
      the width of what it pads (the bar, a page), resolved where it is used. */
   --page-side-left: max(var(--gap), 16px, var(--safe-left), (100% - var(--page-max)) / 2);
   --page-side-right: max(var(--gap), 16px, var(--safe-right), (100% - var(--page-max)) / 2);
-  /* The glass's top edge: a hairline of light along it, as glass catches it. */
-  --glass-top: rgba(255, 255, 255, 0.06);
 }
 /* Room that grows with the window, in the scale's own steps: a laptop's cards breathe more than a phone's, a wide
    screen's more again, so the panel keeps its proportions instead of the same 12 and 16 px on every width. A short
@@ -287,18 +289,6 @@
 *::after {
   box-sizing: border-box;
 }
-/* On a wide window the cover's light spreads over more glass and thinner: on the pale theme it was barely seen at
-   1920 px beside the dark one, so it gets more there. */
-@media (min-width: 1600px) {
-  :root[data-theme="light"] {
-    --ambient: 0.22;
-  }
-}
-@media (min-width: 1600px) and (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    --ambient: 0.22;
-  }
-}
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -307,11 +297,11 @@ html {
 }
 body {
   margin: 0;
-  /* The field: its own grey, a step lighter under the bar, fixed to the window. What the glass shows over it is the
-     cover's light (.ambient, below) while a track plays; with nothing playing, the glass rests on the plain grey. */
+  /* The field: its own grey, a step lighter under the bar, fixed to the window, and a soft white light falling on it
+     from the top left, off towards the bottom right: glass needs light behind it to read as glass, and before anything
+     has played this light is all there is. Over it, the cover's light (.ambient, below). */
   background:
-    radial-gradient(70vw 62vh at 8% 4%, var(--glow-a), transparent 72%) fixed,
-    radial-gradient(64vw 58vh at 96% 96%, var(--glow-b), transparent 72%) fixed,
+    radial-gradient(farthest-corner at 0 0, var(--field-light), transparent 75%) fixed,
     linear-gradient(180deg, var(--bg-top), var(--bg) 320px) fixed var(--bg);
   color: var(--ink);
   /* The panel's words: the type scale's middle size, on the line height that centres them. */
@@ -339,19 +329,19 @@ h4 {
 textarea {
   text-wrap: wrap;
 }
-/* The light behind the glass: the cover of the track playing, blurred far out of shape and toned for the theme
-   (dimmed on the dark field, brightened on the pale one), fading in and out as tracks change. Two layers take turns.
-   Each is drawn at a tenth of the window and scaled up: blurring a small picture costs far less than a large one.
-   A soft light, not a tint: the cover's colours less saturated than the cover's own (--ambient-tone), weak, and
-   falling off from the top of the window, so the field and the glass read as grey with a hint of the cover's hue
-   (tests/ui/walk.mjs, cover-light, holds the field and a card's face to a low chroma with the boldest covers). */
+/* The light behind the glass: the cover of the track playing, blurred far out of shape and toned for the theme,
+   fading in and out as tracks change. Two layers take turns. Each is drawn at a tenth of the window and scaled up:
+   blurring a small picture costs far less than a large one. The colour behind the glass is the music's: the cover's
+   own colours, saturated as glass makes what is behind it richer, and dimmed on the dark field (brightened on the pale
+   one) until the words on the panes over it read at 4.5:1 with the brightest covers (tests/ui/walk.mjs, cover-light).
+   A soft vignette keeps it calm at the window's edges. */
 .ambient {
   position: fixed;
   inset: 0;
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
-  mask-image: linear-gradient(180deg, #000, rgb(0 0 0 / 0.55) 60%, rgb(0 0 0 / 0.35));
+  mask-image: radial-gradient(130% 110% at 50% 40%, #000 40%, rgb(0 0 0 / 0.45));
 }
 .ambient > div {
   position: absolute;
@@ -370,6 +360,11 @@ textarea {
 }
 .ambient > div.on {
   opacity: var(--ambient);
+}
+/* Nothing playing: the last track played, at half the strength, so the glass keeps a light behind it (an empty grey
+   field under grey panes reads as lifeless). */
+.ambient.rest > div.on {
+  opacity: calc(var(--ambient) / 2);
 }
 /* Korean breaks between words, not inside them ("컴퓨/터"); a long address with no spaces still breaks (above). */
 :root:lang(ko) body {
@@ -948,39 +943,16 @@ img {
 }
 
 /* ---- cards ----------------------------------------------------------------------------------------------------- */
-/* The playing card carries its track's colours: the cover, blurred far out of shape, behind the card's glass from the
-   disc's side, fading out across the card. The page around stays neutral; only the card of the music has its colour. */
-.card[aria-labelledby="now-h"]::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--cover, none) 20% 50% / cover no-repeat;
-  filter: blur(40px);
-  opacity: var(--card-cover, 0.42);
-  mask-image: linear-gradient(90deg, #000 0%, rgba(0, 0, 0, 0.55) 45%, transparent 85%);
-  clip-path: inset(0 round var(--r-lg));
-  transition: opacity 0.8s ease;
-  pointer-events: none;
-}
-:root[data-theme="light"] .card[aria-labelledby="now-h"] {
-  --card-cover: 0.3;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) .card[aria-labelledby="now-h"] {
-    --card-cover: 0.3;
-  }
-}
 .card {
   /* Cards answer to their own width (the queue's tools lose their words when the card is narrow). */
   container: card / inline-size;
   position: relative;
   isolation: isolate;
-  /* The glass: one flat translucent pane over the field, a 1px edge and a soft shadow; no light falling from its top
-     edge. No backdrop blur here: the only thing behind a card is the field, which is blurred already, and blurring it
-     again under every card would cost a phone its smooth scrolling for nothing seen. The bars and the layers, which
-     content passes under, blur. */
+  /* The glass: a pane of white at a low alpha over the field, which lifts it a little and lets the cover's colour
+     through; a 1px edge of light, a brighter line along its top inside edge, where glass catches the light, and one
+     deep soft shadow. No backdrop blur here: the only thing behind a card is the field, which is blurred already, and
+     blurring it again under every card would cost a phone its smooth scrolling for nothing seen. The bars and the
+     layers, which content passes under, blur. */
   background: var(--panel);
   border: 1px solid var(--edge);
   border-radius: var(--r-lg);
@@ -3884,14 +3856,12 @@ kbd {
   padding: max(24px, var(--safe-top)) max(16px, var(--safe-right)) max(24px, var(--safe-bottom))
     max(16px, var(--safe-left));
 }
-/* The login card (the page that waits for jukecord, and the login page's plate): no music here yet to light the glass,
-   so the card is the reading surface it would be over any light (the mark's rainbow means "playing now", and is not
-   spread behind it). */
+/* The login card (the page that waits for jukecord, and the login page's plate): no music here yet, so the glass has
+   the field's own white light behind it (the mark's rainbow means "playing now", and is not spread behind it). */
 .login .card {
   width: min(420px, 100%);
   padding: var(--s-24);
   gap: var(--pad);
-  background: var(--panel-solid);
 }
 /* Its name in the figure size, beside the mark and the version, on the brand's one baseline. */
 .login .brand {

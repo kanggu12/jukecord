@@ -4983,12 +4983,27 @@ for (const theme of ONLY && !ONLY.has('readme') ? [] : ['light', 'dark']) {
 }
 
 // ---- the cover's light ---------------------------------------------------------------------------------------------
-// The light behind the glass is the cover's, and a soft light, not a tint: with the boldest covers playing (a green, an
-// amber, and the seed's most saturated, a purple), what the light adds to the field's colour and to a card's stays
-// small, measured on the page's picture in OKLab against the same places with the light off (the field and the glass
-// have a blue of their own). 0.3.0 washed the whole panel in the cover's colour (the field's chroma up to 0.107, a
-// card's face up to 0.039, with the green cover of the README's picture); and the light must still be seen at the top.
-const COVER_LIGHT = { covers: ['demo002', 'demo014', 'demo006'], field: 0.03, face: 0.02, lift: 0.01 };
+// The light behind the glass is the cover's, saturated and dimmed: the field carries the music's colour, and what holds
+// is that everything on the glass stays readable. With the brightest covers playing (the dark theme's hardest: a mint
+// on white, its like), the darkest (the light theme's: a plum near black) and the boldest (a green, an amber, and the
+// seed's most saturated, a purple), every ink reads at 4.5:1 and every mark of colour at 3:1 on every pane and bar,
+// measured on the page's picture over a grid of each pane's face, its insides hidden for the moment of the picture (the
+// pane as it is drawn over the light, with nothing on it). The boldest covers' light must still be seen in the field.
+const COVER_LIGHT = {
+  covers: [
+    { id: 'demo027', bold: false },
+    { id: 'demo003', bold: false },
+    { id: 'demo021', bold: false },
+    { id: 'demo022', bold: true },
+    { id: 'demo014', bold: true },
+    { id: 'demo006', bold: true },
+  ],
+  // The inks of words, and the colours of marks (a check, a lamp, an icon of a state).
+  words: ['--ink', '--ink-2', '--ink-3', '--bad'],
+  marks: ['--accent', '--play', '--pause'],
+  // How far a bold cover's light moves the field's colour (in OKLab, lightness with it), at the least.
+  lift: 0.02,
+};
 // A colour (0 to 255 each) in OKLab: lightness and the two axes, whose length is the chroma.
 function oklab([r, g, b]) {
   const linear = (value) => {
@@ -5004,6 +5019,18 @@ function oklab([r, g, b]) {
     1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
     0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
   ];
+}
+// The contrast of two colours (0 to 255 each), as WCAG reckons it.
+function contrast(a, b) {
+  const luminance = ([r, g, b]) => {
+    const channel = (value) => {
+      const c = value / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
 }
 // The mean colour of some boxes ([x, y, width, height]) of the page as it is drawn, read from its picture on a blank
 // page's canvas (the panel's own page refuses pictures from data: addresses, rightly).
@@ -5032,6 +5059,61 @@ async function drawn(page, boxes) {
   await blank.close();
   return means;
 }
+// The theme's colours of some tokens, as plain sRGB (a token may be written in oklch): painted on a canvas and read.
+async function tokenColours(page, names) {
+  return page.evaluate((names) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const paint = canvas.getContext('2d', { willReadFrequently: true });
+    const probe = document.createElement('i');
+    document.body.append(probe);
+    const colours = {};
+    for (const name of names) {
+      probe.style.color = `var(${name})`;
+      paint.clearRect(0, 0, 1, 1);
+      paint.fillStyle = '#000';
+      paint.fillStyle = getComputedStyle(probe).color;
+      paint.fillRect(0, 0, 1, 1);
+      colours[name] = [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }
+    probe.remove();
+    return colours;
+  }, names);
+}
+// The panes' faces with nothing on them: what each card and bar holds hidden (marked, to be shown again), and a grid of
+// small boxes over each face, inside its edge and, for a card, clear of the bars it passes under. Returns the boxes
+// with the pane each is on.
+async function bareFaces(page) {
+  return page.evaluate(() => {
+    const barFoot = document.querySelector('.bar')?.getBoundingClientRect().bottom ?? 0;
+    const listenTop = document.querySelector('.listen')?.getBoundingClientRect().top ?? window.innerHeight;
+    const samples = [];
+    for (const pane of document.querySelectorAll('main .card, .bar, .listen')) {
+      if (pane.getClientRects().length === 0) continue;
+      for (const child of pane.children) {
+        if (child.style.visibility === 'hidden') continue;
+        child.style.visibility = 'hidden';
+        child.dataset.bare = '';
+      }
+      const box = pane.getBoundingClientRect();
+      const bar = pane.matches('.bar, .listen');
+      const top = bar ? box.top + 4 : Math.max(box.top + 8, barFoot + 4);
+      const bottom = bar ? box.bottom - 4 : Math.min(box.bottom - 8, listenTop - 4);
+      const left = Math.max(box.left, 0) + 8;
+      const right = Math.min(box.right, window.innerWidth) - 8;
+      if (bottom - top < 8 || right - left < 8) continue;
+      const name = `${pane.tagName.toLowerCase()}.${pane.classList[0]}${pane.getAttribute('aria-labelledby') ? `[${pane.getAttribute('aria-labelledby')}]` : ''}`;
+      for (let i = 0; i < 5; i += 1)
+        for (let j = 0; j < 4; j += 1)
+          samples.push({
+            pane: name,
+            box: [left + ((right - left - 4) * i) / 4, top + ((bottom - top - 4) * j) / 3, 4, 4],
+          });
+    }
+    return samples;
+  });
+}
 await sweep(
   'cover-light',
   [
@@ -5041,47 +5123,66 @@ await sweep(
   ],
   async (page) => {
     const problems = [];
+    const inks = await tokenColours(page, [...COVER_LIGHT.words, ...COVER_LIGHT.marks]);
     for (const cover of COVER_LIGHT.covers) {
-      const played = await api('POST', '/guilds/local/player/play', { input: `https://media.example/${cover}` });
+      const played = await api('POST', '/guilds/local/player/play', { input: `https://media.example/${cover.id}` });
       const title = played.items[0]?.track.title ?? '';
       // The page shows it, and its light is on (motion is off on the walk's pages: no fade to wait for).
       await page.waitForFunction((title) => document.title.startsWith(title), title);
-      await page.waitForSelector('.ambient > div.on');
+      await page.waitForSelector('.ambient:not(.rest) > div.on');
       await page.waitForTimeout(300);
-      // The field above the first card and in the gap under it, and the face of the add card in its padding.
+      // Every ink on every sample of every pane's face: the worst of each, and where.
+      const samples = await bareFaces(page);
+      const faces = await drawn(
+        page,
+        samples.map((sample) => sample.box),
+      );
+      await page.evaluate(() => {
+        for (const element of document.querySelectorAll('[data-bare]')) {
+          element.style.visibility = '';
+          delete element.dataset.bare;
+        }
+      });
+      for (const [names, least] of [
+        [COVER_LIGHT.words, 4.5],
+        [COVER_LIGHT.marks, 3],
+      ]) {
+        for (const name of names) {
+          let worst = { value: Number.POSITIVE_INFINITY, pane: '' };
+          faces.forEach((face, at) => {
+            const value = contrast(inks[name], face);
+            if (value < worst.value) worst = { value, pane: samples[at].pane };
+          });
+          if (worst.value < least)
+            problems.push(
+              `${cover.id}: ${name} reads at ${worst.value.toFixed(2)}:1 on ${worst.pane} (${least} at least)`,
+            );
+        }
+      }
+      if (!cover.bold) continue;
+      // The field above the first card and in the gap under it, with the light and without it: the light is seen.
       const where = await page.evaluate(() => {
         const cards = [...document.querySelectorAll('main .card')].filter((card) => card.offsetParent);
         const first = cards[0].getBoundingClientRect();
         const next = cards.map((card) => card.getBoundingClientRect()).find((box) => box.top > first.bottom - 1);
-        const add = document.querySelector('.add-card').getBoundingClientRect();
         const middle = first.left + first.width / 2 - 50;
         return [
           [middle, first.top - 7, 100, 3],
           [middle, (first.bottom + next.top) / 2 - 1, 100, 3],
-          [add.left + 4, add.top + add.height / 2 - 3, 6, 6],
         ];
       });
-      const [top, gap, face] = (await drawn(page, where)).map(oklab);
-      // The same places without the light: what the light adds there, apart from the panel's own colours (its field
-      // and its glass have a blue of their own, which is not the cover's).
+      const lit = (await drawn(page, where)).map(oklab);
       await page.evaluate(() => {
         document.querySelector('.ambient').style.visibility = 'hidden';
       });
-      const [bareTop, bareGap, bareFace] = (await drawn(page, where)).map(oklab);
+      const bare = (await drawn(page, where)).map(oklab);
       await page.evaluate(() => {
         document.querySelector('.ambient').style.visibility = '';
       });
-      // The colour the light adds: how far it moves a place's colour, its lightness aside.
-      const tint = (lit, bare) => Math.hypot(lit[1] - bare[1], lit[2] - bare[2]);
-      const lift = Math.hypot(...top.map((value, at) => value - bareTop[at]));
-      const field = Math.max(tint(top, bareTop), tint(gap, bareGap));
-      if (field > COVER_LIGHT.field)
-        problems.push(`${cover}: the light adds ${field.toFixed(3)} of colour to the field`);
-      if (tint(face, bareFace) > COVER_LIGHT.face)
-        problems.push(`${cover}: the light adds ${tint(face, bareFace).toFixed(3)} of colour to a card`);
-      if (lift < COVER_LIGHT.lift) problems.push(`${cover}: the light shows ${lift.toFixed(3)} at the top`);
+      const lift = Math.max(...lit.map((colour, at) => Math.hypot(...colour.map((value, c) => value - bare[at][c]))));
+      if (lift < COVER_LIGHT.lift) problems.push(`${cover.id}: the light shows ${lift.toFixed(3)} in the field`);
     }
-    if (problems.length > 0) throw new Error(`the cover's light tints the panel: ${problems.join('; ')}`);
+    if (problems.length > 0) throw new Error(`the glass over the cover's light: ${problems.join('; ')}`);
   },
 );
 
