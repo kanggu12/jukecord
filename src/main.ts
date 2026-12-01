@@ -102,6 +102,7 @@ import { openStore } from './store/open.ts';
 import { DatabaseOutage } from './store/outage.ts';
 import { StoreError } from './store/sql.ts';
 import type { SavedSetting, Store } from './store/store.ts';
+import { timeZoneProblem } from './time-zone.ts';
 import { quietWhenReaderGoes } from './util/pipes.ts';
 import { VERSION } from './version.ts';
 import { startWatchdog, takeWatchdogMark } from './watchdog.ts';
@@ -191,6 +192,8 @@ async function main(): Promise<number> {
     saved,
     // The release's launcher reads .env beside it for every start; anything else, its own environment.
     environment: supervisor === 'launcher' ? '.env or the environment' : 'the environment jukecord starts with',
+    // The name it listens on, the only one a failed lookup is blamed on as JUKECORD_HOST.
+    host: boot.host,
   };
   // Its ports, tried before anything is made, said or opened (start-failure.ts): one taken ends the start in the
   // sentence a taken port always had, with nothing made of a first start (its data folder, jukecord.lock and logs/
@@ -201,7 +204,7 @@ async function main(): Promise<number> {
     try {
       await portsFree(boot.host, ports.keys());
     } catch (error) {
-      const there = await jukecordThere(error, boot.host);
+      const there = await jukecordThere(error, boot.host, boot.dataDir);
       if (there === null) throw error;
       process.stderr.write(`jukecord could not start: ${there}\n`);
       return 1;
@@ -252,6 +255,9 @@ async function main(): Promise<number> {
     return 1;
   }
   for (const warning of unknownVariables(env)) log.warn(warning);
+  // A TZ the clock does not take keeps the time in UTC without a word (time-zone.ts): said, with the zone to write.
+  const zone = timeZoneProblem(env.TZ);
+  if (zone) log.warn(zone);
   // The host's own certificate authorities (JUKECORD_CA_FILE, from the environment or settings.json), trusted from
   // here on by every TLS connection this process makes, in every role: the database's, the bus's, the identity
   // provider's, the directory's, Discord's (src/authorities.ts). Before anything connects.
@@ -352,7 +358,7 @@ async function main(): Promise<number> {
       await bus.close();
       // A first start leaves nothing it made: its log and the hold's file, then the folder itself.
       if (firstStart) unmakeDataFolder(boot.dataDir, folderHold);
-      const there = await jukecordThere(error, boot.host);
+      const there = await jukecordThere(error, boot.host, boot.dataDir);
       if (there === null) throw error;
       process.stderr.write(`jukecord could not start: ${there}\n`);
       return 1;
@@ -1167,10 +1173,9 @@ async function main(): Promise<number> {
   startWatchdog(30_000, watchdogMark);
 
   if (bot) {
-    // A stop during the login ends the login too; that is the stop, not a failure to start.
-    await bot.start().catch((error: unknown) => {
-      if (!stopping) throw error;
-    });
+    // The bot logs in once the panel is up; a login that fails (Discord out of reach, the token refused) is said in
+    // Discord's terms and tried again, jukecord running browser-only meanwhile (discord/bot.ts): it never ends here.
+    await bot.start();
   } else {
     log.info('no Discord token (JUKECORD_DISCORD_TOKEN): running browser-only');
   }

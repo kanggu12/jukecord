@@ -95,6 +95,14 @@ describe('publicAddressesOnly', () => {
     await check(new URL('https://site.example/other'));
     assert.equal(asked, before + 1);
   });
+
+  it('says at once that no name server answers, where a name that does not resolve is let through', async () => {
+    const check = publicAddressesOnly(async (host) => {
+      throw new NoAnswerError(`no name server answered for ${host}`);
+    });
+    // Nothing can be fetched then: said, not let through to fail later (an import asked again for every entry).
+    await assert.rejects(check(new URL('https://site.example/a')), NoAnswerError);
+  });
 });
 
 describe('Resolver limits', () => {

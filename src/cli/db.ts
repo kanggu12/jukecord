@@ -26,6 +26,7 @@ import {
   AddressError,
   type DatabaseAddress,
   describeAddress,
+  namedByServer,
   parseDatabaseAddress,
   sameDatabase,
   withoutPassword,
@@ -33,6 +34,7 @@ import {
 import { copyInto } from '../store/copy-into.ts';
 import { fileIdentity } from '../store/identity.ts';
 import { ConnectionError } from '../store/network.ts';
+import { copiedOut, copiedOutWords, noteCopiedOut } from '../store/note.ts';
 import { openExecutor } from '../store/open.ts';
 import { TABLES } from '../store/schema.ts';
 import { type SqlExecutor, StoreError } from '../store/sql.ts';
@@ -104,7 +106,17 @@ export async function runDatabaseCommand(
         throw new Usage('copy takes a source and, if not the configured one, a target');
       const from = address(rest[0] ?? '');
       const to = address(rest[1] ?? 'configured');
-      print(await copy(from, to, flags.has('replace'), config.dataDir, json));
+      // The SQLite database in use copied out to a server, to be used there: the file keeps a note of where its data
+      // went (store/note.ts), which a start on it later says (the new address dropped, it went on without a word). A
+      // copy into another SQLite file is an export or a backup as often, and leaves none.
+      const live = config.database.address;
+      const leaving =
+        from.kind === 'sqlite' && live.kind === 'sqlite' && to.kind !== 'sqlite' && sameFile(from.file, live.file);
+      print(
+        await copy(from, to, flags.has('replace'), config.dataDir, json, (named) => {
+          if (leaving && from.kind === 'sqlite') noteCopiedOut(from.file, describeAddress(named));
+        }),
+      );
       return 0;
     }
     throw new Usage(`there is no db command "${verb}" (db status, db copy)`);
@@ -158,6 +170,13 @@ export function hostConfig(env: NodeJS.ProcessEnv): Config {
   return first.config;
 }
 
+// Whether two paths name one file: the same path, or the same file by another (a link to it).
+function sameFile(a: string, b: string): boolean {
+  if (path.resolve(a) === path.resolve(b)) return true;
+  const identity = fileIdentity(a);
+  return identity !== null && identity === fileIdentity(b);
+}
+
 // An error met while working on one database, said with the database it is about (a SQLite error does not name its
 // file); a refusal or an unreachable database names its own already.
 function about(what: string, error: unknown): unknown {
@@ -199,6 +218,8 @@ async function described(asked: DatabaseAddress, json: boolean): Promise<string>
     const bytes = await sizeOf(sql);
     // The rows of each table, for a schema this jukecord knows (a copy is checked by them).
     const rows = schema === LATEST_SCHEMA ? await countRows(sql) : null;
+    // A SQLite file whose data was copied to another database to be used there (store/note.ts): where, and when.
+    const left = asked.kind === 'sqlite' ? copiedOut(asked.file) : null;
     if (json) {
       return JSON.stringify(
         {
@@ -210,6 +231,7 @@ async function described(asked: DatabaseAddress, json: boolean): Promise<string>
           bytes,
           roundTripMs: health.roundTripMs,
           rows,
+          copiedTo: left,
         },
         null,
         2,
@@ -231,6 +253,7 @@ async function described(asked: DatabaseAddress, json: boolean): Promise<string>
       `Round trip: ${health.roundTripMs ?? '?'} ms`,
     ];
     if (rows) lines.push(rowsLine(rows));
+    if (left) lines.push(`Copied out: ${copiedOutWords(left)}`);
     return lines.join('\n');
   } finally {
     await sql.close();
@@ -261,13 +284,17 @@ async function countRows(sql: SqlExecutor): Promise<Record<string, number>> {
   return counts;
 }
 
-/** Copies every row of one database into another (see src/store/copy-into.ts), and says what it did. */
+/**
+ * Copies every row of one database into another (see src/store/copy-into.ts), and says what it did, each database
+ * named as its server says it is; `copied` hears of a copy that went through, with the target named so.
+ */
 export async function copy(
   from: DatabaseAddress,
   to: DatabaseAddress,
   replace: boolean,
   dataDir: string,
   json: boolean,
+  copied?: (to: DatabaseAddress) => void,
 ): Promise<string> {
   // The same database by its address, or under another one: a link to the file (asked of the files at once), a host
   // name and its address (asked of the servers once both answer, in the copy).
@@ -278,23 +305,29 @@ export async function copy(
   }
   if (from.kind === 'sqlite' && !fs.existsSync(from.file)) throw new StoreError(`there is no database at ${from.file}`);
   // A database a running jukecord uses is not copied into: it would be emptied (or filled) under that jukecord. The
-  // copy takes it alone before anything is opened or made in it, and keeps it until it is over (store/copy-into.ts).
+  // copy takes it alone before anything is opened or made in it, and keeps it until it is over (store/copy-into.ts),
+  // which also names the target as its server says it is, and hears `copied` once the copy went through.
   const options = { waitMs: WAIT_MS, pool: 2 };
+  // The source as its server says it is, once it answers (a MariaDB reached by mysql:// is MariaDB).
+  let source = from;
   const report = await copyInto(
     to,
     // The source as it is: at this jukecord's schema, or (a SQLite file of an older jukecord, an old backup) a copy of
     // it brought up to date beside the data, so the file itself is not changed.
-    () =>
-      openSource(from, options, dataDir).catch((error: unknown) => {
+    async () => {
+      const opened = await openSource(from, options, dataDir).catch((error: unknown) => {
         throw about(`the source, ${describeAddress(from)}`, error);
-      }),
-    { ...options, replace },
+      });
+      source = namedByServer(from, opened.store.sql.server);
+      return opened;
+    },
+    { ...options, replace, ...(copied ? { copied } : {}) },
   );
   if (json) {
     return JSON.stringify(
       {
-        from: describeAddress(from),
-        to: describeAddress(to),
+        from: describeAddress(source),
+        to: describeAddress(report.to),
         rows: report.rows,
         ms: report.ms,
         tables: report.tables,
@@ -306,8 +339,8 @@ export async function copy(
   const width = Math.max(...report.tables.map((entry) => entry.name.length));
   return [
     `Copied ${counted(report.rows, 'row', 'rows')} in ${(report.ms / 1000).toFixed(1)} s`,
-    `  from ${describeAddress(from)}`,
-    `  to   ${describeAddress(to)}`,
+    `  from ${describeAddress(source)}`,
+    `  to   ${describeAddress(report.to)}`,
     ...report.tables.map((entry) => `  ${entry.name.padEnd(width)}  ${entry.rows}`),
   ].join('\n');
 }

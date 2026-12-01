@@ -46,6 +46,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [/^there is no playlist named "(.+)"$/, '"$1" 플레이리스트 없음'],
   [/^a playlist named "(.+)" exists$/, '"$1" 플레이리스트가 이미 있음'],
   ['a playlist name is 1 to 100 characters', '플레이리스트 이름은 1자부터 100자까지'],
+  // A playlist past the most it holds (src/store/store.ts PLAYLIST_MOST), saved from a long queue.
+  [
+    /^a playlist holds at most (\d+) tracks; this one would hold (\d+)$/,
+    '플레이리스트에는 $1곡까지 담을 수 있음(이 플레이리스트는 $2곡)',
+  ],
   [
     "a playlist name cannot hold line breaks, other control characters or marks that turn the text's direction",
     '플레이리스트 이름에는 줄바꿈 같은 제어 문자나 글의 방향을 바꾸는 문자를 쓸 수 없음',
@@ -62,6 +67,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['nothing to add', '추가할 내용 없음'],
   [/^item \d+ is not in the queue$/, '대기열에 없는 곡'],
   [/^position \d+ is outside the queue \(0-(\d+)\)$/, '대기열 범위를 벗어난 위치(0~$1)'],
+  // A move past the end, by the queue's length (src/store/store.ts).
+  [
+    /^the queue has (\d+) tracks?: index (\d+) is past its end \(0 to (\d+)\)$/,
+    '대기열에는 $1곡이 있음: $2번 자리는 끝을 넘음(0~$3)',
+  ],
   [/^Discord did not answer: .*$/, '디스코드가 응답하지 않음: 잠시 뒤 다시 시도하세요'],
   ['you are not a member of that server', '그 서버의 멤버가 아님'],
   // The ones only the panel and the API give (the bot never meets them).
@@ -120,6 +130,8 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['the login has ended', '로그인이 끝남'],
   ['no longer allowed in that server', '그 서버를 더는 열 수 없음'],
   ['connections come from the panel only', '패널에서만 연결할 수 있음'],
+  // A live connection that sent more than it may (src/web/events.ts LIVE_SENDS), closed with 1008.
+  ['this connection sent too many messages at once', '이 연결에서 메시지를 한꺼번에 너무 많이 보냄'],
   // Refusals of the web server and the database that a panel can meet.
   [
     "the change came without the panel's CSRF token; reload the panel",
@@ -201,6 +213,7 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [REASONS.nothingFound, '검색 결과 없음'],
   [REASONS.failed, '가져오지 못함'],
   [REASONS.offline, 'jukecord가 인터넷에 연결하지 못함'],
+  [REASONS.refused, '사이트가 연결을 받지 않음'],
   [
     REASONS.ytdlpTooOld,
     '이 yt-dlp는 YouTube에 쓰기에는 너무 오래됨: 업데이트하거나 JUKECORD_YTDLP에 새 버전을 지정하세요',
@@ -246,6 +259,19 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [
     'the period is a year (2026), a month (2026-03) or last-12-months',
     '기간은 연도(2026), 달(2026-03), last-12-months 중 하나',
+  ],
+  // A Wrapped period before any plays could be (src/app/actions.ts noWrapped), with the years there are.
+  [
+    /^there is no Wrapped for (\S+): this server has no plays yet$/,
+    '$1의 Wrapped는 없음: 이 서버에는 아직 들은 곡이 없음',
+  ],
+  [
+    /^there is no Wrapped for (\S+): this server has plays of (\d{4})$/,
+    '$1의 Wrapped는 없음: 이 서버에는 $2년에 들은 곡만 있음',
+  ],
+  [
+    /^there is no Wrapped for (\S+): this server has plays from (\d{4}) to (\d{4})$/,
+    '$1의 Wrapped는 없음: 이 서버에는 $2년부터 $3년까지 들은 곡이 있음',
   ],
   // Lyrics (src/media/lyrics.ts).
   ['lyrics are turned off here', '여기서는 가사를 찾지 않음'],
@@ -563,12 +589,12 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [/^(.+) cannot take a new file$/, '$1 폴더에 새 파일을 만들 수 없음'],
   [
     'nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and start it yourself',
-    '여기서는 jukecord를 다시 띄워 줄 것이 없음(터미널처럼 감독 프로그램 없이 실행 중): 직접 멈추고 다시 시작하세요',
+    '여기서는 jukecord를 다시 시작해 줄 프로그램이 없음(터미널 등에서 직접 실행 중): 직접 멈췄다가 다시 시작하세요',
   ],
   // A database move started where nothing would start jukecord again (src/settings/restart.ts moveRefusal).
   [
     'a database move ends in a restart, and nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and copy with jukecord db copy',
-    '데이터베이스 옮기기는 다시 시작으로 끝나는데 여기서는 jukecord를 다시 띄워 줄 것이 없음(터미널처럼 감독 프로그램 없이 실행 중): jukecord를 멈추고 jukecord db copy로 복사하세요',
+    '데이터베이스 옮기기는 다시 시작으로 끝나는데, 여기서는 jukecord를 다시 시작해 줄 프로그램이 없음(터미널 등에서 직접 실행 중): jukecord를 멈추고 jukecord db copy로 복사하세요',
   ],
   // The settings' rules (src/config.ts, src/auth/settings.ts, src/store/address.ts, src/util/units.ts), as a refused
   // change shows them: each names its variable, and a value it quotes goes at the end in Korean.
@@ -780,7 +806,16 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   // A request that does not fit its operation (src/web/server.ts unfit, src/web/schemas.ts misfit), by the field it
   // names: last, so a message above that says the same of one field in its own words is the one taken.
   ['the body must be a JSON object', '요청 본문은 JSON 객체여야 함'],
+  // A body the web server refused before its operation looked at it (src/web/server.ts bodyRefusal).
+  ['the body is not valid JSON', '요청 본문이 올바른 JSON이 아님'],
+  [/^the body is larger than the (.+) this request may carry$/, '요청 본문이 이 요청에 담을 수 있는 $1보다 큼'],
+  [
+    'the body must be JSON, sent with Content-Type: application/json',
+    '요청 본문은 JSON이어야 함(Content-Type: application/json)',
+  ],
+  ['the body is not as long as its Content-Length says', '요청 본문의 길이가 Content-Length와 다름'],
   [/^([\w.]+) is not a field of this operation$/, '$1: 이 요청에는 없는 필드'],
+  [/^([\w.]+) is not a parameter of this operation$/, '$1: 이 요청에는 없는 매개변수'],
   [/^(\w+) is missing$/, '$1: 값이 없음'],
   [/^(\w+) is empty$/, '$1: 비어 있음'],
   [/^(\w+) is at most (\d+) characters$/, '$1: 최대 $2자'],
@@ -874,6 +909,7 @@ const CAUSES: ReadonlyMap<string, { readonly en: string; readonly ko: string }> 
   // Not "it could not be downloaded": after "Could not play ... because" it said "could not" twice.
   [REASONS.failed, { en: 'the download failed', ko: '다운로드에 실패해' }],
   [REASONS.offline, { en: 'jukecord cannot reach the internet', ko: 'jukecord가 인터넷에 연결되지 않아' }],
+  [REASONS.refused, { en: 'the site did not take the connection', ko: '사이트가 연결을 받지 않아' }],
   [
     REASONS.ytdlpTooOld,
     { en: 'this yt-dlp is too old for YouTube', ko: '이 yt-dlp가 YouTube에 쓰기에는 너무 오래돼서' },

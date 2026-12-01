@@ -195,6 +195,7 @@ export interface TestServerOptions {
   readonly rates?: {
     readonly changes?: Rate;
     readonly fetches?: Rate;
+    readonly reads?: Rate;
     readonly searches?: Rate;
     readonly now?: () => number;
     readonly covers?: Rate;

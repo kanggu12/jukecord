@@ -14,7 +14,8 @@
 #   ./jukecord down        stop (the data stays in the volume)
 #   ./jukecord <command>   anything else goes to the jukecord command: np, add, skip, queue, token create ...
 #
-# Exit codes: those of the command run; 1 when Docker or the settings are not usable; 2 for a typing mistake here.
+# Exit codes: those of the command run; 1 when Docker or the settings are not usable, or a file to restore is no
+# backup; 2 for a typing mistake here.
 
 # Read by another shell (sh ./jukecord, which is dash on Debian and Ubuntu): bash runs it instead, since what follows
 # is bash's. Plain sh up to here, so that any shell gets this far.
@@ -767,7 +768,7 @@ start_again() {
 # (Docker starts it again by the restart policy, which counts it) has said why on its console: that is shown at once,
 # and the wait ends there, since waiting would not change it.
 wait_ready() {
-  local tries=60 began=$SECONDS id first now console said='' line
+  local tries=60 began=$SECONDS id first now console said='' line longer=0 more
   id=$(container)
   first=$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null) || first=0
   while [ "$tries" -gt 0 ]; do
@@ -793,10 +794,31 @@ wait_ready() {
       return 1
     fi
     warnings_once
+    # A start that says it waits, and for how long: for its own earlier connection to the database, which the server
+    # ends after its idle limit ("seconds=60", and a margin), or for a database server that does not answer yet (up to
+    # a minute of its own). Waited for that long more, once: up gave up after a minute while the start went on waiting
+    # for as long as 75 s, and came up by itself after up said it did not answer.
+    if [ "$longer" = 0 ]; then
+      more=$(sed -n 's/.*jukecord waits for that, then starts seconds=\([0-9][0-9]*\).*/\1/p' <<<"$console" | tail -n 1)
+      if [ -n "$more" ]; then
+        tries=$((tries + more + 30))
+        longer=1
+      elif grep -q 'the database does not answer yet' <<<"$console"; then
+        tries=$((tries + 60))
+        longer=1
+      fi
+    fi
     sleep 1
     tries=$((tries - 1))
   done
-  say "jukecord did not answer within a minute; its console says why: ./jukecord logs -f"
+  # Still starting at the end of it: what it waits for, as it said last, where it said only that it did not answer.
+  line=$(sed -n -e 's/ in[A-Z][A-Za-z]*=[0-9.]*//g' -e 's/ seconds=[0-9]*//' -e 's/ reason=/: /' \
+    -e 's/^[0-9][0-9T:.-]*Z warn  *[^ :]*: //p' <<<"$console" | tail -n 1)
+  if [ -n "$line" ]; then
+    say "jukecord is still starting, and said what it waits for: $line; ./jukecord status says once it is up"
+  else
+    say "jukecord did not answer within a minute; its console says why: ./jukecord logs -f"
+  fi
   return 1
 }
 
@@ -822,10 +844,17 @@ reasons() {
 # Says why jukecord ended at its start, in its console's words (reasons, above), or else the console's last lines.
 # Docker goes on starting it again, as its restart policy says.
 ended() {
-  local why
-  why=$(reasons "$1")
+  local console=$1 why
+  why=$(reasons "$console")
+  # None in the wait's own window: Docker held the container between two starts all along (its restart policy waits
+  # longer each time), so the window has nothing of it. The last start's console instead, as stops reads it: the reason
+  # was empty ("jukecord stopped at its start:" over a blank line).
+  if [ -z "$why" ]; then
+    console=$(docker logs --tail 100 "$(container)" 2>&1) || console=$1
+    why=$(reasons "$console")
+  fi
   # Else its last lines, said as the warnings are: without the time, the level and the part of jukecord that wrote it.
-  [ -n "$why" ] || why=$(tail -n 5 <<<"$1" | sed 's/^[0-9][0-9T:.-]*Z [a-z][a-z]*  *[^ :]*: //')
+  [ -n "$why" ] || why=$(tail -n 5 <<<"$console" | sed 's/^[0-9][0-9T:.-]*Z [a-z][a-z]*  *[^ :]*: //')
   say "jukecord stopped at its start:"
   sed 's/^/  /' <<<"$why" >&2
   say "Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console"
@@ -1034,6 +1063,10 @@ case "$command" in
     exit "$failed"
     ;;
   update)
+    # Said first: a newer jukecord moves the database to its schema at its first start, one way (the older one cannot
+    # use it again). A SQLite database is copied aside by jukecord as it moves; a server's is not, nor any other way
+    # back than a backup made before.
+    say "a newer jukecord moves the database to its schema, which this one cannot use again: ./jukecord backup before an update is the way back"
     # This checkout's image built again, or the released images pulled; either one that fails says what to check.
     if [ -n "$(local_image)" ]; then
       # Said first: an update builds the source as it is here, and a newer jukecord comes into a clone with git pull
@@ -1084,7 +1117,8 @@ case "$command" in
     # the shell would warn about).
     if [ "$(head -c 15 "$file" | LC_ALL=C tr -d '\000')" != "SQLite format 3" ]; then
       say "$file is not a jukecord backup (not an SQLite database); nothing was changed"
-      exit 2
+      # Refused (1), as the jukecord command refuses one: the file was found, and it is no backup.
+      exit 1
     fi
     # The image the check runs in, made ready first and said (image_ready, above): on a new machine the check built it
     # without a word, its output kept back below.
@@ -1129,7 +1163,7 @@ if (verdict !== "ok") {
       reason=$(sed -n '/^restore-check: /{s///p;q;}' <<<"$problem")
       if [ -n "$reason" ]; then
         say "$file is not a whole jukecord backup ($reason); nothing was changed"
-        exit 2
+        exit 1
       fi
       reason=$(sed -n '/^restore-copy: /{s///p;q;}' <<<"$problem")
       [ -n "$reason" ] || reason=$(sed -n '/Error/{p;q;}' <<<"$problem")
@@ -1198,7 +1232,7 @@ fi
 if [ "$(head -c 15 jukecord.db.restoring)" != "SQLite format 3" ]; then
   rm -f jukecord.db.restoring
   echo "jukecord: that file is not a jukecord backup (not an SQLite database); nothing was changed" >&2
-  exit 2
+  exit 1
 fi
 if [ -f jukecord.db ]; then
   node -e "const { DatabaseSync } = require(\"node:sqlite\"); const db = new DatabaseSync(\"jukecord.db\"); db.exec(\"PRAGMA wal_checkpoint(TRUNCATE)\"); db.close()" 2>/dev/null || true
@@ -1207,6 +1241,8 @@ fi
 for part in jukecord.db jukecord.db-wal jukecord.db-shm; do
   if [ -f "$part" ]; then mv "$part" "$part.before-restore-$STAMP"; fi
 done
+# The backup is the data of the file now: a note of its data copied elsewhere is no longer so.
+rm -f jukecord.db.copied-to.json
 mv jukecord.db.restoring jukecord.db'
     # What it moved aside comes on its output: the database before it, when there was one (none before a first start).
     kept=$(compose run --rm --no-deps -T -e "STAMP=$stamp" --entrypoint sh "$service" -c "$swap" <"$file")

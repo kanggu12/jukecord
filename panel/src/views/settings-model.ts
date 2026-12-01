@@ -136,14 +136,17 @@ const EXAMPLES: Readonly<Record<string, string>> = {
 };
 
 /**
- * The placeholder of a setting's empty field: where an empty field's default is made from something else, what it
- * gives ("Same as the port (8795)", "memberOf"); else an example of the field's form, or nothing. Never "None": grey in
- * the field, it read as a value typed, and showed nothing of what to type. A field whose default is a value holds it.
+ * The placeholder of a setting's empty field, said as what it is: where an empty field's default is made from
+ * something else, that default ("Default: an anonymous search", "Default: Same as Port (8795)"); else an example of
+ * the field's form, said as one ("e.g. ldaps://ldap.example.org"), or nothing. Bare, an example or a default in grey
+ * read as a value typed (in a field marked as needing one, over the words that asked for it), and "None" showed
+ * nothing of what to type. A field whose default is a value holds it.
  */
 export function placeholderOf(setting: HostSetting, words: Words, lang: Lang, named: Named): string {
   if (setting.default !== null) return '';
-  if (setting.defaultNote) return defaultWords(setting, words, lang, named);
-  return EXAMPLES[setting.name] ?? '';
+  if (setting.defaultNote) return words.setDefaultHint(defaultWords(setting, words, lang, named));
+  const example = EXAMPLES[setting.name];
+  return example ? words.setExample(example) : '';
 }
 
 /**
@@ -589,6 +592,24 @@ export function areaTitle(view: HostSettingsView, area: AreaId, lang: Lang): str
   return view.groups.find((group) => group.id === area)?.label[lang] ?? area;
 }
 
+/**
+ * The name of a set of settings, for a check about them all (a set a save puts back only whole): the part of an area
+ * they all belong to ("SSO (OIDC)"), else the area they all belong to ("Logins"), else null. Such a check was named
+ * "Save", which said nothing of what failed.
+ */
+export function setNameOf(view: HostSettingsView, names: readonly string[], lang: Lang): string | null {
+  const settings = names.map((name) => view.settings.find((setting) => setting.name === name));
+  const first = settings[0];
+  if (!first || settings.some((setting) => setting?.group !== first.group)) return null;
+  const group = view.groups.find((each) => each.id === first.group);
+  // One part of the area for every one of them, or none named.
+  const part =
+    first.part !== null && settings.every((setting) => setting?.part === first.part)
+      ? group?.parts?.find((each) => each.id === first.part)
+      : undefined;
+  return part?.label[lang] ?? group?.label[lang] ?? null;
+}
+
 // A host name out of an address, for a fact ("sso.example.com"), or the address as it is.
 function hostOf(address: string): string {
   try {
@@ -599,6 +620,11 @@ function hostOf(address: string): string {
 }
 
 // What a value holds, by name, as written: its value, else its default (no words).
+/** Why the bot is not logged in, after a login that failed, in the panel's words (the tile's, the bar's state). */
+export function troubleSentence(trouble: NonNullable<Status['discordTrouble']>, words: Words): string {
+  return trouble.kind === 'refused' ? words.discordRefused : words.discordUnreachable(trouble.why ?? '');
+}
+
 function textOf(named: Named, name: string): string | null {
   const setting = named(name);
   if (!setting) return null;
@@ -689,10 +715,13 @@ export function summaryOf(
         : token?.set
           ? { tone: 'bad', word: words.lampNotConnected }
           : { tone: 'idle', word: words.browserOnly };
+      // Not connected after a login that failed: why, in Discord's terms (out of reach, or the token refused), where
+      // the tile said only that the bot was not connected.
+      const down = status?.discordTrouble ? troubleSentence(status.discordTrouble, words) : words.areaDiscordDown;
       return {
         ...base,
         lamp: lamp ?? state,
-        sentence: connected ? words.areaDiscordOn : token?.set ? words.areaDiscordDown : words.areaDiscordOff,
+        sentence: connected ? words.areaDiscordOn : token?.set ? down : words.areaDiscordOff,
         facts: [
           [words.factToken, token?.set ? words.setIsSet : words.setNotSet],
           [words.factIdle, off ? words.idleStays : words.idleAfter(said('JUKECORD_VOICE_IDLE'))],
@@ -739,21 +768,33 @@ export function summaryOf(
       const target = move ? (/^[^(]+/.exec(move.where)?.[0]?.trim() ?? move.where) : '';
       // A copy that failed is a problem, in its colour and its own words (it read "Moving", in the waiting colour).
       const failed = move?.phase === 'failed';
+      // The SQLite file in use after its data went to another database to be used there (a note beside it): where,
+      // and when, where the tile said it was in use as ever.
+      const copied = view.copiedTo ?? null;
       const state: Lamp = failure
         ? { tone: 'bad', word: words.lampDidNotFinish }
         : failed
           ? { tone: 'bad', word: words.lampCopyFailed }
           : move
             ? { tone: 'pause', word: words.lampMoving }
-            : { tone: 'play', word: words.lampInUse };
+            : copied
+              ? { tone: 'bad', word: words.lampCopiedOut }
+              : { tone: 'play', word: words.lampInUse };
+      // The time in the page's language, to the minute.
+      const when = (at: number) =>
+        new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(
+          new Date(at),
+        );
       return {
         ...base,
-        lamp: failure || move ? state : (lamp ?? state),
+        lamp: failure || move || copied ? state : (lamp ?? state),
         sentence: failed
           ? words.areaDatabaseCopyFailed(target)
           : move
             ? words.areaDatabaseMoving(target)
-            : words.areaDatabase(kind),
+            : copied
+              ? words.areaDatabaseCopiedOut(copied.to, when(copied.at))
+              : words.areaDatabase(kind),
         facts: [
           [words.factWhere, place || kind],
           [words.factConnections, /^SQLite\b/.test(shown) ? words.connectionsOne : words.upTo(pool)],
@@ -934,6 +975,17 @@ export function inviteAddress(id: string): string {
   return `https://discord.com/oauth2/authorize?${query}`;
 }
 
+/**
+ * The Developer Portal's page where an application lists its OAuth2 redirects: the application's own while its ID
+ * reads as one (a snowflake), else the list of the host's applications to choose it from.
+ */
+export function oauthPortal(id: string | null): string {
+  const trimmed = id?.trim() ?? '';
+  return /^\d{17,20}$/.test(trimmed)
+    ? `https://discord.com/developers/applications/${trimmed}/oauth2`
+    : 'https://discord.com/developers/applications';
+}
+
 /** A certificate's own name: its CN, else its whole subject. */
 export function commonName(subject: string): string {
   return /(?:^|,\s*)CN=([^,]+)/.exec(subject)?.[1]?.trim() ?? subject;
@@ -1006,8 +1058,17 @@ export function oneSetting(area: AreaId, name: string, words: Words): ChangeFlow
   };
 }
 
-/** The steps of an area's change, from what is in use now. Null for an area whose changes take a flow of their own. */
-export function flowOf(view: HostSettingsView, area: AreaId, words: Words, lang: Lang): ChangeFlow | null {
+/**
+ * The steps of an area's change, from what is in use now. Null for an area whose changes take a flow of their own.
+ * `bot`, the ID of the bot jukecord is connected as: the application a Discord login usually takes too.
+ */
+export function flowOf(
+  view: HostSettingsView,
+  area: AreaId,
+  words: Words,
+  lang: Lang,
+  bot: string | null = null,
+): ChangeFlow | null {
   const named: Named = (name) => view.settings.find((setting) => setting.name === name);
   // Why a choice cannot be made: a setting it changes that the environment sets to something else.
   const lockedBy = (sets: Readonly<Record<string, string | null>>): string | null => {
@@ -1125,6 +1186,11 @@ export function flowOf(view: HostSettingsView, area: AreaId, words: Words, lang:
         // Nothing of it saved here: nothing here turns it off.
         return saved.length > 0 ? Object.fromEntries(saved.map((setting) => [setting.name, null])) : null;
       };
+      // The bot's application is the one a Discord login usually takes: its ID put in as typed where the login has
+      // none yet and the page may set it (the host types another over it), so the host copies only the secret.
+      const clientId = named('JUKECORD_DISCORD_CLIENT_ID');
+      const botApplication =
+        bot && clientId && !clientId.locked && !textOf(named, clientId.name) ? { [clientId.name]: bot } : {};
       return {
         area,
         step: words.stepWay,
@@ -1135,6 +1201,7 @@ export function flowOf(view: HostSettingsView, area: AreaId, words: Words, lang:
             name: words.chooseDiscordLogin,
             hint: words.chooseDiscordLoginHint,
             state: on('JUKECORD_DISCORD_CLIENT_ID') ? words.stateOn : words.stateOff,
+            sets: botApplication,
             pages: [
               {
                 step: words.stepApplication,

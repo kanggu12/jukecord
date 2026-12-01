@@ -64,7 +64,8 @@ search words. A link pasted anywhere on the page, or dropped on it, is added too
 - **Saved playlists** (**Playlists**) export as a text file of addresses, an M3U, or jukecord's own file, which keeps
   titles, lengths and pictures. **Import** takes any of those, or a pasted list: a line that is not an address is
   searched on YouTube, up to a hundred lines. What a file says of a track jukecord does not know yet stays with that
-  playlist, and the track is looked up on its site when it plays (its real length held to the longest track).
+  playlist, and the track is looked up on its site when it plays (its real length held to the longest track). A
+  playlist holds at most 2000 tracks: a longer queue is not saved, and an import keeps a file's first 2000 and says so.
 - **Statistics** (top bar) cover 7, 30 or 90 days or a year, and each chart has a table view.
 - A play counts, in **Recently played**, the statistics, Wrapped and autoplay's past plays, once it has played 30
   seconds, or half of a track shorter than a minute: a skip in the first seconds is no listen. A track brought back
@@ -350,7 +351,10 @@ level does not see it.
   one no field holds as a failed check (with the key that puts back together what goes back only together), and a
   setting someone changed meanwhile is refused too, the page reading the new values. Enter in a field goes on to the
   next step. Leaving with changes not saved (the sheet's close key, Escape, Back, a page of the bar, the keyboard's
-  reload) asks first whether to keep editing or discard them.
+  reload) asks first whether to keep editing or discard them. What is typed and not saved stays in the tab: after the
+  browser's own reload, a phone's pull to refresh, a tab closed and opened again, or Back out of the panel and Forward,
+  the sheet opens where it stood with the values back in their fields, and says so. Secrets are never kept in the
+  browser: their fields come back empty, to be typed again. A value someone changed meanwhile shows its new value.
 - **The bot**: **Set up the bot** takes the bot's token, asks Discord whether it takes it (and which bot it is), gives
   the link that adds the bot to a server with the permissions it needs (View Channels, Connect and Speak), and restarts
   jukecord, waiting until the bot is connected. The token goes to Discord's own address only, and nothing is saved by
