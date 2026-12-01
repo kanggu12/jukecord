@@ -2172,7 +2172,13 @@ export function settingsPage(): HTMLElement {
         if (at > 0) {
           at -= 1;
           show();
-        } else if (from === 'details') showDetails(box, 'authorities');
+        } else if (from === 'details')
+          // Back to the details asks first, as every change does, when certificates are pasted (they were dropped
+          // without a word).
+          void (async () => {
+            if (box.changes() > 0 && !(await box.confirm())) return;
+            showDetails(box, 'authorities');
+          })();
         else void box.leave();
       };
       return key;

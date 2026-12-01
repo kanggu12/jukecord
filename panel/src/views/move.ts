@@ -84,8 +84,15 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
     const key = footKey(to === null && options.back === null ? words.cancel : words.wizardBack);
     key.onclick = () => {
       if (to) to();
-      else if (options.back) options.back();
-      else void box.leave();
+      else if (options.back) {
+        // Back to the details asks first, as every change does, when an address is typed (it was dropped without a
+        // word).
+        const back = options.back;
+        void (async () => {
+          if (box.changes() > 0 && !(await box.confirm())) return;
+          back();
+        })();
+      } else void box.leave();
     };
     return key;
   };

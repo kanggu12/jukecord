@@ -2755,6 +2755,45 @@ await sweep('settings-ca-refused', SET_SIZES, async (page) => {
   await sheetNext(page);
   await page.waitForSelector('.set-sheet .set-checks .tone-bad');
 });
+// Back to the details from a change opened there, with work typed: it asks first, as every way out of a change does,
+// and Keep editing keeps it (the authorities' certificates pasted and the move's address typed were dropped without a
+// word). Measured with the question in the sheet's foot.
+async function asksBeforeDetails(page, typed) {
+  await page.click('.set-sheet .set-sheet-foot .key:not(.primary)');
+  await page.waitForSelector('.set-sheet .set-ask', { timeout: 3000 }).catch(() => {
+    throw new Error('Back to the details left without asking');
+  });
+  await page.click('.set-sheet [data-key="keep-editing"]');
+  if (!(await typed())) throw new Error('what was typed is gone');
+  // Asked again, and left asking: the page measured with the question in its foot.
+  await page.click('.set-sheet .set-sheet-foot .key:not(.primary)');
+  await page.waitForSelector('.set-sheet .set-ask');
+}
+await sweep('settings-ca-back', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'authorities', 'details');
+  await page.click('.set-sheet [data-key="change-authorities"]');
+  await page.fill('#ca-paste', WALK_AUTHORITIES);
+  await asksBeforeDetails(page, async () => (await page.inputValue('#ca-paste')).includes('BEGIN CERTIFICATE'));
+});
+await sweep('settings-move-back', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'database', 'details');
+  await page.click('.set-sheet [data-key="change-database"]');
+  await page.click('.set-sheet .set-choice >> nth=1');
+  await sheetNext(page);
+  await page.fill('#move-address', 'postgres://jukecord@database.home.example:5432/jukecord');
+  // Back to the kinds keeps the address (it is the move's), then Back to the details asks.
+  await page.click('.set-sheet .set-sheet-foot .key:not(.primary)');
+  await page.waitForSelector('.set-sheet .set-choice');
+  await asksBeforeDetails(page, async () => {
+    await sheetNext(page);
+    const kept = (await page.inputValue('#move-address')).startsWith('postgres://');
+    await page.click('.set-sheet .set-sheet-foot .key:not(.primary)');
+    await page.waitForSelector('.set-sheet .set-choice');
+    return kept;
+  });
+});
 // While the track gets ready there is nothing to press, and the state is said once, in the playing card's head
 // ("Waiting to download", "Getting ready 42%"): the main key is Play turned off, its loader turning in place of its
 // icon, never the head's words again (it said "Getting ready" under "Waiting to download", and under "Getting ready
