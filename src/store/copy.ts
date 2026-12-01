@@ -6,10 +6,13 @@
  * The source is read as one moment's view (a snapshot transaction: what it held when the copy began, whatever jukecord
  * writes there meanwhile), table by table in the order of their foreign keys, a page of rows at a time by the table's
  * key. The target is written in one transaction, in batches of rows: a copy that fails leaves the target as it was. A
- * target that holds data is refused unless it is to be replaced, and then emptied first, in that same transaction.
- * Ids are copied as they are; PostgreSQL's identities are set past the highest copied (MySQL's AUTO_INCREMENT and
- * SQLite's rowid move past an id written by themselves). The rows of each table are counted in the target before the
- * commit, against those read.
+ * target that holds data is refused unless it is to be replaced, and then emptied first, in that same transaction. Ids
+ * are copied as they are, and each table's next id in the target comes after every id the source ever gave, the removed
+ * rows' included (a queue item's id is never given again, see schema.ts): the source's counter (SQLite's
+ * sqlite_sequence, PostgreSQL's identity, MySQL's AUTO_INCREMENT) is carried over, and the target's set past it and
+ * past every id copied. Set only past the ids copied, the next queue item after a move took the id of one played just
+ * before, and a panel or a script holding that id acted on another track. The rows of each table are counted in the
+ * target before the commit, against those read.
  */
 import { TABLES, type Table } from './schema.ts';
 import { type SqlRow, type SqlValue, StoreError } from './sql.ts';
@@ -58,6 +61,8 @@ function marks(count: number): string {
 export async function copyStore(from: Store, to: Store, options: CopyOptions = {}): Promise<CopyReport> {
   const started = performance.now();
   const page = options.page ?? PAGE;
+  // The highest id each table of the source ever gave, read in the copy (see highestGiven).
+  let given = new Map<string, number>();
   // One moment's view of the source for the whole copy, and one transaction of the target for all of it.
   const tables = await from.transaction(
     () =>
@@ -89,11 +94,15 @@ export async function copyStore(from: Store, to: Store, options: CopyOptions = {
             );
           }
         }
-        await identitiesPast(to);
+        // Read last, outside the moment's view as counters are: an id given while the rows were read counts too.
+        given = await highestGiven(from);
+        await countersPast(to, given);
         return copied;
       }),
     { snapshot: true },
   );
+  // MySQL's counters are set by statements that end a transaction by themselves: after the copy's, which is kept.
+  await mysqlCountersPast(to, given);
   return {
     tables,
     rows: tables.reduce((sum, entry) => sum + entry.rows, 0),
@@ -112,6 +121,14 @@ async function clear(to: Store, replace: boolean): Promise<void> {
     throw new StoreError(
       `the target already holds jukecord's data (${held.join(', ')}); give --replace to empty it first`,
     );
+  }
+  // PostgreSQL empties them all in one statement, which the references among them allow, as part of the transaction.
+  // Deleted row by row, every row of a table others refer to was checked against each of them, which took longer than
+  // a statement may for a large library (300,000 tracks: over 30 s on PostgreSQL 14), and a database move's last copy,
+  // which always replaces, failed on it. The counters stay as they are (set past the copy's ids after it).
+  if (to.sql.dialect === 'postgres') {
+    await to.sql.run(`TRUNCATE ${TABLES.map((table) => table.name).join(', ')}`);
+    return;
   }
   for (const table of [...TABLES].reverse()) await to.sql.run(`DELETE FROM ${table.name}`);
 }
@@ -182,16 +199,78 @@ async function insertRows(to: Store, table: Table, rows: readonly SqlRow[]): Pro
   await flush();
 }
 
-// PostgreSQL's identity columns go on from the highest id copied (each table's next id is past it). MySQL's
-// AUTO_INCREMENT and SQLite's rowid did so by themselves when the rows were written.
-async function identitiesPast(to: Store): Promise<void> {
-  if (to.sql.dialect !== 'postgres') return;
+// The highest id each table that makes its own ever gave in a database, its removed rows' included, by the database's
+// own counter (0 where it keeps none: SQLite's tables without AUTOINCREMENT give the highest id there is and one more).
+async function highestGiven(store: Store): Promise<Map<string, number>> {
+  const given = new Map<string, number>();
+  const sql = store.sql;
+  // MySQL answers the counters from statistics it keeps for a day unless told not to (MariaDB has none such).
+  if (sql.dialect === 'mysql' && sql.server.product === 'MySQL')
+    await sql.run('SET SESSION information_schema_stats_expiry = 0');
   for (const table of TABLES) {
     if (!table.identity) continue;
-    // setval(sequence, the highest id, true): the next is the one after it; an empty table starts again at 1.
-    await to.sql.get(
-      `SELECT setval(pg_get_serial_sequence('${table.name}', 'id'), COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) AS next
-         FROM ${table.name}`,
-    );
+    let highest = 0;
+    if (sql.dialect === 'sqlite') {
+      // Kept for the tables made with AUTOINCREMENT (a queue's items), none for the others.
+      highest = Number((await sql.get('SELECT seq FROM sqlite_sequence WHERE name = ?', [table.name]))?.seq ?? 0);
+    } else if (sql.dialect === 'postgres') {
+      // The identity's sequence: its last value, or none while it never gave one.
+      const row = await sql.get(
+        `SELECT COALESCE(pg_sequence_last_value(pg_get_serial_sequence('${table.name}', 'id')::regclass), 0) AS last`,
+      );
+      highest = Number(row?.last ?? 0);
+    } else {
+      // The next id AUTO_INCREMENT gives: the highest given is the one before it.
+      const row = await sql.get(
+        'SELECT AUTO_INCREMENT AS next FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+        [table.name],
+      );
+      highest = Math.max(0, Number(row?.next ?? 1) - 1);
+    }
+    given.set(table.name, Number.isFinite(highest) ? highest : 0);
+  }
+  return given;
+}
+
+// Each table's next id in the target past every id the source gave and every id copied, in the copy's transaction:
+// PostgreSQL's identity, and SQLite's counter of the tables made with AUTOINCREMENT (the others give the highest id
+// there is and one more by themselves). MySQL's after the transaction (mysqlCountersPast).
+async function countersPast(to: Store, given: ReadonlyMap<string, number>): Promise<void> {
+  for (const table of TABLES) {
+    if (!table.identity) continue;
+    const highest = given.get(table.name) ?? 0;
+    if (to.sql.dialect === 'postgres') {
+      // setval(sequence, past both, true): the next is the one after it; with neither, it starts again at 1.
+      await to.sql.get(
+        `SELECT setval(pg_get_serial_sequence('${table.name}', 'id'), GREATEST(COALESCE(MAX(id), 0), ?, 1),
+                GREATEST(COALESCE(MAX(id), 0), ?) > 0) AS next
+           FROM ${table.name}`,
+        [highest, highest],
+      );
+    } else if (to.sql.dialect === 'sqlite' && highest > 0) {
+      // Only a table made with AUTOINCREMENT reads the counter; the rows written moved it past the ids copied already.
+      const kept = await to.sql.get(
+        "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ? AND sql LIKE '%AUTOINCREMENT%'",
+        [table.name],
+      );
+      if (!kept) continue;
+      await to.sql.run('UPDATE sqlite_sequence SET seq = ? WHERE name = ? AND seq < ?', [highest, table.name, highest]);
+      await to.sql.run(
+        'INSERT INTO sqlite_sequence (name, seq) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)',
+        [table.name, highest, table.name],
+      );
+    }
+  }
+}
+
+// MySQL's and MariaDB's AUTO_INCREMENT past every id the source gave: the rows written moved it past the ids copied,
+// and a counter set lower than that is taken as the highest id there is and one more. Its statement ends a transaction
+// by itself, so it runs after the copy's.
+async function mysqlCountersPast(to: Store, given: ReadonlyMap<string, number>): Promise<void> {
+  if (to.sql.dialect !== 'mysql') return;
+  for (const table of TABLES) {
+    const highest = given.get(table.name) ?? 0;
+    if (!table.identity || highest <= 0) continue;
+    await to.sql.exec(`ALTER TABLE ${table.name} AUTO_INCREMENT = ${Math.floor(highest) + 1}`);
   }
 }

@@ -91,8 +91,10 @@ are imported when an address of their kind is opened: a jukecord on SQLite loads
 A backup is a SQLite file, whatever the database: SQLite's own `VACUUM INTO`, or a server's rows copied into a new file
 as one moment's view. One restore serves every kind, and a backup can carry a host from one kind to another. The same
 copy (`src/store/copy.ts`: tables in the order of their foreign keys, pages by key, the target in one transaction, the
-rows counted before the commit, PostgreSQL's ids set past the copied ones) is `jukecord db copy`, in the same release
-that brought the servers, so no host is held to the database they began with.
+rows counted before the commit, each table's next id set past every id the source ever gave, its counter carried over)
+is `jukecord db copy`, in the same release that brought the servers, so no host is held to the database they began with.
+Past the ids copied alone was not enough: the next queue item after a move took the id of one just played, and a panel
+or a script holding that id acted on another track.
 
 ## An asynchronous store, a lane per server
 
@@ -166,11 +168,29 @@ and the split is the same image with a role, so a host moves to it without insta
 ## A lease for the core, and no waiting on one that is gone
 
 The core takes a lease on the bus's server (20 seconds, renewed every four) before it opens anything, so two cores never
-play at once: a second waits, and takes over when the first lets go. A core that could not renew its lease for 15
-seconds steps down. Commands are published, and Redis says how many heard: none means no core, refused at once with
-503. An edge that hears no heartbeat for five seconds refuses every command still waiting and closes its panels'
-connections (1012), which reconnect and take the new core's state; a command that reaches the core after its caller
-gave up is not run. A lost core is a short refusal, never a request that hangs.
+play at once: a second waits, and takes over when the first lets go. A core that could not renew its lease for 13
+seconds steps down, and a core whose process was frozen past that (a machine paused, a long stop of the whole process)
+steps down as it wakes: its steady clock is looked at before each heartbeat and before anything only the acting core
+writes, so it neither says it runs nor writes over the next core's state. The lease's value holds when it was taken, by
+the bus server's clock, and each heartbeat says it: an edge never follows a core whose lease is older than the one it
+follows. Commands are published, and Redis says how many heard: none means no core, refused at once with 503. An edge
+that hears no heartbeat for five seconds refuses every command still waiting and closes its panels' connections (1012),
+which reconnect and take the new core's state; a command that reaches the core after its caller gave up is not run. A
+lost core is a short refusal, never a request that hangs.
+
+## One jukecord acts on a database, held in the database itself
+
+The lease keeps two cores of one bus apart; nothing kept two one-process jukecords on one database apart (a second
+checkout started with the same address, an old container left beside a new one), and both played, each writing over
+the other's state, both logged in to Discord with one token, without a word. So the jukecord that plays holds the
+database alone, with a lock of the database's own on a connection kept for it: PostgreSQL's advisory lock, MySQL's
+named lock, a SQLite write begun on the file beside the database. The edges, which only read and log people in, hold the
+shared hold alone. A second one process is refused at its start with an exit the launcher does not take for a restart;
+a second core waits, as for the lease, and a core needs both: the lease keeps a core whose database connection dropped
+from acting beside the next, and the database's hold keeps a core that is frozen but connected from being replaced
+while it could still wake up and write. The connection asks the server to end it after a minute without a word, so a
+jukecord that vanished (its machine gone) lets go within a minute rather than the hours a server keeps a dead
+connection; a process frozen that long lets go the same way, and finds, as it wakes, that it may no longer act.
 
 ## Redis or Valkey, through one small client
 
@@ -272,9 +292,12 @@ only stop jukecord.
 The page moves jukecord to another database while the music plays. The copy reads from a connection of its own, as one
 moment's view (never the store's one SQLite connection, which a long read would hold), and shows its progress. The
 switch then stops jukecord, copies again once every part that writes has stopped, so nothing written after the first
-copy is left behind, writes the new address to `settings.json`, and starts again on it. A last copy that fails writes
-nothing, and jukecord starts again on the database it used, the page saying why. The address is no field of the page:
-a new address alone would leave the data behind.
+copy is left behind, writes the new address to `settings.json`, and starts again on it. Every stop halts the players
+before anything else: their clocks, their timers and the fetches under way stop where they are, so no track ends and
+nothing is written between the last save and the database closing (a copy into a server waits on the network, and the
+players' timers would run meanwhile, writing what the last copy never sees). A last copy that fails writes nothing, and
+jukecord starts again on the database it used, the page saying why. The address is no field of the page: a new address
+alone would leave the data behind.
 
 ## One file of authorities for every connection
 

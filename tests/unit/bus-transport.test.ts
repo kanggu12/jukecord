@@ -62,17 +62,21 @@ for (const { name, make } of testBuses()) {
     it('lets one owner hold a lease at a time, renewed by it, given back by it only, and lapsing by itself', async () => {
       const t = await bus.connect('t');
       const lease = `${bus.prefix}:lease:test`;
-      assert.equal(await t.hold(lease, 'first', 5000), true);
-      assert.equal(await t.hold(lease, 'second', 5000), false);
-      // Renewed: still the first's.
-      assert.equal(await t.hold(lease, 'first', 5000), true);
+      const first = await t.hold(lease, 'first', 5000);
+      assert.notEqual(first, null);
+      assert.equal(await t.hold(lease, 'second', 5000), null);
+      // Renewed: still the first's, taken when it was taken.
+      assert.equal(await t.hold(lease, 'first', 5000), first);
       await t.release(lease, 'second');
-      assert.equal(await t.hold(lease, 'second', 5000), false);
+      assert.equal(await t.hold(lease, 'second', 5000), null);
       await t.release(lease, 'first');
-      assert.equal(await t.hold(lease, 'second', 150), true);
-      // Not renewed: it lapses, and the next owner takes it.
+      const second = await t.hold(lease, 'second', 150);
+      // Taken after the first's: a later moment, by the clock every owner shares.
+      assert.ok(second !== null && first !== null && second > first, `${second} after ${first}`);
+      // Not renewed: it lapses, and the next owner takes it, later again.
       await settle(250);
-      assert.equal(await t.hold(lease, 'third', 5000), true);
+      const third = await t.hold(lease, 'third', 5000);
+      assert.ok(third !== null && second !== null && third > second, `${third} after ${second}`);
       assert.equal(await t.ping(), true);
     });
   });

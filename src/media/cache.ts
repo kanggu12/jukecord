@@ -153,11 +153,20 @@ export class MediaCache {
     const names = fs.readdirSync(this.dir);
     const files = new Set(names);
     let removed = 0;
+    // Temporary files that could not be removed, said once below.
+    const kept: string[] = [];
     for (const name of names) {
       const full = path.join(this.dir, name);
       if (name.includes('.tmp.')) {
-        fs.rmSync(full, { force: true });
-        removed += 1;
+        // One still open in another program (a download of a jukecord that went without ending it: Windows refuses to
+        // remove such a file) is left where it is: it is never read, and the next start tries again. It ended the
+        // start before.
+        try {
+          fs.rmSync(full, { force: true });
+          removed += 1;
+        } catch {
+          kept.push(name);
+        }
         continue;
       }
       const match = /^([0-9a-f]{32})\.json$/.exec(name);
@@ -226,6 +235,13 @@ export class MediaCache {
       }
     }
     if (removed > 0) this.log.info('cleaned up the media cache', { removed });
+    // Said once for all of them, with how many: what a start could not clean up, and leaves for the next.
+    if (kept.length > 0) {
+      this.log.warn('left temporary files in the media cache that could not be removed; the next start tries again', {
+        files: kept.length,
+        first: kept[0],
+      });
+    }
     this.evict();
   }
 

@@ -116,7 +116,7 @@ services:
 | Metrics   | one registry per process          | one per service                               | `src/metrics/`                             |
 | Health    | the parts of one process          | each role's own parts                         | `src/app/health.ts`, `src/roles/health.ts` |
 
-**The store.** Sixteen repositories (tracks, queues, history, playlists, sessions, tokens ...) write their SQL by hand,
+**The store.** Eighteen repositories (tracks, queues, history, playlists, sessions, tokens ...) write their SQL by hand,
 with `?` for each value, over an executor (`src/store/sql.ts`): `run`, `get`, `all`, and `transaction`, which the
 repositories' calls inside it join by themselves (the open transaction follows the call through `AsyncLocalStorage`).
 The executors are SQLite's (`sqlite.ts`: write-ahead log, prepared statements kept, one writer at a time), PostgreSQL's
@@ -164,13 +164,16 @@ What stays where:
 - **In each process**: its connections and the caps on them, which protect its own memory.
 
 The core takes a lease on the bus's server before anything else starts (20 seconds, renewed every four), so a second
-core waits and takes over when the first stops; a core that cannot renew its lease for 15 seconds steps down. An edge
-takes the core for lost after five seconds without its heartbeat, or at its goodbye: then every command waiting for it
-is refused at once (503), and every live connection is closed with 1012, so each panel reconnects and asks for the whole
-state of the new core. A command is published once: when no core hears it, it is refused at once, and one that reaches
-the core after its caller gave up is not run. A refusal says the core starts or restarts for its first minute away, and
-after that how long it has been away. What an edge reads from the database alone, a server's playlists, it answers
-itself, without a core, to the logins whose rights are not Discord's word (the host, friends, members).
+core waits and takes over when the first stops; a core that cannot renew its lease for 13 seconds steps down, and one
+whose process was frozen past that steps down as it wakes, before it sends a heartbeat. Every heartbeat says when the
+core's lease was taken, by the bus server's clock: an edge follows the newest, and never a core whose lease is older
+than the one it follows. An edge takes the core for lost after five seconds without its heartbeat, or at its goodbye:
+then every command waiting for it is refused at once (503), and every live connection is closed with 1012, so each panel
+reconnects and asks for the whole state of the new core. A command is published once: when no core hears it, it is
+refused at once, and one that reaches the core after its caller gave up is not run. A refusal says the core starts or
+restarts for its first minute away, and after that how long it has been away. What an edge reads from the database
+alone, a server's playlists, it answers itself, without a core, to the logins whose rights are not Discord's word (the
+host, friends, members).
 
 ## Storage
 
@@ -187,6 +190,12 @@ a server's work runs at `READ COMMITTED` in its lane, a check and the write that
 (a lock of the database's own), and a transaction that says neither is serializable, run again when refused
 ([why](DECISIONS.md#lanes-at-read-committed-and-a-turn-for-each-check)). A connection lost while jukecord runs fails
 the requests that used it, and the pool opens another when the server answers.
+
+Every running service holds its database (`src/store/hold.ts`), with locks of the database's own: a shared hold that
+`jukecord db copy` respects, and, for the one jukecord that plays (one process, or a split's core), a hold of its own
+that one jukecord at a time may have, taken before the schema is brought up to date. A second one process on the same
+database is refused at its start, saying so; a second core waits for it, as for the lease. A hold lost with its
+connection is taken again at once; one found taken by then (a copy, another jukecord) stops the service.
 
 A backup is a consistent copy of the whole database as a SQLite file, while jukecord runs: SQLite's own `VACUUM INTO`,
 or for a server a copy read as one moment's view. So any backup goes back into any kind of database, with

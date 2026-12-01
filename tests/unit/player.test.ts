@@ -119,6 +119,28 @@ describe('Player', () => {
     assert.equal(entry?.playedMs, SONG);
   });
 
+  it('says the length its file measured as the track’s, as the database keeps it, once the track is ready', async () => {
+    const context = await setup({ queued: 0 });
+    // A direct link to a file, or a site that says no length: none known when it was queued (play now does the same).
+    const unknown = await context.store.tracks.upsert({
+      source: 'https://example.com/tone.ogg',
+      url: 'https://example.com/tone.ogg',
+      title: 'tone',
+      uploader: null,
+      durationMs: null,
+      thumbnail: null,
+    });
+    await context.queue.add(GUILD, [unknown.id], 'next', 'u1');
+    await context.player.play();
+    assert.equal(context.player.snapshot().track?.durationMs, null);
+    context.media.finish(SONG + 0.4);
+    await flush();
+    // The track it plays, in every answer and live update: the file's length, as the queue reads it from the database.
+    assert.equal(context.player.snapshot().track?.durationMs, SONG);
+    assert.equal(context.snapshots.at(-1)?.track?.durationMs, SONG);
+    assert.equal(context.player.snapshot().durationMs, SONG + 0.4);
+  });
+
   it('moves on when the output reports the end, and ignores reports from an older session', async () => {
     const context = await setup();
     const output = new FakeOutput();

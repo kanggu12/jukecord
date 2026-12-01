@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { createLogger } from '../../src/log.ts';
+import { createLogger, MemorySink } from '../../src/log.ts';
 import { MediaCache } from '../../src/media/cache.ts';
 
 const log = createLogger({ level: 'error', sinks: [] });
@@ -62,6 +62,34 @@ describe('MediaCache', () => {
     assert.equal(second.count(), 1);
     assert.equal(second.get(kept)?.durationMs, 1000);
     assert.deepEqual(fs.readdirSync(dir).sort(), [`${kept}.json`, `${kept}.opus`]);
+  });
+
+  it('starts past a temporary file it cannot remove, leaving it there and saying so once', () => {
+    const first = new MediaCache({ dir, maxBytes: 10_000, log });
+    first.init();
+    const kept = put(first, 'https://example.com/kept', 100);
+    // Two that cannot be removed (as one another program still holds open on Windows, which refuses to remove it):
+    // folders with something in them stand in for them on every system. And one that can.
+    for (const name of [`${kept}.1.tmp.opus`, `${kept}.2.tmp.source`]) {
+      fs.mkdirSync(path.join(dir, name));
+      fs.writeFileSync(path.join(dir, name, 'part'), 'downloading');
+    }
+    fs.writeFileSync(path.join(dir, `${kept}.3.tmp.opus`), 'partial');
+    const sink = new MemorySink();
+    const second = new MediaCache({ dir, maxBytes: 10_000, log: createLogger({ level: 'info', sinks: [sink] }) });
+    second.init();
+    // Started, with what it holds.
+    assert.equal(second.get(kept)?.durationMs, 1000);
+    assert.deepEqual(fs.readdirSync(dir).sort(), [
+      `${kept}.1.tmp.opus`,
+      `${kept}.2.tmp.source`,
+      `${kept}.json`,
+      `${kept}.opus`,
+    ]);
+    // Said once, for both.
+    const said = sink.records.filter((record) => record.msg.startsWith('left temporary files'));
+    assert.equal(said.length, 1);
+    assert.equal(said[0]?.fields.files, 2);
   });
 
   it('counts an MP3 copy towards the limit', () => {

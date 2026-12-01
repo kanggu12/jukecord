@@ -10,8 +10,8 @@
  * tried before the database is opened, so a start that cannot listen changes nothing in it, the database is held
  * before its schema is brought up to date, so a copy into it is waited for first, a core takes its lease on the bus
  * before anything that only one core may do (its ports among them), the players are restored before the bot starts,
- * so a slash command never meets a half-restored player, and on shutdown the positions are saved before the database
- * closes.
+ * so a slash command never meets a half-restored player, and on shutdown the players are halted, then their positions
+ * saved (unless another jukecord acts now), before the database closes.
  */
 // First of all: an older Node.js than jukecord needs is told so and stops here, before any other module runs.
 import './node-version.ts';
@@ -42,6 +42,7 @@ import { openCache } from './cache/open.ts';
 import { type Config, ConfigError, unknownVariables } from './config.ts';
 import { Bus } from './core/bus.ts';
 import { systemClock } from './core/clock.ts';
+import { Fence } from './core/fence.ts';
 import { GuildLanes, throwFromTimer } from './core/lanes.ts';
 import { Players } from './core/players.ts';
 import { QueueService } from './core/queue.ts';
@@ -61,6 +62,7 @@ import { LrclibClient, Lyrics } from './media/lyrics.ts';
 import { outbound } from './media/outbound.ts';
 import { Prefetcher } from './media/prefetch.ts';
 import { Media } from './media/preparer.ts';
+import { endPrograms } from './media/process.ts';
 import { proxyRules } from './media/proxy.ts';
 import { Resolver } from './media/resolver.ts';
 import { Search } from './media/search.ts';
@@ -93,7 +95,7 @@ import {
   startFailure,
 } from './start-failure.ts';
 import { describeAddress } from './store/address.ts';
-import { type DatabaseHold, holdDatabase } from './store/hold.ts';
+import { ActingElsewhere, type DatabaseHold, holdActing, holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
 import { openStore } from './store/open.ts';
 import { DatabaseOutage } from './store/outage.ts';
@@ -322,6 +324,10 @@ async function main(): Promise<number> {
   let facts = (): CoreFacts => ({ discordMode: false, discordReady: false, self: null, behind: false });
   // Set when this core can no longer be sure it holds the lease: it stops (filled in once stopping is set up below).
   let lostLease = (): void => process.exit(1);
+  // Set when a hold on the database was lost with its connection and found taken by someone else as it was taken again
+  // (store/hold.ts): a copy into the database, or another jukecord acting on it. This one stops (filled in once
+  // stopping is set up below; still starting, it ends at once).
+  let heldElsewhere = (_by: 'copy' | 'acting'): void => process.exit(1);
   let transport: BusTransport | null = null;
   let beat: CoreBeat | null = null;
   if (core) {
@@ -361,18 +367,36 @@ async function main(): Promise<number> {
   // into it under way is waited for before anything is made or changed in it (the start migrated first, beside the
   // copy, and waited only after).
   let hold: DatabaseHold = { release: async () => {} };
+  // And held alone, as the jukecord that plays on this database (store/hold.ts): one process is refused while another
+  // jukecord acts on it, before anything is made or changed in it; a core waits for the one before it, as it waits for
+  // its lease. Two jukecords on one database both played, each writing over the other's state, without a word.
+  let acting: DatabaseHold = { release: async () => {} };
   try {
     store = await openStore(boot.database.address, {
       pool: boot.database.pool,
       log: log.child('database'),
       report: databaseReport(registry),
       beforeSchema: async () => {
-        hold = await holdDatabase(boot.database.address, log.child('database'));
+        hold = await holdDatabase(boot.database.address, log.child('database'), {
+          taken: () => heldElsewhere('copy'),
+        });
+        acting = await holdActing(boot.database.address, log.child('database'), {
+          wait: core,
+          events: { taken: () => heldElsewhere('acting') },
+        });
       },
     });
   } catch (error) {
-    // Given back as the start ends here, for a copy waiting for it.
+    // Given back as the start ends here, for a copy or a core waiting for them.
+    await acting.release();
     await hold.release();
+    if (error instanceof ActingElsewhere) {
+      // Another jukecord plays on this database: refused as a start that cannot be is, in a sentence of its own, with
+      // nothing made of a first start left behind. An exit the launcher does not take for a restart.
+      if (firstStart) unmakeDataFolder(boot.dataDir, folderHold);
+      process.stderr.write(`jukecord could not start: ${error.message}\n`);
+      return 1;
+    }
     // A database that refuses jukecord (a schema newer than this jukecord's, a server set up so that jukecord cannot
     // write) is said in one line too, as an unreachable one is: what to change, never a stack.
     if (!(error instanceof ConnectionError) && !(error instanceof StoreError)) throw error;
@@ -459,7 +483,10 @@ async function main(): Promise<number> {
   }
   // A listener that fails is logged with its server; the others still hear the change (see Bus).
   const bus = new Bus((event, guildId, error) => log.error('a listener failed', { event, guild: guildId, error }));
-  const queue = new QueueService(store.queue, bus, lanes);
+  // Whether this process may still act (core/fence.ts): a core while it is sure of its lease, one process always; the
+  // players, the queues and the core's commands ask it before they change or write anything.
+  const fence = new Fence(() => beat?.sure() ?? true);
+  const queue = new QueueService(store.queue, bus, lanes, fence);
   const cache = new MediaCache({
     dir: path.join(config.dataDir, 'cache'),
     maxBytes: config.media.cacheMaxBytes,
@@ -542,6 +569,8 @@ async function main(): Promise<number> {
     onLeftLoop: (guildId, track, reason) => void alerts.raise(leftLoopAlert(guildId, track.title, track.id, reason)),
     // A track's end, or a failure, while the database does not answer: the player holds, and goes on once it answers.
     outage,
+    // A player of a process that may no longer act changes and writes nothing (see the fence above).
+    fence,
   });
   // The servers' players by state and their queues' lengths.
   playerMetrics(registry, { players, queue });
@@ -873,6 +902,8 @@ async function main(): Promise<number> {
       registry,
       metricsToken: config.metrics.token,
       instance,
+      // A command heard once this core may no longer act is neither run nor answered.
+      fence,
       log: log.child('core'),
     });
   } else {
@@ -989,18 +1020,24 @@ async function main(): Promise<number> {
   // A revoked listening link ends its guests' live connections at once, whichever way it was revoked (on every edge).
   actions.setEndGuests((linkId) => (hub ? hub.endGuests(linkId) : services?.endGuests(linkId)));
   audience.browsers = (guildId) => (hub ? hub.listeningPeople(guildId) : (services?.audience.people(guildId) ?? []));
-  // Stopping: save where every server is, leave voice, close the database, in that order. Set up before the panel
-  // and Discord start, so a stop during a slow Discord login still saves the positions.
+  // Stopping: halt the players, save where every server is, leave voice, close the database, in that order. Set up
+  // before the panel and Discord start, so a stop during a slow Discord login still saves the positions.
   let stopping = false;
   // `code` is what the process exits with once stopped: 0, or a restart's (for what runs jukecord to start it again).
   // `last` runs once every part that writes has stopped, before the database closes (a database move's last copy).
+  // `handOver` is a stop because another jukecord may act now (a core whose lease went unrenewed): nothing more is
+  // written, the positions included, since the other one's are the ones that count.
   const stop = (
     signal: string,
     code = 0,
-    after: { readonly last?: () => Promise<void>; readonly withinMs?: number } = {},
+    after: { readonly last?: () => Promise<void>; readonly withinMs?: number; readonly handOver?: boolean } = {},
   ): void => {
     if (stopping) return;
     stopping = true;
+    // Before anything else, and before any wait: a core takes no more commands (one stepping down may hear commands
+    // another core runs too), and one that hands over writes nothing more from anywhere.
+    void services?.stopCommands().catch(() => {});
+    if (after.handOver) fence.close();
     log.info(code === RESTART_EXIT_CODE ? 'restarting' : 'stopping', { signal });
     // Ten seconds to stop cleanly (more for a last copy); a stuck network call must not keep a container from
     // restarting.
@@ -1009,36 +1046,49 @@ async function main(): Promise<number> {
       log.error(`stopping took longer than ${Math.round(withinMs / 1000)} s; exiting anyway`);
       process.exit(1);
     }, withinMs).unref();
+    // Every player stops where it is, first: its clock, its timers, the fetch of a track getting ready. Nothing moves
+    // on from here (a track ending, a fetch answering, a seek waiting), so the save below is the last write of the
+    // players, a database move's last copy sees everything they wrote, and no track ends on a database closed under it.
+    players.halt();
+    // What would change the players or the queues by itself stops with them: autoplay's picks, the rest of an unheard
+    // server (leaving voice below is jukecord stopping, not nobody listening), the tracks fetched ahead.
+    autoplay.stop();
+    rest.stop();
     prefetcher.stop();
+    // Every program still running ends now with its whole process group (a track's download, a lookup, a search), and
+    // any started from here on at once: each runs in a group of its own, which this process's end does not reach. The
+    // exit below waits for them, so none goes on writing into the cache of a jukecord that is gone.
+    const programs = endPrograms();
     // Covers being fetched stop with jukecord (each would end by its own time limit otherwise).
     covers.stop();
     // Nothing waits for the database to answer any more: what could not be saved is said, and stays unsaved.
     outage.stop();
-    // Leaving voice below is jukecord stopping, not nobody listening.
-    rest.stop();
     alerts.stop();
     schedule?.stop();
-    // Where every server is, saved first (each in its server's turn, after a change under way); a failure of that is
-    // jukecord's own trouble, thrown as before. Then the panels are told (they reconnect to the next jukecord; a
-    // core's edges hear its goodbye and tell theirs), then Discord, then the database.
-    void players.checkpointAll().then(
+    // Where every server is, saved (each in its server's turn, after a change under way), unless another jukecord acts
+    // now; a failure of that is jukecord's own trouble, thrown as before. Then the panels are told (they reconnect to
+    // the next jukecord; a core's edges hear its goodbye and tell theirs), then Discord, then the database.
+    void (after.handOver ? Promise.resolve() : players.checkpointAll()).then(
       () =>
         (web ? web.close() : (services?.stop() ?? Promise.resolve()))
           .catch(() => {})
           .then(() => {
             stopped.abort();
           })
-          .then(() => bot?.stop())
+          // A stop that hands over closes the voice connections without a word to Discord: the jukecord that acts now
+          // shares the bot, and a word of leaving would pull it out of the channels it is in.
+          .then(() => bot?.stop({ handOver: after.handOver === true }))
           .then(() => egress?.close())
           // A daily backup being written is let finish (within the ten seconds): cut off, it is no backup.
           .then(() => schedule?.idle())
           // The last of a database move, with nothing writing any more (its failure is its own to say).
           .then(() => after.last?.())
           .finally(() => {
-            // Closed once no transaction holds it, with the shared cache. A core gives its lease back last, once it
-            // has left Discord and its database: a core waiting for the lease never meets this one there. Then out.
-            void Promise.allSettled([store.close(), sharedCache.close()])
-              .then(() => hold.release())
+            // Closed once no transaction holds it, with the shared cache, and once every program ended above has
+            // exited. A core gives its lease back last, once it has left Discord and its database: a core waiting for
+            // the lease never meets this one there. Then out.
+            void Promise.allSettled([store.close(), sharedCache.close(), programs])
+              .then(() => Promise.all([acting.release(), hold.release()]))
               .then(() => folderHold.release())
               .then(() => beat?.release())
               .catch(() => {})
@@ -1058,10 +1108,23 @@ async function main(): Promise<number> {
   // The programs' launcher gone without a word (killed): stopped as on SIGTERM.
   launcher.onGone(() => stop('the launcher is gone'));
   // This core can no longer be sure it holds the lease (another took it, or the bus was out of reach for as long as
-  // the lease lasts): it stops, and its restart policy starts it again, to wait for the lease.
-  lostLease = () => stop('this core no longer holds its lease', 1);
-  // A crash saves where every server is too, so a restart comes back there (best effort: the crash may be in that).
-  crashCheckpoint = () => players.checkpointAll();
+  // the lease lasts): it stops without writing anything more, and its restart policy starts it again, to wait for the
+  // lease.
+  lostLease = () => stop('this core no longer holds its lease', 1, { handOver: true });
+  // A hold on the database found taken while it was lost: another jukecord acts on it now (this one writes nothing more
+  // and stops, as a core whose lease went), or a copy is filling it (this one restarts, which waits for the copy as a
+  // start does, and writes nothing into what the copy writes).
+  heldElsewhere = (by) =>
+    by === 'acting'
+      ? stop('another jukecord acts on the database', 1, { handOver: true })
+      : stop('jukecord db copy took the database', RESTART_EXIT_CODE, { handOver: true });
+  // A crash saves where every server is too, so a restart comes back there (best effort: the crash may be in that), and
+  // ends the programs still running, as a stop does.
+  crashCheckpoint = async () => {
+    const programs = endPrograms();
+    await players.checkpointAll();
+    await programs;
+  };
 
   if (web) {
     await web.listen();
@@ -1126,13 +1189,16 @@ async function runEdge(start: {
   // brought up to date.
   let store: Store;
   let hold: DatabaseHold = { release: async () => {} };
+  // A copy that took the database while this edge's hold was lost (store/hold.ts): the edge restarts, which waits for
+  // the copy as a start does (filled in once stopping is set up below; still starting, it ends at once).
+  let copyTookIt = (): void => process.exit(1);
   try {
     store = await openStore(boot.database.address, {
       pool: boot.database.pool,
       log: log.child('database'),
       report: databaseReport(registry),
       beforeSchema: async () => {
-        hold = await holdDatabase(boot.database.address, log.child('database'));
+        hold = await holdDatabase(boot.database.address, log.child('database'), { taken: () => copyTookIt() });
       },
     });
   } catch (error) {
@@ -1302,6 +1368,7 @@ async function runEdge(start: {
         });
       });
   };
+  copyTookIt = () => stop('jukecord db copy took the database', RESTART_EXIT_CODE);
   // The core asked every service to restart (the page's Restart): this edge too, a moment apart from the others, so
   // the front always has an edge to send browsers to.
   takingIn.onRestart(() => {

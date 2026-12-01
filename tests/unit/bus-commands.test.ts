@@ -2,8 +2,9 @@
  * Commands over the bus: an edge's call gets the core's value, or its error as one process would have had it (an
  * ActionError with its code, message, spent and Retry-After; a store's error; anything else as the core's failure,
  * logged there). Nothing hangs: no core, a bus that is down, a core too slow, a core lost meanwhile and a caller that
- * goes away each end the call at once or at its time limit, and the core hears when nobody waits any more. On the
- * memory bus always, and on Redis or Valkey when JUKECORD_TEST_BUS_URL names one.
+ * goes away each end the call at once or at its time limit, and the core hears when nobody waits any more. A core that
+ * stops, or may no longer act, runs and answers nothing more. On the memory bus always, and on Redis or Valkey when
+ * JUKECORD_TEST_BUS_URL names one.
  */
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
@@ -20,6 +21,7 @@ import {
 } from '../../src/bus/commands.ts';
 import type { MemoryTransport } from '../../src/bus/memory.ts';
 import { busNames } from '../../src/bus/transport.ts';
+import { Fence, Halted } from '../../src/core/fence.ts';
 import { sayError } from '../../src/core/say.ts';
 import { MetricsRegistry } from '../../src/metrics/registry.ts';
 import { busReport } from '../../src/metrics/services.ts';
@@ -353,6 +355,81 @@ describe('commands on a bus that goes down', () => {
     await assert.rejects(client.call('change', []), /did not answer in time/);
     await settle();
     assert.equal(ran, false);
+    await Promise.all([server.close(), client.close(), bus.close()]);
+  });
+});
+
+describe('a core that stops taking commands', () => {
+  it('runs nothing heard once it is closed, from the call on, while the bus still hands calls over', async () => {
+    const bus = memoryBus();
+    const transport = await bus.connect();
+    // The bus takes a while to stop handing the commands over, as a server answers an unsubscribe a moment later.
+    const subscribe = transport.subscribe.bind(transport);
+    transport.subscribe = async (channel, listener) => {
+      const stop = await subscribe(channel, listener);
+      return async () => {
+        await settle(200);
+        await stop();
+      };
+    };
+    const ran: string[] = [];
+    const server = await CommandServer.start({
+      transport,
+      names: bus.names,
+      handlers: new Map([['change', () => ran.push('change')]]),
+      log: testLog().log,
+    });
+    const client = await CommandClient.start({
+      transport: await bus.connect(),
+      names: bus.names,
+      caller: serviceId('edge'),
+      log: testLog().log,
+      limitMs: () => 400,
+    });
+    // Closed (a core stepping down closes it before anything else), and a call sent right after: heard, not run.
+    const closing = server.close();
+    await assert.rejects(client.call('change', []), /did not answer in time/);
+    await closing;
+    assert.deepEqual(ran, []);
+    await Promise.all([client.close(), bus.close()]);
+  });
+
+  it('neither runs nor answers a command once its core may no longer act, nor one that found it halfway', async () => {
+    const bus = memoryBus();
+    const ran: string[] = [];
+    // The core is sure of its lease at first; then it is not (it went unrenewed for too long).
+    let sure = true;
+    const server = await CommandServer.start({
+      transport: await bus.connect(),
+      names: bus.names,
+      handlers: new Map<string, CommandHandler>([
+        ['change', () => ran.push('change')],
+        [
+          'halfway',
+          () => {
+            ran.push('halfway');
+            // A write the command makes finds the fence closed (core/fence.ts).
+            throw new Halted();
+          },
+        ],
+      ]),
+      log: testLog().log,
+      fence: new Fence(() => sure),
+    });
+    const client = await CommandClient.start({
+      transport: await bus.connect(),
+      names: bus.names,
+      caller: serviceId('edge'),
+      log: testLog().log,
+      limitMs: () => 400,
+    });
+    assert.equal(await client.call('change', []), 1);
+    // Halfway: no answer at all (another core may answer it), where a failure would be told as one.
+    await assert.rejects(client.call('halfway', []), /did not answer in time/);
+    sure = false;
+    // Not sure any more: not run, and not answered either.
+    await assert.rejects(client.call('change', []), /did not answer in time/);
+    assert.deepEqual(ran, ['change', 'halfway']);
     await Promise.all([server.close(), client.close(), bus.close()]);
   });
 });

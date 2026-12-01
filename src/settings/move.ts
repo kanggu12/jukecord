@@ -20,6 +20,7 @@ import {
   sameDatabase,
 } from '../store/address.ts';
 import { copyStore } from '../store/copy.ts';
+import { actedOn } from '../store/hold.ts';
 import { ConnectionError } from '../store/network.ts';
 import { openExecutor, openStore } from '../store/open.ts';
 import { TABLES } from '../store/schema.ts';
@@ -210,6 +211,9 @@ export class DatabaseMove {
       const health = await healthOf(sql);
       const schema = health.schema;
       const inUse = named || (health.ok && (await this.isCurrent(address, sql)));
+      // Another jukecord plays on it (it holds the database's acting hold, store/hold.ts): moved there, this one would
+      // copy over the data that one plays from, and then be refused as it starts on it.
+      const acted = !inUse && health.ok && (await actedOn(address));
       // A database jukecord has not made its tables in, holding tables: another program's, for jukecord to stay out of.
       const theirs = health.ok && schema === 0 ? await tablesIn(sql) : [];
       // Read without changing it: at this jukecord's schema only, as a copy's source would be.
@@ -218,15 +222,17 @@ export class DatabaseMove {
       const rows = store ? await rowsIn(store) : null;
       const problem = inUse
         ? 'it is the database jukecord uses now'
-        : theirs.length > 0
-          ? `it holds tables that are not jukecord’s: ${listed(theirs)}`
-          : schema !== null && schema > LATEST_SCHEMA
-            ? `it is at schema ${schema}, newer than this jukecord's (${LATEST_SCHEMA})`
-            : schema !== null && schema > 0 && schema < LATEST_SCHEMA
-              ? `it is at schema ${schema}, older than this jukecord's (${LATEST_SCHEMA}); start a jukecord on it first`
-              : health.ok
-                ? null
-                : (health.error ?? 'it does not answer');
+        : acted
+          ? 'another jukecord acts on it; stop that one first, or move to another database'
+          : theirs.length > 0
+            ? `it holds tables that are not jukecord’s: ${listed(theirs)}`
+            : schema !== null && schema > LATEST_SCHEMA
+              ? `it is at schema ${schema}, newer than this jukecord's (${LATEST_SCHEMA})`
+              : schema !== null && schema > 0 && schema < LATEST_SCHEMA
+                ? `it is at schema ${schema}, older than this jukecord's (${LATEST_SCHEMA}); start a jukecord on it first`
+                : health.ok
+                  ? null
+                  : (health.error ?? 'it does not answer');
       return {
         ...base,
         inUse,

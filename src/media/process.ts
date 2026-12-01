@@ -2,11 +2,31 @@
  * Running yt-dlp, ffmpeg and ffprobe: with a time limit, cancellation, and bounded output.
  *
  * Every external program jukecord starts goes through here, so none of them can outlive a skip (abort kills it), hang
- * forever (the time limit kills it), or fill memory with output (only the first part of stdout and the last part of
- * stderr are kept, which is where the result and the error are).
+ * forever (the time limit kills it), fill memory with output (only the first part of stdout and the last part of
+ * stderr are kept, which is where the result and the error are), or outlive jukecord itself: each runs in a process
+ * group of its own, which jukecord's end does not reach, so the stop ends every one still running and waits for them
+ * (endPrograms). A yt-dlp left running went on writing into the cache folder of a jukecord that was gone, where the
+ * next start removed its file under it (or, on Windows, could not).
  */
 import { type ChildProcess, spawn } from 'node:child_process';
 import type { ToolMeter } from '../metrics/media.ts';
+
+// The programs running now, each with how to end it (its whole group) and its end (settled once it has exited).
+const running = new Set<{ readonly end: () => void; readonly ended: Promise<unknown> }>();
+// Set once jukecord stops (endPrograms): a program started after that is ended at once.
+let ending = false;
+
+/**
+ * Ends every program still running (its whole process group, as a cancel does), and any started from now on at once,
+ * and settles once each has exited: what jukecord's stop waits for before the process ends.
+ */
+export async function endPrograms(): Promise<void> {
+  ending = true;
+  const all = [...running];
+  for (const program of all) program.end();
+  // Each settles at most a couple of seconds after its exit (see watch), whatever it ends with.
+  await Promise.allSettled(all.map((program) => program.ended));
+}
 
 /** How a program ended and what it printed. */
 export interface RunResult {
@@ -96,7 +116,10 @@ export function watch(child: ChildProcess, name: string, options: RunOptions = {
   if (ownStdout) child.stdout?.on('data', (chunk: Buffer) => stdout.push(chunk));
   child.stderr?.on('data', (chunk: Buffer) => stderr.push(chunk));
 
-  return new Promise<RunResult>((resolve, reject) => {
+  // How the stop ends this program (endPrograms), set once the promise below is made; kept among the running ones
+  // until it settles.
+  let endNow: () => void = () => {};
+  const watched = new Promise<RunResult>((resolve, reject) => {
     let killedFor: string | null = null;
     // Declared first: an abort that has already happened kills at once, below, and reads them.
     let grace: NodeJS.Timeout | null = null;
@@ -118,6 +141,9 @@ export function watch(child: ChildProcess, name: string, options: RunOptions = {
     const onAbort = (): void => kill('cancelled');
     options.signal?.addEventListener('abort', onAbort, { once: true });
     if (options.signal?.aborted) kill('cancelled');
+    // jukecord stopping ends it as a cancel does (see endPrograms); one started while it stops, at once.
+    endNow = onAbort;
+    if (ending) kill('cancelled');
     const limit = options.timeoutMs;
     const timer =
       limit === undefined ? null : setTimeout(() => kill(`took longer than ${Math.round(limit / 1000)} s`), limit);
@@ -163,6 +189,11 @@ export function watch(child: ChildProcess, name: string, options: RunOptions = {
       grace.unref();
     });
   });
+  // Among the running programs until it has ended, however it ends (the caller still hears how).
+  const program = { end: () => endNow(), ended: watched.catch(() => {}) };
+  running.add(program);
+  void program.ended.then(() => running.delete(program));
+  return watched;
 }
 
 /**

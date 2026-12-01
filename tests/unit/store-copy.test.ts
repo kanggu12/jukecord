@@ -129,6 +129,81 @@ eachDatabase('a copy into a database', (db) => {
     }
   });
 
+  it('never gives a queue item’s id again that the source gave, the played and removed ones’ included', async () => {
+    // Five items in a SQLite source; the newest two played (taken out): its counter is past every id left.
+    const guild = '100000000000000004';
+    const source = await sqliteStore();
+    try {
+      const [track] = await addTracks(source, 1, 'q');
+      const items = await source.queue.insert(guild, Array(5).fill(track?.id ?? 0), 0, null);
+      await source.queue.removeMany(guild, [items[3]?.id ?? 0, items[4]?.id ?? 0]);
+      const target = await db.open();
+      await copyStore(source, target);
+      // The next item of the target comes after the newest the source ever gave, not after the newest left.
+      const [next] = await target.queue.insert(guild, [track?.id ?? 0], 0, null);
+      assert.ok((next?.id ?? 0) > (items[4]?.id ?? 0), `${next?.id} after ${items[4]?.id}`);
+    } finally {
+      await source.close();
+    }
+  });
+
+  it('keeps every counter of a server in a copy of it, as a backup put back or a move to another server does', {
+    skip: db.kind === 'sqlite' && 'the server’s own counters (SQLite to SQLite is above)',
+  }, async () => {
+    const guild = '100000000000000005';
+    const source = await db.open();
+    const [track] = await addTracks(source, 1, 'q');
+    const items = await source.queue.insert(guild, Array(5).fill(track?.id ?? 0), 0, null);
+    await source.queue.removeMany(guild, [items[3]?.id ?? 0, items[4]?.id ?? 0]);
+    // A play and a token given and gone, the newest of their tables.
+    const play = await source.history.add({
+      guildId: guild,
+      trackId: track?.id ?? 0,
+      addedBy: null,
+      playedAt: 1,
+      playedMs: 1,
+    });
+    await source.sql.run('DELETE FROM history WHERE id = ?', [play.id]);
+    const token = await source.tokens.create({
+      hash: 'd'.repeat(64),
+      name: 'n',
+      kind: 'host',
+      userId: null,
+      scope: 'read',
+    });
+    await source.tokens.remove(token.id);
+    // Into a SQLite file (a backup of the server), and into another database of the same server (a move).
+    const backup = await sqliteStore();
+    const moved = await openStore(await db.another());
+    try {
+      for (const target of [backup, moved]) {
+        await copyStore(source, target);
+        const [next] = await target.queue.insert(guild, [track?.id ?? 0], 0, null);
+        assert.ok((next?.id ?? 0) > (items[4]?.id ?? 0), `a queue item ${next?.id} after ${items[4]?.id}`);
+      }
+      // A server keeps the counter of every table: the next play and token there come after the gone ones too.
+      const nextPlay = await moved.history.add({
+        guildId: guild,
+        trackId: track?.id ?? 0,
+        addedBy: null,
+        playedAt: 2,
+        playedMs: 1,
+      });
+      assert.ok(nextPlay.id > play.id, `a play ${nextPlay.id} after ${play.id}`);
+      const nextToken = await moved.tokens.create({
+        hash: 'c'.repeat(64),
+        name: 'm',
+        kind: 'host',
+        userId: null,
+        scope: 'read',
+      });
+      assert.ok(nextToken.id > token.id, `a token ${nextToken.id} after ${token.id}`);
+    } finally {
+      await backup.close();
+      await moved.close();
+    }
+  });
+
   it('leaves the target as it was when the copy fails halfway', async () => {
     const real = await sqliteStore();
     try {

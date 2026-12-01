@@ -105,6 +105,12 @@ The other failures of a start say what happened and what to do, in one line:
   `JUKECORD_DATA_DIR` to one it can write. "is a file, not a folder" names a file in its place.
 - **another jukecord ... runs on the data folder**: one jukecord runs on one data folder. Stop the other one, or give
   this one a `JUKECORD_DATA_DIR` and a `JUKECORD_PORT` of its own.
+- **another jukecord acts on ...**: another jukecord plays on the same database (a second checkout or release started
+  with the same `JUKECORD_DATABASE_URL`, an old container left running beside a new one); two would each write over the
+  other's queues and players. Stop the other one, or give this one a database of its own; on a server database, more
+  jukecords beside the one that plays are the edges of a split (`JUKECORD_ROLE=edge`). The start exits with code 1,
+  which the release's launcher does not take for a restart. A split's second core waits instead, saying so in its log,
+  and takes over once the first stops.
 - **... is in use by another program**: another program, or another jukecord, holds the port; see
   [the port is taken](#the-port-is-taken). **is not an address of this machine** names a `JUKECORD_HOST` the machine
   does not have: `0.0.0.0` listens on all of them.

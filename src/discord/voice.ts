@@ -587,15 +587,20 @@ export class VoiceManager implements VoiceControl {
     return true;
   }
 
-  /** Leaves every channel (shutting down). */
-  async leaveAll(): Promise<void> {
-    for (const guildId of [...this.joined.keys()]) await this.drop(guildId);
+  /**
+   * Leaves every channel (shutting down). Handing over (`handOver`: a core that lost its lease, another jukecord acting
+   * now) closes every connection without telling Discord the bot left: the jukecord that acts now shares the bot, and
+   * may be in those channels with it already, which a word of leaving would pull it out of.
+   */
+  async leaveAll(options: { readonly handOver?: boolean } = {}): Promise<void> {
+    for (const guildId of [...this.joined.keys()]) await this.drop(guildId, options.handOver === true);
   }
 
-  // Detaches the output and closes the connection.
-  private async drop(guildId: string): Promise<void> {
+  // Detaches the output and closes the connection: telling Discord the bot left, unless it hands over (see leaveAll).
+  private async drop(guildId: string, handOver = false): Promise<void> {
     const joined = await this.forget(guildId);
-    if (joined && joined.connection.state.status !== VoiceConnectionStatus.Destroyed) joined.connection.destroy();
+    if (joined && joined.connection.state.status !== VoiceConnectionStatus.Destroyed)
+      joined.connection.destroy(!handOver);
   }
 
   // Detaches the output and forgets the connection, without closing it. The connection is forgotten at once (a join

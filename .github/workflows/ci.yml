@@ -123,15 +123,25 @@ jobs:
           --tmpfs /var/lib/mysql
           --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 2s --health-timeout 5s
           --health-retries 90
+      # A split's services need a database every service reaches and a bus: the tests of one jukecord taking over from
+      # another (a core frozen past its lease) run here, on each server.
+      valkey:
+        image: valkey/valkey:8-alpine@sha256:9971099af41c36e887aabdfe22b80c0fe45df949163dfc9cb434febc57cfc3fc
+        ports:
+          - 127.0.0.1:6379:6379
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
+      # The tests of jukecord stopping while a track plays (a database move's last copy into each server) play a tone.
+      - name: ffmpeg with Opus, for the tests that play
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
       - run: npm ci --no-audit --no-fund
       - name: The tests that run on each database, on SQLite and the six above
         env:
+          JUKECORD_TEST_BUS_URL: redis://127.0.0.1:6379
           # Space-separated, as tests/support/databases.ts reads them; root on MySQL and MariaDB, which make a database
           # for each test file.
           JUKECORD_TEST_DATABASES: >-

@@ -21,12 +21,18 @@
  * nobody to tell, and holds instead: at the end of the track, paused there, or on the failed track, saying that the
  * next track waits for the database, and goes on once it answers (store/outage.ts). What it wrote before the database
  * stopped answering is not written twice (see Current), and a state it could not save is saved once it can.
+ *
+ * When jukecord stops, every player is halted first (halt): its clock stops where it is, its timers and the fetch of a
+ * track getting ready are stopped, and no turn does anything after it, so nothing moves on between the last save and
+ * the database closing. A player of a jukecord that may no longer act (core/fence.ts: a core whose lease went
+ * unrenewed, another taking over) halts the same way, and writes nothing more.
  */
 import type { Logger } from '../log.ts';
 import type { Outage } from '../store/outage.ts';
 import type { AutoplayMode, HistoryRepository, PlayerStateRepository, RepeatMode } from '../store/store.ts';
 import type { Bus } from './bus.ts';
 import { type Clock, firstVersion, type TimerHandle } from './clock.ts';
+import { Fence, unlessHalted } from './fence.ts';
 import { type GuildLanes, timerFailure } from './lanes.ts';
 import type { QueueService } from './queue.ts';
 import { permanentFailure, plainReason } from './reasons.ts';
@@ -143,6 +149,11 @@ export interface PlayerOptions {
    * any other.
    */
   readonly outage?: Outage;
+  /**
+   * Whether this jukecord may still act (core/fence.ts): a player of one that may not changes nothing and writes
+   * nothing (its state, the history), and halts. Always open without it.
+   */
+  readonly fence?: Fence;
 }
 
 /**
@@ -185,7 +196,8 @@ const FAILURES_BEFORE_STOP = 3;
 
 // The track currently held by the player, with when it started for the history.
 interface Current {
-  // The track a playlist file described becomes the one its site says once it is got ready (see PreparedMedia.track).
+  // As it was queued; once it is got ready, the one its site says when a playlist file only described it (see
+  // PreparedMedia.track), with the length its file measured (see ready).
   track: Track;
   readonly addedBy: string | null;
   /** When it first started playing; null while it is still loading for the first time. */
@@ -296,6 +308,9 @@ export class Player {
   private held: Held | null = null;
   private unsaved = false;
 
+  // Whether this jukecord may still act (core/fence.ts), and whether the player was halted (see halt): for good.
+  private readonly fence: Fence;
+  private halted = false;
   // Whether jukecord is stopping and the play current then was handed over to the next start (see checkpoint): the end
   // of its track no longer moves on here, nor writes it into the history.
   private handedOver = false;
@@ -305,6 +320,8 @@ export class Player {
     this.guildId = options.guildId;
     this.seekCooldownMs = options.seekCooldownMs ?? 400;
     this.endGraceMs = options.endGraceMs ?? 5000;
+    // A fence of its own when none is given: always open, as one process's is.
+    this.fence = options.fence ?? new Fence();
     this.version = firstVersion(options.clock.now());
   }
 
@@ -313,7 +330,8 @@ export class Player {
 
   /** Where the current track is now, in milliseconds. */
   position(): number {
-    if (this.status !== 'playing') return this.offsetMs;
+    // Halted, the clock stands where it stopped (see halt), whatever the status says it was doing.
+    if (this.status !== 'playing' || this.halted) return this.offsetMs;
     const elapsed = this.options.clock.steady() - this.anchor;
     // Never past the end: between the end and the moment the next track starts, the bar stays full.
     const end = this.media?.durationMs ?? Number.POSITIVE_INFINITY;
@@ -521,11 +539,13 @@ export class Player {
 
   /** Removes an output (the bot left the channel); the player keeps going for the browsers. */
   detach(output: PlayerOutput): Promise<void> {
-    return this.turn(() => {
+    // Taken by a halted player too (see halt): the output's stream stops with it, as the bot leaves voice at the stop.
+    return this.options.lanes.run(this.guildId, () => {
       if (!this.outputs.delete(output)) return;
       output.stop();
       // Without outputs the end timer is the only thing that ends the track; it should fire exactly at the end now.
-      if (this.status === 'playing') this.scheduleEnd();
+      // Not for a halted player, whose clock and timers stopped for good.
+      if (this.status === 'playing' && !this.stopped()) this.scheduleEnd();
     });
   }
 
@@ -605,12 +625,37 @@ export class Player {
    * is said (store/outage.ts), and the stop goes on without it.
    */
   checkpoint(): Promise<void> {
-    return this.turn(async () => {
+    // Saved by a halted player too: jukecord stopping halts it first, then saves where it stopped. Never by a player of
+    // a jukecord that may no longer act (core/fence.ts): another may have taken over, and its state is the one that
+    // counts now; nor is the play handed over then (it is the other jukecord's).
+    return this.options.lanes.run(this.guildId, async () => {
+      if (!this.fence.open) return;
       this.handedOver = true;
       // The end of the track by the clock, which would have moved on; an output's own end report is ignored below.
       this.cancelEndTimer();
       await this.save();
     });
+  }
+
+  /**
+   * Halts the player for good, at once and outside any turn: jukecord is stopping, or may no longer act. Its clock
+   * stops where it is (a checkpoint saves that place), its timers are cleared, the fetch of a track getting ready is
+   * stopped (its programs killed with it), its outputs pause, and every turn after this does nothing, but a checkpoint
+   * and an output leaving: nothing moves on any more, neither a track ending nor a fetch answering nor a seek that
+   * waited for its cooldown, between the stop's last save and the database closing.
+   */
+  halt(): void {
+    if (this.halted) return;
+    // The place first, while the clock still runs for it (halted, position() reads it as it is).
+    this.offsetMs = this.position();
+    this.halted = true;
+    // Nothing more fires: the end of the track, a seek waiting for its cooldown, the fetch's time limit and progress.
+    this.cancelEndTimer();
+    this.cancelSeek();
+    // The fetch under way is aborted, which kills its programs; what it answers later finds the player halted.
+    this.cancelLoad();
+    // The sound stops with the clock (the bot leaves voice a moment later, as jukecord stops).
+    if (this.status === 'playing') for (const output of this.outputs.keys()) output.pause();
   }
 
   /**
@@ -644,25 +689,36 @@ export class Player {
   // ---------------------------------------------------------------------------------------------------------------
   // Internals
 
-  // A change of this player, in the server's turn (see core/lanes.ts): a caller holding the turn goes on in it.
-  private turn<T>(task: () => T | Promise<T>): Promise<T> {
-    return this.options.lanes.run(this.guildId, task);
+  // A change of this player, in the server's turn (see core/lanes.ts): a caller holding the turn goes on in it. A
+  // halted player changes nothing (see halt): a command is told that nothing changed (false), and the rest do nothing.
+  private turn(task: () => Promise<boolean> | boolean): Promise<boolean>;
+  private turn(task: () => Promise<void> | void): Promise<void>;
+  private turn(task: () => unknown): Promise<unknown> {
+    return this.options.lanes.run(this.guildId, () => (this.stopped() ? false : task()));
+  }
+
+  // Whether the player does nothing any more: halted, or halted now because its jukecord may no longer act (the stop
+  // that follows halts every player the same way).
+  private stopped(): boolean {
+    if (!this.halted && !this.fence.open) this.halt();
+    return this.halted;
   }
 
   // What a timer or an output's end starts: a turn of its own, never the turn that set it up. Its work holds for a
   // database that does not answer by itself (endOrHold, failOrHold, save); one that still meets it is waited out all
   // the same (databaseBack then does what is held). Any other failure is thrown out of the event loop, as it was when
-  // this work ran in the timer itself: a bug. Settles when the turn is over.
+  // this work ran in the timer itself: a bug. A halted player's does nothing. Settles when the turn is over.
   private fromTimer(task: () => Promise<void> | void): Promise<void> {
     return this.options.lanes
-      .later(this.guildId, task)
+      .later(this.guildId, () => (this.stopped() ? undefined : task()))
       .catch(timerFailure(this.options.outage, this.waiter(), () => this.databaseBack()));
   }
 
-  // What a fetch's answer starts: a turn of its own. A failure is the fetch promise's, unhandled (logged, the music
-  // goes on), as it was when this work ran in the fetch's then().
+  // What a fetch's answer starts: a turn of its own (nothing, for a halted player). A failure is the fetch promise's,
+  // unhandled (logged, the music goes on), as it was when this work ran in the fetch's then(); a write refused because
+  // this jukecord may no longer act is no failure (core/fence.ts).
   private fromFetch(task: () => Promise<void> | void): void {
-    void this.options.lanes.later(this.guildId, task);
+    void this.options.lanes.later(this.guildId, () => (this.stopped() ? undefined : task())).catch(unlessHalted);
   }
 
   // Pauses (a loading track starts paused when it is ready) with this notice: none for a person's pause, which clears
@@ -785,6 +841,8 @@ export class Player {
     const playedMs = Math.round(this.position());
     // Against the length of the file it plays, or the site's figure while there is none.
     if (!listened(playedMs, this.media?.durationMs ?? current.track.durationMs)) return;
+    // Only by a jukecord that may still act (core/fence.ts): the play is not written, and the change stops here.
+    this.fence.check();
     await this.options.history.add({
       guildId: this.guildId,
       trackId: current.track.id,
@@ -899,7 +957,8 @@ export class Player {
     // Progress is shown while loading; a burst of reports is sent at most four times a second. A report changes one
     // number and nothing else, so it is taken in at once, outside any turn, for the load it is for.
     const onProgress = (fraction: number): void => {
-      if (session !== this.session || this.status !== 'loading') return;
+      // A halted player's fetch was stopped: a report on its way sets no timer.
+      if (session !== this.session || this.status !== 'loading' || this.halted) return;
       this.progress = Math.max(0, Math.min(1, fraction));
       if (this.progressTimer !== null) return;
       this.progressTimer = this.options.clock.setTimeout(() => {
@@ -954,6 +1013,12 @@ export class Player {
     // loop after two passes, as if the site worked and that track did not.
     if (!media.fromCache) this.readyCount += 1;
     if (this.current) this.failedLastPass.delete(this.current.track.id);
+    // The track's length is its file's from now on, as the database keeps it once the file is made (media/preparer.ts):
+    // a track queued with the site's figure, or none (a direct link), said none or another length in every answer of
+    // the player while the queue and the database said the file's.
+    const measured = Math.round(media.durationMs);
+    if (this.current && this.current.track.durationMs !== measured)
+      this.current.track = { ...this.current.track, durationMs: measured };
     // A restored position past the end of the file (the file changed) starts from the top instead.
     this.offsetMs = this.startAtMs < media.durationMs ? this.startAtMs : 0;
     this.error = null;
@@ -1172,8 +1237,10 @@ export class Player {
     this.pendingSeekMs = null;
   }
 
-  // Saves the state for a restart (see restore): the track, whether it played, and where.
+  // Saves the state for a restart (see restore): the track, whether it played, and where. Only by a jukecord that may
+  // still act (core/fence.ts): a core that lost its lease would write its old state over the next core's.
   private persist(): Promise<void> {
+    this.fence.check();
     return this.options.state.save({
       guildId: this.guildId,
       trackId: this.current?.track.id ?? null,

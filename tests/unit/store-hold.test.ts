@@ -1,23 +1,44 @@
 /**
- * A running jukecord's hold on its database (src/store/hold.ts), on SQLite and each server of JUKECORD_TEST_DATABASES:
+ * A running jukecord's holds on its database (src/store/hold.ts), on SQLite and each server of JUKECORD_TEST_DATABASES:
  * every service holds it at once, a copy takes it alone and is refused while one holds it, with the database named,
  * and a service that starts while a copy holds it waits for the copy to end, before its schema is brought up to date.
+ * One jukecord at a time acts on a database: a second is refused, with the database and what to do, or waits (a core);
+ * a copy is refused while one acts. A hold lost with its connection is taken again at once, and one found taken by then
+ * (a copy, another jukecord acting) is said to the service.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { it } from 'node:test';
 import { createLogger, MemorySink } from '../../src/log.ts';
-import { type DatabaseHold, holdDatabase, lockFileOf, takeDatabase } from '../../src/store/hold.ts';
+import type { ServerAddress } from '../../src/store/address.ts';
+import {
+  ActingElsewhere,
+  type DatabaseHold,
+  holdActing,
+  holdDatabase,
+  lockFileOf,
+  takeDatabase,
+} from '../../src/store/hold.ts';
 import { openExecutor, openStore } from '../../src/store/open.ts';
 import { MIGRATIONS } from '../../src/store/schema.ts';
 import { StoreError } from '../../src/store/sql.ts';
 import { schemaVersionOf } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
+import { cut } from '../support/holds.ts';
 
 // A logger whose lines a test reads.
 function testLog() {
   const sink = new MemorySink();
   return { log: createLogger({ level: 'debug', sinks: [sink] }), said: () => sink.records.map((record) => record.msg) };
+}
+
+// Waits until a check holds, for a few seconds at most.
+async function soon(check: () => boolean, what: string, ms = 5000): Promise<void> {
+  const until = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > until) assert.fail(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 eachDatabase('a running jukecord’s hold on its database', (db) => {
@@ -146,6 +167,136 @@ eachDatabase('a running jukecord’s hold on its database', (db) => {
       await copy.release();
     } finally {
       await hold.release();
+    }
+  });
+  it('lets one jukecord at a time act on a database: another is refused with it and what to do, then acts', async () => {
+    await db.open();
+    const address = await db.address();
+    const { log } = testLog();
+    const first = await holdActing(address, log, { wait: false });
+    try {
+      await assert.rejects(
+        holdActing(address, log, { wait: false }),
+        (error) =>
+          error instanceof ActingElsewhere &&
+          /^another jukecord acts on (SQLite|PostgreSQL|MySQL|MariaDB) \(.+\): stop it, or (give this one a database of its own \(JUKECORD_DATABASE_URL\)|run this one as an edge of a split beside it \(JUKECORD_ROLE=edge\))$/.test(
+            error.message,
+          ),
+      );
+      // A database alone each: a SQLite file names its own, a server's database the edges a split can add.
+      assert.match(
+        String(await holdActing(address, log, { wait: false }).catch((error: Error) => error.message)),
+        db.kind === 'sqlite' ? /JUKECORD_DATABASE_URL/ : /JUKECORD_ROLE=edge/,
+      );
+      // The services of a split beside it hold the running hold, as before.
+      const edge = await holdDatabase(address, log);
+      await edge.release();
+    } finally {
+      await first.release();
+    }
+    // The first stopped: the next acts.
+    const next = await holdActing(address, log, { wait: false });
+    await next.release();
+  });
+
+  it('keeps a core waiting while another jukecord acts, said once, and lets it act once the other stops', async () => {
+    await db.open();
+    const address = await db.address();
+    const { log, said } = testLog();
+    const first = await holdActing(address, log, { wait: false });
+    let acting: DatabaseHold | null = null;
+    const waiting = holdActing(address, log, { wait: true, retryMs: 100 }).then((hold) => {
+      acting = hold;
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      assert.equal(acting, null);
+      assert.deepEqual(
+        said().filter((line) => line.startsWith('another jukecord acts')),
+        ['another jukecord acts on this database; this core waits until it stops (only one may act on it)'],
+      );
+    } finally {
+      await first.release();
+    }
+    await waiting;
+    await (acting as DatabaseHold | null)?.release();
+  });
+
+  it('refuses a copy into a database a jukecord acts on, even with nothing else held', async () => {
+    await db.open();
+    const address = await db.address();
+    const acting = await holdActing(address, testLog().log, { wait: false });
+    try {
+      await assert.rejects(takeDatabase(address), StoreError);
+    } finally {
+      await acting.release();
+    }
+    const copy = await takeDatabase(address);
+    // And a jukecord cannot act while a copy holds the database: it is the copy's to fill.
+    try {
+      await assert.rejects(holdActing(address, testLog().log, { wait: false }), ActingElsewhere);
+    } finally {
+      await copy.release();
+    }
+  });
+
+  it('takes a hold lost with its connection again at once, saying so, and a copy is refused again', {
+    skip: db.kind === 'sqlite' && 'a file’s lock has no connection to lose',
+  }, async () => {
+    await db.open();
+    const address = (await db.address()) as ServerAddress;
+    const { log, said } = testLog();
+    const hold = await holdDatabase(address, log);
+    try {
+      await cut(address, 'running', false);
+      await soon(
+        () => said().includes('the database is held again for jukecord db copy'),
+        'the hold taken again',
+        3000,
+      );
+      assert.ok(
+        said().some((line) => line.startsWith('the hold on the database that keeps jukecord db copy out was lost')),
+      );
+      await assert.rejects(takeDatabase(address), StoreError);
+    } finally {
+      await hold.release();
+    }
+  });
+
+  it('tells the service when a copy took its database while its hold was lost', {
+    skip: db.kind === 'sqlite' && 'a file’s lock has no connection to lose',
+  }, async () => {
+    await db.open();
+    const address = (await db.address()) as ServerAddress;
+    const { log, said } = testLog();
+    const taken: string[] = [];
+    const hold = await holdDatabase(address, log, { taken: () => taken.push('copy') });
+    const copy = await cut(address, 'running', true);
+    try {
+      await soon(() => taken.length > 0, 'the service told');
+      assert.deepEqual(taken, ['copy']);
+      assert.ok(said().some((line) => line.startsWith('jukecord db copy took the database while its hold was lost')));
+    } finally {
+      await copy?.end();
+      await hold.release();
+    }
+  });
+
+  it('tells the jukecord that acts when another took the database while its acting hold was lost', {
+    skip: db.kind === 'sqlite' && 'a file’s lock has no connection to lose',
+  }, async () => {
+    await db.open();
+    const address = (await db.address()) as ServerAddress;
+    const { log } = testLog();
+    const taken: string[] = [];
+    const acting = await holdActing(address, log, { wait: false, events: { taken: () => taken.push('acting') } });
+    const other = await cut(address, 'acting', true);
+    try {
+      await soon(() => taken.length > 0, 'the jukecord told');
+      assert.deepEqual(taken, ['acting']);
+    } finally {
+      await other?.end();
+      await acting.release();
     }
   });
 });

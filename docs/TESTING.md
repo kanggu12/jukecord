@@ -41,13 +41,16 @@ docker run -d --rm --name jukecord-mysql -p 127.0.0.1:13306:3306 --tmpfs /var/li
 JUKECORD_TEST_DATABASES="postgres://jukecord:jukecord@127.0.0.1:15432/jukecord mysql://root:jukecord@127.0.0.1:13306/jukecord" npm test
 ```
 
-CI runs them on the oldest and the newest of each: PostgreSQL 14 and 18, MySQL 8.0 and 8.4, MariaDB 10.11 and 11.8,
-each pinned by version and digest. Among them: a source address of 3,000 characters kept unique by its hash, emoji and
-names that differ only by case or accent kept apart, two transactions at a limit that both read first (one passes),
-two jukecords opening a new database at once, a copy from SQLite through each server and back with every row compared,
-a copy that fails halfway and changes nothing, and backups of each kind. `JUKECORD_TEST_STORE=<address>` puts every
-store of the whole suite on one server, to look for paths the store's own tests miss; the tests driven by a fake clock
-fail there by design, since they expect SQLite's answer within a turn of the event loop.
+CI runs them on the oldest and the newest of each: PostgreSQL 14 and 18, MySQL 8.0 and 8.4, MariaDB 10.11 and 11.8, each
+pinned by version and digest. Among them: a source address of 3,000 characters kept unique by its hash, emoji and names
+that differ only by case or accent kept apart, two transactions at a limit that both read first (one passes), two
+jukecords opening a new database at once, a copy from SQLite through each server and back with every row compared, a
+copy that fails halfway and changes nothing, backups of each kind, a second jukecord refused on a database another acts
+on, and a database move made while a track plays (with FFmpeg). With `JUKECORD_TEST_BUS_URL` too, a split's core frozen
+past its lease (real processes, stopped and woken with signals) steps down on each server without writing over the core
+that took over (CI's database job has a Valkey for it). `JUKECORD_TEST_STORE=<address>` puts every store of the whole
+suite on one server, to look for paths the store's own tests miss; the tests driven by a fake clock fail there by
+design, since they expect SQLite's answer within a turn of the event loop.
 
 ## A split into services
 

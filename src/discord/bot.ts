@@ -393,12 +393,15 @@ export class Bot implements Directory, AlertSink {
     await this.options.players.existing(guildId)?.stop();
   }
 
-  /** Leaves voice everywhere and logs out. */
-  async stop(): Promise<void> {
+  /**
+   * Leaves voice everywhere and logs out. Handing over (`handOver`: another jukecord acts now, with the same bot), it
+   * closes its voice connections without telling Discord it left (see VoiceManager.leaveAll).
+   */
+  async stop(options: { readonly handOver?: boolean } = {}): Promise<void> {
     // Leaving every channel now is jukecord stopping: the channels stay kept for the restart.
     this.memory?.freeze();
     this.keeper.stop();
-    await this.voice.leaveAll();
+    await this.voice.leaveAll(options);
     await this.client.destroy();
   }
 

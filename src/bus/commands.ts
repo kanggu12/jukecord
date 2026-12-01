@@ -14,6 +14,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { ActionError } from '../app/actions.ts';
+import { type Fence, Halted } from '../core/fence.ts';
 import type { Logger } from '../log.ts';
 import { type Counter, type Metrics, NO_METRICS } from '../metrics/registry.ts';
 import { type BusReport, type CommandOutcome, NO_BUS_REPORT } from '../metrics/services.ts';
@@ -270,6 +271,11 @@ export interface CommandServerOptions {
   readonly log: Logger;
   readonly metrics?: Metrics;
   readonly now?: () => number;
+  /**
+   * Whether this core may still act (core/fence.ts): a command heard by one that may not is not run, nor answered,
+   * since another core may be running it too (both hear the commands channel while the first has not stepped down).
+   */
+  readonly fence?: Fence;
 }
 
 /** The core's side: runs the commands edges send, each at once and side by side, and sends each answer back. */
@@ -281,6 +287,8 @@ export class CommandServer {
   private readonly served: Counter;
   private stop: (() => Promise<void>) | null = null;
   private unreadToldAt = Number.NEGATIVE_INFINITY;
+  // Closed (see close): nothing heard from then on is run, though the bus may still hand messages over.
+  private closed = false;
 
   private constructor(options: CommandServerOptions) {
     this.options = options;
@@ -300,12 +308,18 @@ export class CommandServer {
     return this.running.size;
   }
 
-  /** Stops taking commands; those running are told their callers stopped waiting. */
+  /**
+   * Stops taking commands, at once: a command heard after this call is not run, even while the bus is still being told
+   * to stop handing them over (a core stepping down must not run what another core runs too). Those running are told
+   * their callers stopped waiting.
+   */
   async close(): Promise<void> {
-    await this.stop?.();
-    this.stop = null;
+    this.closed = true;
     for (const controller of this.running.values()) controller.abort(new Error('the core is stopping'));
     this.running.clear();
+    const stop = this.stop;
+    this.stop = null;
+    await stop?.();
   }
 
   private heard(text: string): void {
@@ -325,6 +339,9 @@ export class CommandServer {
       return;
     }
     if (message.type !== 'call' || typeof message.command !== 'string') return;
+    // Closed, or this core may no longer act: not run and not answered. Another core may hear it too and answer it;
+    // otherwise its caller is refused when it hears this core went (its goodbye, or its silence).
+    if (this.closed || this.options.fence?.open === false) return;
     // Its caller stopped waiting already (the message waited somewhere): nobody would hear the answer, so the change
     // is not made either.
     if (typeof message.deadline === 'number' && message.deadline < this.now()) {
@@ -353,6 +370,9 @@ export class CommandServer {
       reply = { type: 'reply', id, ok: true, value };
       this.served.inc({ command: this.label(command), outcome: 'ok' });
     } catch (error) {
+      // This core found halfway that it may no longer act (core/fence.ts): no answer, as for a command it did not run
+      // (another core may answer it).
+      if (error instanceof Halted) return;
       const wire = toWire(error);
       // A refusal is the command's answer; anything else is the core's own failure, logged here with what it was.
       if (wire.kind === 'internal' && !controller.signal.aborted) {

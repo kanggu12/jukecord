@@ -85,6 +85,8 @@ export class Autoplay {
   // YouTube's mixes by video ID, oldest first.
   private readonly mixes = new Map<string, { at: number; tracks: NewTrack[] }>();
   private started = false;
+  // Stopped for good (see stop): nothing is looked at or picked any more.
+  private stopping = false;
 
   // The longest track a pick may be: the option's at first, the settings' after a change (JUKECORD_TRACK_MAX).
   private trackMaxMs: number;
@@ -125,6 +127,22 @@ export class Autoplay {
     this.options.bus.on('queue', (change) => this.schedule(change.guildId));
   }
 
+  /**
+   * Stops for good, as jukecord stops: no server is looked at again, every look waiting is cleared, and every pick
+   * under way is dropped (its lookup stopped), so nothing is queued while the players are halted and saved.
+   */
+  stop(): void {
+    this.stopping = true;
+    for (const state of this.servers.values()) {
+      // The look waiting for a burst of changes to settle.
+      if (state.timer !== null) this.options.clock.clearTimeout(state.timer);
+      state.timer = null;
+      // The pick under way: its lookup aborted, and its answer, when it comes, queues nothing.
+      state.picking?.abort();
+      state.picking = null;
+    }
+  }
+
   /** A person stopped the music: a pick under way is dropped, and nothing is picked until a track starts again. */
   stopped(guildId: string): void {
     const state = this.stateOf(guildId);
@@ -135,6 +153,8 @@ export class Autoplay {
 
   /** Looks at a server now (for tests; the bus does it a moment after each change). */
   async check(guildId: string): Promise<void> {
+    // Stopped: jukecord is going, and picks nothing more.
+    if (this.stopping) return;
     const state = this.stateOf(guildId);
     if (state.timer !== null) {
       this.options.clock.clearTimeout(state.timer);
@@ -311,8 +331,9 @@ export class Autoplay {
     return null;
   }
 
-  // Looks at a server a moment after the first change of a burst.
+  // Looks at a server a moment after the first change of a burst (never once autoplay stopped).
   private schedule(guildId: string): void {
+    if (this.stopping) return;
     const state = this.stateOf(guildId);
     if (state.timer !== null) return;
     state.timer = this.options.clock.setTimeout(() => {
