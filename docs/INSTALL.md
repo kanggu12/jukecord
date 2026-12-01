@@ -915,12 +915,14 @@ docker compose -f deploy/split/compose.yaml exec edge1 jukecord link
 
 A one-process jukecord's data moves in before the split's first start, from a backup made while it runs: whatever
 its database (the volume's SQLite file, or a server it was moved to from the panel), and whatever its project's name.
-The copy runs in the core's place, into the split's database, once the database answers (`--wait`);
-`./jukecord backup` prints the backup's whole path, in `./backups`:
+The split's image is its own (`jukecord-split-jukecord:local`), built here first; a released one is pulled in its place
+(`pull` for `build`). The copy runs in the core's place, into the split's database, once the database answers
+(`--wait`); `./jukecord backup` prints the backup's whole path, in `./backups`:
 
 ```bash
 ./jukecord backup
 ./jukecord down
+docker compose -f deploy/split/compose.yaml build
 docker compose -f deploy/split/compose.yaml up -d --wait database
 docker compose -f deploy/split/compose.yaml run --rm --no-deps -T --entrypoint sh core -c 'cat > /data/restore.db' < backups/jukecord-<time>.db
 docker compose -f deploy/split/compose.yaml run --rm --no-deps core jukecord db copy sqlite:/data/restore.db
@@ -1060,6 +1062,10 @@ through `kubectl exec`.
 ```
 
 - With `JUKECORD_IMAGE` set to a version, set the new version's tag first.
+- The image a checkout builds is named for its Compose project, `jukecord-jukecord:local` (a second copy's with its
+  name in front), and `./jukecord up` builds it again, saying so, when the one under that name is from another version
+  or revision (after a `git pull` without `update`, say). Before 0.5.0 every copy built and ran `jukecord:local`, so an
+  update in one copy changed what another ran: `docker image rm jukecord:local` removes it once no older copy runs it.
 - The database moves to a newer schema by itself on the first start of a newer jukecord. A database server is moved
   under a lock, so the services of a split starting at once wait for the first.
 - An older jukecord refuses a database a newer one has written: to go back, restore the backup made before the update.

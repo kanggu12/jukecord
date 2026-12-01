@@ -267,6 +267,14 @@ All notable changes to jukecord are documented here. The format is based on
   output is kept back: minutes without a word. It then named a database it had moved aside
   (`jukecord.db.before-restore-...`) where there had been none. The front door builds or pulls the image first, as `up`
   does, saying so, and names the database before the backup only when there was one.
+- Every checkout built and ran one image, `jukecord:local`, and `./jukecord up` built only when no image of that name
+  was there. A fresh checkout ran an older checkout's image without a word; and a second copy's `./jukecord update`
+  built the image the first copy then ran at its next `up` (its systemd unit's, at boot), its database moved to the
+  newer schema with no backup made. The image a checkout builds is named for its Compose project now
+  (`jukecord-jukecord:local`, a second copy's with its own name in front, the split's `jukecord-split-jukecord:local`)
+  and labelled with the checkout's version and git revision, and `./jukecord up` builds it again, saying why, when the
+  one under that name is from another source. `docker image rm jukecord:local` removes the old one once no copy of
+  0.4.0 or older runs it.
 - The release's programs stopped at "HOME: parameter not set" when started without a HOME (by some service managers,
   or a system unit without `User=`), even with `JUKECORD_DATA_DIR` given. They need no HOME when the data folder is
   given, and say to set `JUKECORD_DATA_DIR` when nothing gives one.

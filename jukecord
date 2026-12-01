@@ -507,8 +507,8 @@ setting() {
   if [ -f .env ]; then envfile compose .env "$1"; fi
 }
 
-# The image of this checkout that Compose runs jukecord with (jukecord:local), or nothing when JUKECORD_IMAGE names a
-# released one to pull. Found by its name among the project's images: a database beside jukecord (compose.override.yaml)
+# The image of this checkout that Compose runs jukecord with (jukecord-jukecord:local, named for the project), or nothing
+# when JUKECORD_IMAGE names a released one to pull. Found by its name among the project's images: a database beside jukecord (compose.override.yaml)
 # adds its own, and Compose lists them by their services' names, "database" first.
 local_image() {
   local images
@@ -531,16 +531,67 @@ jukecord_image() {
   ' <<<"$config"
 }
 
+# The source this checkout's image is built from: its version (src/version.ts), and its git revision when the
+# checkout is a clone and git is here (empty otherwise, a copy without its history, say).
+source_version() {
+  sed -n "s/^export const VERSION = '\(.*\)';\$/\1/p" "$here/src/version.ts" 2>/dev/null || true
+}
+source_revision() {
+  git -C "$here" rev-parse HEAD 2>/dev/null || true
+}
+# The source in words: "0.5.0", or "0.5.0 (1a2b3c4d5e6f)" with the revision's first twelve characters.
+source_said() {
+  local version revision
+  version=$(source_version)
+  revision=$(source_revision)
+  printf '%s%s' "${version:-this version}" "${revision:+ (${revision:0:12})}"
+}
+
+# This checkout's image built, labelled with the source it is built from (compose.yaml passes both to the build), so
+# that stale() can tell it later.
+build() {
+  JUKECORD_BUILD_VERSION=$(source_version) JUKECORD_BUILD_REVISION=$(source_revision) compose build "$@"
+}
+
+# What an image of this checkout's name was built from, said when that is not this checkout's source (and nothing
+# said, failing, when it is). Its labels give the version and the revision the front door built it from; an image
+# built otherwise (by an older front door, by hand) says "dev" and "unknown", and its own package.json its version.
+# Revisions are compared when both are known, else versions.
+stale() {
+  local labels version revision mine
+  labels=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null) || return 1
+  version=${labels%% *}
+  revision=${labels#* }
+  mine=$(source_revision)
+  # A checkout that says neither (no src/version.ts) has nothing to compare: its image stays.
+  [ -n "$mine" ] || [ -n "$(source_version)" ] || return 1
+  if [ -n "$mine" ] && [ -n "$revision" ] && [ "$revision" != unknown ]; then
+    [ "$revision" != "$mine" ] || return 1
+    printf '%s (%s)' "${version:-another version}" "${revision:0:12}"
+    return 0
+  fi
+  if [ -z "$version" ] || [ "$version" = dev ]; then
+    version=$(docker run --rm --network none --entrypoint node "$1" -p 'require("/app/package.json").version' 2>/dev/null) || version=''
+  fi
+  [ "$version" != "$(source_version)" ] || return 1
+  printf '%s' "${version:-an older jukecord}"
+}
+
 # The image jukecord runs in, made ready before the first thing that runs in it, with a word: Compose would build or pull
 # it inside the command that first needs it, silent where that command's output is kept back (a first restore's check
 # built it for minutes without a word), and for this checkout's image would first try to pull jukecord:local from
 # Docker Hub and print the refusal, which reads like a failure.
 image_ready() {
-  local image
+  local image from
   image=$(local_image)
   if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
     say "building the image first (FFmpeg is compiled for audio: about two minutes on a fast desktop, six on four cores, longer on a small machine)"
-    compose build || unbuilt
+    build || unbuilt
+  # One that is not this checkout's (an older checkout's under this project's name, or this one before a git pull) is
+  # built again, with why: it ran an image from 0.4.0 under 0.5.0's front door without a word.
+  elif [ -n "$image" ] && from=$(stale "$image"); then
+    say "the image here is from $from; building this checkout's $(source_said)"
+    build || unbuilt
   fi
   # A released image (JUKECORD_IMAGE, which compose.yaml never builds) that is not here yet is pulled by Docker itself,
   # so one that cannot be pulled (a mistyped tag, a registry out of reach) is said in the pull's own words. Compose
@@ -774,7 +825,7 @@ case "$command" in
   update)
     # This checkout's image built again, or the released images pulled; either one that fails says what to check.
     if [ -n "$(local_image)" ]; then
-      compose build --pull || unbuilt
+      build --pull || unbuilt
     elif ! compose pull; then
       say "the images could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
       exit 1

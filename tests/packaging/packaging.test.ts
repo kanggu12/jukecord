@@ -318,8 +318,9 @@ describe('Compose and the front door', () => {
       const parsed = JSON.parse(config.stdout) as {
         services: { jukecord: { build: { args?: Record<string, unknown> } } };
       };
+      // The proxies alone: the source's version and revision (VERSION, REVISION) are the front door's to give.
       return Object.fromEntries(
-        Object.entries(parsed.services.jukecord.build.args ?? {}).filter(([, v]) => v !== null),
+        Object.entries(parsed.services.jukecord.build.args ?? {}).filter(([k, v]) => v !== null && /_proxy$/i.test(k)),
       );
     };
     try {
@@ -1136,6 +1137,111 @@ describe('the front door when the image cannot be made', () => {
       fs.rmSync(folder, { recursive: true, force: true });
       fs.rmSync(bin, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the front door and the checkout's own image", () => {
+  it('builds the image again when the one under its name is from another source, and says why', {
+    skip: process.platform === 'win32',
+  }, () => {
+    // A Docker that has an image under this project's name, built from another source: up ran it without a word (a
+    // fresh clone of 0.5.0 on 0.4.0's image, its database still at schema 10). The labels are what `docker image
+    // inspect` gives (version, revision); the image's own package.json what `docker run ... node -p` reads.
+    const docker = (labels: string, content = '') =>
+      stubDocker(
+        [
+          '      config) [ "$2" = --images ] && echo jukecord-jukecord:local ;;',
+          '      build) echo "compose build version=$JUKECORD_BUILD_VERSION revision=$JUKECORD_BUILD_REVISION" ;;',
+          '      up) echo "compose up" ;;',
+          '      ps) echo 0123456789ab ;;',
+          '      exec | port) ;;',
+        ].join('\n'),
+        [`  image) echo "${labels}" ;;`, `  run) echo "${content}" ;;`].join('\n'),
+      );
+    const folder = checkout();
+    fs.writeFileSync(path.join(folder, 'src', 'version.ts'), "export const VERSION = '0.5.0';\n");
+    const bins: string[] = [];
+    // What up said, and whether it built (with what source given to the build), for these labels.
+    const up = (labels: string, content = '') => {
+      const bin = docker(labels, content);
+      bins.push(bin);
+      const ran = door('bash', bin, ['up'], { folder });
+      assert.equal(ran.status, 0, ran.stderr);
+      return {
+        said: ran.stderr.split('\n').filter((line) => line.startsWith('jukecord: the image here')),
+        built: /^compose build version=(\S*) revision=(\S*)$/m.exec(ran.stdout)?.slice(1),
+      };
+    };
+    try {
+      // A copy without its history: versions compared, the labels' or else the image's own.
+      assert.deepEqual(up('0.4.0 unknown'), {
+        said: ["jukecord: the image here is from 0.4.0; building this checkout's 0.5.0"],
+        built: ['0.5.0', ''],
+      });
+      assert.deepEqual(up('dev unknown', '0.4.0'), {
+        said: ["jukecord: the image here is from 0.4.0; building this checkout's 0.5.0"],
+        built: ['0.5.0', ''],
+      });
+      assert.deepEqual(up('0.5.0 unknown'), { said: [], built: undefined });
+      assert.deepEqual(up('dev unknown', '0.5.0'), { said: [], built: undefined });
+      // A clone: revisions compared, and the build given this one.
+      const git = (...words: string[]) =>
+        execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...words], {
+          encoding: 'utf8',
+        }).trim();
+      git('init', '-q');
+      git('commit', '-q', '--allow-empty', '-m', 'this checkout');
+      const mine = git('rev-parse', 'HEAD');
+      const other = 'f'.repeat(40);
+      assert.deepEqual(up(`0.5.0 ${other}`), {
+        said: [
+          `jukecord: the image here is from 0.5.0 (${other.slice(0, 12)}); building this checkout's 0.5.0 (${mine.slice(0, 12)})`,
+        ],
+        built: ['0.5.0', mine],
+      });
+      assert.deepEqual(up(`0.5.0 ${mine}`), { said: [], built: undefined });
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      for (const bin of bins) fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it("names each copy's image for its project, and never jukecord:local, which older copies run", (context) => {
+    // Every copy built and ran jukecord:local: a second copy's update built the newer one, and the first copy, a 0.4.0
+    // checkout left as it was, ran it at its next up (its systemd unit's at boot), its database moved to schema 11.
+    assert.match(
+      read('compose.yaml'),
+      /^ {4}image: \$\{JUKECORD_IMAGE:-\$\{COMPOSE_PROJECT_NAME:-jukecord\}-jukecord:local\}$/m,
+    );
+    assert.match(
+      read('deploy/split/compose.yaml'),
+      /^ {2}image: \$\{JUKECORD_IMAGE:-\$\{COMPOSE_PROJECT_NAME:-jukecord-split\}-jukecord:local\}$/m,
+    );
+    if (spawnSync('docker', ['compose', 'version']).status !== 0) return context.skip('no Docker Compose here');
+    // As this machine's Compose names them, for one process, a second copy, the split and a released image.
+    const images = (file: string, env: Record<string, string> = {}) => {
+      const ran = spawnSync('docker', ['compose', '-f', file, 'config', '--images'], {
+        encoding: 'utf8',
+        env: { ...process.env, JUKECORD_DB_PASSWORD: 'x', JUKECORD_INTERNAL_SECRET: 'y', ...env },
+      });
+      assert.equal(ran.status, 0, ran.stderr);
+      return [
+        ...new Set(
+          ran.stdout
+            .trim()
+            .split('\n')
+            .filter((image) => /jukecord/.test(image)),
+        ),
+      ];
+    };
+    assert.deepEqual(images('compose.yaml'), ['jukecord-jukecord:local']);
+    assert.deepEqual(images('compose.yaml', { COMPOSE_PROJECT_NAME: 'jukecord-second' }), [
+      'jukecord-second-jukecord:local',
+    ]);
+    assert.deepEqual(images('deploy/split/compose.yaml'), ['jukecord-split-jukecord:local']);
+    assert.deepEqual(images('compose.yaml', { JUKECORD_IMAGE: 'ghcr.io/example/jukecord:9.9.9' }), [
+      'ghcr.io/example/jukecord:9.9.9',
+    ]);
   });
 });
 

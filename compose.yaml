@@ -8,8 +8,11 @@ name: jukecord
 
 services:
   jukecord:
-    # A local build by default; set JUKECORD_IMAGE to a released image (ghcr.io/<owner>/jukecord:<version>) to pull one.
-    image: ${JUKECORD_IMAGE:-jukecord:local}
+    # A local build by default, named for the Compose project: jukecord-jukecord:local, and for a second copy its own
+    # name in front. One copy's build then never changes what another runs: when every copy built jukecord:local, a
+    # copy ran another checkout's image, or one an update had built in another copy, its database moved to that newer
+    # schema without a word. Set JUKECORD_IMAGE to a released image (ghcr.io/<owner>/jukecord:<version>) to pull one.
+    image: ${JUKECORD_IMAGE:-${COMPOSE_PROJECT_NAME:-jukecord}-jukecord:local}
     build:
       context: .
       # A released image is pulled, never built: built here (up --build) it would be this checkout under the release's
@@ -29,6 +32,11 @@ services:
         - all_proxy
         - NO_PROXY
         - no_proxy
+        # The source it is built from, which the front door gives (its version, and its git revision when it has one)
+        # and reads back from the image's labels, to build again an image that is not this checkout's. Any other build
+        # says "dev" and "unknown".
+        - VERSION=${JUKECORD_BUILD_VERSION:-dev}
+        - REVISION=${JUKECORD_BUILD_REVISION:-unknown}
     env_file:
       - path: .env
         required: false
