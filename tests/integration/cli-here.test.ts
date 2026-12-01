@@ -166,10 +166,12 @@ describe('a jukecord whose port was saved from the panel', () => {
       );
       assert.ok(Date.now() - began < 60_000, `took ${Date.now() - began} ms`);
 
-      // The way out it names: a port in the environment, over the saved one; then the saved one taken away.
-      server = jukecord({ ...env, JUKECORD_PORT: String(first) });
+      // The way out it names: a port in the environment, over the saved one; then the saved one taken away. A port
+      // asked for afresh: the first one was let go minutes ago, and a test running beside this one may hold it now.
+      const third = await freePort();
+      server = jukecord({ ...env, JUKECORD_PORT: String(third) });
       await up(server);
-      const reset = await command(['settings', 'reset', 'JUKECORD_PORT'], { ...env, JUKECORD_PORT: String(first) });
+      const reset = await command(['settings', 'reset', 'JUKECORD_PORT'], { ...env, JUKECORD_PORT: String(third) });
       assert.equal(reset.code, 0, reset.err);
       assert.match(reset.out, /^JUKECORD_PORT: the value saved here is removed; /);
       // And found without the port given too, where it runs.
