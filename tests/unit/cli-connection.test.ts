@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { address, connection, destination, type Here } from '../../src/cli/main.ts';
+import { address, connection, destination, type Here, listening } from '../../src/cli/main.ts';
+import type { Holder } from '../../src/folder-hold.ts';
 
 describe('the command line’s connection', () => {
   it('takes empty variables as unset, as a copied .env.example has them', () => {
@@ -47,6 +48,56 @@ describe('the command line’s connection', () => {
     });
     // A token given: no data folder looked in for the host's.
     assert.deepEqual(got, { url: 'http://127.0.0.1:7000', token: 'from-the-option', folder: null, withheld: null });
+  });
+});
+
+describe('where the command finds the jukecord of this machine', () => {
+  // settings.json's entries as jukecord saves them (the panel's Server and network sheet, `settings set`).
+  const saved = (values: Record<string, string | null>) =>
+    new Map(Object.entries(values).map(([name, value]) => [name, { name, value, revision: 1, updatedAt: 0 }]));
+  // A jukecord that holds the data folder, listening where its hold's row says.
+  const holding = (listen: string | null, what: Holder['what'] = 'jukecord'): Holder => ({
+    pid: process.pid,
+    what,
+    listen,
+    since: 0,
+  });
+
+  it('takes the port and the address saved from the panel, under the environment, over the defaults', () => {
+    const known = { saved: saved({ JUKECORD_PORT: '8802', JUKECORD_HOST: '0.0.0.0' }) };
+    // Saved: jukecord listens on every address there, which this machine reaches on its loopback.
+    assert.deepEqual(listening({}, known), {
+      host: '0.0.0.0',
+      port: '8802',
+      saved: ['JUKECORD_HOST', 'JUKECORD_PORT'],
+    });
+    assert.equal(address(new Map(), {}, known), 'http://127.0.0.1:8802');
+    // The environment wins over what is saved, as at jukecord's start; an empty variable is none.
+    assert.equal(address(new Map(), { JUKECORD_PORT: '9001', JUKECORD_HOST: ' ' }, known), 'http://127.0.0.1:9001');
+    // An address of this machine's own network, saved: reached there, where jukecord alone listens.
+    assert.equal(address(new Map(), {}, { saved: saved({ JUKECORD_HOST: '192.0.2.20' }) }), 'http://192.0.2.20:8795');
+    assert.equal(address(new Map(), {}, { saved: saved({ JUKECORD_HOST: '::1' }) }), 'http://[::1]:8795');
+    // Put back to the default (null), or a port the start refuses (written by hand): left out, as the start does.
+    for (const value of [null, '88O3', '70000'])
+      assert.equal(address(new Map(), {}, { saved: saved({ JUKECORD_PORT: value }) }), 'http://127.0.0.1:8795');
+    // A split's services take settings.json's from their environment alone.
+    assert.equal(address(new Map(), { JUKECORD_ROLE: 'edge' }, known), 'http://127.0.0.1:8795');
+    // An address named wins over anything found here.
+    assert.equal(address(new Map(), { JUKECORD_URL: 'http://music.example.net' }, known), 'http://music.example.net');
+  });
+
+  it('takes where a running jukecord listens over a port saved for its next restart', () => {
+    const known = { holder: holding('[::]:8803'), saved: saved({ JUKECORD_PORT: '8804' }) };
+    assert.deepEqual(listening({}, known), { host: '::', port: '8803', saved: [] });
+    assert.equal(address(new Map(), {}, known), 'http://127.0.0.1:8803');
+    assert.equal(address(new Map(), {}, { holder: holding('192.0.2.20:8803') }), 'http://192.0.2.20:8803');
+    // The environment's port still wins; a restore's hold, and a row with no port of use, say nothing of a port.
+    assert.equal(address(new Map(), { JUKECORD_PORT: '9001' }, known), 'http://127.0.0.1:9001');
+    for (const holder of [holding(null), holding('127.0.0.1:0'), holding('127.0.0.1:8803', 'restore')])
+      assert.equal(
+        address(new Map(), {}, { holder, saved: saved({ JUKECORD_PORT: '8804' }) }),
+        'http://127.0.0.1:8804',
+      );
   });
 });
 
