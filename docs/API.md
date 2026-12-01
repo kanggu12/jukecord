@@ -156,8 +156,12 @@ can use. Without a bot, jukecord has one queue of its own, called `local`.
 ## Operations
 
 Each operation, the request, who may call it, and the same thing on the command line and in Discord. Operations that
-change something are `POST`, `PUT`, `PATCH` or `DELETE`; the answer is the new state (the player, the queue, the
-playlist) so a program does not need to ask again.
+change something are `POST`, `PUT`, `PATCH` or `DELETE`. Most answer the new state of what they changed (the player,
+the playlist, the voice channel, the server's settings, the tracks they added), so a program does not need to ask
+again. A few answer only that it was done: `remove`, `move`, `shuffle`, `playlist-delete`, `unlike`, `token-revoke`,
+`session-end` and `listen-link-revoke` answer `{"ok": true}`, `clear` and `dedupe` `{"removed": n}`, `turns-now`
+`{"moved": n}` and `sessions-end` `{"ended": n}`; the queue as it is then comes with the live updates, or from
+`GET .../queue`.
 
 <!-- operations:start -->
 
@@ -401,16 +405,18 @@ lets in again once it is"); its cookie stays, and it counts as no failed login.
 panel's cookie; a cookie is accepted from the panel's own pages only). Every message is JSON with `v`, the protocol
 version (now `1`), and `type`:
 
-| From jukecord | When                                                                    | Carries                                                                |
-| :------------ | :---------------------------------------------------------------------- | :--------------------------------------------------------------------- |
-| `hello`       | on connecting                                                           | `serverTime`, `you` (the login's name)                                 |
-| `state`       | after `subscribe`                                                       | the server's `player`, `queue`, `voice` and `listeners`                |
-| `player`      | every change of the player                                              | `player` (the same shape as `GET .../player`)                          |
-| `queue`       | a change of the queue, at most four times a second                      | `queue`: the whole queue as it is now (as `GET .../queue`)             |
-| `voice`       | joining or leaving voice                                                | `voice` (as `GET .../voice`)                                           |
-| `listeners`   | a browser starts or stops playing along, at most once a second          | `listeners`: `people` (the first twenty) and `count` (every browser)   |
-| `pong`        | answer to `ping`                                                        | `t` (yours) and `serverTime`                                           |
-| `error`       | a refused `subscribe`                                                   | `code` and `message`                                                   |
+| From jukecord | When                                                                               | Carries                                                                             |
+| :------------ | :--------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------- |
+| `hello`       | on connecting                                                                      | `serverTime`, `you` (the login's name)                                              |
+| `state`       | after `subscribe`                                                                  | the server's `player`, `queue`, `voice`, `listeners`, `votes` and `sound`           |
+| `player`      | every change of the player                                                         | `player` (the same shape as `GET .../player`)                                       |
+| `queue`       | a change of the queue, at most four times a second                                 | `queue`: the whole queue as it is now (as `GET .../queue`)                          |
+| `voice`       | joining or leaving voice                                                           | `voice` (as `GET .../voice`)                                                        |
+| `listeners`   | a browser starts or stops playing along, at most once a second                     | `listeners`: `people` (the first twenty) and `count` (every browser)                |
+| `votes`       | a vote to skip, or a change of whether Skip is a vote, at most four times a second | `votes`: `on` (Skip is a vote here), `votes`, `needed`, `voted` (this person voted) |
+| `sound`       | a change of the voice channel's volume or sound                                    | `sound` (as `PUT .../voice/sound` answers: `volume`, `preset`)                      |
+| `pong`        | answer to `ping`                                                                   | `t` (yours) and `serverTime`                                                        |
+| `error`       | a refused `subscribe`                                                              | `code` and `message`                                                                |
 
 Changes made close together come as one `queue` message with the queue as it is after the last of them, so its `version`
 can jump by more than one: keep the message with the highest `version`, there is nothing to fetch. The queue's and the
