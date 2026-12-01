@@ -101,6 +101,19 @@ function* batches<T>(items: readonly T[]): Generator<readonly T[]> {
   }
 }
 
+// The values of a lookup (WHERE ... IN), a hundred to a statement, each statement's places filled to ten or a hundred
+// by its last value said again (a value twice in IN finds the same rows): one statement for up to a hundred values, of
+// two texts in all, each prepared once (see batches, whose sizes would take eight people as eight statements).
+function* lookups<T>(values: readonly T[]): Generator<readonly T[]> {
+  for (let at = 0; at < values.length; at += 100) {
+    const batch = values.slice(at, at + 100);
+    // Never empty: the loop runs only while values remain.
+    const last = batch[batch.length - 1] as T;
+    const size = batch.length <= 10 ? 10 : 100;
+    yield [...batch, ...Array.from({ length: size - batch.length }, () => last)];
+  }
+}
+
 // The `?, ?, ?` of a list of values.
 function marks(count: number): string {
   return Array.from({ length: count }, () => '?').join(', ');
@@ -1928,13 +1941,25 @@ export class UserRepository {
     return row ? { id: text(row, 'id'), name: text(row, 'name'), avatar: textOrNull(row, 'avatar') } : null;
   }
 
-  /** The people among `ids` that are known; unknown IDs are simply absent from the map. */
+  /**
+   * The people among `ids` that are known; unknown IDs are simply absent from the map. One statement for up to a
+   * hundred people (see lookups): they were read one person at a time, a statement each (8 of the 9 of a queue's read,
+   * and every live queue message went through it), 70 ms on PostgreSQL for 200 people where one statement takes 1.
+   */
   async many(ids: Iterable<string>): Promise<Map<string, Person>> {
     const people = new Map<string, Person>();
-    // One lookup per distinct ID: a queue of a thousand tracks is added by a handful of people.
-    for (const id of new Set(ids)) {
-      const person = await this.get(id);
-      if (person) people.set(id, person);
+    // Each distinct ID once.
+    const wanted = [...new Set(ids)];
+    for (const batch of lookups(wanted)) {
+      const rows = await this.store.sql.all(
+        `SELECT id, name, avatar FROM users WHERE id IN (${marks(batch.length)})`,
+        batch,
+      );
+      // Each found person by their ID (an ID said twice to fill the places finds the same row twice).
+      for (const row of rows) {
+        const id = text(row, 'id');
+        people.set(id, { id, name: text(row, 'name'), avatar: textOrNull(row, 'avatar') });
+      }
     }
     return people;
   }
