@@ -761,10 +761,11 @@ const EN = {
   moveSqlite: 'SQLite',
   moveSqliteHint: 'A file in the data folder, nothing to run beside jukecord',
   movePostgres: 'PostgreSQL',
-  // The two servers told apart by what each runs on (the versions jukecord takes), then what they are.
-  movePostgresHint: 'PostgreSQL 14 or newer: a server of its own, which a split jukecord’s services share',
+  // The two servers by what tells them apart, the versions jukecord takes (each ended in the same sentence of what a
+  // server is, which the address step asks for anyway).
+  movePostgresHint: 'Version 14 or newer',
   moveMysql: 'MySQL or MariaDB',
-  moveMysqlHint: 'MySQL 8.0 or MariaDB 10.11, or newer: a server of its own, which a split jukecord’s services share',
+  moveMysqlHint: 'MySQL 8.0 or newer, or MariaDB 10.11 or newer',
   moveEmpty: 'Empty: jukecord makes its tables there',
   moveInUse: 'In use',
   movePassword: 'Password',
@@ -1706,9 +1707,9 @@ const KO: Strings = {
   moveSqlite: 'SQLite',
   moveSqliteHint: '데이터 폴더의 파일 하나. 따로 띄울 것 없음',
   movePostgres: 'PostgreSQL',
-  movePostgresHint: 'PostgreSQL 14 이상. 따로 띄우는 서버로, 나눠 띄운 jukecord의 서비스들이 함께 씀',
+  movePostgresHint: '버전 14 이상',
   moveMysql: 'MySQL 또는 MariaDB',
-  moveMysqlHint: 'MySQL 8.0 이상 또는 MariaDB 10.11 이상. 따로 띄우는 서버로, 나눠 띄운 jukecord의 서비스들이 함께 씀',
+  moveMysqlHint: 'MySQL 8.0 이상 또는 MariaDB 10.11 이상',
   moveEmpty: '비어 있음. jukecord가 테이블을 만듦',
   moveInUse: '지금 쓰는 중',
   movePassword: '비밀번호',
