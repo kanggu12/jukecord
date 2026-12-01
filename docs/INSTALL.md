@@ -16,7 +16,7 @@ git clone https://github.com/kanggu12/jukecord.git && cd jukecord
 ```
 
 1. The first `up` makes `.env` from `.env.example` and builds the image, which carries Node, ffmpeg and yt-dlp. It
-   compiles FFmpeg: about a minute on a fast desktop, longer on a small machine.
+   compiles FFmpeg: about two minutes on a fast desktop, six on four cores, longer on a small machine.
 2. `./jukecord open` makes a login link and opens the panel, on this machine only until you give it
    [an address for friends](#friends-on-other-machines).
 3. For Discord, put the bot's token in `.env` as `JUKECORD_DISCORD_TOKEN`
@@ -817,14 +817,19 @@ docker compose -f deploy/split/compose.yaml exec edge1 jukecord link
 - The `jukecord` command runs in an edge: `docker compose -f deploy/split/compose.yaml exec edge1 jukecord status`.
   `./jukecord` is the one process's front door.
 
-A one-process jukecord's data moves in before the split's first start, with the copy run in the core's place:
+A one-process jukecord's data moves in before the split's first start, from a backup made while it runs: whatever
+its database (the volume's SQLite file, or a server it was moved to from the panel), and whatever its project's name.
+The copy runs in the core's place, into the split's database:
 
 ```bash
+./jukecord backup                     # prints the backup's whole path, in ./backups
 ./jukecord down
-docker compose -f deploy/split/compose.yaml up -d database
-docker compose -f deploy/split/compose.yaml run --rm --no-deps -v jukecord_jukecord-data:/old core \
-  jukecord db copy sqlite:/old/jukecord.db
-docker compose -f deploy/split/compose.yaml up -d --build
+split="docker compose -f deploy/split/compose.yaml"
+$split up -d --wait database           # until it answers
+$split run --rm --no-deps -T --entrypoint sh core -c 'cat > /data/restore.db' < backups/jukecord-<time>.db
+$split run --rm --no-deps core jukecord db copy sqlite:/data/restore.db
+$split run --rm --no-deps --entrypoint rm core /data/restore.db
+$split up -d --build
 ```
 
 `exec edge1 jukecord backup` makes a backup in the core's volume (the core makes it), as `JUKECORD_BACKUP_AT` does

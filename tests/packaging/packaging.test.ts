@@ -413,6 +413,31 @@ function door(
   return spawnSync('script', args, { encoding: 'utf8', env, cwd: options.cwd });
 }
 
+describe('the guides beside the front door', () => {
+  it("say the first build's time as the front door says it, as measured", () => {
+    // Measured from an empty build cache: 2 min 17 s on a 32-thread desktop, 5 min 44 s on four of its cores. The guide
+    // said "about a minute", the front door "a few minutes".
+    const time = 'about two minutes on a fast desktop, six on four cores, longer on a small machine';
+    assert.ok(read('jukecord').includes(`FFmpeg is compiled for audio: ${time}`));
+    assert.ok(read('docs/INSTALL.md').includes(`compiles FFmpeg: ${time}.`));
+  });
+
+  it("move a jukecord into the split from a backup, whatever its database and its project's name", () => {
+    const guide = read('docs/INSTALL.md');
+    const move = guide.slice(
+      guide.indexOf("A one-process jukecord's data moves in"),
+      guide.indexOf('`exec edge1 jukecord backup`'),
+    );
+    // The volume was named jukecord_jukecord-data, another project's name aside, and a jukecord on a database server
+    // had no way at all.
+    assert.doesNotMatch(move, /jukecord_jukecord-data/);
+    assert.match(move, /^\.\/jukecord backup /m);
+    assert.match(move, /^\$split run --rm --no-deps core jukecord db copy sqlite:\/data\/restore\.db$/m);
+    // A second split on the machine names its own project.
+    assert.match(read('deploy/split/split.env.example'), /^COMPOSE_PROJECT_NAME=$/m);
+  });
+});
+
 describe('the front door under each bash', () => {
   it('is run by bash when another shell reads it (sh ./jukecord)', { skip: process.platform === 'win32' }, () => {
     // A Docker that runs nothing, so the help is the front door's own.

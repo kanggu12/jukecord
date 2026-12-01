@@ -595,7 +595,7 @@ case "$command" in
     # from Docker Hub first and print the refusal, which reads like a failure.
     image=$(local_image)
     if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
-      say "building the image first (FFmpeg is compiled for audio: a few minutes, longer on a small machine)"
+      say "building the image first (FFmpeg is compiled for audio: about two minutes on a fast desktop, six on four cores, longer on a small machine)"
       compose build
     fi
     if ! compose up -d "${@:2}"; then
