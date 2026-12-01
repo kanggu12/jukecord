@@ -345,7 +345,10 @@ All notable changes to jukecord are documented here. The format is based on
   its database and brought it up to date: this release, started on the port of a 0.4.0 still running on the same
   data folder, made SQLite's queue table again under it, then stopped. Each role tries its ports first now (a split's
   core once it holds its lease, so a second core still waits for the first) and ends with the same sentence, its
-  database untouched.
+  database untouched. A port a jukecord holds is said as that jukecord, by its version, to stop first ("jukecord 0.4.0
+  already runs at 127.0.0.1:8795: stop it first, then start this one"): the sentence said to set `JUKECORD_PORT` to a
+  free port, which ran both on one data folder. A first start refused so leaves nothing behind, where its data folder
+  stayed with `jukecord.lock` and `logs/` in it.
 - A database user that may not make tables (on PostgreSQL 15 and newer, one that does not own the database may not use
   `public`) stopped the start on a stack trace. It is refused as the database's other refusals are, naming the user and
   the statement that gives the right; `jukecord db copy` into such a database says the same.

@@ -44,7 +44,7 @@ import { GuildLanes, throwFromTimer } from './core/lanes.ts';
 import { Players } from './core/players.ts';
 import { QueueService } from './core/queue.ts';
 import { Bot } from './discord/bot.ts';
-import { FolderHeld, type FolderHold, holdDataFolder } from './folder-hold.ts';
+import { FolderHeld, type FolderHold, HOLD_FILE, holdDataFolder } from './folder-hold.ts';
 import { ConsoleSink, createLogger, FileSink, type RootLogger } from './log.ts';
 import { publicAddressesOnly } from './media/address.ts';
 import { BatchLookups } from './media/batch.ts';
@@ -81,7 +81,14 @@ import { DatabaseMove } from './settings/move.ts';
 import { RESTART_EXIT_CODE, supervisorOf } from './settings/restart.ts';
 import { HostSettings } from './settings/service.ts';
 import { allSettings, dataFolderOf, firstSettings, settledProblems } from './settings/start.ts';
-import { dataFolderProblem, fileInTheWay, portsFree, type StartContext, startFailure } from './start-failure.ts';
+import {
+  dataFolderProblem,
+  fileInTheWay,
+  jukecordThere,
+  portsFree,
+  type StartContext,
+  startFailure,
+} from './start-failure.ts';
 import { describeAddress } from './store/address.ts';
 import { type DatabaseHold, holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
@@ -153,6 +160,30 @@ async function main(): Promise<number> {
   const settled = settledProblems(env, cwd, fileSettings, rules);
   if (settled.length > 0) return refuseSettings(settled);
   const boot: Config = first.config;
+  // The ports this process listens on, by their setting: the panel's and the API's, and a core's internal one.
+  const ports = new Map([
+    [boot.port, 'JUKECORD_PORT'],
+    ...(boot.role === 'core' ? ([[boot.internal.port, 'JUKECORD_INTERNAL_PORT']] as const) : []),
+  ]);
+  // What a failure from here on is said with: the ports by their setting, and the command.
+  startContext = { ports, command: commandHere({ supervisor: supervisorOf(boot.supervisor, env) }).command };
+  // Its ports, tried before anything is made, said or opened (start-failure.ts): one taken ends the start in the
+  // sentence a taken port always had, with nothing made of a first start (its data folder, jukecord.lock and logs/
+  // were left), and the database neither opened nor brought up to date (it was found taken only once all of that was
+  // done, under an older jukecord still running there). Held by a jukecord, it is said as one to stop first. A core
+  // tries its own once it holds its lease, below, so a second core waits for the first as it did.
+  if (boot.role !== 'core') {
+    try {
+      await portsFree(boot.host, ports.keys());
+    } catch (error) {
+      const there = await jukecordThere(error, boot.host);
+      if (there === null) throw error;
+      process.stderr.write(`jukecord could not start: ${there}\n`);
+      return 1;
+    }
+  }
+  // Whether this start makes its data folder (a first start): a core refused on its ports takes it away again.
+  const firstStart = !fs.existsSync(boot.dataDir);
   // The data folder, made when it is not there and written once, before anything else is: one this user may not make
   // or write, or a disk that is full, is said as itself (it was a stack trace from the log's folder).
   const folder = dataFolderProblem(boot.dataDir);
@@ -161,13 +192,6 @@ async function main(): Promise<number> {
     process.stderr.write(`jukecord could not start: ${folder.message}\n`);
     return 1;
   }
-  // The ports this process listens on, by their setting: the panel's and the API's, and a core's internal one.
-  const ports = new Map([
-    [boot.port, 'JUKECORD_PORT'],
-    ...(boot.role === 'core' ? ([[boot.internal.port, 'JUKECORD_INTERNAL_PORT']] as const) : []),
-  ]);
-  // What a failure from here on is said with: the ports by their setting, and the command.
-  startContext = { ports, command: commandHere({ supervisor: supervisorOf(boot.supervisor, env) }).command };
 
   // The two sinks are kept: their format and rotation change when the settings say so.
   const consoleSink = new ConsoleSink(boot.log.format);
@@ -202,11 +226,6 @@ async function main(): Promise<number> {
     process.stderr.write(`jukecord could not start: ${error.message}\n`);
     return 1;
   }
-  // Its ports, tried before anything is said or opened (start-failure.ts): one taken ends the start in the sentence a
-  // taken port always had, before the database is opened and brought up to date (it was found taken only once all of
-  // that was done, under an older jukecord still running there). A core tries its own once it holds its lease, below,
-  // so a second core waits for the first as it did.
-  if (boot.role !== 'core') await portsFree(boot.host, ports.keys());
   for (const warning of unknownVariables(env)) log.warn(warning);
   // The host's own certificate authorities (JUKECORD_CA_FILE, from the environment or settings.json), trusted from
   // here on by every TLS connection this process makes, in every role: the database's, the bus's, the identity
@@ -302,7 +321,12 @@ async function main(): Promise<number> {
       // Its lease given back first, as when its database cannot be had: another core need not wait for it to run out.
       await beat.release();
       await bus.close();
-      throw error;
+      // A first start leaves nothing it made: its log and the hold's file, then the folder itself.
+      if (firstStart) unmakeDataFolder(boot.dataDir, folderHold);
+      const there = await jukecordThere(error, boot.host);
+      if (there === null) throw error;
+      process.stderr.write(`jukecord could not start: ${there}\n`);
+      return 1;
     }
   }
 
@@ -1326,6 +1350,25 @@ async function dropMisplaced(store: Store, rows: readonly SavedSetting[], log: R
     log.warn('the database held settings it never keeps; they were dropped unread', { settings: names });
   } catch (error) {
     log.warn('the database holds settings it never keeps; they stay unread', { settings: names, error });
+  }
+}
+
+// Takes away the data folder a first start made, when the start is refused before it ran: its log, then the hold's
+// file while still held (nobody else holds it then: the next to come makes it again), then the folder, if nothing else
+// is in it. Whatever cannot be removed stays (Windows, say, keeps a file that is open).
+function unmakeDataFolder(dir: string, hold: FolderHold): void {
+  for (const made of [path.join(dir, 'logs'), path.join(dir, HOLD_FILE)]) {
+    try {
+      fs.rmSync(made, { recursive: true, force: true });
+    } catch {
+      // Left as it is.
+    }
+  }
+  hold.release();
+  try {
+    fs.rmdirSync(dir);
+  } catch {
+    // Not empty (something else came into it), or not this user's to remove: left as it is.
   }
 }
 
