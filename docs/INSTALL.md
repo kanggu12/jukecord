@@ -484,6 +484,8 @@ MySQL and MariaDB: at `STATEMENT` the server refuses jukecord's writes
   The log and `jukecord doctor` show the address without its user and password.
 - `JUKECORD_DATABASE_POOL` (10) is the most connections jukecord opens to the server. A hosted database may allow few
   per user; each service of a split opens its own.
+- A pooler between jukecord and the server (PgBouncer, a cloud database's proxy) must pool sessions: one that pools
+  transactions cannot be used.
 
 At its start, jukecord waits up to a minute for a database server that does not answer yet (a database container
 started beside it, a name a cluster's DNS learns a moment late), and logs each try with the reason. A failure that

@@ -108,11 +108,14 @@ The other failures of a start say what happened and what to do, in one line:
 - **another jukecord acts on ...**: another jukecord plays on the same database (a second checkout or release started
   with the same `JUKECORD_DATABASE_URL`, an old container left running beside a new one); two would each write over the
   other's queues and players. Stop the other one, or give this one a database of its own; on a server database, more
-  jukecords beside the one that plays are the edges of a split (`JUKECORD_ROLE=edge`). The start exits with code 1,
-  which the release's launcher does not take for a restart. A split's second core waits instead, saying so in its log,
-  and takes over once the first stops. A start soon after jukecord's own connection to the database was cut on the way
-  (a proxy or a load balancer that forgot it) is no such refusal: its log says its own earlier connection still holds
-  the database, and it starts once the server has ended that connection, within a minute.
+  jukecords beside the one that plays are the edges of a split (`JUKECORD_ROLE=edge`). Run by hand, the start exits
+  with code 1. Run by a supervisor (Docker, Kubernetes, systemd, the release's launcher), it waits instead, as a split's
+  second core does: its log says `another jukecord acts on this database; this jukecord waits until it stops`, its
+  port answers `/healthz`, `/readyz` answers 503 with `waiting`, and `jukecord status` says what it waits for (exit 4);
+  it starts once the first stops. A start soon after jukecord's own connection to the database was cut on the way (a
+  proxy or a load balancer that forgot it) is no such refusal: its log says its own earlier connection still holds the
+  database, and it starts once the server has ended that connection, within a minute (sooner, where the server's own
+  idle limit is shorter).
 - **... is in use by another program**: another program, or another jukecord, holds the port; see
   [the port is taken](#the-port-is-taken). **is not an address of this machine** names a `JUKECORD_HOST` the machine
   does not have: `0.0.0.0` listens on all of them.
@@ -171,6 +174,15 @@ meanwhile waits for it: a track that ends holds at its end, paused there, and sa
 next track starts once it does"; the next track starts once the database answers, and the play goes into the history
 once. The log says it once, `the database does not answer; what needs it waits, and goes on once it answers`, and once
 more when it answers again. Pressing play while it waits is told that the database does not answer.
+
+The jukecord that plays also writes nothing while its hold on the database is being taken back (lost with its
+connection, taken again every second): `the hold on the database that keeps a second jukecord from acting on it was
+lost with its connection; nothing is written until it is taken again`, and what waits for it says `this jukecord is not
+sure it still acts alone on the database`. Once the hold is back, `this jukecord acts on the database alone again`, and
+what waited goes on. If another jukecord took the database meanwhile (one waiting under a supervisor), this one stops:
+`another jukecord acts on the database: it took it while this one’s hold was lost`. A hold said to be `not on its
+connection’s own session` over and over is a pooler in transaction mode between jukecord and the database, which hands
+each transaction to a session of its own: point jukecord at the database directly, or at a pool of sessions.
 
 ## "the database is at schema N"
 
