@@ -979,6 +979,13 @@ case "$command" in
   update)
     # This checkout's image built again, or the released images pulled; either one that fails says what to check.
     if [ -n "$(local_image)" ]; then
+      # Said first: an update builds the source as it is here, and a newer jukecord comes into a clone with git pull
+      # (an update rebuilt the same version for minutes, with no word of why nothing changed).
+      if [ -n "$(source_revision)" ]; then
+        say "building this checkout as it is ($(source_said)); a newer jukecord comes into it with git pull, before ./jukecord update"
+      else
+        say "building this checkout as it is ($(source_said))"
+      fi
       build --pull || unbuilt
     else
       pull_images

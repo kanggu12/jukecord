@@ -1033,6 +1033,43 @@ describe('the front door and the image', () => {
     }
   });
 
+  it('says that an update builds the checkout as it is, and that git pull brings a newer jukecord into a clone', {
+    skip: process.platform === 'win32' || spawnSync('git', ['--version']).status !== 0,
+  }, () => {
+    const folder = checkout();
+    // This checkout's image is there; what is built or started is said.
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && echo jukecord:local ;;',
+        '      build | up) echo "compose $*" ;;',
+        '      ps) echo 0123456789ab ;;',
+        '      exec | port) ;;',
+      ].join('\n'),
+    );
+    try {
+      // A copy of the source, no clone: the source as it is, and nothing of git.
+      const copy = door('bash', bin, ['update'], { folder });
+      assert.equal(copy.status, 0, copy.stderr);
+      assert.match(copy.stderr, /^jukecord: building this checkout as it is \(this version\)$/m);
+      // A clone of its own: rebuilt as it is, which an update right after a release did without a word, and git pull
+      // named as the way to a newer jukecord, before the build.
+      const git = (...args: string[]) => spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8' });
+      assert.equal(git('init', '-q').status, 0);
+      const identity = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid'];
+      assert.equal(git(...identity, 'commit', '-q', '--allow-empty', '-m', 'a clone').status, 0);
+      const clone = door('bash', bin, ['update'], { folder });
+      assert.equal(clone.status, 0, clone.stderr);
+      assert.match(
+        clone.stderr,
+        /^jukecord: building this checkout as it is \(this version \([0-9a-f]{12}(-dirty)?\)\); a newer jukecord comes into it with git pull, before \.\/jukecord update$/m,
+      );
+      assert.match(clone.stdout, /^compose build --pull\ncompose up -d$/m);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it('pulls a released image before the first start, and says why when it cannot be pulled', {
     skip: process.platform === 'win32',
   }, () => {
