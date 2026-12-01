@@ -187,6 +187,62 @@ describe('the HTTP API', () => {
     assert.deepEqual([empty.statusCode, empty.json().error.message], [400, 'content is empty']);
   });
 
+  it('takes an empty JSON body as none, and says a body it refuses in its own words, with the limit', async () => {
+    const send = async (url: string, headers: Record<string, string>, payload: string | Buffer) => {
+      const answer = await inject({ method: 'POST', url: api(url), headers: { ...asHost, ...headers }, payload });
+      return [answer.statusCode, answer.json().error?.message ?? 'done'];
+    };
+    const asJson = { 'content-type': 'application/json' };
+    // Many clients send this header with every request: an empty body is no body, taken as {} (it was a 400).
+    assert.deepEqual(await send(`/guilds/${GUILD}/playlists/Nope/load`, asJson, ''), [
+      404,
+      'there is no playlist named "Nope"',
+    ]);
+    assert.deepEqual(await send(`/guilds/${GUILD}/queue`, asJson, ''), [400, 'input is missing']);
+    assert.deepEqual(await send(`/guilds/${GUILD}/queue`, asJson, '  \n'), [400, 'input is missing']);
+    // So is an empty body of another type (curl's -d '' sends a form's).
+    assert.deepEqual(
+      await send(`/guilds/${GUILD}/queue`, { 'content-type': 'application/x-www-form-urlencoded' }, ''),
+      [400, 'input is missing'],
+    );
+    // What Fastify refused before the operation saw it, in jukecord's words.
+    assert.deepEqual(await send(`/guilds/${GUILD}/queue`, asJson, '{"input":'), [400, 'the body is not valid JSON']);
+    assert.deepEqual(await send(`/guilds/${GUILD}/queue`, asJson, '{"__proto__":{"x":1}}'), [
+      400,
+      'the body is not valid JSON',
+    ]);
+    assert.deepEqual(await send(`/guilds/${GUILD}/queue`, { 'content-type': 'text/xml' }, '<add/>'), [
+      415,
+      'the body must be JSON, sent with Content-Type: application/json',
+    ]);
+    // A body over the limit names it: every request's, and an imported file's larger one.
+    const big = Buffer.from(JSON.stringify({ input: 'x'.repeat(70 * 1024) }));
+    assert.deepEqual(await send(`/guilds/${GUILD}/queue`, asJson, big), [
+      413,
+      'the body is larger than the 64 KiB this request may carry',
+    ]);
+    const bigger = Buffer.from(JSON.stringify({ name: 'Big', content: 'x'.repeat(2100 * 1024) }));
+    assert.deepEqual(await send(`/guilds/${GUILD}/playlists/import`, asJson, bigger), [
+      413,
+      'the body is larger than the 2 MiB this request may carry',
+    ]);
+    // Each in Korean too, as the panel says them.
+    const korean = (message: string) => sayError(message, 'ko').replaceAll(String.fromCharCode(0xa0), ' ');
+    assert.equal(korean('the body is not valid JSON'), '요청 본문이 올바른 JSON이 아님');
+    assert.equal(
+      korean('the body is larger than the 64 KiB this request may carry'),
+      '요청 본문이 이 요청에 담을 수 있는 64 KiB보다 큼',
+    );
+    assert.equal(
+      korean('the body must be JSON, sent with Content-Type: application/json'),
+      '요청 본문은 JSON이어야 함(Content-Type: application/json)',
+    );
+    assert.equal(
+      korean('the body is not as long as its Content-Length says'),
+      '요청 본문의 길이가 Content-Length와 다름',
+    );
+  });
+
   it('refuses a field an operation does not take, and names the body when it is no object', async () => {
     const said = async (method: 'POST' | 'DELETE', url: string, payload?: unknown) => {
       const answer = await inject({

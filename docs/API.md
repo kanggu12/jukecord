@@ -7,7 +7,7 @@ and the Discord bot calls the same actions inside the process, so the four alway
 - The whole API is described as OpenAPI 3.1 at `/api/v1/openapi.json` (any OpenAPI viewer or client generator reads it).
 - Requests and answers are JSON. A change's options are fields of a JSON object in its body; a field the operation
   does not take is refused (`400`, "positon is not a field of this operation"), and nothing is done. A change sent
-  with no body sets no field: it is taken as `{}`.
+  with no body sets no field: it is taken as `{}`, and so is an empty body with `Content-Type: application/json`.
 
 ## Logging in
 
@@ -103,6 +103,8 @@ Every error is the same shape, with the HTTP status that matches its code:
 |    403 | `forbidden`    | not allowed: the DJ role, the token's scope, the host only, no CSRF header                      |
 |    404 | `not-found`    | no such server, queue item, playlist or token; nothing to play at an address                    |
 |    409 | `conflict`     | not possible now: nothing is playing, the queue is full, a playlist name that is taken          |
+|    413 | `invalid`      | the body is larger than the operation takes: 64 KiB, or 2 MiB for `playlist-import`             |
+|    415 | `invalid`      | the body is not JSON (`Content-Type: application/json`)                                         |
 |    416 | `invalid`      | the audio's `Range` is past the end of its file; `Content-Range` says its size                  |
 |    429 | `too-many`     | too many failed logins from this address; `Retry-After` says when the block ends                |
 |    429 | `rate-limited` | changes faster than the rates below; `Retry-After` says when to try again                       |

@@ -39,6 +39,7 @@ import { httpMetrics, methodLabel, routeLabel, statusClass } from '../metrics/we
 import { ConnectionError, DATABASE_DOWN, DATABASE_RETRY_MS } from '../store/network.ts';
 import type { Outage } from '../store/outage.ts';
 import { StoreError } from '../store/store.ts';
+import { formatSize } from '../util/units.ts';
 import { API, API_PREFIX, OPERATIONS, type OperationName, type OperationSpec, type Permission } from './api.ts';
 import {
   addressFailures,
@@ -189,6 +190,9 @@ interface LiveQuery {
 // The changes that start a fetch somebody waits for (yt-dlp and ffmpeg, at once): the tighter rate applies to them.
 const FETCHING: ReadonlySet<OperationName> = new Set(['skip', 'play-now', 'jump', 'remove-current']);
 
+// The most a request's body may hold, but for an operation that says more (an imported file): requests are small JSON.
+const BODY_LIMIT = 64 * 1024;
+
 // The body of a change that takes no fields: an empty object, and no field beside it (see the routes below).
 const NO_FIELDS = Type.Object({}, { additionalProperties: false });
 
@@ -261,6 +265,27 @@ function unfit(error: Unfit, request: FastifyRequest): string {
   // A pattern (an ID): what the field's description says it is.
   if (field?.description) return `${name} is ${field.description.charAt(0).toLowerCase()}${field.description.slice(1)}`;
   return `${name} ${first.message ?? 'is not right'}`;
+}
+
+// What a request is told whose body Fastify refused before it reached its operation, in jukecord's words, by Fastify's
+// code: a body that is no JSON, one larger than the operation takes (with the limit, which the answer did not say), one
+// of another type, or one shorter or longer than its Content-Length; null for any other refusal, said as it is.
+function bodyRefusal(code: string | undefined, request: FastifyRequest): string | null {
+  if (code === 'FST_ERR_CTP_INVALID_JSON_BODY') return 'the body is not valid JSON';
+  if (code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+    // The operation's own limit (an imported file's is larger), else every request's.
+    const limit = request.routeOptions.bodyLimit ?? BODY_LIMIT;
+    return `the body is larger than the ${sizeWords(limit)} this request may carry`;
+  }
+  if (code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE')
+    return 'the body must be JSON, sent with Content-Type: application/json';
+  if (code === 'FST_ERR_CTP_INVALID_CONTENT_LENGTH') return 'the body is not as long as its Content-Length says';
+  return null;
+}
+
+// A size in whole binary units where it is one ("64 KiB", "2 MiB"), as the settings say sizes.
+function sizeWords(bytes: number): string {
+  return formatSize(bytes).replace(/\.0 /, ' ');
 }
 
 // What went wrong, in the words of its error, for the log.
@@ -360,7 +385,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     logger: false,
     trustProxy,
     // Requests are small JSON; a megabyte body is a mistake or an attack.
-    bodyLimit: 64 * 1024,
+    bodyLimit: BODY_LIMIT,
     // A request must have arrived whole within 30 s, its headers within 15 s, or it is answered 408 and its connection
     // closed: a client that sends slowly (or never finishes) held its connection and its memory for good before. Only
     // the request is timed: sending the answer is not (audio to a phone on a slow line takes as long as it takes),
@@ -382,6 +407,27 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       // let a typo or a field in the wrong place pass as set. Query strings become numbers.
       customOptions: { removeAdditional: false, coerceTypes: 'array', useDefaults: true, allErrors: false },
     },
+  });
+  // A body that is empty carries no field, whatever type its Content-Type names: many clients send
+  // "Content-Type: application/json" with every request, and an empty one was refused ("Body cannot be empty ..."),
+  // where the API takes a change with no body as {}. Without the type, Fastify reads it as no body at all.
+  app.addHook('onRequest', async (request) => {
+    const length = request.headers['content-length'];
+    // An empty one says so with a length of 0, or with neither a length nor chunks (HTTP/1.1 has no body then).
+    const none = length === '0' || (length === undefined && request.headers['transfer-encoding'] === undefined);
+    if (none) delete request.headers['content-type'];
+  });
+  // The same for a JSON body of spaces only, or an empty one whose length was not said beforehand (chunked): no body.
+  // Anything else is read as Fastify reads JSON, a prototype's poisoning refused.
+  const json = app.getDefaultJsonParser('error', 'error');
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    if (String(body).trim() === '') {
+      done(null, undefined);
+      return;
+    }
+    // Fastify's own parser answers through `done` (its type allows a promise, which it never returns here).
+    void json(request, String(body), done);
   });
   // At most this many connections at once, of every kind (requests, audio, WebSockets): one more is closed as it
   // arrives. Live connections have their own, lower cap (see events.ts), so the rest always has room.
@@ -642,11 +688,13 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     // not the request's, so 503 with when to ask again rather than a 500. The pool and /readyz already say it, so it
     // is not logged once per request.
     if (error instanceof ConnectionError) return later(reply, 'unavailable', DATABASE_DOWN, DATABASE_RETRY_MS);
-    const fastifyError = error as { validation?: unknown; statusCode?: number; message: string };
+    const fastifyError = error as { validation?: unknown; statusCode?: number; message: string; code?: string };
     if (fastifyError.validation) return failure(reply, 'invalid', unfit(fastifyError as Unfit, request));
-    // Fastify's own refusals (bad JSON, body too large, wrong content type) carry a 4xx status.
+    // Fastify's own refusals (bad JSON, body too large, wrong content type) carry a 4xx status: said in jukecord's
+    // words, which the panel and the bot say in Korean too (Fastify's English reached people as it was).
     if (fastifyError.statusCode && fastifyError.statusCode >= 400 && fastifyError.statusCode < 500) {
-      return reply.code(fastifyError.statusCode).send({ error: { code: 'invalid', message: fastifyError.message } });
+      const said = bodyRefusal(fastifyError.code, request) ?? fastifyError.message;
+      return reply.code(fastifyError.statusCode).send({ error: { code: 'invalid', message: said } });
     }
     log.error('a request failed', { method: request.method, url: request.url.split('?')[0], error });
     return reply
