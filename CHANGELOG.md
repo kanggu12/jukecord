@@ -146,6 +146,9 @@ All notable changes to jukecord are documented here. The format is based on
   the address guard and on through the proxy, each still checked first; the covers, the lyrics, other services'
   links and `doctor`'s look at yt-dlp's releases go through it too. A proxy's refusal is said with its answer, and
   the guide has a section on it (Discord's bot and voice need a way out of their own).
+- `./jukecord up` with a database beside jukecord could end at once with no word and exit 255: it read the first of
+  the images Compose names through `head`, which left before Compose wrote the second, and Compose was cut off. It
+  reads Compose's answer whole.
 
 ## [0.4.0] - 2026-11-26
 

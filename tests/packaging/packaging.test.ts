@@ -335,6 +335,51 @@ describe('the front door with jukecord not running', () => {
   });
 });
 
+describe('the front door starting jukecord beside a database', () => {
+  it('reads the images Compose names whole, so a second one does not end `up` silently', () => {
+    // A Docker that starts things, and whose Compose names two images (jukecord's and a database's beside it), the
+    // second a moment after the first, as a real one may under load: a reader that left after the first line cut it
+    // off, and `up` ended with no word at all (255 with Docker's own CLI).
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-docker-'));
+    try {
+      fs.writeFileSync(
+        path.join(bin, 'docker'),
+        [
+          '#!/bin/sh',
+          'case "$1" in',
+          '  info) echo 27.0.0 ;;',
+          '  image) exit 0 ;;',
+          '  compose)',
+          '    case "$2" in',
+          '      version) echo v2.30.0 ;;',
+          '      config) [ "$3" = --images ] && { echo jukecord:local; sleep 1; echo mysql:8.0; } ;;',
+          '      port) echo 127.0.0.1:8795 ;;',
+          '    esac ;;',
+          'esac',
+          'exit 0',
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+      const checkout = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-checkout-'));
+      try {
+        // The front door in a checkout of its own, with an .env of its own (it makes one from the example).
+        for (const file of ['jukecord', '.env.example']) fs.copyFileSync(file, path.join(checkout, file));
+        const up = spawnSync('bash', [path.join(checkout, 'jukecord'), 'up'], {
+          encoding: 'utf8',
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, TZ: 'UTC' },
+        });
+        assert.equal(up.status, 0, `exit ${up.status}: ${up.stderr}`);
+        assert.match(up.stdout, /^jukecord is up: http:\/\/localhost:8795\n/);
+      } finally {
+        fs.rmSync(checkout, { recursive: true, force: true });
+      }
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door with jukecord running', () => {
   it("leaves the words it does not know to the running jukecord's own command, its help for a command too", () => {
     // A Docker whose jukecord runs: the command inside prints what it was asked (an image newer than this checkout

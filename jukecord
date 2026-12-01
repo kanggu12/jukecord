@@ -227,7 +227,11 @@ setting() {
 
 # The image Compose runs: jukecord:local, built from this checkout, unless JUKECORD_IMAGE names a released one.
 image_name() {
-  compose config --images | head -n 1
+  local images
+  # All of Compose's answer first, then its first line: piped into head, which leaves after one line, Compose was cut
+  # off writing the next image's (a database beside jukecord adds one) and the whole command ended, silently, with 255.
+  images=$(compose config --images)
+  printf '%s\n' "$images" | sed -n 1p
 }
 
 # Whether that image is the one built from this checkout (jukecord:local), rather than one to pull.
