@@ -735,26 +735,35 @@ async function listDocked(page) {
   if (off) throw new Error(off);
 }
 
-// Every choice made is marked in the brand's blue, as a chosen segment is (its soft blue): a choice in a list (the
-// menu's page in use was a grey row beside the blue segments) and the history's two lists in its head (by weight alone,
+// Every choice made is marked as a chosen segment is, by the brand's blue: the lighter face of what is chosen with the
+// blue line round it (never a fill of the blue, which read as navy on the dark field), a choice in a list (the menu's
+// page in use was a grey row beside the marked segments) and the history's two lists in its head (by weight alone,
 // "Recently played | Liked" read as a heading and a stray word).
 async function choicesInBlue(page) {
   const wrong = await page.evaluate(() => {
-    // The token as the browser computes it, to compare with what the choices are drawn in.
+    // The tokens as the browser computes them, to compare with what the choices are drawn in.
     const probe = document.createElement('i');
-    probe.style.background = 'var(--accent-soft)';
+    probe.style.background = 'var(--chosen)';
+    probe.style.color = 'var(--chosen-line)';
     document.body.append(probe);
-    const soft = getComputedStyle(probe).backgroundColor;
+    const face = getComputedStyle(probe).backgroundColor;
+    const line = getComputedStyle(probe).color;
     probe.remove();
     // A choice in a list in use, and the choice made in a row of choices.
     const inUse = '[aria-checked="true"], [aria-current="true"], [aria-current="page"], [aria-pressed="true"]';
     const chosen = document.querySelectorAll(`.choice:is(${inUse}), .seg button[aria-pressed="true"]`);
     return [...chosen]
       .filter((element) => element.getClientRects().length > 0)
-      .filter((element) => getComputedStyle(element).backgroundColor !== soft)
-      .map((element) => `"${element.textContent.trim()}" on ${getComputedStyle(element).backgroundColor}`);
+      .filter((element) => {
+        const look = getComputedStyle(element);
+        return look.backgroundColor !== face || !look.boxShadow.includes(line);
+      })
+      .map((element) => {
+        const look = getComputedStyle(element);
+        return `"${element.textContent.trim()}" on ${look.backgroundColor}, ${look.boxShadow}`;
+      });
   });
-  if (wrong.length > 0) throw new Error(`choices made out of the brand's blue: ${wrong.slice(0, 3).join(', ')}`);
+  if (wrong.length > 0) throw new Error(`choices made not marked as chosen: ${wrong.slice(0, 3).join(', ')}`);
 }
 
 // One order for adding a track, from the gentlest to the one that cuts off what everyone hears: the add card's keys

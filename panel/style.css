@@ -79,7 +79,10 @@
      Beside it the colours of what things are, the ones a system's own apps use, each light enough to read on the glass
      lit by the brightest covers: green playing and connected, cyan getting ready, amber paused, red a problem. */
   --accent: #2997ff;
-  --accent-soft: rgba(41, 151, 255, 0.18);
+  /* What is chosen or on (the page in use, the choice made, a key that is on): a lighter neutral face, the blue its
+     line, its check or its words. Never a fill of the blue: over the near-black field a blue tint read as navy. */
+  --chosen: rgba(255, 255, 255, 0.14);
+  --chosen-line: var(--accent);
   --key: #0071e3;
   --key-hi: #0062c4;
   --key-down: #0058b0;
@@ -142,7 +145,8 @@
   --ink-2: #47474c;
   --ink-3: #58585d;
   --accent: #0066cc;
-  --accent-soft: rgba(0, 102, 204, 0.12);
+  --chosen: #ffffff;
+  --chosen-line: var(--accent);
   --key: #0071e3;
   --key-hi: #0062c4;
   --key-down: #0058b0;
@@ -191,7 +195,8 @@
     --ink-2: #47474c;
     --ink-3: #58585d;
     --accent: #0066cc;
-    --accent-soft: rgba(0, 102, 204, 0.12);
+    --chosen: #ffffff;
+    --chosen-line: var(--accent);
     --key: #0071e3;
     --key-hi: #0062c4;
     --key-down: #0058b0;
@@ -1217,11 +1222,11 @@ img {
 .key.sm.square {
   width: var(--control-sm);
 }
-/* A key that is on (Repeat, a vote cast, the table): the brand's soft blue and its line, as a choice in use (the sky
-   blue it had is the colour of a track getting ready). */
+/* A key that is on (Repeat, a vote cast, the table): the lighter face of what is chosen and its blue line, as a choice
+   in use (the sky blue it had is the colour of a track getting ready). */
 .key[aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  border-color: var(--chosen-line);
   color: var(--ink);
 }
 .key:disabled,
@@ -1341,9 +1346,9 @@ img {
   }
 }
 .seg button[aria-pressed="true"] {
-  background: var(--accent-soft);
+  background: var(--chosen);
   color: var(--ink);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: inset 0 0 0 1px var(--chosen-line);
 }
 /* A field in a head is of the head's small size, as its keys are. */
 .card-head .field {
@@ -1372,11 +1377,11 @@ img {
     color: var(--ink-2);
   }
 }
-/* The list shown: in the weight of a card's title, on the brand's soft blue with its line as every choice in use is
+/* The list shown: in the weight of a card's title, on the lighter face with the blue line as every choice in use is
    (by weight alone, "Recently played | Liked" read as a heading and a stray word). */
 .card-head .seg button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  box-shadow: inset 0 0 0 1px var(--chosen-line);
   color: var(--ink);
   font-weight: 650;
 }
@@ -2430,10 +2435,11 @@ img {
 }
 
 /* ---- autoplay --------------------------------------------------------------------------------------------------- */
-/* The queue's autoplay key: on, it takes the tint of a key that is on (a contrast theme fills it, below). */
+/* The queue's autoplay key: on, it takes the face and the line of a key that is on (a contrast theme fills it,
+   below). */
 .autoplay-key.on {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  border-color: var(--chosen-line);
 }
 /* The key says what it is in words, as the head's tools do. A card of 640 px or less (a phone's, a narrow window's)
    lists autoplay, named with its mode, with the tools behind the queue's tools key (see toolsMore), at the width the
@@ -2759,8 +2765,8 @@ img {
   background: var(--key-down);
 }
 .listen .key[data-act="listen"][aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  border-color: var(--chosen-line);
   color: var(--ink);
 }
 /* The player's own keys on the bar, and the sleep timer: bare icons, a tint under the pointer. */
@@ -2776,11 +2782,11 @@ img {
     background: var(--hover-tint);
   }
 }
-/* The sleep timer's key set: on as the Listen key beside it is (its soft blue and its line), with the time left or the
-   end of the track in its words. Bare while set, it looked like a key not set. */
+/* The sleep timer's key set: on as the Listen key beside it is (the lighter face and the blue line), with the time
+   left or the end of the track in its words. Bare while set, it looked like a key not set. */
 .listen .key.sleep[aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  border-color: var(--chosen-line);
   color: var(--ink);
 }
 /* A key's short words, for a narrow bar (below): its whole words elsewhere. */
@@ -3158,11 +3164,11 @@ a.choice {
 .choice:has(.choice-hint, .hint) {
   align-items: flex-start;
 }
-/* The choice in use: the brand's soft blue and its line, as a chosen segment's (the menu's page in use was a grey row
-   beside the blue segments, while the bar marks the page with a blue line). */
+/* The choice in use: the lighter face and the blue line, as a chosen segment's (the menu's page in use was a grey row
+   beside the marked segments, while the bar marks the page with a blue line). */
 .choice:is([aria-checked="true"], [aria-current="true"], [aria-current="page"], [aria-pressed="true"]) {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  box-shadow: inset 0 0 0 1px var(--chosen-line);
   font-weight: 600;
 }
 /* The check of the choice made, in the brand's blue as a chosen segment's frame (green is the colour of playing). */
@@ -4510,7 +4516,8 @@ kbd {
     }
   }
   .now .keys:not(.alone) .key:not(.primary)[aria-pressed="true"] {
-    background: var(--accent-soft);
+    background: var(--chosen);
+    border-color: var(--chosen-line);
     color: var(--ink);
   }
 }
@@ -5102,11 +5109,11 @@ kbd {
     min-height: calc(var(--control-sm) + 2 * var(--s-8) + 1px);
   }
 }
-/* The Lyrics key while the lyrics are open: on, as a key that is on is (the brand's soft blue and its line), so it is
+/* The Lyrics key while the lyrics are open: on, as a key that is on is (the lighter face and the blue line), so it is
    told from the faint pane under the pointer (after a lookup that found none, that pane read as the key held down). */
 .card-head .key[data-act="lyrics"][aria-expanded="true"] {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--chosen);
+  border-color: var(--chosen-line);
   color: var(--ink);
 }
 /* The right column while the lyrics are open: the lyrics in place of the voice channel and the history. */
@@ -5983,9 +5990,9 @@ button.lyric {
   }
 }
 .set-choice[aria-checked="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  border-color: var(--chosen-line);
+  background: var(--chosen);
+  box-shadow: inset 0 0 0 1px var(--chosen-line);
 }
 .set-choice:disabled {
   opacity: 0.5;
@@ -6582,8 +6589,8 @@ button.set-row:only-child {
   color: var(--ink-3);
 }
 .seg.chips button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  box-shadow: none;
+  background: var(--chosen);
+  box-shadow: inset 0 0 0 1px var(--chosen-line);
   color: var(--ink);
   font-weight: 600;
 }
