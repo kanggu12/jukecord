@@ -13,7 +13,7 @@ import { api, coverUrl, type Guild, type Wrapped } from '../api.ts';
 import { avatarUrl, face, fill, guildIconUrl, h, icon, subLine } from '../dom.ts';
 import { state, t, watch } from '../state.ts';
 import { dayRangeText, dayText, hourSpanText, lengthParts, lengthText, momentText, withLongest } from '../time.ts';
-import { goTo, problem, showDialog } from '../ui/layers.ts';
+import { goTo, menuDialog, problem, showDialog } from '../ui/layers.ts';
 import { drawPicture, type PictureContent, type Shape } from './picture.ts';
 import { album } from './player.ts';
 
@@ -176,7 +176,9 @@ export function wrappedPage(): HTMLElement {
                 { class: 'name', title: first.track.title, 'data-clip': 'ok' },
                 h('a', { href: first.track.url, target: '_blank', rel: 'noopener noreferrer' }, first.track.title),
               ),
-              subLine(h('span', null, firstWhen(first.playedAt, wrapped.period)), h('span', null, firstBy(first))),
+              // When and who, one line apart by a dot, as the page's other lines of facts and the picture write it
+              // ("Dec 6, 04:30 · added by the host": with a gap alone the two ran on as one).
+              subLine(h('span', null, `${firstWhen(first.playedAt, wrapped.period)} · ${firstBy(first)}`)),
             ),
           ),
         )
@@ -392,7 +394,7 @@ export function wrappedPage(): HTMLElement {
       }),
     ];
     const list = h('div', { class: 'menu-list' });
-    const dialog = showDialog(words.wrappedPeriods, list);
+    const dialog = menuDialog(words.wrappedPeriods, list);
     const current = shown.period.key;
     fill(
       list,
@@ -600,11 +602,13 @@ function pictureContent(wrapped: Wrapped, guild: Guild): PictureContent {
             cover: coverUrl(guild.id, first.track),
           }
         : null,
+    // The page's four totals, the same four (its fourth was the days with music, where the page shows the people who
+    // added: two pictures of one time disagreed).
     numbers: [
       { label: words.tilePlays, value: count(wrapped.plays), unit: '' },
       { label: words.tileListened, value: hours, unit: rest },
       { label: words.tileTracks, value: count(wrapped.tracks), unit: '' },
-      { label: words.tileDays, value: count(wrapped.days), unit: '' },
+      { label: words.tilePeople, value: count(wrapped.people), unit: '' },
     ],
     tracksLabel: words.mostPlayed,
     // Each with its unit and its place, as on the page.

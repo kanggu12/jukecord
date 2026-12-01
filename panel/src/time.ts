@@ -7,7 +7,7 @@
  * - A moment: its day and its time ("Nov 22, 19:30", "11월 22일 19:30").
  * - A span of days: "Nov 1 – 30, 2025" ("2025년 11월 1일 ~ 30일").
  * - A length of time in words: "59 h 22 min" ("59시간 22분"), in whole minutes, in seconds under a minute. A track's
- *   length and a countdown stay a clock ("3:07", dom.ts clock()): they are read against a clock that runs.
+ *   length and a place in it stay a clock ("3:07", clock()): they are read against a clock that runs.
  *
  * Figures shown beside their total are rounded so that they agree with it (withLongest(), apportioned()).
  *
@@ -30,6 +30,20 @@ export function dayParts(day: string): [number, number, number] {
 // Two digits, as a clock writes them.
 function two(value: number): string {
   return String(value).padStart(2, '0');
+}
+
+/**
+ * A track's length or a place in it, m:ss, or h:mm:ss from an hour up: the one way the panel writes both, in whole
+ * seconds rounded to the nearest, jukecord's one rule for lengths (its cards and command line: src/util/time.ts). Cut
+ * down, the playing card said 3:51 for the track the lists called 3:52 (the file's 231.6 s beside the site's 232), and
+ * at a track's end the bar read 2:16 / 2:16 under the lists' 2:17.
+ */
+export function clock(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, '0');
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 }
 
 /** A calendar day: "Nov 22", or "Nov 22, 2025" with its year ("11월 22일", "2025년 11월 22일"). */

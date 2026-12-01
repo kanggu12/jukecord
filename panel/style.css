@@ -74,12 +74,16 @@
   --focus: #8ea4ff;
   --groove: rgba(255, 255, 255, 0.045);
   --disc: #0b0c10;
-  /* The charts' bars and the ranks' meters: ink, as the rest of the page's figures (a blue of their own meant nothing;
-     colour is for what it means: play, pause, load, a problem, and the rainbow of the mark).
+  /* A meter's fill that counts no plays (the database move's copy): ink, as the rest of the page's figures.
      Every mix with transparent is made in srgb, which keeps the colour as it is and thins it. In oklch a colour of
      little chroma (the inks, the light field) lost its hue against transparent's, and the browser drew the chroma
      left at hue 0, a rose: the light theme's bars were pink and its grey ink warm. */
   --series: color-mix(in srgb, var(--ink) 58%, transparent);
+  /* Plays, the one measure the statistics and Wrapped chart: the violet of the brand's second light, which tells no
+     state (the blue is what you act on, green playing, amber paused, red a problem). In the text's grey, the charts'
+     bars read as keys turned off. Checked with the dataviz method's validator: in its band of lightness and chroma,
+     3:1 and more on the cards' glass in both themes. */
+  --plays: #9254e6;
   --rest: #f4f4f5;
   /* The mark's colours: the same rainbow on the arch, the disc's rim and the progress bar. */
   --rainbow: #ff6f61, #ffb84d, #4fcf86, #4aa3ff, #a77bff, #ff6f61;
@@ -126,6 +130,7 @@
   --groove: rgba(255, 255, 255, 0.06);
   --disc: #16181f;
   --series: color-mix(in srgb, var(--ink) 52%, transparent);
+  --plays: #a060eb;
   --rest: #aab0c0;
 }
 @media (prefers-color-scheme: light) {
@@ -169,6 +174,7 @@
     --groove: rgba(255, 255, 255, 0.06);
     --disc: #16181f;
     --series: color-mix(in srgb, var(--ink) 52%, transparent);
+    --plays: #a060eb;
     --rest: #aab0c0;
   }
 }
@@ -242,6 +248,13 @@
   /* The widest the pages' content grows (the cards, between the bars), standing in the middle past it: on a 2560 px
      screen the queue's rows were 1,950 px wide, their keys 1,700 px from the titles, and the add field 1,650. */
   --page-max: 1680px;
+  /* The page's column, one for every page and both bars: its sides at the room steps' gap from the window's edges (16 px
+     at least, clear of the screen's insets), and past --page-max half of what is left on each side, so the column
+     stands in the middle. A page's title stands at its left edge, where the player's cards and the bar's mark start
+     (Statistics and Log had theirs there, Settings in a narrower column of its own, 156 px further in). The 100 % is
+     the width of what it pads (the bar, a page), resolved where it is used. */
+  --page-side-left: max(var(--gap), 16px, var(--safe-left), (100% - var(--page-max)) / 2);
+  --page-side-right: max(var(--gap), 16px, var(--safe-right), (100% - var(--page-max)) / 2);
   /* The glass's top edge: a hairline of light along it, as glass catches it. */
   --glass-top: rgba(255, 255, 255, 0.06);
 }
@@ -306,10 +319,18 @@ body {
   font-feature-settings: "ss06";
   -webkit-font-smoothing: antialiased;
   overflow-wrap: anywhere;
-  /* Words that wrap are split into lines of about one length, so a word or two is never left alone on the last line
-     ("voice", "없음", "is none" read as a slip). Inherited by every text that wraps (a key's words do not wrap); a line
-     that fits is left as it is. Balanced, not "pretty": Chromium's pretty left "voice" alone under a full line, and two
-     short Korean words. The panel's texts are short; past six lines a browser wraps them as usual. */
+  /* Words that wrap fill each line and keep a word or two from standing alone on the last one ("voice", "없음", "is
+     none" read as a slip). Inherited by every text that wraps (a key's words do not wrap); a line that fits is left as
+     it is. Pretty, not balanced: balanced lines of about one length ended a short paragraph at half its box's width (the
+     login's lead, a sheet's notes, a dialog's lead, the sleep timer's note, the Invite dialog's lead), a column of words
+     beside empty room. Headings alone are balanced (below). */
+  text-wrap: pretty;
+}
+/* A heading of two lines reads as one thing: its lines of about one length, not a full line over a word. */
+h1,
+h2,
+h3,
+h4 {
   text-wrap: balance;
 }
 /* A link, a token or what is typed has no words to balance: it fills each line as it goes (balanced, a link in its box
@@ -518,15 +539,24 @@ img {
   /* Its parts below the notch and clear of the corners, and in the page's column (as .main's sides, past --page-max
      half of what is left on each side); its glass reaches the edges. Against the window's sides, on a 2560 px
      screen the logo and the account stood 420 px outside the cards on each side. */
-  padding: var(--safe-top) max(var(--gap), 16px, var(--safe-right), (100% - var(--page-max)) / 2) 0
-    max(var(--gap), 16px, var(--safe-left), (100% - var(--page-max)) / 2);
+  padding: var(--safe-top) var(--page-side-right) 0 var(--page-side-left);
   height: var(--bar-h);
   /* Mostly solid: the bar carries words, and through thinner glass the words passing under it showed among them. */
   background: color-mix(in srgb, var(--bg) 90%, transparent);
-  backdrop-filter: var(--glass);
-  -webkit-backdrop-filter: var(--glass);
   border-bottom: 1px solid var(--line);
   box-shadow: 0 6px 24px -18px rgba(0, 0, 0, 0.6);
+}
+/* The bar's blur, on a layer of its own under its parts rather than on the bar: a bar that blurs is the box of what is
+   placed inside it and the only backdrop its parts can see, so a narrow window's toast strip, placed from the bar over
+   the page's foot, could be no glass of its own (it was a solid strip with a box in it). */
+.bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  backdrop-filter: var(--glass);
+  -webkit-backdrop-filter: var(--glass);
+  pointer-events: none;
 }
 /* The mark, and beside it the name in heavy tight letters with the version: the name and the version one group on
    one baseline (centred each on its own, the version stood 1.6 px above the name's line), the group centred with the
@@ -671,6 +701,29 @@ img {
   min-width: 0;
   display: flex;
   justify-content: flex-end;
+}
+/* Where the bar is short of room (a phone with a server's name), the mark and the version beside it keep theirs: the
+   server's name gives way, cut short (its letter stays, and its whole name is the key's title), and the connection's
+   word stays whole, a state read at a glance ("Connec…" beside "The Late Ni…" said neither). Its word is cut short
+   only where nothing else is left to give (no phone is that narrow: 360 px holds the longest of them). */
+.bar .server {
+  flex-shrink: 4;
+}
+.bar .pill {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+.bar .pill-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The narrowest phones: the server key's arrow gives its room to the name (the key still opens the servers, and its
+   title says so). */
+@media (max-width: 400px) {
+  .bar .server > .icon:last-child {
+    display: none;
+  }
 }
 .nav {
   display: flex;
@@ -852,8 +905,7 @@ img {
   gap: var(--gap);
   /* At the window's sides the room steps' gap, and past the widest the content grows (--page-max) half of what is
      left on each side, so the columns stand in the middle (a percentage of padding is of the window's width here). */
-  padding: var(--gap) max(var(--gap), 16px, var(--safe-right), (100% - var(--page-max)) / 2) var(--gap)
-    max(var(--gap), 16px, var(--safe-left), (100% - var(--page-max)) / 2);
+  padding: var(--gap) var(--page-side-right) var(--gap) var(--page-side-left);
   min-height: 0;
   height: calc(100dvh - var(--bar-h) - var(--listen-h));
 }
@@ -1570,6 +1622,19 @@ img {
 .now .stop-note > .key {
   margin-left: var(--s-6);
 }
+/* Connecting, before the first state: where the track will be, in the size of the words beside the disc, its loader
+   turning in the colour of a wait (the head's lamp's). First in the column, so no room stands above it. */
+.now .connecting {
+  display: flex;
+  gap: var(--s-6);
+  align-items: flex-start;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+  color: var(--ink-2);
+}
+.now .connecting .icon {
+  color: var(--pause);
+}
 .now .live-note {
   margin-top: var(--s-8);
   display: flex;
@@ -1626,30 +1691,26 @@ img {
 .key.faces > .face[aria-hidden="true"] {
   visibility: hidden;
 }
-/* The face that says the state while the track gets ready, in the weight of words that are no key's, in every state
-   alike: the key is as wide as its widest face, so no face's width may change with the state (the keys after it would
-   move). */
-.key.faces > .face.status {
-  font-weight: 500;
-}
-/* While the track gets ready there is nothing to press: the main key's place says the state in the quiet ink, with no
-   key's fill or edge, and not dimmed as a key turned off is (it is words, not a key turned off). A dim slab of the
-   brand's blue saying "Pause" was the loudest thing on the card. The listening bar's pause key the same: its loader in
-   the quiet ink. */
-.key.getting {
+/* While the track gets ready the main key is Play turned off, its loader in place of its icon (player.ts): a key turned
+   off, as any is, the state said once, in the card's head. The listening bar's pause key keeps its loader in the quiet
+   ink, not dimmed: a bare icon there, it has no words to say it is off. */
+.listen .key.getting {
   background: none;
   border-color: transparent;
   color: var(--ink-2);
   cursor: default;
 }
-.key.getting[aria-disabled="true"] {
+.listen .key.getting[aria-disabled="true"] {
   opacity: 1;
 }
-/* Under a mouse only (see .server:hover): no key's pane comes up under the pointer. */
+/* Under a mouse only (see .server:hover): no key's pane comes up under the pointer, and the main key turned off keeps
+   its own fill. */
 @media (hover: hover) {
-  .key.getting:hover,
-  .listen .key.bare.getting:hover {
+  .listen .key.getting:hover {
     background: none;
+  }
+  .key.primary.getting:hover {
+    background: var(--key);
   }
 }
 .key.getting:active {
@@ -1848,6 +1909,9 @@ img {
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
+  /* A track's name heads its row: its lines of about one length, as a heading's (filling its lines, a name a little
+     longer than a line left its last two words under a full one, "(Extended Mix)" under 479 px). */
+  text-wrap: balance;
 }
 .row .name a {
   text-decoration: none;
@@ -2066,7 +2130,8 @@ img {
 
 /* ---- add -------------------------------------------------------------------------------------------------------- */
 /* The add card: the field and its keys, and under them a line when there is something to say (why the keys are off,
-   why the last add did not go through, what autoplay does), each at the card's inset and 8 px under the one above. */
+   why the last add did not go through, where a link held over the page goes), each at the card's inset and 8 px under
+   the one above. */
 .add-card {
   gap: var(--s-8);
   padding-block: var(--pad);
@@ -2140,8 +2205,8 @@ img {
 
 /* ---- what a search found -------------------------------------------------------------------------------------- */
 /* Under the add field, in the card itself (no box of its own inside the card): the results run under a rule across the
-   card, 16 px under the field as the field is under the card's top, their rows at the queue's inset, down to the
-   card's foot. While they show, the card's glass is solid, so titles read the same over any light behind it. The form
+   card, 16 px under the field as the field is under the card's top, their rows' panes as wide as the field over them,
+   down to the card's foot. While they show, the card's glass is solid, so titles read the same over any light behind it. The form
    keeps its height; in a column that does not scroll (found-fit, two columns) the list shares the column with the
    queue under the card (below). */
 .add-card > .add {
@@ -2150,10 +2215,6 @@ img {
 .add-card:has(> .found:not([hidden])) {
   padding-bottom: 0;
   background: var(--panel-solid);
-}
-/* What autoplay does, and where a dropped link goes: not while the results show (they are what is being read). */
-.add-card:has(> .found:not([hidden])) > :is(.auto-note, .drop-note) {
-  display: none;
 }
 .add-card .found {
   display: flex;
@@ -2164,7 +2225,9 @@ img {
 .found-list {
   list-style: none;
   margin: 0;
-  padding: var(--s-8);
+  /* The rows' panes at the card's inset, the field's edges (at the queue's 8 px, the chosen row's focus ring ran 9 px
+     from the card's edge on a phone). */
+  padding: var(--s-8) var(--pad);
   max-height: calc(5.5 * 56px + 16px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -2206,8 +2269,7 @@ img {
   }
   /* Any result: the queue keeps its head with its count and gives the room of its rows to the results, which sit
      against the field (beside them, what was left of the rows was one row or a sliver of one). The results' part of
-     the card takes the room, the line of keys at its foot: a list that shows whole rows only (see fitFound) ends
-     above it with the room it leaves. */
+     the card takes the room: a list that shows whole rows only (see fitFound) ends with the room it leaves under it. */
   .col:has(> .add-card.found-fit .result) > .card.fill {
     flex: none;
     min-height: 0;
@@ -2229,9 +2291,6 @@ img {
   .add-card.found-fit:has(.result) .found-list {
     flex: 0 1 auto;
     max-height: none;
-  }
-  .add-card.found-fit:has(.result) .found-keys {
-    margin-top: auto;
   }
 }
 .found-list:empty {
@@ -2291,7 +2350,8 @@ img {
   flex-direction: column;
   min-width: 0;
 }
-/* Two lines of a title at most; the whole title is the row's tooltip. */
+/* Two lines of a title at most; the whole title is the row's tooltip. Its lines of about one length, as a row's name's
+   (.row .name). */
 .result .name {
   font-weight: 500;
   display: -webkit-box;
@@ -2299,6 +2359,7 @@ img {
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
+  text-wrap: balance;
 }
 /* The channel and the length on one line, cut short when long (the whole is its title). */
 .result .sub {
@@ -2328,6 +2389,13 @@ img {
     color: var(--ink);
   }
 }
+/* A narrow card (a phone's): each result keeps its Add pick alone (three icons a row squeezed its title onto two lines,
+   at 390 px); a tap on the row chooses it for the keys above, Play next and Play now in words (player.ts). */
+@container card (max-width: 560px) {
+  .result .pick:not([data-pick="end"]) {
+    display: none;
+  }
+}
 /* Looking, nothing found, a search that failed: one line at the rows' inset. */
 .found-state {
   display: flex;
@@ -2336,23 +2404,6 @@ img {
   margin: 0;
   padding: var(--s-12) var(--pad);
   color: var(--ink-2);
-}
-/* The keys that pick, for a keyboard; a touch screen has none, and nothing found has nothing to pick. */
-.found-keys {
-  margin: 0;
-  padding: var(--s-8) var(--pad);
-  border-top: 1px solid var(--line);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-  color: var(--ink-3);
-}
-@media (hover: none) and (pointer: coarse) {
-  .found-keys {
-    display: none;
-  }
-}
-.found-list:empty + .found-keys {
-  display: none;
 }
 /* A link from outside held over the page: the card it goes to is ringed in the focus colour and says so. */
 .card.add-card.drop-target::after {
@@ -2373,6 +2424,10 @@ img {
   padding: 0 var(--pad);
   color: var(--ink-2);
 }
+/* Where a dropped link goes: not while the results show (they are what is being read). */
+.add-card:has(> .found:not([hidden])) > .drop-note {
+  display: none;
+}
 
 /* ---- autoplay --------------------------------------------------------------------------------------------------- */
 /* The queue's autoplay key: on, it takes the tint of a key that is on (a contrast theme fills it, below). */
@@ -2383,9 +2438,10 @@ img {
 /* The key says what it is in words, as the head's tools do. A card of 640 px or less (a phone's, a narrow window's)
    lists autoplay, named with its mode, with the tools behind the queue's tools key (see toolsMore), at the width the
    rule for the tools uses: an infinity sign alone did not say what it opens, and beside the title, Shuffle and that
-   key, its key with its words took the head onto a second line. */
+   key, its key with its words took the head onto a second line. With nothing queued the head has room for it (no
+   search, no Shuffle), and it stays: it is where the panel says autoplay is on (the add card said it again). */
 @container (max-width: 640px) {
-  .card-head .autoplay-key {
+  .card:not(.nothing-queued) > .card-head .autoplay-key {
     display: none;
   }
 }
@@ -2421,17 +2477,6 @@ img {
   gap: var(--s-6);
   align-items: flex-start;
   margin: var(--s-8) var(--s-12) 0;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-  color: var(--ink-2);
-}
-/* The add card's line while autoplay is on and nothing waits. */
-.auto-note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-6);
-  margin: 0;
-  padding: 0 var(--pad);
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
   color: var(--ink-2);
@@ -2519,6 +2564,9 @@ img {
 .now .title-row {
   font-size: var(--fs-xl);
   line-height: var(--lh-xl);
+  /* The card's heading, its lines of about one length as a heading's (filling its lines, a long title ended with "Mix)"
+     alone beside the heart). */
+  text-wrap: balance;
 }
 .title-row .title {
   display: inline;
@@ -2668,8 +2716,7 @@ img {
   height: var(--listen-h);
   /* Its parts above the home bar and clear of the corners, and in the page's column as the top bar's are; its glass
      reaches the edges. */
-  padding: 0 max(var(--gap), 16px, var(--safe-right), (100% - var(--page-max)) / 2) var(--safe-bottom)
-    max(var(--gap), 16px, var(--safe-left), (100% - var(--page-max)) / 2);
+  padding: 0 var(--page-side-right) var(--safe-bottom) var(--page-side-left);
   /* Mostly solid: the bar carries words, and through thinner glass the words passing under it showed among them. */
   background: color-mix(in srgb, var(--bg) 90%, transparent);
   backdrop-filter: var(--glass);
@@ -2951,8 +2998,8 @@ img {
   min-height: 0;
   padding: 0 0 var(--pad);
 }
-/* The sheet's own close key, in its top corner (clear of a phone's rounded corner); the first section leaves it room:
-   the key and the card inset beside it. */
+/* The sheet's own close key, in its top corner (clear of a phone's rounded corner), over a head that does not scroll
+   (the lyrics'); the first part of the body leaves it room: the key and the card inset beside it. */
 .sheet-close {
   position: absolute;
   top: var(--s-12);
@@ -2973,18 +3020,42 @@ img {
     border-color: var(--line-2);
   }
 }
-.sheet .sheet-body > :first-child {
+.sheet:not(:has(> .sheet-head)) .sheet-body > :first-child {
   padding-right: calc(var(--s-12) + var(--control-sm) + var(--pad));
 }
-/* The first section is the sheet's head (the menu's who): as tall as the close key with 12 px above and below it, its
-   row in the middle, so the key stands on that row's centre at either key size (the row, 20 px down under a key 12 px
-   down, stood 12 px below the key's centre with a mouse's key and 4 px with a finger's). */
-.sheet .sheet-body > .section:first-child {
+/* A sheet's head (the menu's who is logged in) and its close key: one band at the sheet's top, on the sheet's own
+   solid face and over a line, that stays while the body scrolls under it (the close key alone, fixed over a body that
+   scrolled, covered the menu's Motion switch on a phone). As tall as the key with 12 px above and below it, the words
+   and the key on its middle, at the sections' inset; the key 12 px from the sheet's side, as before. */
+.sheet-head {
+  flex: none;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  align-items: center;
+  gap: var(--s-12);
   min-height: calc(2 * var(--s-12) + var(--control-sm));
-  padding-block: 0;
+  padding: 0 var(--s-12) 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-opaque);
+}
+/* Its face inside the sheet's rounded top corner (the sheet's corner less its 1 px edge), square where the sheet is
+   (a phone's covers the window). */
+.sheet:not(.left) > .sheet-head {
+  border-top-left-radius: calc(var(--r-lg) - 1px);
+}
+.sheet.left > .sheet-head {
+  border-top-right-radius: calc(var(--r-lg) - 1px);
+}
+@media (max-width: 900px) {
+  .sheet > .sheet-head {
+    border-radius: 0;
+  }
+}
+.sheet-head > .grow {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-head > .sheet-close {
+  position: static;
 }
 /* The menu's name of who is logged in: one line, cut short when long (its title has it whole), so the head keeps the
    close key's height. */
@@ -3128,6 +3199,35 @@ img {
     transform: translateY(6px);
   }
 }
+/* On a phone a list of choices a key opens (a row's ⋯, the queue's tools, the sleep timer, the sound, the periods) is a
+   sheet at the window's foot: as wide as the window, its top corners rounded, over the same shade, its last choice and
+   its close key within a thumb's reach. As a box in the middle of the screen its top edge cut across the playing card,
+   the periods' list ran down over the listening bar, and a short list stood with a hole under it. It never reaches
+   higher than the top bar's foot, and stays clear of a home bar and the screen's rounded corners. */
+@media (max-width: 560px) {
+  .dialog.menu {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    translate: none;
+    width: 100%;
+    max-height: calc(100dvh - var(--bar-h));
+    padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+    border-width: 1px 0 0;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    animation-name: sheet-up;
+  }
+  /* Its close key across the foot, under the list, as the choices above it are. */
+  .dialog.menu .dialog-keys .key {
+    flex: 1;
+  }
+}
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
 /* A dialog: its title, what it says, what it holds and its keys, all at the card inset, the title 16 px under its top
    and the keys 16 px over its foot. */
 .dialog h2 {
@@ -3157,7 +3257,9 @@ img {
   gap: var(--s-8);
   padding: var(--s-12) var(--pad) var(--pad);
 }
-/* Said in a dialog (its shade covers the bar): above its keys, the whole message. */
+/* Said in a dialog (its shade covers the bar): above its keys, the whole message, as the dialog's own words: its icon
+   and its words with no frame (a toast's box with its line round it, inside the dialog's, was a box in a box), a
+   problem in the colour of one, as a form says a refusal under its field. */
 .dialog .dialog-notes {
   padding: 0 var(--pad);
 }
@@ -3165,7 +3267,18 @@ img {
   display: none;
 }
 .dialog .dialog-notes .toast {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: none;
+  color: var(--ink-2);
+}
+.dialog .dialog-notes .toast.tone-bad {
+  color: var(--bad);
 }
 .dialog .dialog-notes .toast span {
   display: block;
@@ -3195,8 +3308,7 @@ kbd {
 /* ---- statistics ----------------------------------------------------------------------------------------------- */
 .page {
   /* As the player's (.main): its content no wider than --page-max, in the middle. */
-  padding: var(--gap) max(var(--gap), 16px, var(--safe-right), (100% - var(--page-max)) / 2) var(--gap)
-    max(var(--gap), 16px, var(--safe-left), (100% - var(--page-max)) / 2);
+  padding: var(--gap) var(--page-side-right) var(--gap) var(--page-side-left);
   display: flex;
   flex-direction: column;
   gap: var(--gap);
@@ -3315,7 +3427,7 @@ kbd {
   width: min(100%, 24px);
   min-height: 2px;
   border-radius: var(--r-sm) var(--r-sm) 0 0;
-  background: var(--series);
+  background: var(--plays);
 }
 .bars .slot.zero .b {
   background: transparent;
@@ -3376,9 +3488,10 @@ kbd {
   line-height: var(--lh-md);
   font-variant-numeric: tabular-nums;
 }
-/* The labels under the bars: each one centred under its own bar (its place, --at, a percentage of the chart's width,
-   set by the panel's code), and kept inside the chart: a label that would stick out past either end moves in by just
-   that much. (Anchored by their outer edge before, the first and the last ended half a bar off on a phone.) */
+/* The labels under the bars: each one centred on its place (--at, a percentage of the chart's width set by the
+   panel's code: a day's bar's middle, an hour's edge), and kept inside the chart: a label that would stick out past
+   either end moves in by just that much (the hours' 0 and 24 stand at the chart's ends). (Anchored by their outer edge
+   before, the first and the last ended half a bar off on a phone.) */
 .axis {
   position: relative;
   height: var(--lh-sm);
@@ -3437,7 +3550,7 @@ kbd {
 .rank .meter i {
   display: block;
   height: 100%;
-  background: var(--series);
+  background: var(--plays);
   border-radius: var(--r-round);
 }
 .rank .n {
@@ -3565,12 +3678,14 @@ kbd {
   padding: 0;
 }
 /* Beside the song, on a wide window, the first track is a smaller record of its own: its album made bigger with its
-   words beside it, in the middle of the card's room as the song's record is in its own. As a row under the card's
-   head, it held 40 px of a box as tall as the song's, the rest of it empty. */
+   words beside it, as the song's record is in its own. As a row under the card's head, it held 40 px of a box as tall
+   as the song's, the rest of it empty. Its album at the card's inset under the head, where the song's record starts
+   beside it (in the middle of the card's room, it stood 25 px lower than the song's). */
 @media (min-width: 1101px) {
   .wrapped-first .list {
     flex: 1;
-    justify-content: center;
+    justify-content: flex-start;
+    padding-top: calc(var(--pad) - var(--s-8));
   }
   .wrapped-first .row {
     grid-template-columns: auto minmax(0, 1fr);
@@ -3643,10 +3758,10 @@ kbd {
   flex: 1;
   min-width: 0;
   border-radius: var(--r-sm) var(--r-sm) 0 0;
-  background: color-mix(in srgb, var(--series) 38%, transparent);
+  background: color-mix(in srgb, var(--plays) 38%, transparent);
 }
 .moment .spark i.top {
-  background: var(--series);
+  background: var(--plays);
 }
 .moment .spark i.zero {
   background: var(--line-2);
@@ -3733,6 +3848,11 @@ kbd {
 }
 .log .fields {
   color: var(--ink-3);
+}
+/* A record's message with its fields, its lines of about one length where it wraps: filling its lines, it left a
+   field's last words alone under a full line on a phone ("took=3.8 s" under 300 px). */
+.log > :last-child {
+  text-wrap: balance;
 }
 /* A record's level when it needs no look: its word in the quiet ink, as the time beside it, in the chip's place (so
    it stands where a warning's word does). Only a warning and an error keep a chip of their colour. */
@@ -3904,11 +4024,15 @@ kbd {
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
+/* The dot between the key's word and the count ("Skip · voted 1/2"), in the quiet ink, the key's 6 px on each side. */
+.key .votes-dot {
+  color: var(--ink-3);
+}
 /* A vote under way makes Skip wider by its count, so the keys give up their words sooner than the now-keys rule below
    has them do (the widest row of keys with words, Korean while paused by touch, takes 519 px with the count). Skip
    keeps its count, and the room for it. */
 @container now-keys (max-width: 540px) {
-  .now .keys:not(.alone):has(.votes) .key:has(.label) .label {
+  .now .keys:not(.alone):has(.votes) .key:has(.label) :is(.label, .votes-dot) {
     display: none;
   }
   .now .keys:not(.alone):has(.votes) .key:has(.label) {
@@ -3919,8 +4043,8 @@ kbd {
     width: auto;
     padding: 0 var(--s-12);
   }
-  /* Its word hidden, the count leads the key and starts with a capital as a key's words do ("Voted 1/2"); beside the
-     word it reads on from it ("Skip voted 1/2"). */
+  /* Its word hidden (and the dot with it), the count leads the key and starts with a capital as a key's words do
+     ("Voted 1/2"); beside the word it comes after the dot ("Skip · voted 1/2"). */
   .now .keys:not(.alone) .key .votes::first-letter {
     text-transform: uppercase;
   }
@@ -3941,15 +4065,39 @@ kbd {
 .section .line[data-id] + .line[data-id] {
   margin-top: var(--s-8);
 }
-/* The server's settings in the menu: one line each, apart. The limit's row of choices goes under its words when the
-   sheet is too narrow for both (a phone). */
-.section.settings .line + .line {
+/* The server's own settings in the menu: one group under the server's icon and name (its title in the words' size
+   and the text's ink, over the parts' small headings), its parts (the DJ role, how its people share the music, the
+   alerts channel) 16 px apart with no rule between them: they are one server's. */
+.server-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  min-width: 0;
+  margin-bottom: var(--s-12);
+}
+.server-title h3 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  font-weight: 650;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.server-group > .part + .part {
+  margin-top: var(--s-16);
+}
+/* The sharing switches: one line each, apart. The limit's row of choices goes under its words when the sheet is too
+   narrow for both (a phone). */
+.server-group .settings .line + .line {
   margin-top: var(--s-12);
 }
-.section.settings .limit {
+.server-group .settings .limit {
   flex-wrap: wrap;
 }
-.section.settings .limit .grow {
+.server-group .settings .limit .grow {
   min-width: 160px;
 }
 /* The voice channel's sound in its card, one row between the channels and who listens in browsers: the volume, which
@@ -4232,7 +4380,7 @@ kbd {
   /* Autoplay waits behind the tools key too where the line has no room for its longest words beside the longest count
      and the tools (633 px of them in English: a card under 665 px, a window under 1021 px). */
   @container card (max-width: 664.5px) {
-    .card-head .autoplay-key {
+    .card:not(.nothing-queued) > .card-head .autoplay-key {
       display: none;
     }
   }
@@ -4267,7 +4415,7 @@ kbd {
    the disc, in two columns up to a window about 1,060 px wide, the card was wide enough by the old rule and the last
    key went alone onto a second row. */
 @container now-keys (max-width: 480px) {
-  .now .keys:not(.alone) .key:has(.label) .label {
+  .now .keys:not(.alone) .key:has(.label) :is(.label, .votes-dot) {
     display: none;
   }
   .now .keys:not(.alone) .key:has(.label) {
@@ -4304,31 +4452,40 @@ kbd {
   }
 }
 /* On a narrow window the top bar has no room for a toast: it hangs at the bottom of the window instead, right above
-   the listening bar, as a strip in the bars' own colour as wide as the window (the content passes under it as under
-   the bar), and its words may take two lines. Under the top bar it lay across the playing card's head, its Lyrics and
-   More keys, and over a sheet's first row and close key; above the listening bar it covers what passes under that bar
-   anyway. (Placed from the top bar, which is its box: the bar's glass makes it the box of anything placed inside it,
-   and the bar stays at the top.) */
+   the listening bar, as wide as the window (the content passes under it as under the bars), and its words may take two
+   lines. Under the top bar it lay across the playing card's head, its Lyrics and More keys, and over a sheet's first
+   row and close key; above the listening bar it covers what passes under that bar anyway. The toast is itself the
+   strip, of the bars' own glass (as thick, and as blurred: what passes under it at the page's foot shows as the bars'
+   haze, never as words among its words), its icon and words where the listening bar's start: a toast's box inside a
+   strip, its sides where the cards' are, was a box in a box. */
 @media (max-width: 900px) {
   .toasts {
-    position: absolute;
+    position: fixed;
     left: 0;
     right: 0;
-    /* Placed from the bar's box inside its 1 px line, so the line counts too: without it the strip ended a pixel above
-       the listening bar, and the page showed through that pixel. */
-    bottom: calc(var(--bar-h) - 1px + var(--listen-h) - 100dvh);
-    padding: var(--s-8) max(var(--pad), var(--safe-right)) var(--s-8) max(var(--pad), var(--safe-left));
-    /* Solid: inside the top bar, whose glass is the backdrop of everything it holds, a blur of the strip's own saw
-       nothing of the page, and the row behind showed through its thin glass unblurred (1.33:1, in the 8 px between a
-       toast and the listening bar). */
-    background: var(--bg);
-    border-top: 1px solid var(--line);
+    bottom: var(--listen-h);
   }
   .toasts:empty {
     display: none;
   }
-  .toast {
+  .toasts > .toast {
     flex: 1;
+    padding: var(--s-8) max(var(--gap), 16px, var(--safe-right)) var(--s-8) max(var(--gap), 16px, var(--safe-left));
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    background: color-mix(in srgb, var(--bg) 90%, transparent);
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
+    box-shadow: 0 -6px 24px -18px rgba(0, 0, 0, 0.6);
+    animation-name: strip-in;
+  }
+}
+/* A strip rises from the listening bar it stands on. */
+@keyframes strip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
   }
 }
 @media (max-width: 900px) {
@@ -4391,10 +4548,11 @@ kbd {
     grid-template-columns: var(--pos-w) 48px minmax(0, 1fr) auto;
   }
   /* A log record on a narrow window: time, level and component on one line, the message across the line under them.
-     Its edges fade over a record of two lines. */
+     Its edges fade over a record of three lines: a message with its fields ("cached a track title=… seconds=180
+     took=3.8 s") takes two on a phone, and a fade of two lines' height halved such a record at the edge. */
   .logs {
     column-gap: var(--s-8);
-    --fade: 56px;
+    --fade: 72px;
   }
   .log {
     row-gap: 2px;
@@ -4461,16 +4619,10 @@ kbd {
     flex: 1;
   }
 }
-@media (max-width: 400px) {
-  /* The narrowest phones give the version's place to the server's name (/version and the status still say it): the
-     mark stands alone, its name hidden already (below). The empty group kept the mark's 8 px gap after it, a 29 px hole
-     between the mark and the connection's lamp. */
-  .bar .wordmark {
-    display: none;
-  }
-}
 @media (max-width: 560px) {
-  /* On a phone the bar keeps the mark and the version; the login page keeps the name too. */
+  /* On a phone the bar keeps the mark and the version beside it at every width (the version is read beside the mark,
+     where people look for it), and the login page keeps the name too: the server's name and the connection's word give
+     way to them, cut short (above). */
   .bar .brand b {
     display: none;
   }
@@ -4676,12 +4828,6 @@ kbd {
     border-color: ButtonText;
     color: ButtonFace;
   }
-  /* While the track gets ready its place holds words, not a key: in the text's colour on the canvas. */
-  .key.primary.getting {
-    background: transparent;
-    border-color: transparent;
-    color: CanvasText;
-  }
   /* The charts' bars and the ranks' meters in the text's colour, each meter's track outlined. */
   .bars .b,
   .rank .meter i {
@@ -4713,10 +4859,12 @@ kbd {
     background: CanvasText;
   }
   /* The bars solid, with nothing blurred behind them: their glass was the canvas thinned, and on a phone the page under
-     the listening bar showed through as a haze (the charts' bars behind the track's boxed title). */
+     the listening bar showed through as a haze (the charts' bars behind the track's boxed title). A toast too, which on
+     a narrow window is a strip of the bars' glass. */
   .bar,
+  .bar::before,
   .listen,
-  .toasts {
+  .toast {
     background: Canvas;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -4734,9 +4882,13 @@ kbd {
     background: var(--panel-solid);
   }
   .bar,
-  .listen,
-  .toasts {
+  .listen {
     background: var(--bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  /* The bar's blur is on its own layer (.bar::before). */
+  .bar::before {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -4748,6 +4900,12 @@ kbd {
     background: var(--panel-opaque);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+  }
+  /* A narrow window's toast is a strip of the bars: solid in their colour, as they are. */
+  @media (max-width: 900px) {
+    .toasts > .toast {
+      background: var(--bg);
+    }
   }
 }
 
@@ -4806,9 +4964,9 @@ kbd {
   .volume input {
     height: 44px;
   }
-  /* The bar's logo is a link home: a finger's size too, even where only the mark shows. The mark stays at the bar's
-     edge (over the cards' edges), the extra width reaching to its right. (The login card's name row is not a link,
-     and stays where the card's words start.) */
+  /* The bar's logo is a link home: a finger's size too (the mark and the version beside it are wider than that at every
+     width). The mark stays at the bar's edge, over the cards' edges. (The login card's name row is not a link, and
+     stays where the card's words start.) */
   .bar .brand {
     min-height: 44px;
     min-width: 44px;
@@ -4823,17 +4981,6 @@ kbd {
   .nav a {
     min-width: 44px;
     justify-content: center;
-  }
-}
-@media (pointer: coarse) and (max-width: 400px) {
-  /* The mark alone (the narrowest phones hide the version): its link's finger's width reaches into the bar's side,
-     left of the mark, which stays over the cards' edge (16 px in, its box 0 to 44 with 2 px after the mark), so what
-     follows stands the bar's 8 px after it. The width past the mark read as a 29 px hole before the connection's
-     lamp. */
-  .bar .brand {
-    justify-content: flex-end;
-    margin-left: calc(-1 * var(--s-16));
-    padding-right: var(--s-2);
   }
 }
 /* Keyboard shortcuts mean nothing on a touch screen without a keyboard. */
@@ -4859,6 +5006,13 @@ kbd {
   .main .card > .card-head {
     min-height: calc(var(--control-sm) + 2 * var(--s-8) + 1px);
   }
+}
+/* The Lyrics key while the lyrics are open: on, as a key that is on is (the brand's soft blue and its line), so it is
+   told from the faint pane under the pointer (after a lookup that found none, that pane read as the key held down). */
+.card-head .key[data-act="lyrics"][aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--ink);
 }
 /* The right column while the lyrics are open: the lyrics in place of the voice channel and the history. */
 .col.side.lyrics-open > :not(.lyrics-card) {
@@ -4893,6 +5047,13 @@ kbd {
   /* The lines fade out at the box's edges as every scrolling box's do (.scroll[data-fade]), over a line and a third:
      over 24 and 32 px, under a line's 36, a line halved by the edge still showed as half a line at both edges. */
   --fade: 48px;
+}
+/* On a phone a line of words often takes two (a lyric of 35 letters is 330 px in its bold size): the fade is a row of
+   two lines there, their 28 px each and their room, so a line the edge cuts still fades out whole. */
+@media (max-width: 560px) {
+  .lyrics-body {
+    --fade: calc(2 * var(--lh-xl) + 2 * var(--s-4));
+  }
 }
 /* Room after the last line, so it too can stand a third of the way down when it is sung. */
 .lyrics-body::after {
@@ -5019,11 +5180,6 @@ button.lyric {
 .listeners > .num {
   white-space: nowrap;
 }
-/* The number of the rest beside the faces it adds to, one group 4 px apart: with the 8 px of the row's other parts, a
-   laptop's narrow column (1024 px) was a pixel short of one face beside Invite. */
-.listeners > .faces + .num {
-  margin-left: calc(-1 * var(--s-4));
-}
 .listeners > .key[data-act="invite"] {
   margin-left: auto;
 }
@@ -5063,14 +5219,25 @@ button.lyric {
 .invite-url {
   user-select: all;
 }
-/* A phone: the QR code and Copy side by side (the note over Copy at the code's top, Copy at its foot), and the link and
-   until when it works across the dialog under them. Stacked, the code over the link pushed Copy, the key to press
-   next, under the dialog's fold, and a press on it scrolled the dialog by a few pixels, cutting off the top of the
-   choices under its title. */
+/* A link that opens on this computer alone: where it opens, and where the host sets the address that opens it
+   anywhere, in the dialog's own words (its icon on the first line), under the link in place of a QR code. */
+.invite-here {
+  display: flex;
+  gap: var(--s-6);
+  align-items: flex-start;
+  margin: 0;
+  color: var(--ink-2);
+}
+/* A phone: the QR code, and beside it, from its top, the note, Copy right under it and until when the link works, so
+   the key to press next is in sight; the link across the dialog under them, then what Copy did. The same for a guest's
+   link and a friend's. Stacked, the code over the link pushed Copy under the dialog's fold (a press on it scrolled the
+   dialog, cutting off the top of the choices under its title); with Copy at the code's foot, a hole stood between it
+   and the note over it. */
 @media (max-width: 560px) {
   .invite-made:has(> .qr-box) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
     gap: var(--s-8) var(--pad);
   }
   /* The link's column gives its parts to the grid. */
@@ -5078,21 +5245,24 @@ button.lyric {
     display: contents;
   }
   .invite-made:has(> .qr-box) > .qr-box {
-    grid-area: 1 / 1 / 3 / 2;
+    grid-area: 1 / 1 / 4 / 2;
   }
   .invite-made:has(> .qr-box) .invite-note:first-child {
     grid-area: 1 / 2;
   }
   .invite-made:has(> .qr-box) .invite-link > .line {
     grid-area: 2 / 2;
-    align-self: end;
+  }
+  .invite-made:has(> .qr-box) .invite-link > .invite-note:not(:first-child) {
+    grid-area: 3 / 2;
+    align-self: start;
   }
   .invite-made:has(> .qr-box) .invite-url {
-    grid-area: 3 / 1 / 4 / -1;
+    grid-area: 4 / 1 / 5 / -1;
   }
-  /* What Copy did, and until when the link works: across, in their order under the link. */
-  .invite-made:has(> .qr-box) .invite-link > :is(.copy-result, .invite-note:not(:first-child)) {
-    grid-column: 1 / -1;
+  /* What Copy did: across, under the link. */
+  .invite-made:has(> .qr-box) .invite-link > .copy-result {
+    grid-area: 5 / 1 / 6 / -1;
   }
 }
 .invite h3 {

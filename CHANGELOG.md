@@ -22,6 +22,41 @@ All notable changes to jukecord are documented here. The format is based on
   the sites round their lengths (they were cut down to the second). Once jukecord has made a track's file, or finds it
   in its cache, the file's own length is the track's: the lists, the player and the command line show one length, where
   the player's and the list's were a second apart.
+- On a phone, the lists a key opens (a row's ⋯, the queue's tools, the sleep timer, the sound, autoplay, Wrapped's
+  times, a playlist's ⋯) are sheets at the foot of the screen, as wide as it, their close key across the bottom.
+- Every dialog's keys stand in one order: Cancel, Close or Back first, the main key last (Import and Save as picture
+  stood before Close).
+- On a narrow window a toast is itself a strip of the bars' glass above the listening bar, with no box inside it, over
+  the page, a sheet or a list; said in a dialog, it is the dialog's own words, with no frame.
+- The version stays beside the mark at every width; on a phone the server's name and the connection's word are cut
+  short for it.
+- Paragraphs fill their lines, so a short note no longer ends at half its box's width; headings and the names of
+  tracks stay balanced.
+- The menu's head, who is logged in and the close key, stays at its top while the menu scrolls.
+- A server's settings in the menu are one group under the server's name; Vote to skip shows off while no DJ role is
+  chosen, as it then has nothing to vote on.
+- While a track gets ready the playing card's head says so once ("Getting ready 42%", "Waiting to download"), and its
+  main key is Play, turned off, with its loader.
+- While the panel connects, the playing card and the queue say "Connecting to jukecord…", and the add field waits for
+  the connection.
+- On a phone a search's results keep their Add key alone, and a tap on a result chooses it for Play next and Play now
+  above. The add field's keys are in its keys' tooltips and in the shortcuts (the line about them under the results is
+  gone), and the queue's key says autoplay is on, on a phone too (the add card said it again).
+- The statistics' bars and meters, and Wrapped's small charts, are violet, the brand's second light: in grey they read
+  as keys turned off. The hours read 0, 6, 12, 18 and 24.
+- Wrapped's picture shows the page's four totals (the people who added, not the days with music); the first track's
+  album starts where the song's record does, its line "Dec 6, 04:30 · added by the host".
+- The voice card says how many listen in browsers ("3 people"), beside their faces; where its words would leave a face
+  out, the row says "In browsers".
+- A track's length and a place in it are rounded to the nearest second, so the bar at a track's end reads its length
+  as the lists write it (2:17 / 2:17 for a file of 136.6 s).
+- One column for every page: a page's title stands where the bar's mark and the cards start.
+- Words: Korean 정지 on the key and 정지됨 for the state; the sound is 음향, the plain one 원음; "Skip · voted 1/2";
+  "No duplicates to remove" (중복된 곡 없음); a playlist's key "Add to queue" (대기열에 추가); a new token's dialog
+  "Token made: …", and its form's two fields named; in browser-only, the share page's queue is "This queue" (이 대기열).
+- The panel's walk also looks at a fresh install, a guest's first Listen here in a browser that holds sound back until
+  a tap, a paused player's guest, an invitation made on the machine itself, and toasts over a sheet, a list and a
+  scrolled phone, with made-up lyrics, logs and addresses that read like real use.
 
 ### Fixed
 
@@ -313,6 +348,18 @@ All notable changes to jukecord are documented here. The format is based on
 - The command's hints that name another command (a server's ID: see servers; a channel's, a role's, a listening
   link's) name it as the host types it there, `./jukecord` with the front door and the release programs, as its
   unknown-command line now does; they named a bare `jukecord`.
+- A guest of a paused player saw "In sync" with no sound: the listening bar says paused, and the card that the music
+  plays here again when it resumes.
+- With no public address, the Invite dialog showed a QR code and "scan it with a phone" for a link that opens on the
+  host's computer alone: it says so, and that the host sets a public address in Settings › Server and network.
+- A directory login's refusal stood at the top of the login page, over the other ways in: the form says it, over its
+  key.
+- The playing card could say a track was a second shorter than the lists did (3:51 beside 3:52).
+- The menu's close key covered what scrolled under it, the Motion switch on a phone.
+- On a phone the queue's search was cut ("Search the queu"); it says "Search" where its words have no room.
+- The Lyrics key looked held down after a lookup that found none; it is on only while the lyrics are open.
+- On a phone the Invite dialog's Copy stood at the QR code's foot, apart from the words over it.
+- A search result's focus ring ran 9 pixels from the card's edge on a phone; it lines up with the field.
 
 ## [0.4.0] - 2026-11-26
 

@@ -85,12 +85,13 @@ function columns(
       'div',
       null,
       bars,
-      // Each label under the middle of its own bar.
+      // Each label where it belongs on the bars, in bars from the first one's left edge (a day under the middle of its
+      // bar, an hour at the edge where it starts: the hours' last label is 24, at the end of the last bar).
       h(
         'div',
         { class: 'axis', 'aria-hidden': 'true' },
         ...axis.map((tick) =>
-          h('span', { class: 'tick', style: `--at:${((tick.at + 0.5) / values.length) * 100}` }, tick.label),
+          h('span', { class: 'tick', style: `--at:${(tick.at / values.length) * 100}` }, tick.label),
         ),
       ),
     ),
@@ -287,7 +288,8 @@ export function statsPage(): HTMLElement {
     const middle = Math.floor(buckets.length / 2);
     const tickOf = (index: number) => {
       const day = buckets[index]?.first ?? '';
-      return { at: index, label: span > 1 ? monthText(day, state.lang) : dayText(day, state.lang, false) };
+      // Under the middle of the bar (a day is the bar itself).
+      return { at: index + 0.5, label: span > 1 ? monthText(day, state.lang) : dayText(day, state.lang, false) };
     };
     const perDay = columns(
       dayValues,
@@ -301,9 +303,11 @@ export function statsPage(): HTMLElement {
       tip: hourSpanText(hour, state.lang),
       value,
     }));
+    // The hours at the edges between the bars, where each starts, as a clock's are read: 0, 6, 12, 18 and 24 at the
+    // end of the day (23 under the last bar's middle read as a day that ends an hour early).
     const perHour = columns(
       hourValues,
-      [0, 6, 12, 18, 23].map((hour) => ({ at: hour, label: String(hour) })),
+      [0, 6, 12, 18, 24].map((hour) => ({ at: hour, label: String(hour) })),
       [words.hourColumn, words.playsColumn],
     );
     // Ranked lists with a meter each, longest first; the count beside the name with its unit (the people's are plays
@@ -590,7 +594,8 @@ export function waitingPage(status: Status | null, text: string): HTMLElement {
  * The login page: the mark and the name over one plate of the ways in that are set up here, each a key that says
  * what it does (through the host's identity provider, with Discord), then the directory account's form, then the
  * host's own way (a link from its machine). A refusal is one sentence at the top of the plate, in the panel's words;
- * the directory form's refusals come there without leaving the page.
+ * the directory form says its own refusals inside it, over its key, without leaving the page (at the plate's top, a
+ * wrong password was said over the SSO and Discord keys, far from the form it was about).
  */
 export function loginPage(status: Status | null, methods: AuthMethods | null, error: string | null): HTMLElement {
   const words = t();
@@ -628,7 +633,8 @@ export function loginPage(status: Status | null, methods: AuthMethods | null, er
         )
       : null,
   ].filter((key): key is HTMLAnchorElement => key !== null);
-  const form = directory ? directoryForm(directory.label, next, say) : null;
+  // The form's own refusal takes the place of the page's (one sentence at a time).
+  const form = directory ? directoryForm(directory.label, next, () => say(null)) : null;
   const main = keys[0] ?? form?.querySelector<HTMLButtonElement>('button[type="submit"]');
   main?.classList.add('primary');
   // The host's own way: a link from the machine jukecord runs on (`jukecord open`), by how it was installed; a guest
@@ -638,7 +644,8 @@ export function loginPage(status: Status | null, methods: AuthMethods | null, er
     : h(
         'div',
         { class: 'login-host' },
-        h('p', null, words.loginHost),
+        // The ask, and under it, from a line of its own, where the commands below are typed.
+        h('p', null, words.loginHost, h('br'), words.loginHostWhere),
         h(
           'dl',
           { class: 'login-commands' },
@@ -685,10 +692,18 @@ export function loginPage(status: Status | null, methods: AuthMethods | null, er
 }
 
 // The directory account's form: the name and the password, and the key that sends them. It stays on the page: a
-// refusal is said at the top of the plate (`say`, with the answer's code), the password is cleared and the cursor put
-// where to type again; a login that goes through goes where the person wanted to go.
-function directoryForm(label: string | null, next: string, say: (code: string | null) => void): HTMLFormElement {
+// refusal is said in the form, over its key (the page's own line at the plate's top is cleared: `quiet`), the
+// password is cleared and the cursor put where to type again; a login that goes through goes where the person wanted
+// to go.
+function directoryForm(label: string | null, next: string, quiet: () => void): HTMLFormElement {
   const words = t();
+  // The form's refusal, in the panel's words for the answer's code, over the key that sent it.
+  const notice = h('div', { class: 'notice tone-bad form-notice', role: 'alert', hidden: true });
+  const say = (code: string) => {
+    quiet();
+    notice.hidden = false;
+    fill(notice, icon('circle-alert'), words.loginErrors[code] ?? words.loginFailed);
+  };
   const name = h('input', {
     id: 'login-user',
     name: 'username',
@@ -720,6 +735,7 @@ function directoryForm(label: string | null, next: string, say: (code: string | 
     h('div', { class: 'field' }, icon('user'), name),
     h('label', { class: 'login-label', for: 'login-password' }, words.loginPassword),
     h('div', { class: 'field' }, icon('lock'), password),
+    notice,
     send,
   );
   // A press while one is under way sends nothing more.

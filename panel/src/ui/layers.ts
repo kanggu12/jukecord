@@ -1,17 +1,22 @@
 /**
  * The layers above the page: toasts (inside the top bar), sheets (from under the bar to the window's end) and
- * dialogs (centred, over a dark scrim). Each is drawn by the panel, never by the browser (no alert, confirm or
- * prompt), and each closes with Escape.
+ * dialogs (centred, over a dark scrim; a list of choices on a phone is a sheet at the window's foot instead). Each is
+ * drawn by the panel, never by the browser (no alert, confirm or prompt), and each closes with Escape.
  *
  * Toasts never float over the cards: they take the free space in the bar, one at a time, so they cannot cut across
- * another box's edge (on a narrow window, a strip of the bars' glass right above the listening bar); while a dialog
- * is open, whose shade covers the bar, they are said in the dialog. Sheets hang below the bar, under it, with the scrim
- * under the bar too, so the bar and its toasts stay readable over them. The system's Back closes the layer on top.
+ * another box's edge (on a narrow window the toast is itself a strip of the bars' glass, as wide as the window, right
+ * above the listening bar); while a dialog is open, whose shade covers the bar, they are said in the dialog, as its
+ * own words. Sheets hang below the bar, under it, with the scrim under the bar too, so the bar and its toasts stay
+ * readable over them. The system's Back closes the layer on top.
+ *
+ * A dialog's keys stand in one order everywhere: the key that leaves (Cancel, Close, Back) first, the main key last,
+ * at the dialog's right.
  */
 
 import { sayError, translate } from '../../../src/core/say.ts';
 import { ApiError } from '../api.ts';
 import { h, icon } from '../dom.ts';
+import { wholeEnd } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
 import { state, t } from '../state.ts';
 import { fadeEdges } from './fade.ts';
@@ -33,9 +38,11 @@ let shown: { element: HTMLElement; ends: number } | null = null;
  * so the message is said in the dialog instead, and moves to the bar for the rest of its time if the dialog closes
  * first.
  */
-export function toast(message: string, tone: Tone = 'done', name: IconName = 'check'): void {
+export function toast(said: string, tone: Tone = 'done', name: IconName = 'check'): void {
   const box = toastBox();
   if (!box) return;
+  // Its last two words kept together, as the panel's own sentences are (i18n.ts): jukecord's messages come as they are.
+  const message = wholeEnd(said);
   window.clearTimeout(toastTimer);
   shown?.element.remove();
   // Problems stay a little longer: they usually need reading.
@@ -75,6 +82,17 @@ function handOver(from: HTMLElement): void {
     shown.element.remove();
     return;
   }
+  shown.element.style.setProperty('--toast-ms', `${left}ms`);
+  box.replaceChildren(shown.element);
+}
+
+// A dialog opening while a toast shows: the toast goes on in the dialog for the rest of its time, its line running out
+// there (left in the bar, it lay under the dialog's shade, where it could not be read).
+function bringToast(): void {
+  if (!shown) return;
+  const left = shown.ends - Date.now();
+  const box = toastBox();
+  if (!box || box.contains(shown.element) || left < 300) return;
   shown.element.style.setProperty('--toast-ms', `${left}ms`);
   box.replaceChildren(shown.element);
 }
@@ -251,8 +269,13 @@ function refocus(previous: HTMLElement | null): void {
 // The one open sheet, closed when another opens.
 let closeSheet: (() => void) | null = null;
 
-/** Opens a sheet from under the bar; returns its body to fill and a way to close it. */
-export function sheet(options: { side?: 'left' | 'right'; label: string; onClose?: () => void }): {
+/**
+ * Opens a sheet from under the bar; returns its body to fill and a way to close it. With a `head` (the menu's who is
+ * logged in), the head and the close key are one band at the sheet's top that stays while the body scrolls under it:
+ * the close key alone over the body covered whatever scrolled under it (the menu's Motion switch on a phone). Without
+ * one (the lyrics, whose own head does not scroll), the key stands in the sheet's top corner.
+ */
+export function sheet(options: { side?: 'left' | 'right'; label: string; head?: Node; onClose?: () => void }): {
   body: HTMLElement;
   close: () => void;
 } {
@@ -267,11 +290,13 @@ export function sheet(options: { side?: 'left' | 'right'; label: string; onClose
     { class: 'key sm square quiet sheet-close', type: 'button', title: t().close, 'aria-label': t().close },
     icon('x'),
   );
+  // The head's band, outside the box that scrolls: its words and the close key on one line, on a face of its own.
+  const head = options.head ? h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, options.head), shut) : null;
   // A div: the dialog role is not allowed on an aside.
   const panel = h(
     'div',
     { class: `sheet ${options.side === 'left' ? 'left' : ''}`.trim(), role: 'dialog', 'aria-label': options.label },
-    shut,
+    head ?? shut,
     body,
   );
   const previous = document.activeElement as HTMLElement | null;
@@ -300,10 +325,15 @@ export function closeSheets(): void {
   closeSheet?.();
 }
 
-// Opens a dialog; resolves with what `content` decides when it closes.
+// Opens a dialog; resolves with what `content` decides when it closes. A `menu` (a list of choices a key opens) is a
+// sheet at the window's foot on a phone (style.css, .dialog.menu): as a box in the middle of the screen its edges cut
+// across the cards under the shade, and a long list ran down over the listening bar.
+// `focusMain`: a dialog that shows something gives its main key the focus first (see below); a question its first.
 function dialog<T>(
   build: (finish: (value: T) => void) => { title: string; text?: string; content?: Node; keys: Node[] },
   cancel: T,
+  menu = false,
+  focusMain = false,
 ): Promise<T> {
   return new Promise((resolve) => {
     const previous = document.activeElement as HTMLElement | null;
@@ -343,11 +373,12 @@ function dialog<T>(
     }
     const box = h(
       'div',
-      { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': parts.title },
+      { class: menu ? 'dialog menu' : 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': parts.title },
       h('div', { class: 'dialog-head' }, h('h2', null, parts.title)),
       parts.text ? h('p', { class: 'dialog-text' }, parts.text) : null,
       content,
-      // Toasts raised while this dialog is on top: its shade covers the bar where they are said otherwise.
+      // Toasts raised while this dialog is on top, said as its own words over its keys (its shade covers the bar where
+      // they are said otherwise).
       h('div', { class: 'dialog-notes' }),
       h('div', { class: 'dialog-keys' }, ...parts.keys),
     );
@@ -355,12 +386,20 @@ function dialog<T>(
     scrim.onclick = () => finish(cancel);
     if (under) stepAside(under, true);
     document.body.append(scrim, box);
-    // The input, else the first choice of a list, else the first key (Cancel, in a question): the first one that can
-    // take the focus (a list's first choice can be off: the queue's tools for someone who may only look), or the focus
-    // stayed on the key under the shade, and Enter opened the dialog again.
+    // A toast showing in the bar goes on over the shade, in this dialog.
+    bringToast();
+    // The input, else the first choice of a list or key of what the dialog holds, else among its own keys the main one
+    // of a dialog that shows something (Copy of a token shown once: Close comes first now, and Enter on it lost the
+    // token), or the first (Cancel, in a question): the first one that can take the focus (a list's first choice can be
+    // off: the queue's tools for someone who may only look), or the focus stayed on the key under the shade, and Enter
+    // opened the dialog again.
     queueMicrotask(() =>
       (
-        box.querySelector('input:not(:disabled), .choice:not(:disabled), .key:not(:disabled)') as HTMLElement | null
+        (box.querySelector(
+          'input:not(:disabled), .choice:not(:disabled), .dialog-content .key:not(:disabled)',
+        ) as HTMLElement | null) ??
+        (focusMain ? box.querySelector<HTMLElement>('.dialog-keys .key.primary:not(:disabled)') : null) ??
+        box.querySelector<HTMLElement>('.dialog-keys .key:not(:disabled)')
       )?.focus(),
     );
   });
@@ -479,20 +518,41 @@ export function pagedDialog(
   return { keys, close: () => closeIt(), done };
 }
 
-/** Shows something with a close key (the shortcuts, the playlists). */
+/**
+ * Shows something with a close key (the shortcuts, the playlists): Close first, the dialog's own keys after it, the
+ * main one last (Import stood left of Close, and Save as picture too, where every question has Cancel first).
+ */
 export function showDialog(
   title: string,
   content: Node,
   keys: Node[] = [],
+  { menu = false }: { menu?: boolean } = {},
 ): { close: () => void; done: Promise<void> } {
   let closeIt: () => void = () => {};
-  const done = dialog<void>((finish) => {
-    closeIt = () => finish();
-    return {
-      title,
-      content,
-      keys: [...keys, h('button', { class: 'key', type: 'button', onclick: () => finish() }, t().close)],
-    };
-  }, undefined);
+  const done = dialog<void>(
+    (finish) => {
+      closeIt = () => finish();
+      return {
+        title,
+        content,
+        keys: [
+          // Named by what it does, as the dialogs' other keys are (data-act), so tests can tell it from them.
+          h('button', { class: 'key', type: 'button', 'data-act': 'close', onclick: () => finish() }, t().close),
+          ...keys,
+        ],
+      };
+    },
+    undefined,
+    menu,
+    true,
+  );
   return { close: () => closeIt(), done };
+}
+
+/**
+ * A list of choices a key opens (a row's ⋯, the queue's tools, the sleep timer, the periods): a dialog with a close
+ * key on a wide window, a sheet at the window's foot on a phone, its edges at the window's.
+ */
+export function menuDialog(title: string, content: Node): { close: () => void; done: Promise<void> } {
+  return showDialog(title, content, [], { menu: true });
 }

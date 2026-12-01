@@ -9,6 +9,7 @@
  * at 42 %, a failed track, a lost connection) are made by standing between the page and its WebSocket.
  */
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { chromium } from 'playwright';
@@ -326,21 +327,82 @@ function madeUpSay(page, message) {
 }
 
 // Made-up lyrics for the track playing, in the shape the server gives them: a line every four seconds of the seeded
-// three-minute tracks, so that one is being sung whenever a page looks. `page.lyricsKind` picks what the answer is
-// (timed lines unless a state says otherwise). Every word is made up.
-const LYRIC_LINES = [
-  'Fold the morning into paper',
-  'Set it down where the water bends',
-  '',
-  'Every boat a little letter',
-  'Every letter never ends',
-  '종이배에 아침을 접어 실어 보내',
-  '강물이 굽는 곳까지 천천히',
-  'Lanterns on the far side of the river, waiting for the last of the boats to come home again',
-];
+// three-minute tracks, so that one is being sung whenever a page looks. Each title has its own text, in its language,
+// its title sung as the chorus, as songs do (the same eight lines under every track read as the walk's own, not a
+// song's). `page.lyricsKind` picks what the answer is (timed lines unless a state says otherwise). Every word is made
+// up.
+const LYRIC_BANK = {
+  en: [
+    'The city hums a little lower',
+    'Streetlights counting down the hour',
+    'You left the window open wide',
+    'I hear the river from inside',
+    'Keep the radio on low',
+    'Every song we used to know',
+    'Paper cups and borrowed coats',
+    'Small talk drifting like the boats',
+    'We were young and running late',
+    'Dancing by the station gate',
+    'Hold the light a little longer',
+    'Every echo growing stronger',
+    'Chalk lines on the summer road',
+    'Carry what we never showed',
+    'Slow trains folding into night',
+    'Your hand in mine, the static bright',
+    'Turn the corner, find the sea',
+    "Hum the part that's left for me",
+    'Lanterns swaying on the pier',
+    "Nothing's lost while you are here",
+    'Morning comes in shades of blue',
+    'Every road leads back to you',
+    'Count the stars we cannot see',
+    'Leave the door unlocked for me',
+  ],
+  ko: [
+    '창문 너머로 번지는 불빛',
+    '오늘도 같은 길을 걸어',
+    '이어폰 속 오래된 노래',
+    '네가 웃던 그 계절이 와',
+    '버스 창가에 기대어 잠든',
+    '느린 오후의 햇살처럼',
+    '말하지 못한 마음들이',
+    '밤하늘에 조용히 내려',
+    '젖은 운동화 끝에 묻은',
+    '여름 냄새가 아직 남아',
+    '천천히 가도 괜찮아',
+    '너의 이름을 불러 볼게',
+    '골목 끝에 켜진 가로등',
+    '우리 둘만 아는 노래',
+    '바람이 머리칼을 스치면',
+    '다시 처음처럼 걸어가',
+  ],
+};
+// A title's own lines: six from the bank of its language, picked and ordered by the title (the same each time), and
+// the title's first words as the chorus, twice, with a pause between the verses.
+function lyricsFor(title) {
+  const bank = LYRIC_BANK[/[가-힣]/.test(title) ? 'ko' : 'en'];
+  let seed = 0;
+  for (const char of title) seed = (Math.imul(seed, 31) + (char.codePointAt(0) ?? 0)) >>> 0;
+  const next = () => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return seed / 2 ** 32;
+  };
+  const lines = [...bank];
+  for (let at = lines.length - 1; at > 0; at -= 1) {
+    const other = Math.floor(next() * (at + 1));
+    [lines[at], lines[other]] = [lines[other], lines[at]];
+  }
+  // "Glass Garden (Live at the Old Hall)" sings "Glass Garden"; "The Long Way Home, Part II: ..." sings its first part.
+  const chorus = title
+    .replace(/\s*\(.*\)\s*$/, '')
+    .split(/[:,]/)[0]
+    .trim();
+  return [lines[0], lines[1], chorus, lines[2], '', lines[3], lines[4], chorus, lines[5]];
+}
 // The panel's logins, made up: this browser's own link, a Discord login, the provider's and the directory's members,
-// and a friend's link, seen from a moment ago to two days ago (every name made up).
-function walkLogins() {
+// and a friend's link, seen from a moment ago to two days ago (every name made up). `mine` is the one this browser is
+// logged in with (the host's link, unless a state logs in as someone else): it is seen now and has no End key.
+function walkLogins(mine = 'a1b2c3d4e5f60718') {
   const now = Date.now();
   const login = (id, way, kind, name, scope, seenAgo, current = false) => ({
     id,
@@ -355,12 +417,12 @@ function walkLogins() {
     current,
   });
   return [
-    login('a1b2c3d4e5f60718', 'link', 'host', null, 'admin', 0, true),
+    login('a1b2c3d4e5f60718', 'link', 'host', null, 'admin', mine === 'a1b2c3d4e5f60718' ? 0 : 40 * 60_000),
     login('0f1e2d3c4b5a6978', 'discord', 'user', 'Mina Park', 'admin', 2 * 60_000),
-    login('5e6f708192a3b4c5', 'oidc', 'member', 'Hana Seo', 'admin', 25 * 60_000),
+    login('5e6f708192a3b4c5', 'oidc', 'member', 'Hana Seo', 'admin', mine === '5e6f708192a3b4c5' ? 0 : 25 * 60_000),
     login('9a8b7c6d5e4f3a2b', 'ldap', 'member', 'Joon Choi', 'control', 3 * 3_600_000),
     login('c0ffee0123456789', 'link', 'friend', null, 'read', 2 * 86_400_000),
-  ];
+  ].map((session) => ({ ...session, current: session.id === mine }));
 }
 async function madeUpLogins(page) {
   await page.route(/\/api\/v1\/sessions$/, (route) =>
@@ -368,14 +430,62 @@ async function madeUpLogins(page) {
   );
 }
 
+// The log of a jukecord used through an evening, made up as its records are written (its own words, its parts' names,
+// their fields): a page of the walk's own logins was twenty lines alike. Oldest first, as the server sends a page;
+// `level` keeps that level and those above it, as the server's filter does, and `component` the parts it names.
+function walkLog(query) {
+  const now = Date.now();
+  const minutes = (ago) => new Date(now - ago * 60_000).toISOString();
+  const records = [
+    [312, 'info', 'web', 'logged in with a login link', { scope: 'admin' }],
+    [309, 'debug', 'search', 'searched', { words: 'paper boats', found: 8 }],
+    [308, 'info', 'media', 'cached a track', { title: 'Paper Boats on the River', seconds: 180, took: '3.8 s' }],
+    [307, 'info', 'lyrics', 'looked up lyrics', { track: 'Paper Boats on the River', found: 'synced', by: 'title' }],
+    [296, 'info', 'media', 'cached a track', { title: '새벽 세 시의 편의점', seconds: 180, took: '4.4 s' }],
+    [281, 'info', 'web', 'made a listening link', { guild: 'local', link: 12, days: 7 }],
+    [279, 'info', 'web', 'a guest came in with a listening link', { link: 12, guild: 'local' }],
+    [254, 'info', 'web', 'logged in with a directory account', { user: 'Joon Choi', level: 'control' }],
+    [
+      251,
+      'info',
+      'media',
+      'cached a track',
+      { title: 'Glass Garden (Live at the Old Hall)', seconds: 180, took: '5.1 s' },
+    ],
+    [
+      233,
+      'warn',
+      'media',
+      'skipping a track that could not be got ready',
+      { title: 'Copper Skies', reason: 'the site does not have it' },
+    ],
+    [232, 'info', 'media', 'cached a track', { title: 'Neon Rain', seconds: 180, took: '3.6 s' }],
+    [214, 'info', 'autoplay', 'autoplay queued a track', { guild: 'local', mode: 'history', track: 'Velvet Hours' }],
+    [188, 'info', 'web', 'logged in through SSO', { user: 'Hana Seo', level: 'admin' }],
+    [171, 'debug', 'search', 'searched', { words: 'golden hour', found: 8 }],
+    [170, 'info', 'media', 'cached a track', { title: 'Golden Hour Radio', seconds: 180, took: '4.0 s' }],
+    [143, 'warn', 'media', 'could not make an MP3 copy', { title: 'Neon Rain', reason: 'ffmpeg ended with code 1' }],
+    [121, 'info', 'rest', 'paused: nobody was listening', { guild: 'local', afterSeconds: 120 }],
+    [96, 'info', 'web', 'revoked a listening link', { guild: 'local', link: 12 }],
+    [64, 'info', 'media', 'cleaned up the media cache', { removed: 6, freed: '212 MB' }],
+    [42, 'info', 'media', 'cached a track', { title: '여름밤 옥상에서', seconds: 180, took: '3.9 s' }],
+    [41, 'info', 'lyrics', 'looked up lyrics', { track: '여름밤 옥상에서', found: 'none', by: 'title' }],
+    [12, 'info', 'backups', 'made the scheduled backup', { file: 'jukecord-backup.db', bytes: 4194304, kept: 7 }],
+    [3, 'info', 'media', 'cached a track', { title: 'Morning Light', seconds: 180, took: '4.2 s' }],
+  ];
+  const order = ['debug', 'info', 'warn', 'error'];
+  const least = order.indexOf(query.get('level') ?? 'debug');
+  const part = (query.get('component') ?? '').trim().toLowerCase();
+  return records
+    .filter(([, level, component]) => order.indexOf(level) >= least && (!part || component.includes(part)))
+    .map(([ago, level, component, msg, fields]) => ({ time: minutes(ago), level, component, msg, fields }));
+}
 async function madeUpLyrics(page) {
   await page.route(/\/api\/v1\/guilds\/[^/]+\/lyrics$/, async (route) => {
     const player = await api('GET', '/guilds/local/player');
     const kind = page.lyricsKind ?? 'synced';
-    const lines = Array.from({ length: 45 }, (_, index) => ({
-      atMs: index * 4000,
-      text: LYRIC_LINES[index % LYRIC_LINES.length],
-    }));
+    const own = lyricsFor(player.track?.title ?? '');
+    const lines = Array.from({ length: 45 }, (_, index) => ({ atMs: index * 4000, text: own[index % own.length] }));
     const json =
       kind === 'none'
         ? { trackId: player.track?.id ?? 0, kind, lines: [], text: null, source: null }
@@ -525,6 +635,42 @@ async function edgesFade(page) {
   if (problems.length > 0) throw new Error(`the scrolling boxes' edges: ${problems.join('; ')}`);
 }
 
+// A list of choices a key opens (a row's ⋯, the tools, the timer, the sound, the periods): on a phone a sheet docked at
+// the window's foot, as wide as the window, its top corners rounded and its foot square, never higher than the top
+// bar's foot, over a shade; on a wider window a dialog in the middle. Seen and pressable: the middle of its last choice
+// is that choice (no shade or bar over it). As a box in the middle of a phone's screen, its edge cut across the playing
+// card, the periods ran down over the listening bar, and a short list stood with a hole under it. Pressable: the middle
+// of its first choice and of its close key is that key (no shade or bar over them).
+async function listDocked(page) {
+  const off = await page.evaluate(() => {
+    const dialogs = [...document.querySelectorAll('.dialog')].filter((element) => !element.hidden);
+    const dialog = dialogs.at(-1);
+    if (!dialog?.matches('.menu')) return 'the list is not a menu dialog';
+    const box = dialog.getBoundingClientRect();
+    const look = getComputedStyle(dialog);
+    const width = document.documentElement.clientWidth;
+    const found = [];
+    if (width <= 560) {
+      if (box.left > 0.5 || box.right < width - 0.5) found.push(`it spans ${box.left} to ${box.right} px`);
+      if (Math.abs(box.bottom - window.innerHeight) > 0.5) found.push(`its foot is at ${box.bottom} px`);
+      if (look.borderTopLeftRadius === '0px' || look.borderBottomLeftRadius !== '0px')
+        found.push(`its corners are ${look.borderRadius}`);
+      const bar = document.querySelector('.bar').getBoundingClientRect();
+      if (box.top < bar.bottom - 0.5) found.push(`its top is at ${box.top} px, over the top bar`);
+    } else if (Math.abs(box.left + box.width / 2 - width / 2) > 1) {
+      found.push(`it stands ${box.left} to ${box.right} px, not in the middle`);
+    }
+    for (const key of [dialog.querySelector('.choice'), dialog.querySelector('.dialog-keys [data-act="close"]')]) {
+      if (!key?.getClientRects().length) continue;
+      const at = key.getBoundingClientRect();
+      const hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+      if (!key.contains(hit)) found.push(`${key.textContent.trim()} is under ${hit?.className}`);
+    }
+    return found.length > 0 ? `the list: ${found.join(', ')}` : null;
+  });
+  if (off) throw new Error(off);
+}
+
 // Every choice made is marked in the brand's blue, as a chosen segment is (its soft blue): a choice in a list (the
 // menu's page in use was a grey row beside the blue segments) and the history's two lists in its head (by weight alone,
 // "Recently played | Liked" read as a heading and a stray word).
@@ -661,6 +807,52 @@ async function listenersEnd(page) {
   if (apart > 0.5) throw new Error(`who listens in browsers stands ${apart.toFixed(1)} px short of the row's end`);
 }
 
+// Every key that shows an icon alone (the transport's bare icons, a row's ⋯, a close key) has a tooltip, its title,
+// which is its name for screen readers too where it has no other: a bare icon says nothing to someone who cannot see
+// it, nor what it does to someone who can. (axe holds every key to a name; this holds the bare ones to a tooltip.)
+async function iconKeysNamed(page) {
+  const bare = await page.evaluate(() => {
+    // The words a key shows: its text that is drawn (not in a face hidden in place, not in an icon's drawing).
+    const shownWords = (key) => {
+      const walker = document.createTreeWalker(key, NodeFilter.SHOW_TEXT);
+      let words = '';
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const holder = node.parentElement;
+        if (!holder || holder.closest('svg') || !holder.getClientRects().length) continue;
+        if (getComputedStyle(holder).visibility === 'hidden') continue;
+        words += node.textContent;
+      }
+      return words.trim();
+    };
+    return (
+      [...document.querySelectorAll('button, a.key, [role="button"]')]
+        .filter((key) => key.getClientRects().length > 0 && !key.closest('[aria-hidden="true"]'))
+        .filter((key) => key.querySelector('svg') && !shownWords(key))
+        // A tooltip (its title, which names it to screen readers too where nothing else does).
+        .filter((key) => !key.title.trim())
+        .map((key) => `${key.className} ${key.dataset.act ?? key.dataset.key ?? ''}`.trim())
+    );
+  });
+  if (bare.length > 0)
+    throw new Error(`icon keys with no name or tooltip: ${[...new Set(bare)].slice(0, 6).join(' | ')}`);
+}
+
+// The queue's search says its words whole in its field, or short where they have no room ("Search the queue" was cut to
+// "Search the queu" on a phone's head, beside Shuffle and the tools).
+async function searchWhole(page) {
+  const cut = await page.evaluate(() => {
+    const field = document.querySelector('.queue-head .head-search input');
+    if (!field?.getClientRects().length) return null;
+    const style = getComputedStyle(field);
+    const pen = document.createElement('canvas').getContext('2d');
+    pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const room = field.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+    const width = pen.measureText(field.placeholder).width;
+    return width > room + 0.5 ? `"${field.placeholder}" is ${width.toFixed(1)} px in ${room} px` : null;
+  });
+  if (cut) throw new Error(`the queue's search: ${cut}`);
+}
+
 // ---- the walk ---------------------------------------------------------------------------------------------------
 await api('POST', '/guilds/local/player/stop').catch(() => {});
 // Nothing playing: past the widest the page grows, its content in the middle.
@@ -682,19 +874,54 @@ await sweep('playing', SIZES, async (page) => {
   await heartAfterTitle(page);
   // The history's list shown, in its head.
   await choicesInBlue(page);
+  await iconKeysNamed(page);
+  await searchWhole(page);
 });
-await sweep('discord', SIZES, null, { discord: true });
+// The app's version beside the mark at every width, read where people look for it (the narrowest phones hid it for the
+// server's name), the mark at the page's side as the cards' edges are (the version's room is the server's name's to
+// give, cut short, then the connection's word's).
+async function versionBesideMark(page) {
+  const off = await page.evaluate(() => {
+    const mark = document.querySelector('.bar .brand .mark')?.getBoundingClientRect();
+    const version = document.querySelector('.bar .version');
+    // What stands right before the version: the name where it shows (a wide window), else the mark itself.
+    const name = document.querySelector('.bar .brand b');
+    const before = name?.getClientRects().length ? name.getBoundingClientRect() : mark;
+    const card = document.querySelector('.main .card')?.getBoundingClientRect();
+    const found = [];
+    if (!version?.getClientRects().length || !/^v\d/.test(version.textContent ?? ''))
+      found.push('no version beside the mark');
+    else if (version.getBoundingClientRect().left - before.right > 12.5)
+      found.push('the version stands apart from the mark');
+    if (mark && card && Math.abs(mark.left - card.left) > 0.5)
+      found.push(`the mark at ${mark.left}, the cards at ${card.left}`);
+    return found.join('; ');
+  });
+  if (off) throw new Error(`the bar: ${off}`);
+}
+await sweep(
+  'discord',
+  SIZES,
+  async (page) => {
+    await versionBesideMark(page);
+    await iconKeysNamed(page);
+  },
+  { discord: true },
+);
 // The longest names Discord allows its people (32 letters) and a long server name, where the bar shows both: the
-// bar holds them on one line without the page growing wider than the screen.
+// bar holds them on one line without the page growing wider than the screen, the mark with the version beside it at
+// every width (the server's name and the connection's word give way, cut short: on the narrowest phones the version
+// was hidden for them), photographed on a phone.
 await sweep(
   'long-names',
   [
     [360, 780],
+    [390, 844],
     [561, 900],
     [600, 900],
     [1024, 768],
   ],
-  null,
+  versionBesideMark,
   { discord: { name: 'Maximilian Alexander von Hohenau', guild: 'The Late Night Listening Society' } },
 );
 // A phone with a notch and a home bar, held upright and sideways (its safe-area insets, emulated by the browser): the
@@ -940,7 +1167,7 @@ await sweep(
 // the page stands in the middle (with the page's 16 px for its side, the sheet's edge cut across the column's cards).
 await sweep('menu', [...FEW, [2560, 1400]], async (page) => {
   await page.click('[data-act="menu"]');
-  await page.waitForSelector('.sheet .section');
+  await page.waitForSelector('.sheet .who-name');
   await page.waitForTimeout(400);
   // The page in use (in the menu on a phone) and the theme and language chosen, in the brand's blue.
   await choicesInBlue(page);
@@ -964,13 +1191,24 @@ await sweep('member-menu', [[360, 780], ...FEW], async (page) => {
       },
     });
   });
+  // The logins as she sees them: hers is this browser's (the host's link was marked "this browser", and her own row had
+  // an End key).
+  await page.route(/\/api\/v1\/sessions$/, (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: walkLogins('5e6f708192a3b4c5') }) : route.continue(),
+  );
   await page.reload();
   await page.waitForSelector('.app .card', { timeout: 15000 });
   await page.click('[data-act="menu"]');
-  await page.waitForSelector('.sheet .section');
+  await page.waitForSelector('.sheet .who-name');
   await page.waitForTimeout(400);
   const head = await page.locator('.sheet .who-name').textContent();
   if (head !== 'Hana Seo') throw new Error(`the menu names ${head}`);
+  const own = page.locator('.sheet .line[data-id="5e6f708192a3b4c5"]');
+  if (
+    (await own.locator('[data-key="login-end"]').count()) > 0 ||
+    !/this browser|이 브라우저/.test((await own.textContent()) ?? '')
+  )
+    throw new Error("her own login is not this browser's");
   if (!(await page.locator('.sheet').textContent())?.match(/SSO/)) throw new Error('the menu does not say SSO');
   if (await page.locator('[data-key="token-create"]').count()) throw new Error('a member is offered to make tokens');
 });
@@ -1031,6 +1269,7 @@ await sweep('playlist-menu', FEW, async (page) => {
   await tool(page, 'load');
   await page.locator('.dialog .channel [data-key="more"]').first().click();
   await page.waitForSelector('.dialog .choice[data-choice="delete"]');
+  await listDocked(page);
 });
 await sweep('shortcuts', FEW, async (page) => {
   await page.keyboard.press('?');
@@ -1056,38 +1295,81 @@ const NARROW = [
   [412, 915],
   [744, 1000],
 ];
-// The strip a toast hangs in above the listening bar, on a narrow window, is solid: nothing of the page shows through
-// it (in the top bar, whose glass is its backdrop, its own blur saw nothing, and the row behind showed through its thin
-// glass in the 8 px between the toast and the bar).
-async function stripIsSolid(page) {
+// A toast on a narrow window is itself a strip of the bars' glass right above the listening bar, as wide as the window,
+// with no box inside it (a bordered box in a strip, its sides at the cards', was a box in a box): its glass as thick
+// and as blurred as the bars' (a face of half or more, a blur of 12 px or more: what passes under it is a haze, never
+// words among its words), meeting the listening bar (a pixel between them showed the page), and seen: the middle of
+// it is the toast, over whatever is open under it (a sheet).
+async function stripIsGlass(page) {
   const strip = await page.evaluate(() => {
-    const element = document.querySelector('.toasts');
-    const look = getComputedStyle(element);
+    const toast = document.querySelector('.toasts > .toast');
+    if (!toast) return null;
+    const look = getComputedStyle(toast);
+    const box = toast.getBoundingClientRect();
+    const probe = document.createElement('i');
+    probe.style.color = look.backgroundColor;
+    document.body.append(probe);
+    // The face's alpha, as the browser has it (rgba(r, g, b, a), or rgb() when solid).
+    const face = getComputedStyle(probe)
+      .color.match(/[\d.]+/g)
+      .map(Number);
+    probe.remove();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return {
-      position: look.position,
-      background: look.backgroundColor,
-      // Where it ends, and where the listening bar starts: they meet (a pixel between them showed the page).
-      bottom: element.getBoundingClientRect().bottom,
+      position: getComputedStyle(toast.parentElement).position,
+      alpha: face.length > 3 ? face[3] : 1,
+      blur: Number((look.backdropFilter.match(/blur\(([\d.]+)px\)/) ?? [0, 0])[1]),
+      frame: look.borderLeftWidth !== '0px' || look.borderRadius !== '0px',
+      left: box.left,
+      right: box.right,
+      width: document.documentElement.clientWidth,
+      bottom: box.bottom,
       bar: document.querySelector('.listen').getBoundingClientRect().top,
+      seen: toast.contains(hit),
     };
   });
-  if (strip.position !== 'absolute') return;
-  if (!/^rgb\(/.test(strip.background)) throw new Error(`the toast's strip is ${strip.background}`);
+  if (!strip) throw new Error('no toast in the strip');
+  // Seen wherever it is, over whatever is open under it (a sheet hangs under the bar, which holds the toast).
+  if (!strip.seen) throw new Error("something else is drawn over the toast's middle");
+  // A wide window's toast stands in the top bar: the rest is about the strip.
+  if (strip.position !== 'fixed') return;
+  const found = [];
+  if (strip.alpha < 0.5 || strip.blur < 12) found.push(`its glass is ${strip.alpha} thick, blurred ${strip.blur} px`);
+  if (strip.frame) found.push('it has a frame of its own');
+  if (strip.left > 0.5 || strip.right < strip.width - 0.5) found.push(`it spans ${strip.left} to ${strip.right} px`);
   if (Math.abs(strip.bottom - strip.bar) > 0.5)
-    throw new Error(`the toast's strip ends at ${strip.bottom} px, the listening bar starts at ${strip.bar}`);
+    found.push(`it ends at ${strip.bottom} px, the bar starts at ${strip.bar}`);
+  if (found.length > 0) throw new Error(`the toast's strip: ${found.join(', ')}`);
 }
 await sweep('toast', NARROW, async (page) => {
   await tool(page, 'dedupe');
   await page.waitForSelector('.toast');
-  await stripIsSolid(page);
+  await stripIsGlass(page);
 });
+// The same on a phone scrolled down to the queue's rows: the strip lies over the rows passing under it, as the bars do.
+await sweep(
+  'toast-scrolled',
+  [
+    [390, 844],
+    [412, 915],
+  ],
+  async (page) => {
+    await page
+      .locator('.queue-list .row')
+      .nth(3)
+      .evaluate((row) => row.scrollIntoView({ block: 'end' }));
+    await tool(page, 'dedupe');
+    await page.waitForSelector('.toast');
+    await stripIsGlass(page);
+  },
+);
 await sweep(
   'toast-discord',
   NARROW,
   async (page) => {
     await tool(page, 'dedupe');
     await page.waitForSelector('.toast');
-    await stripIsSolid(page);
+    await stripIsGlass(page);
   },
   { discord: true },
 );
@@ -1103,13 +1385,31 @@ async function refusal(page) {
   await page.waitForSelector('.bar .pill.tone-idle');
   return () => inject({ type: 'error', message: LONG_REFUSAL });
 }
-await sweep('menu-toast', NARROW, async (page) => {
+// A toast said in a dialog is the dialog's own words over its keys: no frame of a toast's (a box with its line round it
+// inside the dialog's), a problem in the colour of one, seen (its middle is itself).
+async function saidPlainly(page) {
+  const off = await page.evaluate(() => {
+    const toast = document.querySelector('.dialog .dialog-notes .toast');
+    if (!toast) return 'no toast in the dialog';
+    const look = getComputedStyle(toast);
+    const found = [];
+    if (look.borderTopWidth !== '0px' || look.borderLeftWidth !== '0px') found.push('a frame');
+    if (!/rgba\(0, 0, 0, 0\)|transparent/.test(look.backgroundColor)) found.push(`a face of ${look.backgroundColor}`);
+    const box = toast.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (!toast.contains(hit)) found.push(`under ${hit?.className}`);
+    return found.length > 0 ? `the dialog's toast has ${found.join(', ')}` : null;
+  });
+  if (off) throw new Error(off);
+}
+await sweep('menu-toast', [...NARROW, [1440, 900]], async (page) => {
   const raise = await refusal(page);
   await page.click('[data-act="menu"]');
-  await page.waitForSelector('.sheet .section');
+  await page.waitForSelector('.sheet .who-name');
   raise();
   await page.waitForSelector('.toast');
   await page.waitForTimeout(300);
+  await stripIsGlass(page);
 });
 await sweep('dialog-toast', FEW, async (page) => {
   const raise = await refusal(page);
@@ -1119,6 +1419,7 @@ await sweep('dialog-toast', FEW, async (page) => {
   // Wherever it is said: the instrument tells whether it can be seen.
   await page.waitForSelector('.toast');
   await page.waitForTimeout(300);
+  await saidPlainly(page);
 });
 // The same long reason in the bar of a wide window, beside the made-up server's name: on two lines.
 await sweep(
@@ -1133,6 +1434,7 @@ await sweep(
     madeUpSay(page, { type: 'error', message: LONG_REFUSAL });
     await page.waitForSelector('.toast');
     await page.waitForTimeout(300);
+    await stripIsGlass(page);
   },
   { discord: true },
 );
@@ -1185,8 +1487,9 @@ await sweep(
   },
   { methods: ALL_WAYS },
 );
-// A refusal: the directory's answer to a wrong password, said at the top of the plate without leaving the page, the
-// password cleared and the cursor in it.
+// A refusal: the directory's answer to a wrong password, said in the form over its key without leaving the page (at
+// the plate's top it stood over the SSO and Discord keys, far from the form), the password cleared and the cursor in
+// it, and the page's own line at the top saying nothing more.
 await sweep(
   'login-refused',
   LOGIN_SIZES,
@@ -1198,10 +1501,19 @@ await sweep(
     await page.fill('#login-user', 'mina');
     await page.fill('#login-password', 'not-it');
     await page.click('.login-form button[type="submit"]');
-    await page.waitForSelector('.login-plate .notice:not([hidden])');
+    await page.waitForSelector('.login-form .notice:not([hidden])');
     if ((await page.inputValue('#login-password')) !== '') throw new Error('the password stays after a refusal');
     const focused = await page.evaluate(() => document.activeElement?.id);
     if (focused !== 'login-password') throw new Error(`the cursor is in ${focused}`);
+    const off = await page.evaluate(() => {
+      const said = document.querySelector('.login-form .notice').getBoundingClientRect();
+      const field = document.getElementById('login-password').getBoundingClientRect();
+      const key = document.querySelector('.login-form button[type="submit"]').getBoundingClientRect();
+      const top = [...document.querySelectorAll('.login-plate > .notice')].filter((notice) => !notice.hidden);
+      if (top.length > 0) return 'the plate says it at its top too';
+      return said.top >= field.bottom && said.bottom <= key.top ? null : 'it stands outside the form, over its key';
+    });
+    if (off) throw new Error(`the refusal: ${off}`);
   },
   { methods: ALL_WAYS },
 );
@@ -1215,6 +1527,31 @@ await sweep(
   async (page) => {
     await page.locator('.row .more-key:visible').first().click();
     await page.waitForSelector('.dialog .menu-list .choice');
+    await listDocked(page);
+    // Pressed for real: its close key closes it (nothing of the shade or a bar takes the press), and the row's key
+    // opens it again for the picture.
+    await page.click('.dialog [data-act="close"]');
+    await page.waitForSelector('.dialog', { state: 'detached' });
+    await page.locator('.row .more-key:visible').first().click();
+    await page.waitForSelector('.dialog .menu-list .choice');
+    await page.waitForTimeout(300);
+  },
+);
+// A toast while a phone's list of choices is open: said in the sheet, as its own words over its close key.
+await sweep(
+  'list-toast',
+  [
+    [360, 780],
+    [390, 844],
+  ],
+  async (page) => {
+    const raise = await refusal(page);
+    await page.locator('.row .more-key:visible').first().click();
+    await page.waitForSelector('.dialog .menu-list .choice');
+    raise();
+    await page.waitForSelector('.dialog .dialog-notes .toast');
+    await page.waitForTimeout(300);
+    await saidPlainly(page);
   },
 );
 // A contrast theme: the menu over the player (its choices, the switch; the seek bar under it) and the statistics (the
@@ -1224,7 +1561,7 @@ await sweep(
   FEW,
   async (page) => {
     await page.click('[data-act="menu"]');
-    await page.waitForSelector('.sheet .section');
+    await page.waitForSelector('.sheet .who-name');
     await page.waitForTimeout(400);
   },
   { forced: true },
@@ -1288,6 +1625,25 @@ async function noLostHue(page) {
   });
   if (lost.length > 0) throw new Error(`colours drawn with a lost hue: ${lost.slice(0, 3).join(' | ')}`);
 }
+// A page's title at the page column's left edge, where the bar's mark and the page's cards start: one column for every
+// page (Statistics and Log had their titles there, Settings in a narrower column of its own, 156 px further in).
+async function titleInColumn(page) {
+  const off = await page.evaluate(() => {
+    const main = document.querySelector('main:not([hidden])');
+    const title = [...(main?.querySelectorAll('h1') ?? [])].find(
+      (heading) => heading.getClientRects().length > 0 && !heading.classList.contains('sr'),
+    );
+    const mark = document.querySelector('.bar .brand .mark')?.getBoundingClientRect();
+    const card = main?.querySelector('.card')?.getBoundingClientRect();
+    if (!title || !mark) return 'not found';
+    const left = title.getBoundingClientRect().left;
+    const found = [];
+    if (Math.abs(left - mark.left) > 0.5) found.push(`it stands at ${left}, the mark at ${mark.left}`);
+    if (card && Math.abs(card.left - left) > 0.5) found.push(`the cards at ${card.left}`);
+    return found.length > 0 ? found.join(', ') : null;
+  });
+  if (off) throw new Error(`the page's title: ${off}`);
+}
 await sweep('stats', SIZES, async (page) => {
   // The link in the bar on a wide window; on a narrow one the links are in the menu, so the address itself (waiting
   // for a hidden link to become pressable would take half a minute a page).
@@ -1306,6 +1662,7 @@ await sweep('stats', SIZES, async (page) => {
   if (bare > 0) problems.push(`${bare} counts in the ranks with no unit`);
   problems.push(...(await placesShared(page)));
   await noLostHue(page).catch((error) => problems.push(error.message));
+  await titleInColumn(page).catch((error) => problems.push(error.message));
   // Wrapped stands on the title's line, at every width (on a phone it stood alone on a third line of the head).
   const apart = await page.evaluate(() => {
     const title = document.querySelector('.stats-head h1')?.getBoundingClientRect();
@@ -1313,6 +1670,17 @@ await sweep('stats', SIZES, async (page) => {
     return title && key ? Math.abs(title.top + title.height / 2 - (key.top + key.height / 2)) : 0;
   });
   if (apart > 1) problems.push(`Wrapped stands ${Math.round(apart)} px off the title's line`);
+  // The hours at the edges where they start, 0 to 24 (23 under the last bar read as a day an hour short), and the bars
+  // in the plays' colour (in the text's grey they read as keys turned off).
+  const chart = await page.evaluate(() => {
+    const hours = document.querySelectorAll('.axis')[1];
+    const labels = [...(hours?.querySelectorAll('.tick') ?? [])].map((tick) => tick.textContent).join(',');
+    const bar = document.querySelector('.bars .slot:not(.zero):not(.on) .b');
+    const [r, g, b] = (getComputedStyle(bar).backgroundColor.match(/[\d.]+/g) ?? []).map(Number);
+    return { labels, grey: Math.max(r, g, b) - Math.min(r, g, b) < 24 };
+  });
+  if (chart.labels !== '0,6,12,18,24') problems.push(`the hours read ${chart.labels}`);
+  if (chart.grey) problems.push("the charts' bars are grey");
   if (problems.length > 0) throw new Error(problems.join('; '));
 });
 // The column a chart's tip is about: lit, alone, and the tip at it, over it with its point at the column's middle, or
@@ -1373,12 +1741,17 @@ await sweep('stats-tip', FEW, async (page) => {
   await tipAtColumn(page);
 });
 await sweep('logs', FEW, async (page) => {
+  // An evening's log, made up (walkLog): the walk's own server has its logins and little else.
+  await page.route(/\/api\/v1\/logs\?/, (route) =>
+    route.fulfill({ json: walkLog(new URL(route.request().url()).searchParams) }),
+  );
   await page.goto(`${BASE}/logs`);
   await page.waitForSelector('.logs');
   // Every problem of the page said at once: the records' moments in the panel's style (a message says what it says),
   // and the look of the list and its head.
   const problems = [];
   await oneStyle(page, '.log > :last-child').catch((error) => problems.push(error.message));
+  await titleInColumn(page).catch((error) => problems.push(error.message));
   const look = await page.evaluate(() => ({
     // Colour on a record's level only for a warning or an error (an "Info" chip on every row said nothing).
     tinted: [...document.querySelectorAll('.log .badge')].filter(
@@ -1745,12 +2118,24 @@ if (!ONLY || ONLY.has('settings-restart')) {
   });
   await api('PATCH', '/settings', { values: { JUKECORD_DATABASE_POOL: null } });
 }
-// While the track gets ready there is nothing to press: the main key's place (and on a phone the listening bar's pause
-// key) says the state, the loader turning, in words on the card ("Getting ready"), with no key's fill and not dimmed (a
-// dim slab of the brand's blue saying "Pause" was the loudest thing on the card, and named what was not happening).
+// While the track gets ready there is nothing to press, and the state is said once, in the playing card's head
+// ("Waiting to download", "Getting ready 42%"): the main key is Play turned off, its loader turning in place of its
+// icon, never the head's words again (it said "Getting ready" under "Waiting to download", and under "Getting ready
+// 42%" said it twice); on a phone the listening bar's pause key is its loader alone, in the quiet ink, named in words.
 async function gettingReady(page) {
-  const keys = await page.evaluate(() =>
-    ['.now [data-act="pause"]', '.listen .mini > .key:first-child']
+  const found = await page.evaluate(() => {
+    const card = document.querySelector('.card[aria-labelledby="now-h"]');
+    const head = card.querySelector('#now-h').textContent.trim();
+    // Every piece of the card's words that says the state, shown (the head's own among them): its text nodes.
+    const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    const saying = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const holder = node.parentElement;
+      if (!holder?.getClientRects().length || holder.closest('[aria-hidden="true"], [hidden]')) continue;
+      if (getComputedStyle(holder).visibility === 'hidden') continue;
+      if (/Getting\sready|준비\s중|Waiting\sto\sdownload|다운로드\s대기/.test(node.textContent)) saying.push(node);
+    }
+    const keys = ['.now [data-act="pause"]', '.listen .mini > .key:first-child']
       .map((selector) => document.querySelector(selector))
       .filter((key) => key?.getClientRects().length)
       .map((key) => {
@@ -1762,22 +2147,24 @@ async function gettingReady(page) {
           turning: [...key.querySelectorAll('svg.spin')].some((icon) => icon.getClientRects().length > 0),
           // The words: the card's shown face, or the bar's key's name (its icon alone, in a row of icons).
           words: face ? face.textContent : (key.getAttribute('aria-label') ?? ''),
-          fill: look.backgroundColor,
-          opacity: look.opacity,
+          clear: /rgba\(\d+, \d+, \d+, 0\)|transparent/.test(look.backgroundColor),
+          opacity: Number(look.opacity),
         };
-      }),
-  );
-  const wrong = keys
-    .filter(
-      (key) =>
-        !key.busy ||
-        !key.turning ||
-        !/Getting\sready|준비\s중/.test(key.words) ||
-        !/rgba\(\d+, \d+, \d+, 0\)|transparent/.test(key.fill) ||
-        key.opacity !== '1',
+      });
+    return { head, said: saying.length, keys };
+  });
+  const wrong = found.keys
+    .filter((key) =>
+      key.key === "the card's"
+        ? // Play, turned off: the key's own fill, dimmed as a key turned off is, its loader turning.
+          !key.busy || !key.turning || !/^(Play|재생)$/.test(key.words.trim()) || key.clear || key.opacity > 0.6
+        : // The bar's: its loader alone in the quiet ink, its name the state.
+          !key.busy || !key.turning || !/Getting\sready|준비\s중/.test(key.words) || !key.clear || key.opacity !== 1,
     )
     .map((key) => JSON.stringify(key));
-  if (keys.length === 0 || wrong.length > 0) throw new Error(`the keys while the track gets ready: ${wrong.join(' ')}`);
+  if (found.said !== 1) wrong.push(`the card says the state ${found.said} times (its head: "${found.head}")`);
+  if (found.keys.length === 0 || wrong.length > 0)
+    throw new Error(`while the track gets ready: ${wrong.join(' ') || 'no key'}`);
 }
 
 await sweep('loading', FEW, async (page) => {
@@ -1789,6 +2176,36 @@ await sweep('loading', FEW, async (page) => {
   inject({ type: 'player', player: { ...player, status: 'loading', progress: 0.42, version: player.version + 1000 } });
   await page.waitForTimeout(200);
   await gettingReady(page);
+});
+// A track at its end, as the bar shows it then: its place and its length one figure, each rounded to the nearest second
+// as every length the panel writes is. The file jukecord made measures 136.6 s, which the site gave as 137 s and the
+// lists show as 2:17; cut down to the second, the bar read 2:16 / 2:16 under them.
+await sweep('track-end', FEW, async (page) => {
+  const inject = await intercept(page);
+  await page.reload();
+  await page.waitForSelector('.app .card');
+  await page.waitForTimeout(300);
+  const player = await api('GET', '/guilds/local/player');
+  // Paused at its last moment: the place the server says is the length of the file (the player's durationMs), and the
+  // track's own length is the site's figure.
+  inject({
+    type: 'player',
+    player: {
+      ...player,
+      status: 'paused',
+      positionMs: 136_600,
+      durationMs: 136_600,
+      track: { ...player.track, durationMs: 137_000 },
+      version: player.version + 1000,
+    },
+  });
+  await page.waitForFunction(() => document.querySelector('.now .progress .times .num')?.textContent === '2:17');
+  const read = await page.evaluate(() => ({
+    shown: [...document.querySelectorAll('.now .progress .times .num')].map((time) => time.textContent).join(' / '),
+    said: document.querySelector('.now .progress [role="slider"]')?.getAttribute('aria-valuetext') ?? '',
+  }));
+  if (read.shown !== '2:17 / 2:17' || read.said !== '2:17 / 2:17')
+    throw new Error(`the bar at the track's end reads "${read.shown}", says "${read.said}"`);
 });
 await sweep('failed', FEW, async (page) => {
   const inject = await intercept(page);
@@ -1826,11 +2243,20 @@ await sweep('disconnected', FEW, async (page) => {
     words: document.querySelector('#now-h')?.textContent ?? '',
     lamp: document.querySelector('#now-h .dot')?.className ?? '',
     title: document.querySelector('.now .title')?.getClientRects().length > 0,
+    // Said where the track and the rows would be (a blank disc over an empty card, and an empty box, said nothing).
+    card: document.querySelector('.now .connecting:not([hidden])')?.textContent ?? '',
+    queue: document.querySelector('.queue-list .connecting')?.textContent ?? '',
+    // The add card's field and keys off until there is a player to add to (they looked ready).
+    live: [...document.querySelectorAll('.add-card :is(input, .key)')].filter((part) => !part.disabled).length,
   }));
   if (!/^(Connecting|연결\s중)$/.test(head.words) || !head.lamp.includes('tone-pause') || head.title)
     throw new Error(
       `connecting, the playing card says "${head.words}" (${head.lamp})${head.title ? ' over a title' : ''}`,
     );
+  const said = /Connecting to jukecord|jukecord에 연결하는 중/;
+  if (!said.test(head.card) || !said.test(head.queue))
+    throw new Error(`connecting, the card says "${head.card}" and the queue "${head.queue}"`);
+  if (head.live > 0) throw new Error(`connecting, ${head.live} of the add card's field and keys are on`);
 });
 // The playing track's heart right after the title's last word, on the line the title ends on, however it wraps (beside
 // a title of two balanced lines it stood at the column's end, 320 px from the words).
@@ -1900,6 +2326,34 @@ await sweep('empty', FEW, async (page) => {
   await queueAtRest(page);
 });
 
+// A fresh install's first view: browser-only (as the walk's own server is), nothing playing, nothing queued, and nothing
+// played, liked or saved yet (the server's answers for those made empty, as a new jukecord gives them). At every width
+// and in both languages: the add field ready (on, the keyboard on it at a press of "/"), each empty card saying it is
+// empty and what comes next in one line, and no key that does nothing.
+await sweep('first-run', SIZES, async (page) => {
+  for (const what of [/\/history(\?.*)?$/, /\/likes$/, /\/playlists$/])
+    await page.route(what, (route) =>
+      route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.continue(),
+    );
+  await page.reload();
+  await page.waitForSelector('.app .card');
+  await page.waitForSelector('.history .empty');
+  const found = await page.evaluate(() => {
+    const field = document.getElementById('add-input');
+    return {
+      field: Boolean(field && !field.disabled && field.getClientRects().length),
+      keys: [...document.querySelectorAll('.add-card .key')].filter((key) => key.disabled).length,
+      history: document.querySelector('.history .empty')?.textContent ?? '',
+    };
+  });
+  if (!found.field || found.keys > 0)
+    throw new Error(`a fresh install's add card: the field ${found.field ? 'on' : 'off'}, ${found.keys} keys off`);
+  await page.keyboard.press('/');
+  if ((await page.evaluate(() => document.activeElement?.id)) !== 'add-input')
+    throw new Error('"/" does not reach the field');
+  await page.evaluate(() => document.activeElement?.blur());
+  await queueAtRest(page);
+});
 // Wrapped: the seed's year of plays, the server's first month (a few plays), and a time with none; the times to
 // choose from, the picture to save, and the page in a contrast theme.
 // Its months as the pages count them, in their time zone.
@@ -1970,6 +2424,14 @@ async function wrappedIsTrue(page, period) {
       song: Boolean(song),
       side: Boolean(song && first && song.getBoundingClientRect().top === first.getBoundingClientRect().top),
       fill: row && first && head ? row.offsetHeight / (first.offsetHeight - head.offsetHeight) : 1,
+      // The tops of the song's record and the first track's album, side by side (centred in its card's room, the first
+      // track's stood 25 px lower than the song's).
+      tops:
+        song && first
+          ? [song.querySelector('.album'), first.querySelector('.album')].map(
+              (album) => album?.getBoundingClientRect().top ?? 0,
+            )
+          : null,
       // The busiest hour as the page says it, and the moments' grid: its columns, and each moment's width in it.
       hourSaid:
         moments.find((tile) => tile.querySelectorAll('.spark i').length === 24)?.querySelector('.v')?.textContent ??
@@ -2011,6 +2473,8 @@ async function wrappedIsTrue(page, period) {
     problems.push(`${wrapped.days} days of at most ${facts.longest} min under ${facts.total}`);
   if (facts.side && facts.fill < 0.5)
     problems.push(`the first track's row fills ${Math.round(facts.fill * 100)} % of its card`);
+  if (facts.side && facts.tops && Math.abs(facts.tops[0] - facts.tops[1]) > 0.5)
+    problems.push(`the first track's album stands ${(facts.tops[1] - facts.tops[0]).toFixed(1)} px under the song's`);
   // Its column's width, with or without the song beside it (alone across the row, a laptop's card was 1,408 px wide
   // with its row in the first 360).
   if (facts.wide > 0.5) problems.push(`the first track's card is ${Math.round(facts.wide * 100)} % of the row wide`);
@@ -2055,6 +2519,7 @@ await sweep('wrapped-periods', FEW, async (page) => {
   await page.waitForSelector('.dialog .choice');
   // On a phone the periods' list ended on a whole row, January and February hidden under it with nothing to say so.
   await edgesFade(page);
+  await listDocked(page);
 });
 await sweep(
   'wrapped-picture',
@@ -2126,7 +2591,8 @@ await sweep('notice', FEW, async (page) => {
   await page.waitForSelector('.now .player-note:not([hidden])');
   // Why it paused, without the state's word again: "Paused" over "Paused with nobody listening" said it twice.
   const state = ((await page.locator('#now-h').textContent()) ?? '').trim().toLowerCase();
-  const why = ((await page.locator('.now .player-note').textContent()) ?? '').toLowerCase();
+  // The note shown: the card has a second one, for a guest of a paused player, hidden here.
+  const why = ((await page.locator('.now .player-note:not([hidden])').textContent()) ?? '').toLowerCase();
   if (!state || why.includes(state)) throw new Error(`the notice "${why}" says the head's "${state}" again`);
 });
 // A track whose fetch waits for its turn among every server's fetches. Nothing plays yet, so there is nothing to press:
@@ -2180,12 +2646,19 @@ async function voteSwitch(page, role) {
     const hint = document.getElementById(toggle?.getAttribute('aria-describedby') ?? '');
     return {
       disabled: toggle?.disabled ?? null,
+      // Off while there is nothing to vote on (it showed the saved "on", dimmed, which read as a vote that works).
+      on: toggle?.getAttribute('aria-checked') === 'true',
       opacity: toggle ? Number(getComputedStyle(toggle).opacity) : null,
       why: hint?.textContent ?? '',
+      // The group's title: the server's name, so the settings read as that server's.
+      title: document.querySelector('.sheet .server-group .server-title h3')?.textContent ?? '',
     };
   });
-  const right = role ? vote.disabled === false : vote.disabled === true && vote.opacity < 0.6 && vote.why !== '';
-  if (!right) throw new Error(`the vote's switch ${role ? 'with' : 'without'} a DJ role: ${JSON.stringify(vote)}`);
+  const right = role
+    ? vote.disabled === false
+    : vote.disabled === true && !vote.on && vote.opacity < 0.6 && vote.why !== '';
+  if (!right || vote.title !== 'Night Owls')
+    throw new Error(`the vote's switch ${role ? 'with' : 'without'} a DJ role: ${JSON.stringify(vote)}`);
 }
 // The menu of someone who manages the server, in the made-up Discord: the DJ role and the alerts channel.
 await sweep(
@@ -2417,10 +2890,20 @@ await sweep('lyrics-none', FEW, async (page) => {
   page.lyricsKind = 'none';
   await page.click('[data-act="lyrics"]');
   await page.waitForSelector('.toast');
-  const opened = await page.evaluate(() =>
-    Boolean(document.querySelector('.sheet .lyrics, .lyrics-card:not([hidden])')),
-  );
+  // The pointer moves on, as a person's does once the toast has said it: the key as it rests is what is seen.
+  await page.mouse.move(1, 1);
+  const { opened, on } = await page.evaluate(() => {
+    const key = document.querySelector('[data-act="lyrics"]');
+    return {
+      opened: Boolean(document.querySelector('.sheet .lyrics, .lyrics-card:not([hidden])')),
+      // Nothing opened: the key is not on (it is on, in the brand's soft blue, only while the lyrics are open).
+      on:
+        key?.getAttribute('aria-expanded') === 'true' ||
+        !/rgba\(\d+, \d+, \d+, 0\)|transparent/.test(getComputedStyle(key).backgroundColor),
+    };
+  });
   if (opened) throw new Error('the lyrics opened to say there are none');
+  if (on) throw new Error('the Lyrics key looks on, though nothing opened');
 });
 await sweep('lyrics-forced', FEW, openLyrics, { forced: true });
 // A list of choices holds its rows' words alike: each row's first line as far from its top as the others' (beside a row
@@ -2456,6 +2939,7 @@ await sweep('now-more', FEW, async (page) => {
   const choices = await page.$$eval('.dialog .menu-list > .choice', (found) => found.map((c) => c.dataset.choice));
   if (choices.join() !== 'stop-after,drop') throw new Error(`the playing track's More holds ${choices.join(', ')}`);
   await choicesInLine(page);
+  await listDocked(page);
 });
 // From the top of the track, so it does not end (and stop) while these pages are looked at.
 await api('POST', '/guilds/local/player/seek', { positionMs: 0 });
@@ -2501,6 +2985,7 @@ await sweep('sleep-menu', FEW, async (page) => {
     throw new Error('the timer does not say what stops');
   const icons = await page.locator('.dialog .choice > svg:not(.check)').count();
   if (icons > 0) throw new Error(`the timer's choices carry ${icons} icons`);
+  await listDocked(page);
 });
 // The listening bar while this browser listens, as a person sees it: what its Stop and timer keys say, what the timer's
 // key looks like, and how far its parts reach.
@@ -2692,6 +3177,70 @@ await sweep('invite-friend', FEW, async (page) => {
   await page.waitForSelector('.dialog [data-pane="friend"] .qr');
   await linkShown(page);
 });
+// The panel opened on the machine jukecord runs on, with no public address set: its links are made for this
+// machine's own address (localhost), which opens nowhere else. The Invite dialog shows no QR code a phone could not use
+// and says where the link opens and where the host sets a public address (it showed the code and "scan it with a
+// phone" for a localhost link). The browser reaches jukecord at localhost through a forwarder of the walk's own, and
+// jukecord's answers name localhost as one without a public address would.
+const HERE = 'http://localhost:8795';
+let forwarder = null;
+function forwardHere() {
+  if (forwarder) return;
+  const target = new URL(BASE);
+  forwarder = net
+    .createServer((socket) => {
+      const server = net.connect(Number(target.port || 80), target.hostname);
+      socket.pipe(server).pipe(socket);
+      socket.on('error', () => server.destroy());
+      server.on('error', () => socket.destroy());
+    })
+    .listen(8795, '127.0.0.1');
+  // It never holds the walk open: listening, it kept Node running after the report was written (closed at the end).
+  forwarder.unref();
+}
+async function atHere(page) {
+  forwardHere();
+  const link = await api('POST', '/login-links');
+  await page.goto(link.url.replace(new URL(link.url).origin, HERE));
+  await page.waitForSelector('.app .card', { timeout: 15000 });
+  // The links jukecord makes, at this machine's own address.
+  await page.route(/\/api\/v1\/(guilds\/[^/]+\/listen-links|login-links)(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, url: json.url.replace(new URL(json.url).origin, HERE) } });
+  });
+}
+async function opensHereOnly(page, pane) {
+  const shown = await page.evaluate((pane) => {
+    const made = document.querySelector(`.dialog [data-pane="${pane}"] .invite-made`);
+    return {
+      url: made?.querySelector('.invite-url')?.textContent ?? '',
+      qr: Boolean(made?.querySelector('.qr')),
+      // Its words as they read: a sentence's last words are kept together by no-break spaces (i18n.ts wholeEnd).
+      note: (made?.querySelector('.invite-here')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    };
+  }, pane);
+  const path = /Settings › Server and network › Public address|설정 › 서버와 네트워크 › 공개 주소/;
+  if (!shown.url.startsWith(HERE) || shown.qr || !path.test(shown.note))
+    throw new Error(`a link at this machine's own address: ${JSON.stringify(shown)}`);
+}
+await sweep('invite-here', FEW, async (page) => {
+  await atHere(page);
+  await invite(page);
+  await page.click('.dialog [data-act="invite-make"]');
+  await page.waitForSelector('.dialog .invite-here');
+  await opensHereOnly(page, 'guests');
+  await linkShown(page);
+});
+await sweep('invite-friend-here', [[390, 844]], async (page) => {
+  await atHere(page);
+  await invite(page);
+  await page.click('.dialog .invite-tabs button:nth-child(2)');
+  await page.click('.dialog [data-act="invite-friend"]');
+  await page.waitForSelector('.dialog [data-pane="friend"] .invite-here');
+  await opensHereOnly(page, 'friend');
+});
 // An API token made in the menu, shown once in its dialog and copied there (on plain http too). Revoked once seen, so
 // the menus after it list the seed's tokens alone.
 await sweep('token', FEW, async (page) => {
@@ -2789,8 +3338,69 @@ await sweep(
   async (page) => {
     await asGuest(page);
     await page.click('[data-act="menu"]');
-    await page.waitForSelector('.sheet .section');
+    await page.waitForSelector('.sheet .who-name');
     await page.waitForTimeout(400);
+  },
+  { login: false },
+);
+// A guest of a paused player, listening along: the bar tells the truth, paused (it said "In sync" over no sound), and
+// the card says the music plays here again when it resumes (a guest has no key to resume it: it was told only
+// "Paused · Nobody was listening").
+if (!ONLY || ONLY.has('guest-paused')) {
+  await api('POST', '/guilds/local/player/pause');
+  await until('paused');
+  await sweep(
+    'guest-paused',
+    FEW,
+    async (page) => {
+      await asGuest(page);
+      await page.click('[data-act="listen"]');
+      const said = page.locator('.listen .what span');
+      await said.filter({ hasText: /^(Paused|일시정지)$/ }).waitFor({ timeout: 10000 });
+      const card = await page.evaluate(() => ({
+        resumes: [...document.querySelectorAll('.now .player-note')]
+          .filter((note) => !note.hidden)
+          .map((note) => note.textContent)
+          .join(' | '),
+        bar: document.querySelector('.listen .what span')?.textContent ?? '',
+      }));
+      if (!/resumes|다시 재생되면/.test(card.resumes))
+        throw new Error(`a guest of a paused player is told "${card.resumes}" (the bar: "${card.bar}")`);
+    },
+    { login: false },
+  );
+  await api('POST', '/guilds/local/player/resume');
+  await until('playing');
+}
+// A guest's first open of a listening link, in a browser that holds sound back until a tap (as a phone's does): nothing
+// plays by itself, the bar offers Listen here and says nothing has gone wrong, and that press is the tap the browser
+// waits for: the sound starts with it and keeps in time with the server.
+await sweep(
+  'guest-first',
+  FEW,
+  async (page) => {
+    // The browser's rule, as a phone's: an audio element plays only after a tap on the page.
+    await page.addInitScript(() => {
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        return navigator.userActivation?.hasBeenActive
+          ? play.call(this)
+          : Promise.reject(new DOMException('held back until a tap', 'NotAllowedError'));
+      };
+    });
+    await asGuest(page);
+    const before = await page.evaluate(() => ({
+      key: document.querySelector('[data-act="listen"]')?.textContent ?? '',
+      said: document.querySelector('.listen .what span')?.textContent ?? '',
+    }));
+    if (!/Listen here|여기서 듣기/.test(before.key) || before.said)
+      throw new Error(`a guest's first view: the key says "${before.key}", the bar "${before.said}"`);
+    await page.click('[data-act="listen"]');
+    await page
+      .locator('.listen .what span')
+      // Its words as shown: Korean keeps "재생 중" together with a no-break space (core/say.ts together()).
+      .filter({ hasText: /^(In\ssync|맞춰\s재생\s중)$/ })
+      .waitFor({ timeout: 20000 });
   },
   { login: false },
 );
@@ -2871,7 +3481,8 @@ await sweep(
   },
 );
 // What another app shared, on the page that adds it: for the host, and for a guest (who only listens).
-const SHARED = `/add?title=Paper%20Boats&text=${encodeURIComponent('Listen to this https://media.example/demo005')}`;
+// A video's address as a sharing app sends one (an id, not the seed's own "demo005", which read as a test's).
+const SHARED = `/add?title=Paper%20Boats&text=${encodeURIComponent('Listen to this https://media.example/watch?v=Pb7xQ2mLk9w')}`;
 // What came reads as words (its name over its address, in no box like a field's), and a key leaves without a change:
 // Cancel beside the keys that add; for a guest, who may not add, no key that does nothing, and one back to the player
 // (it had three dead keys and the logo for a way back).
@@ -2919,7 +3530,7 @@ await until('playing');
 async function skipSays(page, voted) {
   // The count comes with the live state, a moment after the page: waited for (and said missing below if it never came).
   await page.waitForSelector('.now [data-act="skip"] .votes', { timeout: 10000 }).catch(() => {});
-  const { text, lang, rows, word, box, pressed } = await page.evaluate(() => {
+  const { text, lang, rows, word, dot, box, pressed } = await page.evaluate(() => {
     const row = document.querySelector('.now .keys');
     const tops = new Map();
     for (const key of row?.querySelectorAll(':scope > .key') ?? []) {
@@ -2934,14 +3545,17 @@ async function skipSays(page, voted) {
       text: skip?.querySelector('.votes')?.textContent ?? '',
       lang: document.documentElement.lang,
       rows: [...tops.values()],
-      // The key's own word and its box, as a person sees them.
+      // The key's own word and its box, as a person sees them, and the dot between the word and the count.
       word: skip?.querySelector('.label')?.getClientRects().length ? skip.querySelector('.label').textContent : '',
+      dot: Boolean(skip?.querySelector('.votes-dot')?.getClientRects().length),
       box: Boolean(look && (seen(look.backgroundColor) || seen(look.borderTopColor))),
       pressed: skip?.getAttribute('aria-pressed') ?? null,
     };
   });
-  const want = lang === 'ko' ? `${voted ? '투표 완료' : '투표'} 1/2` : `${voted ? 'vote cast' : 'votes'} 1/2`;
+  const want = lang === 'ko' ? `${voted ? '투표 완료' : '투표'} 1/2` : `${voted ? 'voted' : 'votes'} 1/2`;
   if (text !== want) throw new Error(`Skip's count says "${text}", not "${want}"`);
+  // "Skip · voted 1/2": the key's word and its count apart by a dot (run on, "Skip vote cast 1/2" read as one phrase).
+  if (word && !dot) throw new Error("Skip's word and its count stand with no dot between them");
   if (rows.length > 2 || (rows.length === 2 && rows[0] !== 1)) throw new Error(`the keys lie in rows of ${rows}`);
   // A key that looks like one and says what it does, at every width (on a phone it was its count beside a bare icon,
   // which read as a line of status), and the vote cast shown as a key that is on (before and after differed by a
@@ -3011,7 +3625,7 @@ await sweep(
 await sweep('take-turns', [...NARROW, [1440, 900]], async (page) => {
   await tool(page, 'turns');
   await page.waitForSelector('.toast');
-  await stripIsSolid(page);
+  await stripIsGlass(page);
 });
 // The voice channel's sound: the volume and a preset on, in the voice card, and the presets' dialog open over it.
 await api('PUT', '/guilds/local/voice/volume', { percent: 120 });
@@ -3024,6 +3638,7 @@ await sweep(
     await page.click('[data-act="sound"]');
     await page.waitForSelector('.dialog [data-preset]');
     await page.waitForTimeout(300);
+    await listDocked(page);
   },
   { discord: true },
 );
@@ -3229,6 +3844,7 @@ await sweep('liked-menu', [[360, 780]], async (page) => {
   // In the add card's order, as every list of the keys that add a track.
   await oneOrder(page);
   await choicesInLine(page);
+  await listDocked(page);
 });
 await sweep('history-keys', DISCOVERY, async (page) => {
   await page.click('.library-seg [data-view="history"]');
@@ -3239,8 +3855,9 @@ await sweep('history-keys', DISCOVERY, async (page) => {
   await rowsWhole(page);
   await oneOrder(page);
 });
-// Autoplay from the server's plays (the seeded history: nothing to fetch). Nothing playing and nothing queued: the add
-// card says autoplay is on, and the queue's key shows it.
+// Autoplay from the server's plays (the seeded history: nothing to fetch). Nothing playing and nothing queued: the
+// queue's key says autoplay is on, with its mode, at every width (a phone's too: the head has room with nothing queued),
+// and the add card says nothing of it (its line said it a second time).
 await api('DELETE', '/guilds/local/queue');
 await api('POST', '/guilds/local/player/stop').catch(() => {});
 await api('PUT', '/guilds/local/player/autoplay', { mode: 'history' });
@@ -3253,7 +3870,8 @@ await sweep(
     [1440, 900],
   ],
   async (page) => {
-    await page.waitForSelector('.auto-note:not([hidden])');
+    await page.waitForSelector('.queue-head .autoplay-key.on:visible');
+    if (await page.locator('.add-card .auto-note').count()) throw new Error('the add card says autoplay is on');
     // Autoplay's key and Playlists stay; nothing else in the empty queue's head (above).
     await queueAtRest(page);
   },
@@ -3268,6 +3886,7 @@ await sweep(
     // Its own key on a wide card, the tools list on a narrow one (phones), as the queue's tools.
     await tool(page, 'autoplay');
     await page.waitForSelector('.dialog .choice[data-mode="history"]');
+    await listDocked(page);
   },
 );
 // One track added with nothing after it: when it starts, autoplay queues the next, which says who added it.
@@ -3298,6 +3917,7 @@ await sweep(
     await page.locator('.dialog .channel [data-key="more"]').first().click();
     await page.click('.dialog .choice[data-choice="export"]');
     await page.waitForSelector('.dialog .choice[data-format="m3u"]');
+    await listDocked(page);
   },
 );
 await sweep(
@@ -3313,13 +3933,18 @@ await sweep(
     await page.click('.dialog [data-act="import"]');
     await page.waitForSelector('.dialog .paste');
     await page.locator('.dialog .import-form input[type="text"]').fill('Saturday');
-    await page
-      .locator('.dialog .paste')
-      .fill(
-        ['https://media.example/demo001', 'https://media.example/demo002', 'Quiet Atlas - Velvet Hours'].join('\n'),
-      );
+    await page.locator('.dialog .paste').fill(
+      // A list as a person pastes one: two videos' addresses and a song in words (the seed's own "demo001" read as a
+      // test's).
+      [
+        'https://media.example/watch?v=Kp4mT9xQ2zL',
+        'https://media.example/watch?v=fR8nW3cY7hB',
+        'Quiet Atlas - Velvet Hours',
+      ].join('\n'),
+    );
     // Filled, each field still shows its name (a placeholder alone went with the first letter), and Import is the
-    // dialog's own key beside Close (it stood in the body, Close alone on a row under it).
+    // dialog's own key after Close, the main key last as in every dialog (it stood in the body, Close alone on a row
+    // under it; then left of Close, where every question has Cancel first).
     const named = await page.$$eval('.dialog .import-form .field-label', (labels) =>
       labels
         .filter((label) => label.getClientRects().length > 0 && label.textContent.trim())
@@ -3330,7 +3955,7 @@ await sweep(
     const keys = await page.$$eval('.dialog', (dialogs) =>
       [...dialogs.at(-1).querySelectorAll('.dialog-keys .key')].map((key) => key.dataset.act ?? ''),
     );
-    if (keys.join() !== 'import-go,') throw new Error(`the dialog's keys: ${keys.join()}`);
+    if (keys.join() !== 'close,import-go') throw new Error(`the dialog's keys: ${keys.join()}`);
   },
 );
 // The queue's tools behind their key on a phone, autoplay among them with its mode.
@@ -3345,6 +3970,7 @@ await sweep(
   async (page) => {
     await page.click('[data-act="queue-tools"]');
     await page.waitForSelector('.dialog [data-tool="autoplay"]');
+    await listDocked(page);
   },
 );
 await api('PUT', '/guilds/local/player/autoplay', { mode: 'off' });
@@ -3387,14 +4013,18 @@ for (const theme of ONLY && !ONLY.has('readme') ? [] : ['light', 'dark']) {
     await page.waitForTimeout(600);
     await page.screenshot({ path: path.join(OUT, `readme-phone-${n}-${theme}.png`) });
   };
-  // The lyrics, as the sheet a phone opens, while a line is sung: its first, from 32 s to 36 s (a line every four
-  // seconds). Where the track stood was the walk's chance, and one theme's picture lit the note of a pause instead.
+  // The lyrics, as the sheet a phone opens, while a line is sung: the one from 32 s to 36 s (a line every four seconds,
+  // the title's own: madeUpLyrics), a line of words, not a pause. Where the track stood was the walk's chance, and one
+  // theme's picture lit the note of a pause instead.
   await page.evaluate(() => window.scrollTo(0, 0));
   await api('POST', '/guilds/local/player/seek', { positionMs: 32_500 });
+  const sungNow = lyricsFor((await api('GET', '/guilds/local/player')).track?.title ?? '');
+  const sung = sungNow[Math.floor(32_500 / 4000) % sungNow.length];
   await openLyrics(page);
-  // A line's words follow its time for screen readers ("0:32 Fold ...").
-  await page.waitForFunction(() =>
-    document.querySelector('.lyrics .lyric.lit')?.textContent.endsWith('Fold the morning into paper'),
+  // A line's words follow its time for screen readers ("0:32 " and its words).
+  await page.waitForFunction(
+    (sung) => sung && document.querySelector('.lyrics .lyric.lit')?.textContent.endsWith(sung),
+    sung,
   );
   await shot(4);
   await page.keyboard.press('Escape');
@@ -3550,6 +4180,8 @@ await sweep(
 );
 
 await browser.close();
+// The localhost forwarder, if a state started one: nothing more comes through it.
+forwarder?.close();
 fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 2));
 
 // The summary: findings by kind, then each distinct finding once with where it happened.

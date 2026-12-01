@@ -15,9 +15,10 @@
 import { sayError } from '../../../src/core/say.ts';
 import { ApiError, api, type Lyrics } from '../api.ts';
 import { ONE_COLUMN } from '../columns.ts';
-import { clock, fill, h, icon } from '../dom.ts';
+import { fill, h, icon } from '../dom.ts';
 import type { Live } from '../live.ts';
 import { mayControl, positionNow, state, t, watch } from '../state.ts';
+import { clock } from '../time.ts';
 import { fadeEdges } from '../ui/fade.ts';
 import { problem, sheet, toast } from '../ui/layers.ts';
 

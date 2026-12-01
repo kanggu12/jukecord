@@ -49,6 +49,7 @@ search words. A link pasted anywhere on the page, or dropped on it, is added too
 
 - **Add** puts it at the end, **Play next** after the track playing, **Play now** plays it at once. In the search
   results, the arrows choose and <kbd>Enter</kbd> adds; with <kbd>Shift</kbd> it plays next, with <kbd>Ctrl</kbd> now.
+  On a phone each result has its add key, and a tap on a result chooses it for **Play next** and **Play now**.
 - A Deezer track, album or playlist, a Spotify track or an Apple Music track is read for its titles, artists and
   lengths, and each track is found on YouTube: a recording within a few seconds of its length, an official audio
   upload first. A link brings at most 100 tracks; the first plays while the rest are found. Spotify albums and
@@ -68,11 +69,13 @@ search words. A link pasted anywhere on the page, or dropped on it, is added too
 ### The rest of the page
 
 - **Invite** (in the voice card and the menu) makes a listening link for guests and, for the host, a login link for
-  a friend, each with a QR code ([friends and guests](#friends-and-guests)).
+  a friend, each with a QR code ([friends and guests](#friends-and-guests)). Without a public address, a link made in
+  a browser on jukecord's own computer opens on that computer only: the dialog says so, with no QR code, and the host
+  sets the address under **Settings** › **Server and network** › **Public address**.
 - **The menu** (your name, top right) has the theme, language, motion, API tokens and keyboard shortcuts, and for people
-  who can manage the server, its settings. The host's menu also has **Logins**: every panel login that has not ended,
-  the most recently seen first, each with **End**, which logs that browser out at once (a member at the admin level sees
-  **Logins** too). A member's name says how they logged in: **SSO login** or **Directory account**.
+  who can manage the server, its settings, under its name. The host's menu also has **Logins**: every panel login that
+  has not ended, the most recently seen first, each with **End**, which logs that browser out at once (a member at the
+  admin level sees **Logins** too). A member's name says how they logged in: **SSO login** or **Directory account**.
 - **Log** (the host only) is jukecord's log, filtered by level and part.
 - **Settings** (the host itself only) is every setting of jukecord ([the settings page](#the-settings-page)): a page
   of the bar on a wide window, of the menu's pages on a narrow one.
@@ -81,8 +84,9 @@ search words. A link pasted anywhere on the page, or dropped on it, is added too
   among the apps a video can be shared to, and the shared address opens a page that queues it.
 
 Keyboard: <kbd>Space</kbd> play or pause, <kbd>←</kbd> <kbd>→</kbd> 10 seconds back or forward, <kbd>N</kbd> next
-track, <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> move the queue row in focus, <kbd>/</kbd> add a track, <kbd>?</kbd>
-the list of shortcuts.
+track, <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> move the queue row in focus, <kbd>/</kbd> add a track (then
+<kbd>Enter</kbd> adds it, <kbd>Shift</kbd> <kbd>Enter</kbd> plays it next, <kbd>Ctrl</kbd> <kbd>Enter</kbd> now),
+<kbd>?</kbd> the list of shortcuts.
 
 ## Who may do what
 
@@ -126,7 +130,8 @@ Where a server has a DJ role and **Vote to skip** on, **Skip** from anyone else 
 - The listeners are the people in the bot's voice channel and the browsers listening along: the host counts once,
   each friend's browser once, and guests not at all.
 - Only listeners vote. A vote counts while its person listens, and the votes end with the track.
-- With **Vote to skip** off, Skip needs the role.
+- With **Vote to skip** off, Skip needs the role. With no DJ role there is nothing to vote on: the menu shows the
+  switch off until a role is chosen.
 
 ### Friends and guests
 

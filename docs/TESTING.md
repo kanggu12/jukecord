@@ -90,12 +90,16 @@ declares, with their labels.
 
 `tests/ui/run.sh` seeds a throwaway jukecord with made-up tracks, people and a month of history
 (`tests/ui/seed.ts`), starts it, and walks the panel in Playwright's Chromium (`tests/ui/walk.mjs`): idle, playing,
-paused, loading, a failed track, a lost connection, the menu, the dialogs, the statistics with a tooltip open, the log,
-the login page, an empty queue and a 200-track one, at 360 to 2560 pixels wide. On phones and the tablet it also plays
-the longest title and raises a toast, where width is shortest; a long refusal is raised with the menu open, with a
-dialog open and in the bar of wide windows. It also walks a tablet held sideways (touched, short), a phone with a notch
-and a home bar (safe-area insets, upright and sideways), a contrast theme (forced colours, the menu and the
-statistics), the shortcuts on a short window (a page zoomed to 200 %), and the longest names Discord allows in the bar.
+paused, loading, a failed track, a lost connection, a track at its end (its place and its length one figure), the
+menu, the dialogs, the statistics with a tooltip open, the log, the login page, an empty queue and a 200-track one, a
+fresh install (nothing played, liked or saved yet), at 360 to 2560 pixels wide. On phones and the tablet it also plays
+the longest title and raises a toast, where width is shortest, at the page's top and scrolled down; a long refusal is
+raised with the menu open, with a dialog open, with a phone's list of choices open and in the bar of wide windows, and
+each toast is seen where it shows (its middle is itself) and is of the bars' glass. A phone's lists of choices are
+held to the window's foot, and one is closed by a real press. It also walks a tablet held sideways (touched, short), a
+phone with a notch and a home bar (safe-area insets, upright and sideways), a contrast theme (forced colours, the menu
+and the statistics), the shortcuts on a short window (a page zoomed to 200 %), and the longest names Discord allows in
+the bar.
 The panel with a Discord bot is walked too: a made-up server, its voice channels and people listening in browsers are
 put between the page and the server, which runs browser-only. In it, someone without the DJ role sees a vote to skip
 under way at every width, and someone who manages the server opens the server's settings; the walk also takes turns from
@@ -140,9 +144,13 @@ panel served over plain http.
 The walk also looks at listening together: the lyrics beside the player and as a sheet (timed, plain, none found, and
 in a contrast theme), the playing card's ⋯ list and a stop after the track, the sleep timer (its choices, and the
 listening bar with a timer set while a track plays and while it waits), the Invite dialog (a listening link with its QR
-code, a friend's login link), a guest's panel (the player and the queue, the lyrics, its menu), a friend's, guests among
-the people listening, and the page of what another app shared, for the host and for a guest. Its lyrics come from the
-walk itself, as the server's would: the walk reaches no site, and its server would ask LRCLIB.
+code, a friend's login link, and both made on jukecord's own computer with no public address, which have no QR code
+and say where they open: the walk's browser reaches its server at localhost through a forwarder of its own), a guest's
+panel (the player and the queue, the lyrics, its menu, a paused player's, and a first open whose Listen here is the tap
+a browser holding sound back waits for), a friend's, guests among the people listening, and the page of what another
+app shared, for the host and for a guest. Its lyrics come from the walk itself, as the server's would, each title's
+own (the walk reaches no site, and its server would ask LRCLIB); so do the menu's logins and the log's records of an
+evening's use, made up as jukecord writes them.
 
 The unit tests read LRCLIB's answers in their real shapes (`tests/fixtures/lrclib`, read once from LRCLIB, with
 made-up songs and words in place of real ones), take requests through a real address guard to a site of the test's

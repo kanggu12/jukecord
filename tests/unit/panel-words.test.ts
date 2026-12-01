@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
-import { words } from '../../panel/src/i18n.ts';
+import { wholeEnd, words } from '../../panel/src/i18n.ts';
 import { sayError, sayNotice, together, translate } from '../../src/core/say.ts';
 
 // Where a no-break space stands, an expected text writes "⍽", so it can be seen.
@@ -145,14 +145,20 @@ describe('one name for one thing', () => {
     for (const lang of ['en', 'ko'] as const) assert.ok(!/[()]/.test(words(lang).queueEmptyHint), lang);
   });
 
-  it("names a playlist's key in the playlists dialog as its toast says what it did, in both languages", () => {
-    // It adds the playlist's tracks to the queue: "Load" beside "Added 4 tracks" and Korean's 추가 said two things.
-    for (const lang of ['en', 'ko'] as const) {
+  it("names a playlist's key in the playlists dialog as its toast says what it did, and where, in both languages", () => {
+    // It adds the playlist's tracks to the queue: "Load" beside "Added 4 tracks" and Korean's 추가 said two things, and
+    // "Add" alone did not say where.
+    for (const [lang, verb, where] of [
+      ['en', 'add', 'queue'],
+      ['ko', '추가', '대기열'],
+    ] as const) {
       const said = words(lang);
+      const key = said.load.toLowerCase();
       assert.ok(
-        said.added(4).toLowerCase().includes(said.load.toLowerCase()),
+        key.includes(verb) && said.added(4).toLowerCase().includes(verb),
         `${lang}: ${said.load} / ${said.added(4)}`,
       );
+      assert.ok(key.includes(where), `${lang}: ${said.load}`);
     }
   });
 
@@ -177,12 +183,42 @@ describe('one name for one thing', () => {
     }
   });
 
-  it('says on Skip that the vote is cast in words apart from the count before it, and no "투표함" (a ballot box)', () => {
+  it('says on Skip that the vote is cast in words beside the count, and no "투표함" (a ballot box)', () => {
     for (const lang of ['en', 'ko'] as const) {
       const before = words(lang).votesCount(1, 2, false);
       const after = words(lang).votesCount(1, 2, true);
-      assert.ok(after.split(' ').length > before.split(' ').length, `${lang}: "${before}" / "${after}"`);
+      assert.notEqual(after, before, lang);
+      assert.ok(before.endsWith('1/2') && after.endsWith('1/2'), `${lang}: "${before}" / "${after}"`);
     }
+    // After the key's word and its dot: "Skip · voted 1/2" ("Skip vote cast 1/2" ran on as one phrase).
+    assert.equal(words('en').votesCount(1, 2, true), 'voted 1/2');
+    assert.equal(words('ko').votesCount(1, 2, true), '투표 완료 1/2');
     assert.ok(!lines(words('ko')).some((line) => line.includes('투표함')));
+  });
+});
+
+describe("a sentence's last words, kept together", () => {
+  it('keeps the last two words of a sentence together, the last three of a long one, and leaves short lines alone', () => {
+    // The panel's paragraphs fill their lines and keep one word off a last line: kept together, the words count as one
+    // there ("... logs that browser out at once" left "out at once" under a full line, the walk's lone-word).
+    assert.equal(wholeEnd('Shown once: copy it now, please'), kept('Shown once: copy it now,⍽please'));
+    assert.equal(
+      wholeEnd('Every browser logged in here: ending a login logs that browser out at once'),
+      kept('Every browser logged in here: ending a login logs that browser out⍽at⍽once'),
+    );
+    for (const line of ['Play it next', 'Shown once: copy it now', 'Nov⍽14, 2025 – Nov⍽13, 2026'])
+      assert.equal(wholeEnd(kept(line)), kept(line), line);
+  });
+
+  it('changes nothing the second time, and keeps what the words already keep', () => {
+    for (const line of [
+      'jukecord runs without a Discord bot here, so it cannot join voice',
+      'Added 1 track · 3 left out: your limit in the queue',
+      '여기에 로그인한 모든 브라우저: 로그인을 끝내면 그 브라우저가 바로 로그아웃됨',
+    ])
+      assert.equal(wholeEnd(wholeEnd(line)), wholeEnd(line), line);
+    // Every sentence of the tables is kept so already: the panel's words, as shown.
+    assert.equal(words('en').loginsHint, wholeEnd(words('en').loginsHint));
+    assert.ok(words('en').loginsHint.endsWith(kept('out⍽at⍽once')));
   });
 });

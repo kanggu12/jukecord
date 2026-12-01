@@ -8,6 +8,7 @@
 import { api, type ListenLink } from '../api.ts';
 import { fill, h, icon, subLine } from '../dom.ts';
 import type { IconName } from '../icons.ts';
+import { opensHereOnly, reachableLink } from '../links.ts';
 import { type QrCode, qrCode } from '../qr.ts';
 import { hostLike, mayControl, state, t } from '../state.ts';
 import { clockTime, momentText } from '../time.ts';
@@ -26,14 +27,7 @@ export function mayInvite(): boolean {
 // A link made on the server for its own address: when that is this machine (no public address set) but the panel was
 // opened at another one (a LAN address), the link is given at the panel's address, which reaches the same jukecord.
 function reachable(url: string): string {
-  try {
-    const link = new URL(url);
-    const here = new URL(location.href);
-    const local = ['localhost', '127.0.0.1', '[::1]'].includes(link.hostname);
-    return local && here.hostname !== link.hostname ? `${here.origin}${link.pathname}${link.search}${link.hash}` : url;
-  } catch {
-    return url;
-  }
+  return reachableLink(url, location.href);
 }
 
 /** A moment as the panel writes moments ("Nov 20, 21:41", "11월 20일 21:41"), or its time of day alone ("21:41"). */
@@ -101,10 +95,14 @@ export async function copyText(text: string, shown: HTMLElement): Promise<boolea
   return copied;
 }
 
-// A link just made: its QR code, the link itself (selectable), a copy key, and what it is good for.
+// A link just made: its QR code, the link itself (selectable), a copy key, and what it is good for. A link that opens
+// on this computer alone (no public address set, the panel opened here) has no QR code, which a phone could not use:
+// it says where it opens, and where the host sets the address that opens it anywhere (it showed the code and "scan it
+// with a phone" for a localhost link).
 function made(url: string, notes: string[]): HTMLElement {
   const words = t();
-  const code = qrCode(url);
+  const here = opensHereOnly(url);
+  const code = here ? null : qrCode(url);
   const link = h('div', { class: 'secret invite-url' }, url);
   // What Copy did, said in the dialog itself (a message in the bar would sit under the dialog's shade).
   const result = h('p', { class: 'copy-result', role: 'status' });
@@ -131,11 +129,19 @@ function made(url: string, notes: string[]): HTMLElement {
     h(
       'div',
       { class: 'invite-link' },
-      h('p', { class: 'faint invite-note' }, words.inviteShownOnce),
+      h('p', { class: 'faint invite-note' }, here ? words.inviteShownOnceHere : words.inviteShownOnce),
       link,
       h('div', { class: 'line' }, copy, h('span', { class: 'grow' })),
       result,
       ...notes.map((note) => h('p', { class: 'faint invite-note' }, note)),
+      here
+        ? h(
+            'p',
+            { class: 'invite-here', 'data-note': 'here-only' },
+            icon('monitor'),
+            h('span', null, words.inviteHereOnly),
+          )
+        : null,
     ),
   );
 }

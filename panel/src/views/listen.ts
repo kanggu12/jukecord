@@ -11,6 +11,7 @@
  */
 import { api, coverUrl, type Player } from '../api.ts';
 import { fill, h, icon, refill, setOff } from '../dom.ts';
+import { restingSync, type Sync, syncText } from '../listening.ts';
 import type { Live } from '../live.ts';
 import { SoundGraph } from '../sound.ts';
 import { keep, mayControl, maySkip, positionNow, skipTitle, state, t, update, watch } from '../state.ts';
@@ -20,8 +21,6 @@ import { sleepKey } from './sleep.ts';
 
 // How far this browser may drift from the server before it jumps back in line.
 const DRIFT_MS = 300;
-
-type Sync = 'off' | 'waiting' | 'catching' | 'in-sync' | 'blocked' | 'failed';
 
 /** The listening bar; also starts the audio engine. */
 export function listenBar(live: Live): HTMLElement {
@@ -99,14 +98,11 @@ export function listenBar(live: Live): HTMLElement {
   // Brings the audio in line with the server's player.
   const align = () => {
     const player = state.player;
-    if (!state.listening) {
+    // Not listening, or nothing to play yet (no track, or one getting ready): nothing sounds here.
+    const resting = restingSync(state.listening, player);
+    if (resting === 'off' || resting === 'waiting' || !player) {
       audio.pause();
-      setSync('off');
-      return;
-    }
-    if (!player?.track || player.status === 'idle' || player.status === 'loading') {
-      audio.pause();
-      setSync('waiting');
+      setSync(resting ?? 'waiting');
       return;
     }
     // The sound goes through WebAudio, which the browser holds back now (a locked phone, a call): nothing is heard
@@ -139,9 +135,11 @@ export function listenBar(live: Live): HTMLElement {
     } else if (player.status === 'playing') {
       setSync('in-sync');
     }
-    if (player.status === 'paused') {
+    // Paused on the server: paused here too, and the bar says so (it said "In sync" over no sound); the file stays
+    // loaded at the paused place, so a resume plays at once.
+    if (resting === 'paused') {
       audio.pause();
-      setSync('in-sync');
+      setSync('paused');
       return;
     }
     sound.setVolume(state.volume * fade);
@@ -307,14 +305,7 @@ export function listenBar(live: Live): HTMLElement {
     // What plays, with this browser's state under it.
     // Not listening here, the line says nothing: the Listen key beside it says what it does (a line telling people to
     // press it was a hint nobody needed).
-    const message = {
-      off: '',
-      waiting: words.waiting,
-      catching: words.catchingUp,
-      'in-sync': words.inSync,
-      blocked: words.blocked,
-      failed: words.listenFailed,
-    }[sync];
+    const message = syncText(sync, words);
     // The small disc is built again only when the track or its mode changes: built on every drawing (a volume step,
     // someone joining), it started its turn over each time.
     const mode = player?.status === 'playing' ? 'playing' : player?.status === 'paused' ? 'paused' : 'idle';
