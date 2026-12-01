@@ -593,16 +593,36 @@ image_ready() {
     say "the image here is from $from; building this checkout's $(source_said)"
     build || unbuilt
   fi
-  # A released image (JUKECORD_IMAGE, which compose.yaml never builds) that is not here yet is pulled by Docker itself,
-  # so one that cannot be pulled (a mistyped tag, a registry out of reach) is said in the pull's own words. Compose
-  # would go on from a failed pull to a build, which a released image refuses, and that refusal was all it said.
-  # jukecord's own image alone: a database beside it brings its own, which Compose pulls.
-  if [ -z "$image" ] && [ -n "${JUKECORD_IMAGE:-$(setting JUKECORD_IMAGE)}" ]; then
-    image=$(jukecord_image)
-    if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1 && ! docker pull "$image"; then
-      say "$image could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
-      exit 1
-    fi
+  released_ready
+}
+
+# The image as it is, for a start that builds nothing (up --no-build, as the systemd unit starts jukecord at boot): one
+# that is not here is said, and nothing starts; one that is not this checkout's is started all the same, and said, with
+# what builds this checkout's. A rebuild at boot after a git pull outlasted the unit's ten minutes on a small machine.
+image_as_is() {
+  local image from
+  image=$(local_image)
+  if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
+    say "the image is not built yet: ./jukecord up builds it (this start builds nothing)"
+    exit 1
+  fi
+  if [ -n "$image" ] && from=$(stale "$image"); then
+    say "the image here is from $from, not this checkout's $(source_said): started as it is; ./jukecord update builds this checkout's"
+  fi
+  released_ready
+}
+
+# A released image (JUKECORD_IMAGE, which compose.yaml never builds) that is not here yet is pulled by Docker itself,
+# so one that cannot be pulled (a mistyped tag, a registry out of reach) is said in the pull's own words. Compose would
+# go on from a failed pull to a build, which a released image refuses, and that refusal was all it said. jukecord's own
+# image alone: a database beside it brings its own, which Compose pulls.
+released_ready() {
+  local image
+  [ -z "$(local_image)" ] && [ -n "${JUKECORD_IMAGE:-$(setting JUKECORD_IMAGE)}" ] || return 0
+  image=$(jukecord_image)
+  if [ -n "$image" ] && ! docker image inspect "$image" >/dev/null 2>&1 && ! docker pull "$image"; then
+    say "$image could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
+    exit 1
   fi
 }
 
@@ -742,11 +762,33 @@ case "$command" in
       chmod 600 .env
       say "made .env from .env.example; put the bot's token in it to use Discord (browser-only until then)"
     fi
-    image_ready
-    if ! compose up -d "${@:2}"; then
+    # Two words of the front door's own, for the systemd unit's start at boot: --no-build starts the image that is
+    # there, building nothing (Compose is given it too), and --no-wait returns once the container is started, without
+    # waiting for jukecord to answer. A rebuild after a git pull, or a wait for a database still coming up, made the
+    # unit's start fail, and a unit whose start failed never runs its stop, the one before Docker's at shutdown. The
+    # other words go to Compose; written out without an empty list, which bash before 4.4 calls unset under set -u.
+    building=1
+    waiting=1
+    words=()
+    for word in "${@:2}"; do
+      case "$word" in
+        --no-build)
+          building=0
+          words+=("$word")
+          ;;
+        --no-wait) waiting=0 ;;
+        *) words+=("$word") ;;
+      esac
+    done
+    if [ "$building" = 1 ]; then image_ready; else image_as_is; fi
+    if ! compose up -d ${words[@]+"${words[@]}"}; then
       unstarted
       unhealthy
       exit 1
+    fi
+    if [ "$waiting" = 0 ]; then
+      printf 'jukecord is starting: %s\n' "$(panel_url)"
+      exit 0
     fi
     wait_ready
     printf 'jukecord is up: %s\n' "$(panel_url)"

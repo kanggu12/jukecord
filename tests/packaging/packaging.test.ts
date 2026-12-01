@@ -545,7 +545,7 @@ describe('the guides beside the front door', () => {
     // backup's time and "today" in the statistics moved, after every boot and every systemctl restart. The front door
     // gives Compose this machine's zone (it runs itself with bash when sh reads it).
     const unit = read('deploy/systemd/jukecord.service');
-    assert.match(unit, /^ExecStart=\/bin\/sh \.\/jukecord up$/m);
+    assert.match(unit, /^ExecStart=\/bin\/sh \.\/jukecord up --no-build --no-wait$/m);
     // The guide's install fills in the checkout's folder, named once and whole, a space in it too.
     assert.match(
       read('docs/INSTALL.md'),
@@ -556,8 +556,57 @@ describe('the guides beside the front door', () => {
     });
     assert.deepEqual(filled.match(/^(WorkingDirectory|ExecStart)=.*$/gm), [
       'WorkingDirectory=/srv/my music',
-      'ExecStart=/bin/sh ./jukecord up',
+      'ExecStart=/bin/sh ./jukecord up --no-build --no-wait',
     ]);
+  });
+
+  it("start at boot what is there, without building or waiting, and say when the image is not the checkout's", {
+    skip: process.platform === 'win32',
+  }, () => {
+    // The unit's ./jukecord up built the image again at boot after a git pull (killed at 600 s on a small machine), and
+    // waited a minute for a database still coming up: the unit failed, and a unit whose start failed never runs its
+    // stop, the one before Docker's at shutdown that it is there for.
+    const folder = checkout();
+    fs.writeFileSync(path.join(folder, 'src', 'version.ts'), "export const VERSION = '0.5.0';\n");
+    const docker = (image: string) =>
+      stubDocker(
+        [
+          '      config) [ "$2" = --images ] && echo jukecord-jukecord:local ;;',
+          '      build) echo "compose build" ;;',
+          '      up) echo "compose $*" ;;',
+          '      ps) echo 0123456789ab ;;',
+          '      exec) echo "compose exec" ;;',
+          '      port) ;;',
+        ].join('\n'),
+        `  image) ${image} ;;`,
+      );
+    // An image of another version under the checkout's name, and none at all.
+    const older = docker('echo "0.4.0 unknown"');
+    const none = docker('exit 1');
+    try {
+      const boot = door('bash', older, ['up', '--no-build', '--no-wait'], { folder });
+      assert.equal(boot.status, 0, boot.stderr);
+      // Started as it is, Compose told to build nothing either, and nothing waited for.
+      assert.doesNotMatch(boot.stdout, /^compose build/m);
+      assert.doesNotMatch(boot.stdout, /^compose exec/m);
+      assert.match(boot.stdout, /^compose up -d --no-build$/m);
+      assert.match(
+        boot.stderr,
+        /^jukecord: the image here is from 0\.4\.0, not this checkout's 0\.5\.0: started as it is; \.\/jukecord update builds this checkout's$/m,
+      );
+      assert.match(boot.stdout, /^jukecord is starting: http:\/\/localhost:8795$/m);
+      // No image: nothing to start, and nothing built at boot.
+      const bare = door('bash', none, ['up', '--no-build', '--no-wait'], { folder });
+      assert.equal(bare.status, 1);
+      assert.match(
+        bare.stderr,
+        /^jukecord: the image is not built yet: \.\/jukecord up builds it \(this start builds nothing\)$/m,
+      );
+      assert.doesNotMatch(bare.stdout, /^compose (build|up)/m);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      for (const bin of [older, none]) fs.rmSync(bin, { recursive: true, force: true });
+    }
   });
 
   it("move a jukecord into the split from a backup, whatever its database and its project's name", () => {

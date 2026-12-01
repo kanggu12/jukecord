@@ -159,11 +159,12 @@ Docker's restart policy (`unless-stopped`) brings jukecord back after a crash or
 at boot (`sudo systemctl enable docker` on most Linux systems; Docker Desktop has its own setting). When Docker stops,
 jukecord has 15 seconds to save where every server was and leave voice.
 
-The systemd unit also starts jukecord with `./jukecord up` after Docker at every boot, even after a `./jukecord down`,
-and stops it before Docker at shutdown, which matters when Docker's `live-restore` keeps containers running past
-Docker. It gives up on a start after 10 minutes, and a first build on a Raspberry Pi can take longer, so run
-`./jukecord up` once first. Then, in the checkout (again over a unit an older guide installed, whose
-`docker compose up -d` started jukecord in UTC at every boot):
+The systemd unit also starts jukecord after Docker at every boot, even after a `./jukecord down`, and stops it before
+Docker at shutdown, which matters when Docker's `live-restore` keeps containers running past Docker. It starts it with
+`./jukecord up --no-build --no-wait`: in this machine's time zone, on the image that is there, without building it or
+waiting for jukecord to answer. When that image is not the checkout's (after a `git pull`, say), the journal says so,
+and `./jukecord update` builds the checkout's. So run `./jukecord up` once first. Then, in the checkout (again over a
+unit an older guide installed, whose `docker compose up -d` started jukecord in UTC at every boot):
 
 ```bash
 sudo sed "s#/opt/jukecord#$PWD#" deploy/systemd/jukecord.service | sudo tee /etc/systemd/system/jukecord.service >/dev/null

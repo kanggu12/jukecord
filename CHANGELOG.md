@@ -346,8 +346,11 @@ All notable changes to jukecord are documented here. The format is based on
   `./jukecord status` says whether jukecord runs, and that `systemctl restart jukecord` starts it again.
 - The guide's systemd unit for Compose started jukecord with `docker compose up -d`, which at boot has no time zone to
   give: Compose made the container again in UTC after every boot and every `systemctl restart jukecord`, so the daily
-  backup ran at its hour in UTC and "today" in the statistics moved. The unit starts jukecord with `./jukecord up`, as
-  the host does, in this machine's time zone; a unit installed before is installed again with the guide's two commands.
+  backup ran at its hour in UTC and "today" in the statistics moved. The unit starts jukecord through the front door
+  now, in this machine's time zone, with `./jukecord up --no-build --no-wait`: on the image that is there, without
+  building it or waiting for jukecord to answer, so that a start at boot ends in time and the unit's stop before
+  Docker's still runs at shutdown; the journal says when the image is not the checkout's, and `./jukecord update`
+  builds it. A unit installed before is installed again with the guide's two commands.
 - From source, a Node.js older than 24.11 (Node 22 runs the source too) started without a word and failed later in ways
   nobody could tell from a bug. jukecord and its command now stop at once on one, saying what they need and what they
   found.
