@@ -27,7 +27,7 @@ import {
   type Track,
 } from '../core/types.ts';
 import type { Logger } from '../log.ts';
-import { type AddressCheck, AddressError } from '../media/address.ts';
+import { type AddressCheck, AddressError, NoAnswerError } from '../media/address.ts';
 import { BATCH_MOST, BatchLookups } from '../media/batch.ts';
 import { BusyError } from '../media/busy.ts';
 import { LinkError, type Links } from '../media/links.ts';
@@ -1497,6 +1497,22 @@ export class Actions {
     // Each entry's tracks (a line may be a playlist's address), or null when nothing was found for it.
     const found: (Track[] | null)[] = entries.map(() => null);
     const toLook: number[] = [];
+    // The address check of each site once for this import, its answer kept by the site (a file of five hundred tracks
+    // of one site asked the name servers five hundred times, each answer some seconds when none answered).
+    const checked = new Map<string, Promise<void>>();
+    const check = this.options.checkAddress;
+    const checkOnce = (url: URL): Promise<void> => {
+      if (!check) return Promise.resolve();
+      const key = `${url.protocol}//${url.hostname}`;
+      let answer = checked.get(key);
+      if (!answer) {
+        answer = check(url);
+        // Kept as it is, a refusal too; whoever awaits it hears it (an unawaited one is no failure of its own).
+        answer.catch(() => {});
+        checked.set(key, answer);
+      }
+      return answer;
+    };
     for (const [index, entry] of entries.entries()) {
       if (entry.url) {
         const url = new URL(entry.url);
@@ -1512,8 +1528,12 @@ export class Actions {
           // for this server's playlists alone, never as the address's own track, which every server's adds are
           // answered from (a file's words and a made-up length were everyone's), and looked up for real at its play.
           try {
-            await this.options.checkAddress?.(url);
-          } catch {
+            await checkOnce(url);
+          } catch (error) {
+            // No name server answers: a moment's trouble of this machine, the import refused as a whole (nothing
+            // saved) for the person to try again, where every entry was asked again and then left out.
+            if (error instanceof NoAnswerError)
+              throw new ActionError('unavailable', REASONS.offline, { retryAfterMs: TROUBLE_RETRY_MS, spent: true });
             continue;
           }
           found[index] = [
@@ -1553,6 +1573,13 @@ export class Actions {
       // not be found: the import is refused as a whole, nothing saved, as a change of the queue is.
       const down = results.find((result) => result instanceof ConnectionError);
       if (down) throw down;
+      // A lookup that met a moment's trouble of this machine (no name server, no route out): the import is refused as
+      // a whole too, to be tried again, rather than its lines left out as not found.
+      const offline = results.find(
+        (result) => result instanceof Error && plainReason(result.message) === REASONS.offline,
+      );
+      if (offline)
+        throw new ActionError('unavailable', REASONS.offline, { retryAfterMs: TROUBLE_RETRY_MS, spent: true });
       results.forEach((result, at) => {
         const index = asked[at];
         if (index !== undefined && !(result instanceof Error)) found[index] = result;

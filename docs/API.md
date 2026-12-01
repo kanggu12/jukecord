@@ -115,9 +115,10 @@ Every error is the same shape, with the HTTP status that matches its code:
 
 A moment's trouble is every lookup slot taken, Discord, LRCLIB or the database not answering, or a lookup on a site
 that met its time limit, no network, a proxy's refusal, YouTube's check for bots or the site's own trouble (`429`,
-`5xx`). Nothing found, no such site, a site that did not take the connection (nothing listens at its port) or a video
-unavailable is `404`, and a yt-dlp too old for YouTube is `503` with no `Retry-After`: it waits for the host to update
-it.
+`5xx`). A `playlist-import` that meets no name server answering is refused as a whole then, nothing saved, rather than
+its entries left out; it asks about each site of a file once. Nothing found, no such site, a site that did not take the
+connection (nothing listens at its port) or a video unavailable is `404`, and a yt-dlp too old for YouTube is `503`
+with no `Retry-After`: it waits for the host to update it.
 
 ### Rates and busy moments
 
