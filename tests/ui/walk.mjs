@@ -133,7 +133,12 @@ async function open({
   page.on('console', (message) => {
     // A state may say which errors it causes on purpose (a refused request's "Failed to load resource" line).
     const expected = (page.expectedErrors ?? []).some((pattern) => pattern.test(message.text()));
-    if (message.type() === 'error' && !message.text().includes('favicon') && !expected) errors.push(message.text());
+    if (message.type() === 'error' && !message.text().includes('favicon') && !expected) {
+      // A resource that failed is said with its address: the browser's own line names only the status.
+      const where = message.location()?.url;
+      const failed = message.text().startsWith('Failed to load resource');
+      errors.push(failed && where ? `${message.text()} (${where})` : message.text());
+    }
   });
   try {
     if (login) {
