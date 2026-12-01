@@ -10,9 +10,10 @@ import { RevisionConflict, Store } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
 
 eachDatabase('the host’s settings table', (db) => {
-  it('brings a database at schema 9 to 10, its member links kept and the settings table made', async () => {
+  it('brings a database at schema 9 up to date, its member links kept and the settings table made', async () => {
+    // Brought up to the newest schema, through migration 10 and every one after it.
     const latest = MIGRATIONS.at(-1)?.version ?? 0;
-    assert.equal(latest, 10);
+    assert.ok(latest >= 10);
     // A database as schema 9 leaves it: every table up to the member links, with a link in it, and no settings table.
     const store = await db.open();
     await store.memberLinks.set('member-key-made-up', '100000000000000001');
@@ -22,7 +23,7 @@ eachDatabase('the host’s settings table', (db) => {
     // The next start brings it up to date.
     const again = await Store.open(await db.executor());
     try {
-      assert.equal(await again.schemaVersion(), 10);
+      assert.equal(await again.schemaVersion(), latest);
       assert.equal(await again.memberLinks.get('member-key-made-up'), '100000000000000001');
       assert.deepEqual(await again.hostSettings.all(), []);
       // Written, revised and read there: one revision at a time, a stale one refused whole.

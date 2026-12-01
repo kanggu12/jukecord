@@ -6,12 +6,16 @@
  * limit and a size limit, and can stop reading once what it needs has come (a page's head).
  *
  * JUKECORD_ALLOW_PRIVATE_ADDRESSES turns the address rule off, as it does for yt-dlp.
+ *
+ * Behind a proxy the environment names (proxy.ts), each request is checked the same way and then asked of the proxy
+ * by name; a name this machine's name servers cannot answer for goes to the proxy, which looks it up.
  */
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { StringDecoder } from 'node:string_decoder';
 import { AddressError, isPrivateAddress, resolveAll } from './address.ts';
+import { DIRECT, type HttpProxy, type ProxyRules, requestThrough } from './proxy.ts';
 
 export interface FetchOptions {
   readonly method?: 'GET' | 'POST';
@@ -45,6 +49,8 @@ export interface PublicFetchSetup {
   readonly lookup?: (host: string) => Promise<string[]>;
   /** Whether an address may be connected to (tests allow their own); public ones only by default. */
   readonly allowed?: (address: string) => boolean;
+  /** The proxy requests go through, as the environment names it (proxy.ts); none by default. */
+  readonly proxy?: ProxyRules;
 }
 
 // The answer to a request refused for where it leads: the same words whatever is there.
@@ -57,10 +63,18 @@ export function publicFetch(setup: PublicFetchSetup = {}): PublicFetch {
     ? () => true
     : (setup.allowed ?? ((address: string) => !isPrivateAddress(address)));
 
+  const proxies = setup.proxy ?? DIRECT;
   // The addresses a connection may use for a host: all allowed, IPv4 first (a container often has no IPv6 route).
-  const addressesOf = async (host: string): Promise<string[]> => {
+  // Through a proxy, a name the name servers here cannot answer for has none, and the proxy connects by its name.
+  const addressesOf = async (host: string, proxied: boolean): Promise<string[]> => {
     const bare = host.replace(/^\[|\]$/g, '');
-    const addresses = net.isIP(bare) ? [bare] : await lookup(bare);
+    let addresses: string[];
+    try {
+      addresses = net.isIP(bare) ? [bare] : await lookup(bare);
+    } catch (error) {
+      if (proxied) return [];
+      throw error;
+    }
     const usable = addresses.filter((address) => allowed(address));
     // One private answer is enough to refuse, as the check before a lookup does.
     if (usable.length === 0 || usable.length < addresses.length) throw new AddressError(REFUSED);
@@ -77,8 +91,10 @@ export function publicFetch(setup: PublicFetchSetup = {}): PublicFetch {
       if (url.protocol !== 'http:' && url.protocol !== 'https:')
         throw new AddressError('only http and https addresses are fetched');
       // Checked before anything connects; an address written as an IP is checked as it is (no lookup is made for it).
-      const addresses = await addressesOf(url.hostname);
-      const answer = await once(url, method, body, options, addresses, signal);
+      const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
+      const proxy = proxies.forTarget(url.protocol as 'http:' | 'https:', url.hostname.replace(/^\[|\]$/g, ''), port);
+      const addresses = await addressesOf(url.hostname, proxy !== null);
+      const answer = await once(url, method, body, options, addresses, signal, proxy);
       const location = answer.headers.location;
       if (answer.status >= 300 && answer.status < 400 && typeof location === 'string') {
         if (hop >= (options.redirects ?? 5)) throw new Error('too many redirects');
@@ -95,7 +111,7 @@ export function publicFetch(setup: PublicFetchSetup = {}): PublicFetch {
   };
 }
 
-// One request to one address, connecting only to `addresses` (the ones checked for its host).
+// One request to one address, connecting only to `addresses` (the ones checked for its host), or through the proxy.
 function once(
   url: URL,
   method: string,
@@ -103,22 +119,32 @@ function once(
   options: FetchOptions,
   addresses: readonly string[],
   signal: AbortSignal,
+  proxy: HttpProxy | null,
 ): Promise<Omit<FetchAnswer, 'url'>> {
   const maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
+  const headers = {
+    // A browser's plain name: some sites serve their pages' facts only to what looks like one. Nothing about jukecord
+    // or its host goes out.
+    'user-agent': 'Mozilla/5.0',
+    accept: '*/*',
+    ...(body !== undefined ? { 'content-length': String(Buffer.byteLength(body)) } : {}),
+    ...options.headers,
+  };
   return new Promise((resolve, reject) => {
     const client = url.protocol === 'https:' ? https : http;
+    const answered = (response: http.IncomingMessage) => read(response, options, maxBytes, resolve, reject);
+    // Through the proxy, which connects by the name checked above; directly, to the checked addresses alone.
+    if (proxy) {
+      const request = requestThrough(proxy, url, { method, headers, signal }, answered);
+      request.on('error', reject);
+      request.end(body);
+      return;
+    }
     const request = client.request(
       url,
       {
         method,
-        headers: {
-          // A browser's plain name: some sites serve their pages' facts only to what looks like one. Nothing about
-          // jukecord or its host goes out.
-          'user-agent': 'Mozilla/5.0',
-          accept: '*/*',
-          ...(body !== undefined ? { 'content-length': String(Buffer.byteLength(body)) } : {}),
-          ...options.headers,
-        },
+        headers,
         // The name's checked addresses and no others: the connection cannot go anywhere the check did not see.
         lookup: (_host, lookupOptions, callback) => {
           const family = (address: string) => (net.isIPv6(address) ? 6 : 4);
@@ -134,45 +160,54 @@ function once(
         },
         signal,
       },
-      (response) => {
-        // The text so far, decoded as it comes (a character split between two pieces is kept for the next).
-        const decoder = new StringDecoder('utf8');
-        let text = '';
-        let size = 0;
-        let done = false;
-        const finish = () => {
-          if (done) return;
-          done = true;
-          resolve({ status: response.statusCode ?? 0, headers: response.headers, text: text + decoder.end() });
-        };
-        response.on('data', (chunk: Buffer) => {
-          if (done) return;
-          size += chunk.length;
-          const piece = decoder.write(chunk);
-          text += piece;
-          // Enough read: what was asked for has come (looked for in the new piece and just before it).
-          const until = options.until;
-          if (until && text.indexOf(until, Math.max(0, text.length - piece.length - until.length)) >= 0) {
-            finish();
-            response.destroy();
-            return;
-          }
-          if (size > maxBytes) {
-            done = true;
-            response.destroy();
-            reject(new Error(`the answer is larger than ${maxBytes} bytes`));
-          }
-        });
-        response.on('end', finish);
-        response.on('error', (error) => {
-          if (!done) {
-            done = true;
-            reject(error);
-          }
-        });
-      },
+      answered,
     );
     request.on('error', reject);
     request.end(body);
+  });
+}
+
+// Reads an answer up to the size limit, or up to the text asked for (see FetchOptions.until).
+function read(
+  response: http.IncomingMessage,
+  options: FetchOptions,
+  maxBytes: number,
+  resolve: (answer: Omit<FetchAnswer, 'url'>) => void,
+  reject: (error: unknown) => void,
+): void {
+  // The text so far, decoded as it comes (a character split between two pieces is kept for the next).
+  const decoder = new StringDecoder('utf8');
+  let text = '';
+  let size = 0;
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    resolve({ status: response.statusCode ?? 0, headers: response.headers, text: text + decoder.end() });
+  };
+  response.on('data', (chunk: Buffer) => {
+    if (done) return;
+    size += chunk.length;
+    const piece = decoder.write(chunk);
+    text += piece;
+    // Enough read: what was asked for has come (looked for in the new piece and just before it).
+    const until = options.until;
+    if (until && text.indexOf(until, Math.max(0, text.length - piece.length - until.length)) >= 0) {
+      finish();
+      response.destroy();
+      return;
+    }
+    if (size > maxBytes) {
+      done = true;
+      response.destroy();
+      reject(new Error(`the answer is larger than ${maxBytes} bytes`));
+    }
+  });
+  response.on('end', finish);
+  response.on('error', (error) => {
+    if (!done) {
+      done = true;
+      reject(error);
+    }
   });
 }

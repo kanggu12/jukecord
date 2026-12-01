@@ -31,7 +31,9 @@ lost token cannot be shown again; revoke it and make another.
 
 **The host** is the machine jukecord runs on. Its token is in the data directory (`host-token`, readable by jukecord's
 user only), which is how `./jukecord <command>` works without logging in. The host may do everything, including the
-operations marked "the host" below, which span every server: the log, login links, backups and the self-check.
+operations marked "the host" below, which span every server: the log, login links, backups and the self-check. A token
+the host makes is the host's too (`GET /api/v1/me` says `kind: "host"`), with the scope it was made with: the
+operations of the host need the `admin` scope, and a smaller one is told so ("this needs an admin token").
 
 **The panel** logs in with a cookie: from Discord, the host's identity provider (SSO), a directory account, or a
 one-time link from `jukecord link` ([the browser's logins](#the-browsers-logins)). A cookie alone changes nothing: every
@@ -46,11 +48,12 @@ lists and ends every login (`GET /api/v1/sessions`, `DELETE /api/v1/sessions/{id
 jukecord's own settings are the host's alone: its token, or a browser it logged in with `jukecord open`.
 
 Twenty failed logins (a wrong token, a used login link, a wrong directory password) from one address block that address
-for ten minutes, counted from the first, with `429`, for credentials that do not work: a token, a cookie or a login link
-that works still gets in from there. A directory login's failures count against the name too (as directories compare
-names) and against the account it found. Each try is counted before it is made, so tries sent at once cannot pass the
-limit, and a login that works takes its try back. Logging in with Discord or SSO waits for the block to end, since only
-the provider's answer says whether it works.
+for ten minutes, counted from the first, with `429` and `Retry-After` (the seconds left of the ten minutes, which the
+message says in minutes), for credentials that do not work: a token, a cookie or a login link that works still gets in
+from there. A browser held back on its way in is sent to `/login?error=too-many&retry=<seconds>`. A directory login's
+failures count against the name too (as directories compare names) and against the account it found. Each try is counted
+before it is made, so tries sent at once cannot pass the limit, and a login that works takes its try back. Logging in
+with Discord or SSO waits for the block to end, since only the provider's answer says whether it works.
 
 ### The browser's logins
 
@@ -74,7 +77,7 @@ form's answers are JSON: `{"ok": true, "next"}` with the session's cookie, or an
 |    401 | `wrong-password`   | the name or the password is wrong, or the directory refused a right one: an expired password, an account turned off (the log says which) |
 |    403 | `no-group`         | the account is in none of the groups jukecord lets in       |
 |    409 | `ambiguous`        | the directory has more than one account by that name        |
-|    429 | `too-many`         | too many failed logins from this address or for this name   |
+|    429 | `too-many`         | too many failed logins from this address or for this name, with `Retry-After` |
 |    503 | `directory-down`   | the directory did not answer                                |
 
 `GET /api/v1/auth/methods` says which ways are set up, and the words of their keys: `{"discord": true, "sso": {"label":
@@ -90,12 +93,12 @@ Every error is the same shape, with the HTTP status that matches its code:
 
 | Status | Code           | Means                                                                                        |
 | -----: | :------------- | :------------------------------------------------------------------------------------------- |
-|    400 | `invalid`      | the request is not valid (a missing field, a playlist name that is taken)                    |
+|    400 | `invalid`      | the request is not valid (a missing field, a value out of its range)                         |
 |    401 | `unauthorized` | no login, or a token that is not valid                                                       |
 |    403 | `forbidden`    | not allowed: the DJ role, the token's scope, the host only, no CSRF header                   |
 |    404 | `not-found`    | no such server, queue item, playlist or token                                                |
-|    409 | `conflict`     | not possible now: nothing is playing, the queue is full                                      |
-|    429 | `too-many`     | too many failed logins from this address                                                     |
+|    409 | `conflict`     | not possible now: nothing is playing, the queue is full, a playlist name that is taken       |
+|    429 | `too-many`     | too many failed logins from this address; `Retry-After` says when the block ends             |
 |    429 | `rate-limited` | changes faster than the rates below; `Retry-After` says when to try again                    |
 |    503 | `unavailable`  | a part jukecord needs is missing: no bot (browser-only), a feature turned off                |
 |    503 | `unavailable`  | a moment's trouble: lookups all taken, Discord, LRCLIB or the database silent; `Retry-After` |
@@ -245,6 +248,7 @@ playlist) so a program does not need to ask again.
 | :-- | :-- | :-- | :-- | :-- |
 | `sessions` Every panel login that has not ended, the most recently seen first (the guests of listening links apart: they end with their link) | `GET /api/v1/sessions` | the host | `jukecord session list` |  |
 | `session-end` End a panel login: its browser is logged out at once | `DELETE /api/v1/sessions/{id}` | the host | `jukecord session end` |  |
+| `sessions-end` End every panel login but the one asking: their browsers are logged out at once | `DELETE /api/v1/sessions` | the host | `jukecord session end --all` |  |
 | `logs` The newest log records, oldest first | `GET /api/v1/logs` | the host | `jukecord logs` |  |
 | `login-link` Make a one-time link that logs a browser in (valid for 10 minutes): as the host, or as a friend who may only look (read) or also change the music (control) | `POST /api/v1/login-links` | the host | `jukecord link` |  |
 | `backup` Write a copy of the database to the backups folder of the data directory | `POST /api/v1/backups` | the host | `jukecord backup` |  |
@@ -270,6 +274,11 @@ playlist) so a program does not need to ask again.
 
 <!-- operations:end -->
 
+What adds tracks (`add`, `play-now`, `playlist-load`, `likes-add`) answers the queue `items` it made, what it left out
+and why (`skippedTooLong`, `skippedFull`, `skippedLimit`, `skippedNotFound`), and `started`: whether the first item
+began playing at once. That one is the current track then, out of the queue, and the others stand one place nearer the
+front than their `position` says.
+
 `auth-test-oidc`, `auth-test-ldap` and `auth-test-discord` check the logins' settings and log nobody in.
 `{"settings": {...}}` tests values not saved yet, by their environment names (`JUKECORD_OIDC_ISSUER`,
 `JUKECORD_LDAP_URL` ...), in place of the ones in use: the host's alone, as an admin member tests the saved ones. A
@@ -293,10 +302,16 @@ logged in with `jukecord open`); a member at the admin level gets `403` there.
   whether it has one), its `value`, its `source` (`environment`, `saved`, `default`) with the `variable` that sets it,
   `locked` (`environment`, `split` for what each service of a split reads from its own environment, `start` for the
   data folder), its saved `revision`, and `pending` with the `running` value while a change waits for a restart.
+  `savedUnder` is a value saved under the environment's, which the environment hides and which applies again once it
+  no longer sets the setting: `{"value": "warn"}` (`value` null for a secret), or null.
 - `restart`: the settings that wait for one, the `supervisor` that would start jukecord again (`docker`, `kubernetes`,
   `systemd`, `launcher` or `none`) and, with `none`, why a restart is refused.
 - `move`: a database move under way and the last switch that did not finish; `authorities`: the certificate
   authorities in use; `services`: the core and each edge of a split, with their version and readiness.
+- In a split, each setting's `service` says whose value it is: `edge` for the answering edge's own (what each edge
+  reads from its own environment: everything `settings.json` would hold, and any edge setting its environment sets,
+  such as `JUKECORD_PUBLISHED_PORT`), locked; `core` for the rest. `edge` names the edge that answered. Both are null
+  in one process. A change through an edge of a setting its own environment sets is a `409`.
 
 `PATCH /api/v1/settings` changes settings by name, all or none, each checked by the rules jukecord starts with:
 
@@ -304,9 +319,12 @@ logged in with `jukecord open`); a member at the admin level gets `403` there.
 { "values": { "JUKECORD_QUEUE_MAX": "2000", "JUKECORD_LOG_LEVEL": null }, "revisions": { "JUKECORD_QUEUE_MAX": 3 } }
 ```
 
-`null` puts a setting back to its default (as does `DELETE /api/v1/settings/{name}?revision=3`). With `revisions`, a
-setting saved since that revision is a `409` (`conflict`), and nothing is changed. A refusal is a `400` (`invalid`)
-whose error also lists each problem with the settings it is about:
+`null` puts a setting back to its default (as does `DELETE /api/v1/settings/{name}?revision=3`); several `null`s are
+checked together, as `jukecord settings reset` with several names does, so a way of logging in comes off whole. A
+setting the environment sets is not changed here (`409`, saying where it is set), but a reset takes away a value saved
+under it. With `revisions`, a setting saved since that revision is a `409` (`conflict`), and nothing is changed. A
+refusal is a `400` (`invalid`) whose error also lists each problem with the settings it is about; a reset refused alone
+ends with the way out, the settings to put back with it (`"reset them together: ..."`, naming them all):
 
 ```json
 {
@@ -320,7 +338,11 @@ whose error also lists each problem with the settings it is about:
 
 The answer says what changed (`name`, `from`, `to`, never a secret's value, and whether it `applies` now or after a
 restart) and the whole view after it. A change that moves where a saved secret goes (a directory's address, an
-identity provider's issuer) must bring that secret again.
+identity provider's issuer) must bring that secret again. A change of what the next start connects to is tried first,
+as `test-cache` tries it: a `JUKECORD_CACHE_URL` that does not answer, or a `JUKECORD_CA_FILE` that would leave the
+database or a cache over TLS unverified, is a `400` with the test's words. `JUKECORD_DATABASE_URL` is not changed or
+put back this way (`409`): a new address alone would start jukecord on a database without its rows. The database move
+below copies them there first (`jukecord settings move-database <address>`).
 
 The values carry no words. `value` is the setting as written, as its variable takes it (`5m`, `300` for seconds,
 `2GiB`); `running`, and a change's `from` and `to`, are the values in use as jukecord holds them: a duration in
@@ -337,14 +359,22 @@ milliseconds, a size in bytes (`300000`, `2147483648`). The page and `jukecord s
   of the data folder and used after a restart; `DELETE` puts them away.
 - A database move: `POST /api/v1/settings/database-move` with `{"url", "password", "replace"}` starts the copy, which
   `GET /api/v1/settings/database-move` follows (rows copied, the table, the total); `POST .../switch` stops jukecord,
-  copies what changed since, saves the address and starts again on it; `DELETE` stops the copy and forgets the move.
+  copies what changed since, saves the address and starts again on it; `DELETE` stops the copy and forgets the move,
+  and answers `{"ok": true, "stopped"}`: `false` when no move was under way.
 - `POST /api/v1/restart` and the switch answer `{"supervisor", "restarts"}`, and refuse with `409` where nothing would
   start jukecord again, and while the other is under way (a restart asked drops no switch, a switch no restart).
 
-`GET /api/v1/sessions` lists every panel login that has not ended, the most recently seen first: its `id`, the `way`
-it logged in (`link`, `discord`, `oidc`, `ldap`), who, its scope, and when it began, was last seen and ends. A
+`GET /api/v1/doctor` answers `ok`, the `checks` (each `name`, `status`: `ok`, `warn` or `fail`, and `detail`) and the
+`settings` in effect. In a split, each check's `service` says whether it is the core's or the answering edge's own (its
+data folder and its connection to the database), and `edge` carries that edge's `name` and its own `settings`.
+
+`GET /api/v1/sessions` lists every panel login that has not ended, the most recently seen first: its `id`, the `way` it
+logged in (`link`, `discord`, `oidc`, `ldap`), who, its scope, and when it began, was last seen and ends; `wayOff` says
+its way of logging in is no longer set up here, so it logs nobody in (it lets in again once the way is back). A
 listening link's guests are not in it: they end with their link. `DELETE /api/v1/sessions/{id}` ends one, and its
-browser's live connection closes at once.
+browser's live connection closes at once; `DELETE /api/v1/sessions` ends every one but the caller's own and answers
+`{"ended"}`, how many. A browser whose login has ended is answered `401` with "the login has ended; log in again", where
+a request with no login at all is told to log in first, and a token that does not work that it is not valid.
 
 ## Live updates
 

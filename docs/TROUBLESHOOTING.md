@@ -81,34 +81,63 @@ Adding or playing a track says so when the machine reaches no site: no name serv
 a proxy refuses the connection. `./jukecord doctor` fails the same way on yt-dlp's release on GitHub. Once the network
 is back, adding works again; a track that failed in a looping queue stays in it.
 
+On a network whose only way out is a proxy, give jukecord the proxy ([behind a proxy](INSTALL.md#behind-a-proxy)): the
+start then says `jukecord reaches the internet through a proxy`. A proxy that refuses a site is said with its own
+answer, `the proxy ... answered 403 Forbidden for <site>`: its rules leave that site out.
+
 ## jukecord does not start
 
-It prints every settings problem at once and exits with code 2. "the database is at schema N, newer than this jukecord
+It prints every settings problem at once and exits with code 2; `./jukecord up` shows those lines as soon as the
+container ends, and Docker goes on starting it again until `./jukecord down`. "the database is at schema N, newer than this jukecord
 knows" means a newer jukecord wrote it: run the newer version, or restore a backup
 ([below](#the-database-is-at-schema-n)). "settings.json is not JSON" (or "cannot be read") names the data folder's
 file of saved settings: put back the one jukecord wrote, or remove it to start on the environment and the defaults
 (its saved secrets go with it). A saved value the start refuses does not stop it: the **Settings** page shows it with
 the reason, and its default applies.
 
+The other failures of a start say what happened and what to do, in one line:
+
+- **the data folder ... cannot be made** or **may not write in the data folder**: the user jukecord runs as cannot
+  write there (a home folder it does not own, a folder made by another user). Give it the folder, or set
+  `JUKECORD_DATA_DIR` to one it can write. "is a file, not a folder" names a file in its place.
+- **another jukecord ... runs on the data folder**: one jukecord runs on one data folder. Stop the other one, or give
+  this one a `JUKECORD_DATA_DIR` and a `JUKECORD_PORT` of its own.
+- **... is in use by another program**: another program, or another jukecord, holds the port; see
+  [the port is taken](#the-port-is-taken). **is not an address of this machine** names a `JUKECORD_HOST` the machine
+  does not have: `0.0.0.0` listens on all of them.
+- **the disk ... is full**: free some room on the data folder's disk, and start it again.
+- **... starts with ~** or **names $HOME, which only a shell expands**: a path in `.env`, a systemd unit's
+  `Environment=` or a pod's env is taken as it is written: write it whole, `/home/mina/music` for `~/music`.
+- **... is not a SQLite database** or **is damaged**: `jukecord.db` is not what jukecord wrote. Move it away to start
+  on a new one, or put a backup in its place.
+
+`JUKECORD_LOG_LEVEL=debug` adds the stack trace below the line.
+
 ## "jukecord cannot reach its database"
 
 At its start jukecord waits up to a minute for a database server, saying each try and why in the log
-(`./jukecord logs -f`), then logs this line with the reason and exits 1; Docker's restart policy or Kubernetes starts it
-again. The reason names the database without its user or password:
+(`./jukecord logs -f`; `./jukecord up` shows the first, and this line when it ends), then logs this line with the
+reason and exits 1; Docker's restart policy or Kubernetes starts it again. The reason names the database without its user or password:
 
 - **nothing answers at** the host and port: the server is down, or that is not its port. A database beside jukecord in
   `compose.override.yaml` starts with `./jukecord up`.
 - **the host name ... is not known**: a typo, or a name only another network knows.
+- **did not answer in time**: a firewall, or the wrong address. In Kubernetes, the chart's NetworkPolicy lets jukecord
+  out only to what `networkPolicy.egressTo` names: add the database there
+  ([the NetworkPolicy](KUBERNETES.md#the-networkpolicy)).
 - **the user name or password was refused**: a password with `@ : / ? # %` in it must be percent-encoded in the
   address ([the address](INSTALL.md#the-address)).
-- **has no database** or **is in LATIN1, not UTF8**: make the database as [installing](INSTALL.md#the-database) says.
+- **has no database**: make the database as [installing](INSTALL.md#the-database) says. One **in LATIN1, not UTF8**
+  is reached and refused ("jukecord cannot use its database"): make it in UTF-8, as installing says.
 - **TLS ... failed**: `verify-full` wants the address's host name to be the certificate's. A certificate signed by an
   authority jukecord does not trust ends with "to trust the authority that signed it, name its certificate in
   JUKECORD_CA_FILE": put that authority in `JUKECORD_CA_FILE`
   ([your own certificate authorities](INSTALL.md#your-own-certificate-authorities)), or name it for the database alone
   with `sslrootcert` in the address.
 
-`./jukecord db status <address>` tries an address and says the same, without starting jukecord.
+`./jukecord db status <address>` tries an address and says the same, without starting jukecord. A `jukecord` command
+asked while jukecord waits for its database waits a little for it too, then says it is still starting, with the reason
+from its log.
 
 ## "impossible to write to binary log"
 
@@ -125,6 +154,13 @@ jukecord keeps running and opens new connections when the server answers again; 
 connection that the server ended while idle is only a warning in the log: `a connection to the database was lost
 while idle; a new one is opened when needed`.
 
+A server that stops answering without closing anything (paused, or cut off on the way) is given up on after a while:
+a statement's answer is waited for 40 s on PostgreSQL and 70 s on MySQL or MariaDB. What jukecord does by itself
+meanwhile waits for it: a track that ends holds at its end, paused there, and says "the database does not answer; the
+next track starts once it does"; the next track starts once the database answers, and the play goes into the history
+once. The log says it once, `the database does not answer; what needs it waits, and goes on once it answers`, and once
+more when it answers again. Pressing play while it waits is told that the database does not answer.
+
 ## "the database is at schema N"
 
 - **newer than this jukecord knows**: a newer jukecord moved the database on. Run the newer one, or restore the backup
@@ -133,8 +169,14 @@ while idle; a new one is opened when needed`.
   the database up to date.
 - **the database already has tables jukecord did not make**: give jukecord an empty database, or on PostgreSQL a schema
   of its own (`?schema=jukecord` in the address).
+- **the user ... may not make jukecord's tables** ("jukecord cannot use its database"): give that user the right the
+  line names, as [installing](INSTALL.md#the-database) has it: the database's owner on PostgreSQL, every right on the
+  database on MySQL and MariaDB.
 - **the target already holds jukecord's data** (from `jukecord db copy`): `--replace` empties it first, in the same
   transaction as the copy.
+- **a running jukecord uses ...: stop it before copying into it** (from `jukecord db copy`): a jukecord, or a service
+  of a split, runs on the target. Stop every one of them (`./jukecord down`, or `docker compose stop` of the split's
+  core and edges, or the chart scaled to 0), copy, and start them again. The front door's restore does so itself.
 
 ## An edge answers 503, or the panel keeps reconnecting
 
@@ -143,7 +185,8 @@ In a split an edge has nothing to serve while it hears no core, and says so on `
 
 - **core** is down: the core is not running, is restarting, or listens on another bus. Its log says why
   (`docker compose -f deploy/split/compose.yaml logs core`). A second core waits while one runs ("another core runs on
-  this bus"); it takes over when the first stops.
+  this bus"); it takes over when the first stops. For its first minute away the edges say jukecord starts or restarts;
+  after that, "jukecord's core has not answered for N minutes": it has stopped, and its log says why.
 - **bus** is down: the service cannot reach Redis or Valkey at `JUKECORD_BUS_URL`.
 - "the core refuses this edge: JUKECORD_INTERNAL_SECRET is not the same on both": the audio and the covers stay away
   until the core and every edge are given the same secret.
@@ -204,4 +247,5 @@ say what it was doing; please put them in an issue.
 
 ## The port is taken
 
-Set another in `.env`, for example `JUKECORD_PORT=8796`, then run `./jukecord up`.
+Set another in `.env`, for example `JUKECORD_PORT=8796`, then run `./jukecord up` (with the release's programs,
+`./jukecord start`).

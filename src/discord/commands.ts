@@ -98,6 +98,19 @@ function inputOption(option: SlashCommandStringOption): SlashCommandStringOption
     .setAutocomplete(true);
 }
 
+// Where in the queue what is added goes: at the end (the default) or next. /add, /likes add and /playlist load.
+function whereOption(option: SlashCommandStringOption): SlashCommandStringOption {
+  return option
+    .setName('where')
+    .setDescription('Where in the queue (default: the end)')
+    .setNameLocalizations({ ko: '위치' })
+    .setDescriptionLocalizations({ ko: '대기열 어디에(기본: 맨 뒤)' })
+    .addChoices(
+      { name: 'At the end', value: 'end', name_localizations: { ko: '맨 뒤' } },
+      { name: 'Next', value: 'next', name_localizations: { ko: '다음 곡으로' } },
+    );
+}
+
 // A saved playlist's name, with suggestions as people type.
 function playlistName(option: SlashCommandStringOption): SlashCommandStringOption {
   return option
@@ -134,17 +147,7 @@ export function commandDefinitions(): RESTPostAPIChatInputApplicationCommandsJSO
       '대기열에 추가(재생 중이 아니면 바로 재생)',
     )
       .addStringOption(inputOption)
-      .addStringOption((option) =>
-        option
-          .setName('where')
-          .setDescription('Where in the queue (default: the end)')
-          .setNameLocalizations({ ko: '위치' })
-          .setDescriptionLocalizations({ ko: '대기열 어디에(기본: 맨 뒤)' })
-          .addChoices(
-            { name: 'At the end', value: 'end', name_localizations: { ko: '맨 뒤' } },
-            { name: 'Next', value: 'next', name_localizations: { ko: '다음 곡으로' } },
-          ),
-      ),
+      .addStringOption(whereOption),
     command(
       'play',
       'Play now (the current track is skipped)',
@@ -189,12 +192,13 @@ export function commandDefinitions(): RESTPostAPIChatInputApplicationCommandsJSO
           { name: 'The queue', value: 'queue', name_localizations: { ko: '대기열' } },
         ),
     ),
-    command('stop', 'Stop playing (the queue stays)', '정지', '재생 멈춤(대기열은 그대로)').addBooleanOption((option) =>
+    // The panel's word for the player's stop, 정지 (멈춤 beside it read as two things); the name people type stays.
+    command('stop', 'Stop playing (the queue stays)', '정지', '재생 정지(대기열은 그대로)').addBooleanOption((option) =>
       option
         .setName('after-track')
         .setDescription('True: stop when this track ends instead of now; False: play on after it')
         .setNameLocalizations({ ko: '곡끝나면' })
-        .setDescriptionLocalizations({ ko: 'True: 지금 말고 이 곡이 끝나면 멈춤, False: 곡이 끝나도 계속 재생' }),
+        .setDescriptionLocalizations({ ko: 'True: 이 곡이 끝나면 정지, False: 곡이 끝나도 계속 재생' }),
     ),
     command('np', 'What is playing now', '지금곡', '지금 재생 중인 곡'),
     command('queue', 'Show the queue', '대기열', '대기열 보기').addIntegerOption((option) =>
@@ -268,7 +272,9 @@ export function commandDefinitions(): RESTPostAPIChatInputApplicationCommandsJSO
           .setDescription('Add a saved playlist to the queue')
           .setNameLocalizations({ ko: '불러오기' })
           .setDescriptionLocalizations({ ko: '저장한 플레이리스트를 대기열에 추가' })
-          .addStringOption(playlistName),
+          .addStringOption(playlistName)
+          // Next or at the end, as the panel, the API and the command line can.
+          .addStringOption(whereOption),
       )
       .addSubcommand((sub) =>
         sub
@@ -568,19 +574,19 @@ export function commandDefinitions(): RESTPostAPIChatInputApplicationCommandsJSO
     command(
       'sound',
       "The voice channel's sound (browsers listening apply it too)",
-      // The panel's word for it: effects on the sound (without the space, which a command's name cannot have).
+      // The name people type stays as it was registered; what it shows is the panel's word, 음향.
       '음향효과',
-      '음성 채널 음향 효과(브라우저로 듣는 사람에게도 적용)',
+      '음성 채널의 음향(브라우저로 듣는 사람에게도 적용)',
     ).addStringOption((option) =>
       option
         .setName('preset')
         .setDescription('How it sounds')
         .setNameLocalizations({ ko: '종류' })
-        .setDescriptionLocalizations({ ko: '음향 효과 종류' })
+        .setDescriptionLocalizations({ ko: '음향 종류' })
         .setRequired(true)
         .addChoices(
-          // The track as it is ("Off" read as the sound being off).
-          { name: 'Original', value: 'off', name_localizations: { ko: '효과 없음' } },
+          // The track as it is ("Off" read as the sound being off), as the panel names it.
+          { name: 'Original', value: 'off', name_localizations: { ko: '원음' } },
           { name: 'More bass', value: 'bass', name_localizations: { ko: '저음 강조' } },
           { name: 'Clearer voices', value: 'voices', name_localizations: { ko: '목소리 또렷하게' } },
           { name: 'Brighter', value: 'bright', name_localizations: { ko: '밝게' } },
@@ -615,17 +621,7 @@ export function commandDefinitions(): RESTPostAPIChatInputApplicationCommandsJSO
           .setDescription('Add every track you liked to the queue')
           .setNameLocalizations({ ko: '모두추가' })
           .setDescriptionLocalizations({ ko: '좋아요 한 곡을 모두 대기열에 추가' })
-          .addStringOption((option) =>
-            option
-              .setName('where')
-              .setDescription('Where in the queue (default: the end)')
-              .setNameLocalizations({ ko: '위치' })
-              .setDescriptionLocalizations({ ko: '대기열 어디에(기본: 맨 뒤)' })
-              .addChoices(
-                { name: 'At the end', value: 'end', name_localizations: { ko: '맨 뒤' } },
-                { name: 'Next', value: 'next', name_localizations: { ko: '다음 곡으로' } },
-              ),
-          ),
+          .addStringOption(whereOption),
       )
       .addSubcommand((sub) =>
         sub

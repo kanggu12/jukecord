@@ -11,11 +11,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
+import tls from 'node:tls';
 import { run } from '../../src/cli/main.ts';
+import { createLogger } from '../../src/log.ts';
+import { SETTINGS_FILE } from '../../src/settings/file.ts';
+import { holdDatabase } from '../../src/store/hold.ts';
 import { MIGRATIONS } from '../../src/store/schema.ts';
 import { Store } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
 import { everyRow, fill } from '../support/fill.ts';
+import { haveOpenssl, testAuthority } from '../support/tls.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-db-cli-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -229,6 +234,34 @@ describe('jukecord db', () => {
     }
   });
 
+  it('trusts the certificate authorities saved from the settings page, as jukecord does', {
+    skip: !haveOpenssl() && 'openssl is not installed',
+  }, async () => {
+    // Saved from the page: settings.json names the file, and the environment says nothing of it.
+    const authority = testAuthority('jukecord-test-saved');
+    try {
+      const data = path.join(dir, 'saved-ca');
+      fs.mkdirSync(data, { recursive: true });
+      fs.writeFileSync(
+        path.join(data, SETTINGS_FILE),
+        JSON.stringify({
+          version: 1,
+          settings: { JUKECORD_CA_FILE: { value: authority.caFile, revision: 1, updatedAt: 1 } },
+        }),
+        { mode: 0o600 },
+      );
+      const file = await filled('saved-ca.db');
+      const trusted = () => tls.getCACertificates('default').some((pem) => pem.trim() === authority.ca.trim());
+      assert.equal(trusted(), false);
+      const said = await db(['status', `sqlite:${file}`], { JUKECORD_DATA_DIR: data });
+      assert.equal(said.code, 0, said.err);
+      // Trusted for what the command connects to, a database on a certificate that authority signed among them.
+      assert.equal(trusted(), true);
+    } finally {
+      authority.remove();
+    }
+  });
+
   it('says a typing mistake with 2, a database it cannot reach with 3, never with a password', async () => {
     const said = await Promise.all([
       db([]),
@@ -248,13 +281,17 @@ describe('jukecord db', () => {
     assert.match(said[4]?.err ?? '', /"postgres:\/\/music:…@db" names no database/);
     assert.match(said[6]?.err ?? '', /"postgres:\/\/music:…@db\/j"/);
     for (const answer of said.slice(6)) assert.doesNotMatch(answer.err, /hunt|er2|hu\?nt/);
-    // A certificate file that is not there: a database not reachable, said at once (waiting would not mend it).
+    // A certificate file that is not there: said at once (waiting would not mend it), as a refusal (1), not as a
+    // database that does not answer (3), which a script would try again for ever.
     const unreachable = await db([
       'status',
       'mysql://music:hunter2@127.0.0.1:1/j?ssl-mode=VERIFY_CA&ssl-ca=/nowhere.pem',
     ]);
-    assert.deepEqual([unreachable.code, /sslrootcert\) file \/nowhere\.pem/.test(unreachable.err)], [3, true]);
-    for (const answer of [...said, unreachable]) assert.doesNotMatch(`${answer.out}${answer.err}`, /hunter2/);
+    assert.deepEqual([unreachable.code, /sslrootcert\) file \/nowhere\.pem/.test(unreachable.err)], [1, true]);
+    // A server that does not answer, waited for a while: 3.
+    const silent = await db(['status', 'postgres://music:hunter2@127.0.0.1:1/j?connect_timeout=1']);
+    assert.equal(silent.code, 3, silent.err);
+    for (const answer of [...said, unreachable, silent]) assert.doesNotMatch(`${answer.out}${answer.err}`, /hunter2/);
     // Under --json a failure is JSON too, with its code.
     assert.deepEqual(JSON.parse((await db(['frob', '--json'])).err), {
       error: { code: 'usage', message: 'there is no db command "frob" (db status, db copy)' },
@@ -274,6 +311,9 @@ eachDatabase('jukecord db on a database', (database) => {
     assert.equal(status.code, 0, status.err);
     assert.match(status.out, new RegExp(`Schema: ${MIGRATIONS.at(-1)?.version}, this jukecord's`));
     assert.doesNotMatch(status.out, /:jukecord@/);
+    // The server named as it says it is, in both lines: a MariaDB reached by mysql:// was "Database: MySQL".
+    const product = /^Server: (\S+)/m.exec(status.out)?.[1];
+    assert.match(status.out, new RegExp(`^Database: ${product} \\(`, 'm'));
     const back = path.join(dir, `back-${tag}.db`);
     assert.equal((await db(['copy', url, `sqlite:${back}`])).code, 0);
     const a = await Store.open(from);
@@ -283,6 +323,45 @@ eachDatabase('jukecord db on a database', (database) => {
     } finally {
       await a.close();
       await b.close();
+    }
+  });
+
+  it('refuses to copy into a database a running jukecord uses, naming it, and copies once it stopped', async () => {
+    const tag = database.name.replace(/[^a-z0-9]+/gi, '-');
+    const url = await database.url();
+    const backup = await filled(`held-${tag}.db`);
+    // A jukecord running on it holds it, as main.ts holds its database while it runs.
+    assert.equal((await db(['copy', `sqlite:${backup}`, url])).code, 0);
+    const running = await holdDatabase(await database.address(), createLogger({ level: 'error', sinks: [] }));
+    try {
+      const refused = await db(['copy', `sqlite:${backup}`, url, '--replace']);
+      assert.equal(refused.code, 1);
+      assert.match(
+        refused.err,
+        /^jukecord db: a running jukecord uses (SQLite|PostgreSQL|MySQL|MariaDB) \(.+\): stop it before copying into it$/,
+      );
+      assert.doesNotMatch(refused.err, /:jukecord@/);
+    } finally {
+      await running.release();
+    }
+    // Stopped: the restore goes in.
+    const restored = await db(['copy', `sqlite:${backup}`, url, '--replace']);
+    assert.equal(restored.code, 0, restored.err);
+  });
+
+  it('says a password the database refuses as a refusal (1), not as a database that does not answer (3)', {
+    skip: database.kind === 'sqlite' && 'a file has no password',
+  }, async () => {
+    const wrong = new URL(await database.url());
+    wrong.password = 'not-the-password';
+    for (const words of [
+      ['status', wrong.href],
+      ['copy', `sqlite:${await filled(`refused-${database.name.replace(/[^a-z0-9]+/gi, '-')}.db`)}`, wrong.href],
+    ]) {
+      const said = await db(words);
+      assert.equal(said.code, 1, said.err);
+      assert.match(said.err, /password was refused/);
+      assert.doesNotMatch(said.err, /not-the-password/);
     }
   });
 

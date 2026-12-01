@@ -11,6 +11,8 @@
  * so a slash command never meets a half-restored player, and on shutdown the positions are saved before the database
  * closes.
  */
+// First of all: an older Node.js than jukecord needs is told so and stops here, before any other module runs.
+import './node-version.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +21,7 @@ import { Actions, type Directory } from './app/actions.ts';
 import { type AlertSink, Alerts, leftLoopAlert, restartedAlert, turnedAwayAlert } from './app/alerts.ts';
 import { Autoplay } from './app/autoplay.ts';
 import { BackupSchedule, makeBackup } from './app/backups.ts';
-import { runDoctor } from './app/doctor.ts';
+import { latestYtDlpRelease, runDoctor } from './app/doctor.ts';
 import { busPart, cachePart, databasePart, discordPart, Health, toolPart } from './app/health.ts';
 import { Rest } from './app/rest.ts';
 import { SkipVotes } from './app/votes.ts';
@@ -40,6 +42,7 @@ import { GuildLanes, throwFromTimer } from './core/lanes.ts';
 import { Players } from './core/players.ts';
 import { QueueService } from './core/queue.ts';
 import { Bot } from './discord/bot.ts';
+import { FolderHeld, type FolderHold, holdDataFolder } from './folder-hold.ts';
 import { ConsoleSink, createLogger, FileSink, type RootLogger } from './log.ts';
 import { publicAddressesOnly } from './media/address.ts';
 import { BatchLookups } from './media/batch.ts';
@@ -53,20 +56,22 @@ import { LrclibClient, Lyrics } from './media/lyrics.ts';
 import { outbound } from './media/outbound.ts';
 import { Prefetcher } from './media/prefetch.ts';
 import { Media } from './media/preparer.ts';
+import { proxyRules } from './media/proxy.ts';
 import { Resolver } from './media/resolver.ts';
 import { Search } from './media/search.ts';
-import { YtDlp } from './media/ytdlp.ts';
+import { tooOldForYouTube, YtDlp } from './media/ytdlp.ts';
 import { databaseReport } from './metrics/database.ts';
 import { ToolWatch } from './metrics/media.ts';
 import { MetricsRegistry } from './metrics/registry.ts';
 import { diskMetrics, EventLoop, runtimeMetrics } from './metrics/runtime.ts';
 import { describeService, discordMetrics, playerMetrics } from './metrics/service.ts';
 import { sharedCacheReport } from './metrics/services.ts';
+import { clusterLinkNote, commandHere, hostAndPort, loginLine, networkUrls } from './reach.ts';
 import { type CoreServices, startCoreServices } from './roles/core.ts';
 import { startEdge } from './roles/edge.ts';
 import { transportPart } from './roles/health.ts';
 import { applyLive, type LiveParts } from './settings/apply.ts';
-import { announceOnBus, announceRestart, remoteSettings, takeInFromBus } from './settings/bus.ts';
+import { announceOnBus, announceRestart, edgeSettings, remoteSettings, takeInFromBus } from './settings/bus.ts';
 import { findDefinition } from './settings/definitions.ts';
 import { type FileSettings, readSettingsFile, SettingsFile, SettingsFileError } from './settings/file.ts';
 import { type LayerRules, rulesFor } from './settings/layers.ts';
@@ -74,11 +79,15 @@ import { DatabaseMove } from './settings/move.ts';
 import { RESTART_EXIT_CODE, supervisorOf } from './settings/restart.ts';
 import { HostSettings } from './settings/service.ts';
 import { allSettings, dataFolderOf, firstSettings, settledProblems } from './settings/start.ts';
+import { dataFolderProblem, fileInTheWay, type StartContext, startFailure } from './start-failure.ts';
 import { describeAddress } from './store/address.ts';
+import { holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
 import { openStore } from './store/open.ts';
+import { DatabaseOutage } from './store/outage.ts';
 import { StoreError } from './store/sql.ts';
 import type { SavedSetting, Store } from './store/store.ts';
+import { quietWhenReaderGoes } from './util/pipes.ts';
 import { VERSION } from './version.ts';
 import { startWatchdog, takeWatchdogMark } from './watchdog.ts';
 import { Auth, ensureHostToken } from './web/auth.ts';
@@ -105,7 +114,15 @@ function refuseSettings(problems: readonly string[]): number {
   return 2;
 }
 
+// What a start that fails knew so far, for its sentence: the ports and the command (see start-failure.ts).
+let startContext: StartContext | null = null;
+// This process's hold on its data folder (folder-hold.ts), given back as it stops (the system does it at its end too).
+let folderHold: FolderHold = { release: () => {} };
+
 async function main(): Promise<number> {
+  // A console nobody reads any more (piped into head, a tee that ended) leaves jukecord running on its log file, rather
+  // than ending it on an error of the console's own.
+  quietWhenReaderGoes();
   // Everything jukecord writes (the database, logins, logs, the cache) is for its own user only.
   process.umask(0o077);
   const env = process.env;
@@ -113,6 +130,10 @@ async function main(): Promise<number> {
   // Where values may come from (src/settings/layers.ts): one process may save every setting but the data folder; a
   // split jukecord's services read what settings.json would hold from their environment only (the one predicate).
   const rules = rulesFor(env);
+  // A file where the data folder would be is said as itself before settings.json is looked for in it (it was
+  // "settings.json cannot be read"); nothing is made yet, so a setting refused below leaves nothing behind.
+  const inTheWay = fileInTheWay(dataFolderOf(env, cwd));
+  if (inTheWay) return refuseSettings([inTheWay]);
   // The settings saved in the data folder (settings.json): where the database is, where jukecord listens, the secrets.
   // A file that cannot be read keeps jukecord from starting, as a setting that cannot is.
   let fileSettings: FileSettings;
@@ -130,6 +151,22 @@ async function main(): Promise<number> {
   const settled = settledProblems(env, cwd, fileSettings, rules);
   if (settled.length > 0) return refuseSettings(settled);
   const boot: Config = first.config;
+  // The data folder, made when it is not there and written once, before anything else is: one this user may not make
+  // or write, or a disk that is full, is said as itself (it was a stack trace from the log's folder).
+  const folder = dataFolderProblem(boot.dataDir);
+  if (folder?.setting) return refuseSettings([folder.message]);
+  if (folder) {
+    process.stderr.write(`jukecord could not start: ${folder.message}\n`);
+    return 1;
+  }
+  // What a failure from here on is said with: the ports this process listens on, by their setting, and the command.
+  startContext = {
+    ports: new Map([
+      [boot.port, 'JUKECORD_PORT'],
+      ...(boot.role === 'core' ? ([[boot.internal.port, 'JUKECORD_INTERNAL_PORT']] as const) : []),
+    ]),
+    command: commandHere({ supervisor: supervisorOf(boot.supervisor, env) }).command,
+  };
 
   // The two sinks are kept: their format and rotation change when the settings say so.
   const consoleSink = new ConsoleSink(boot.log.format);
@@ -143,6 +180,27 @@ async function main(): Promise<number> {
     // Readable lines, or with JUKECORD_LOG_FORMAT=json the log file's JSON lines, for a log shipper.
     sinks: [consoleSink, fileSink],
   });
+  // One jukecord per data folder (folder-hold.ts), before anything is said or opened: a second one is refused with the
+  // folder and the one that runs there, in a line of its own (not in the log of the one that runs); one that starts
+  // while a restore puts a backup back waits for it.
+  try {
+    folderHold = await holdDataFolder(
+      boot.dataDir,
+      { what: 'jukecord', listen: hostAndPort(boot.host, boot.port) },
+      {
+        wait: true,
+        said: () => log.warn('a restore is putting a backup back in the data folder; jukecord starts once it is done'),
+        cannot: (reason) =>
+          log.warn('could not hold the data folder, which keeps a second jukecord off it; starting all the same', {
+            reason,
+          }),
+      },
+    );
+  } catch (error) {
+    if (!(error instanceof FolderHeld)) throw error;
+    process.stderr.write(`jukecord could not start: ${error.message}\n`);
+    return 1;
+  }
   for (const warning of unknownVariables(env)) log.warn(warning);
   // The host's own certificate authorities (JUKECORD_CA_FILE, from the environment or settings.json), trusted from
   // here on by every TLS connection this process makes, in every role: the database's, the bus's, the identity
@@ -262,6 +320,9 @@ async function main(): Promise<number> {
   if (boot.database.address.kind !== 'sqlite') {
     log.info('the database is open', { server: `${store.sql.server.product} ${store.sql.server.version}` });
   }
+  // Held while this jukecord runs, so `jukecord db copy` refuses to copy into it (store/hold.ts); a copy into it under
+  // way is waited for first, before anything is read for the players.
+  const hold = await holdDatabase(boot.database.address, log.child('database'));
   // Every setting now, with the values saved in the database too. A saved value the rules refuse now is left out and
   // said (the page shows it); a problem of the environment's own keeps jukecord from starting, as before.
   const rows = await store.hostSettings.all();
@@ -295,6 +356,13 @@ async function main(): Promise<number> {
   });
   // Every server's lane: its changes take turns there, whichever part of jukecord makes them (see core/lanes.ts).
   const lanes = new GuildLanes();
+  // The database not answering, as the work timers start meets it (a track's end, a card drawn again, a vote counted
+  // again): said once, waited out, and done once it answers (store/outage.ts). One statement every few seconds asks.
+  const outage = new DatabaseOutage({
+    log: log.child('database'),
+    probe: async () => (await store.health()).ok,
+    clock: systemClock,
+  });
   // Trouble said in the log and in each server's alerts channel (app/alerts.ts); the bot posts them once it exists.
   let alertSink: AlertSink | null = null;
   const alerts = new Alerts({
@@ -329,10 +397,19 @@ async function main(): Promise<number> {
     fs.copyFileSync(config.media.cookies, cookies);
     fs.chmodSync(cookies, 0o600);
   }
-  // Every connection yt-dlp makes goes through the address guard, unless private addresses are allowed (egress.ts).
-  const egress = config.media.allowPrivate ? null : await startEgressGuard({ log: log.child('egress') });
+  // The proxy the environment names (HTTPS_PROXY, HTTP_PROXY, NO_PROXY, as curl reads them) for jukecord's requests
+  // to the internet: said once, with what jukecord cannot use of it (media/proxy.ts).
+  const proxies = proxyRules(env);
+  if (proxies.described) log.info('jukecord reaches the internet through a proxy', { proxy: proxies.described });
+  for (const problem of proxies.problems) log.warn(problem);
+  // Every connection yt-dlp makes goes through the address guard, unless private addresses are allowed (egress.ts);
+  // the guard goes through the proxy, after its checks. Without the guard, yt-dlp reads the proxy itself.
+  const egress = config.media.allowPrivate
+    ? null
+    : await startEgressGuard({ log: log.child('egress'), proxy: proxies });
   // Every run of yt-dlp and ffmpeg is counted, and tells whether the program is there (/readyz says so).
   const tools = new ToolWatch(registry);
+  const ffmpeg = new Ffmpeg(config.media.ffmpeg, tools);
   // yt-dlp runs YouTube's scripts with this very Node binary (the image has no other JavaScript runtime).
   const ytdlp = new YtDlp({
     proxy: egress?.url ?? null,
@@ -343,8 +420,21 @@ async function main(): Promise<number> {
     maxPlaylist: MAX_PLAYLIST,
     cacheDir: path.join(config.dataDir, 'yt-dlp'),
     tools,
+    // A direct link's file is asked its own tags and length, through the same guard (the image has no ffprobe: FFmpeg
+    // reads them), within the fetch's time limit and half a minute at most: what it says is a lookup's extra.
+    probe: (url, signal) =>
+      ffmpeg.tags(url, {
+        proxy: egress?.url ?? null,
+        ...(signal ? { signal } : {}),
+        timeoutMs: Math.min(config.media.fetchTimeoutMs, 30_000),
+      }),
   });
-  const ffmpeg = new Ffmpeg(config.media.ffmpeg, tools);
+  // A yt-dlp too old for YouTube (a distribution's, from source) is said once, as soon as it says its version: the
+  // other sites and direct links play with it, YouTube does not.
+  void ytdlp.installedVersion().then((version) => {
+    const old = version === null ? null : tooOldForYouTube(version);
+    if (old) log.warn(old);
+  });
   const media = new Media({
     cache,
     ytdlp,
@@ -368,6 +458,8 @@ async function main(): Promise<number> {
     fetchTimeoutMs: config.media.fetchTimeoutMs,
     // A track taken out of a looping queue is told to its server's alerts channel too.
     onLeftLoop: (guildId, track, reason) => void alerts.raise(leftLoopAlert(guildId, track.title, track.id, reason)),
+    // A track's end, or a failure, while the database does not answer: the player holds, and goes on once it answers.
+    outage,
   });
   // The servers' players by state and their queues' lengths.
   playerMetrics(registry, { players, queue });
@@ -396,8 +488,9 @@ async function main(): Promise<number> {
     recent: async (source) => (await search?.recent(source)) ?? null,
   });
   search = new Search({ ytdlp, slots: resolver, log: log.child('search'), cache: sharedCache });
-  // jukecord's own requests (Deezer, Spotify, Apple Music, a file attached in Discord): public addresses only.
-  const fetchOut = publicFetch({ allowPrivate: config.media.allowPrivate });
+  // jukecord's own requests (Deezer, Spotify, Apple Music, a file attached in Discord): public addresses only, through
+  // the environment's proxy.
+  const fetchOut = publicFetch({ allowPrivate: config.media.allowPrivate, proxy: proxies });
   // Lookups that come in lists (an imported playlist, a link's tracks), three at a time across every list.
   const batch = new BatchLookups();
   const links = new Links({
@@ -425,7 +518,12 @@ async function main(): Promise<number> {
     trackMaxMs: config.media.trackMaxMs,
   });
   // The tracks' covers, fetched once into the cache by the same address rule as yt-dlp's (src/media/covers.ts).
-  const covers = new Covers({ cache, log: log.child('covers'), allowPrivate: config.media.allowPrivate });
+  const covers = new Covers({
+    cache,
+    log: log.child('covers'),
+    allowPrivate: config.media.allowPrivate,
+    proxy: proxies,
+  });
   // Lyrics from LRCLIB, unless turned off: its requests go through the same address guard as yt-dlp's, and say what
   // asks (LRCLIB wants a client's name, version and home). Made either way (it asks nothing until a track's lyrics are
   // asked for), so turning them on in the settings has them at once.
@@ -433,7 +531,7 @@ async function main(): Promise<number> {
     lyrics: store.lyrics,
     music: store.music,
     lookup: new LrclibClient({
-      get: outbound({ proxy: egress?.url ?? null }),
+      get: outbound({ proxy: egress?.url ?? null, upstream: proxies }),
       userAgent: `jukecord/${VERSION} (https://github.com/kanggu12/jukecord)`,
     }),
     log: log.child('lyrics'),
@@ -454,6 +552,7 @@ async function main(): Promise<number> {
     // Asked when a vote is cast or counted again, long after the actions below exist.
     applies: (guildId) => actions.voteSkipApplies(guildId),
     listening: (guildId) => new Set([...audience.voice(guildId), ...audience.browsers(guildId)]),
+    outage,
   });
   const actions = new Actions({
     store,
@@ -499,6 +598,7 @@ async function main(): Promise<number> {
         voiceChannels: store.voiceChannels,
         // Files attached to /playlist import, from Discord's public addresses (the address rule as yt-dlp's).
         fetch: fetchOut,
+        outage,
       })
     : null;
   const directory = (): Directory | null => bot;
@@ -560,10 +660,12 @@ async function main(): Promise<number> {
       log: log.child('backups'),
       alerts,
     });
-  // The self-check, of this process's parts; `discordLogin` is whether the panel lets people log in with Discord.
+  // The self-check, of this process's parts; `discordLogin` is whether the panel lets people log in with Discord. It
+  // shows the settings in effect: the start's, with every change that applied at once since (a level or a limit set
+  // from the page, the command or the API), as the settings service holds them, not the start's alone.
   const doctor = (discordLogin: boolean) =>
     runDoctor({
-      config,
+      config: hostSettings.config,
       store,
       cache,
       ytdlp,
@@ -573,7 +675,12 @@ async function main(): Promise<number> {
       discordLogin,
       // Asked when doctor runs, long after the schedule below is made.
       backupFailure: () => schedule?.lastFailure() ?? null,
+      // yt-dlp's newest release, asked of GitHub through jukecord's own requests (the proxy, when there is one).
+      latestYtDlp: () => latestYtDlpRelease(fetchOut),
     });
+  // Listening on every address with no public address, and not in a container: the panel's addresses on this machine's
+  // networks, which the start's line and each login link name besides localhost (another machine cannot open that).
+  const network = networkUrls({ ...config, supervisor: supervisorOf(config.supervisor, env) });
   // One process: the panel, the API and the live updates here. A core: what its edges need of it instead.
   let web: WebServer | null = null;
   let services: CoreServices | null = null;
@@ -735,6 +842,8 @@ async function main(): Promise<number> {
       health,
       // Connections turned away at a cap are jukecord's trouble, told to the alerts channels.
       turnedAway: (away) => void alerts.raise(turnedAwayAlert(away)),
+      // A message of the live updates that could not be read from the database is sent once it answers.
+      outage,
       deps: {
         actions,
         access,
@@ -743,6 +852,7 @@ async function main(): Promise<number> {
         presenter: new Presenter(store.users),
         directory,
         publicUrl,
+        elsewhere: network,
         logDir: path.join(config.dataDir, 'logs'),
         // How many log files there are, as the settings say now (JUKECORD_LOG_FILES applies at once).
         get logFiles() {
@@ -783,6 +893,7 @@ async function main(): Promise<number> {
     clock: systemClock,
     afterMs: config.restAfterMs,
     log: log.child('rest'),
+    outage,
   });
   rest.start();
 
@@ -817,6 +928,8 @@ async function main(): Promise<number> {
     prefetcher.stop();
     // Covers being fetched stop with jukecord (each would end by its own time limit otherwise).
     covers.stop();
+    // Nothing waits for the database to answer any more: what could not be saved is said, and stays unsaved.
+    outage.stop();
     // Leaving voice below is jukecord stopping, not nobody listening.
     rest.stop();
     alerts.stop();
@@ -841,6 +954,8 @@ async function main(): Promise<number> {
             // Closed once no transaction holds it, with the shared cache. A core gives its lease back last, once it
             // has left Discord and its database: a core waiting for the lease never meets this one there. Then out.
             void Promise.allSettled([store.close(), sharedCache.close()])
+              .then(() => hold.release())
+              .then(() => folderHold.release())
               .then(() => beat?.release())
               .catch(() => {})
               .then(() => transport?.close())
@@ -864,7 +979,21 @@ async function main(): Promise<number> {
 
   if (web) {
     await web.listen();
-    log.info('the panel and the API are up', { listen: `${config.host}:${config.port}`, open: publicUrl });
+    // Where it listens ("[::]:8795" for IPv6), the address of its links, and, listening on every address with no public
+    // address, the ones other machines reach it at (a link to localhost opens on this machine only).
+    log.info('the panel and the API are up', {
+      listen: hostAndPort(config.host, config.port),
+      open: publicUrl,
+      ...(network.length > 0 ? { network: network.join(' ') } : {}),
+    });
+    // How the host logs in, for the way jukecord runs: the first start's only way in, browser-only.
+    log.info(loginLine({ supervisor: supervisorOf(config.supervisor, env) }));
+    // In a cluster with no public address, where the links' localhost leads (the Ingress's address is not known here).
+    const cluster =
+      config.publicUrl === null
+        ? clusterLinkNote({ supervisor: supervisorOf(config.supervisor, env), port: config.port, path: null })
+        : null;
+    if (cluster) log.info(cluster);
   }
   // A main thread that stops answering for half a minute ends the process, so the restart policy starts it again
   // (Docker restarts what exits, not what hangs).
@@ -922,6 +1051,8 @@ async function runEdge(start: {
     await transport.close();
     return 1;
   }
+  // Held while this edge runs, as a core holds it (see main): `jukecord db copy` refuses to copy into it.
+  const hold = await holdDatabase(boot.database.address, log.child('database'));
   // Every setting, with the values saved in the database (a split's settings.json ones come from the environment).
   const all = allSettings(
     env,
@@ -1014,6 +1145,8 @@ async function runEdge(start: {
     coreUrl: config.internal.coreUrl ?? '',
     secret: config.internal.secret ?? '',
     fetchTimeoutMs: config.media.fetchTimeoutMs,
+    // This edge's settings in effect, for doctor: its own, with the changes it took in.
+    config: () => own.config,
     web: {
       host: config.host,
       port: config.port,
@@ -1038,8 +1171,9 @@ async function runEdge(start: {
         afterLogout: `${publicUrl}/login`,
         log: log.child('auth-test'),
       }),
-      // The host's settings: the core's, over the bus.
-      settings: (client) => remoteSettings(client),
+      // The host's settings: the core's, over the bus, with this edge's own values where it reads them from its own
+      // environment (the port, the data folder, the core's address ...), which the core cannot know.
+      settings: (client) => edgeSettings(remoteSettings(client), own, name),
     },
     log,
   });
@@ -1069,9 +1203,10 @@ async function runEdge(start: {
       .then(() => takingIn.stop())
       .then(() => running?.stop())
       .finally(() => {
-        void Promise.allSettled([transport.close(), store.close(), sharedCache.close()]).finally(() =>
-          process.exit(code),
-        );
+        void Promise.allSettled([transport.close(), store.close(), sharedCache.close(), hold.release()]).finally(() => {
+          folderHold.release();
+          process.exit(code);
+        });
       });
   };
   // The core asked every service to restart (the page's Restart): this edge too, a moment apart from the others, so
@@ -1086,10 +1221,12 @@ async function runEdge(start: {
   process.on('SIGINT', () => stop('SIGINT'));
   await edge.web.listen();
   log.info('the panel and the API are up (an edge)', {
-    listen: `${config.host}:${config.port}`,
+    listen: hostAndPort(config.host, config.port),
     open: publicUrl,
     core: config.internal.coreUrl,
   });
+  // How the host logs in through this edge, for the way it runs.
+  log.info(loginLine({ supervisor: supervisorOf(config.supervisor, env), edge: true }));
   // A main thread that stops answering for half a minute ends this edge too, so its restart policy starts it again.
   startWatchdog(30_000, path.join(config.dataDir, 'watchdog.json'));
   return 0;
@@ -1179,9 +1316,12 @@ main().then(
     if (code !== 0) process.exit(code);
   },
   (error: unknown) => {
-    process.stderr.write(
-      `jukecord could not start: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
-    );
+    // The commonest failures in a sentence with what to do (a port in use, a full disk, a folder this user may not
+    // write); their trace too when the log is at debug. Anything else with its trace, which says where it came from.
+    const said = startFailure(error, startContext);
+    const trace = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    const debug = process.env.JUKECORD_LOG_LEVEL?.trim().toLowerCase() === 'debug';
+    process.stderr.write(`jukecord could not start: ${said ?? trace}\n${said && debug ? `${trace}\n` : ''}`);
     process.exit(1);
   },
 );

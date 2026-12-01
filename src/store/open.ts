@@ -12,6 +12,7 @@ import type { Logger } from '../log.ts';
 import { type DatabaseAddress, describeAddress } from './address.ts';
 import { ConnectionError, pause } from './network.ts';
 import type { PoolOptions } from './pooled.ts';
+import { databaseRefusal } from './refusals.ts';
 import type { SqlExecutor } from './sql.ts';
 import { SqliteExecutor } from './sqlite.ts';
 import { Store } from './store.ts';
@@ -60,11 +61,14 @@ export async function openExecutor(address: DatabaseAddress, options: OpenOption
     } catch (error) {
       if (!(error instanceof ConnectionError)) throw error;
       const pauseMs = delay(attempt);
-      // Waiting may not help, or has gone on long enough: the reason, with the database it is about.
+      // Waiting may not help, or has gone on long enough: the reason, with the database it is about, and still of its
+      // kind (a server that did not answer stays one, so `jukecord db` tells it from a refusal: 3, not 1).
       if (!error.transient || Date.now() - started + pauseMs > waitMs) {
         const waited =
           Date.now() - started >= 1000 ? ` (tried for ${Math.round((Date.now() - started) / 1000)} s)` : '';
-        throw new ConnectionError(`${describeAddress(address)}: ${error.message}${waited}`, false, { cause: error });
+        throw new ConnectionError(`${describeAddress(address)}: ${error.message}${waited}`, error.transient, {
+          cause: error,
+        });
       }
       options.log?.warn('the database does not answer yet; trying again', {
         database: describeAddress(address),
@@ -76,8 +80,21 @@ export async function openExecutor(address: DatabaseAddress, options: OpenOption
   }
 }
 
-/** The store of an address's database: its executor (see openExecutor), and the schema brought up to date. */
+/**
+ * The store of an address's database: its executor (see openExecutor), and the schema brought up to date. A database
+ * that cannot be used (a SQLite file that is no database, a full disk, a server's user that may not make tables) is a
+ * StoreError that says why and what to do (store/refusals.ts).
+ */
 export async function openStore(address: DatabaseAddress, options: OpenOptions = {}): Promise<Store> {
-  const sql = await openExecutor(address, options);
-  return Store.open(sql, options.now ? { now: options.now } : {});
+  let sql: SqlExecutor;
+  try {
+    sql = await openExecutor(address, options);
+  } catch (error) {
+    throw databaseRefusal(error, address) ?? error;
+  }
+  try {
+    return await Store.open(sql, options.now ? { now: options.now } : {});
+  } catch (error) {
+    throw databaseRefusal(error, address) ?? error;
+  }
 }

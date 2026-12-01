@@ -27,6 +27,7 @@ import type { Bus } from '../core/bus.ts';
 import type { Logger } from '../log.ts';
 import type { MediaCache } from '../media/cache.ts';
 import type { MetricsRegistry } from '../metrics/registry.ts';
+import { hostAndPort } from '../reach.ts';
 import { settingsCommands } from '../settings/bus.ts';
 import type { HostSettings, ServiceInfo } from '../settings/service.ts';
 import { VERSION } from '../version.ts';
@@ -205,8 +206,8 @@ export async function startCoreServices(options: CoreServicesOptions): Promise<C
     throw error;
   }
   log.info('the core answers its edges', {
-    internal: `${options.host}:${options.internal.port}`,
-    health: `${options.host}:${options.port}`,
+    internal: hostAndPort(options.host, options.internal.port),
+    health: hostAndPort(options.host, options.port),
   });
   // Everything answers: the edges may hear the core now.
   options.beat.announce();

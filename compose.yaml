@@ -12,7 +12,10 @@ services:
     image: ${JUKECORD_IMAGE:-jukecord:local}
     build:
       context: .
-      dockerfile: deploy/docker/Dockerfile
+      # A released image is pulled, never built: built here (up --build) it would be this checkout under the release's
+      # name. With JUKECORD_IMAGE set, the Dockerfile's path names a folder that is not there, so the build stops at
+      # once with these words, on every Compose v2.
+      dockerfile: ${JUKECORD_IMAGE:+JUKECORD_IMAGE-is-a-released-image-pulled-not-built/}deploy/docker/Dockerfile
     env_file:
       - path: .env
         required: false

@@ -34,6 +34,7 @@ import { type LyricsAnswer, type LyricsSource, LyricsUnavailable } from '../medi
 import type { Resolver } from '../media/resolver.ts';
 import type { Search } from '../media/search.ts';
 import { canonicalSource, parseInput, youtubeVideoId } from '../media/source.ts';
+import { ConnectionError } from '../store/network.ts';
 import type {
   AutoplayMode,
   CommunitySettings,
@@ -43,7 +44,7 @@ import type {
   RepeatMode,
   Store,
 } from '../store/store.ts';
-import { LIKES_MAX, StoreError } from '../store/store.ts';
+import { LIKES_MAX, NotInQueue, StoreError } from '../store/store.ts';
 import { VERSION } from '../version.ts';
 import type { Autoplay } from './autoplay.ts';
 import {
@@ -136,6 +137,9 @@ const LIST_RETRY_MS = 10_000;
 
 /** Why an action could not be done; the ways in turn the code into an HTTP status, an ephemeral reply or an exit code. */
 export type ActionErrorCode = 'invalid' | 'not-found' | 'forbidden' | 'conflict' | 'unavailable';
+
+// What a request about a queue item that is no longer there is told (a remove, a move, a jump alike).
+const NOT_IN_QUEUE = 'that track is no longer in the queue';
 
 export class ActionError extends Error {
   override name = 'ActionError';
@@ -384,6 +388,11 @@ export interface AddResult {
   readonly skippedLimit: number;
   /** Tracks of a link from another service (Deezer, Spotify, Apple Music) not found on YouTube. */
   readonly skippedNotFound: number;
+  /**
+   * Whether the first of the items began playing at once (nothing was playing, or it was played now): it is the
+   * current track, out of the queue, and the others stand one place nearer the front than their positions say.
+   */
+  readonly started: boolean;
 }
 
 /**
@@ -395,6 +404,11 @@ export interface AddResult {
 export function djRoleNow(chosen: string | null, roles: readonly RoleInfo[] | null): string | null {
   if (chosen === null || roles === null) return chosen;
   return roles.some((role) => role.id === chosen) ? chosen : null;
+}
+
+/** The refusal of a track over a server's limit per person: one track in the singular ("1 tracks" before). */
+function overLimit(limit: number): string {
+  return `each person may have ${limit} ${limit === 1 ? 'track' : 'tracks'} in the queue here`;
 }
 
 /** The highest limit of tracks per person a server may set. */
@@ -411,6 +425,15 @@ export function likesOwner(context: ActionContext): string {
 /** The repeat modes, for checking input from the panel, the API and the CLI. */
 export const REPEAT_MODES: readonly RepeatMode[] = ['off', 'track', 'queue'];
 
+/**
+ * Why an add left out every track as too long: which track (or how many), the limit, and the setting that sets it,
+ * which the host may change (it said only "longer than the 180 minute limit", with no track and no setting).
+ */
+function tooLongWords(tracks: readonly { readonly title: string }[] | number, limitMs: number): string {
+  const limit = `the ${Math.round(limitMs / 60_000)} minute limit (Settings › Longest track, JUKECORD_TRACK_MAX)`;
+  if (typeof tracks !== 'number' && tracks.length === 1) return `"${tracks[0]?.title ?? ''}" is longer than ${limit}`;
+  return `all ${typeof tracks === 'number' ? tracks : tracks.length} tracks are longer than ${limit}`;
+}
 /** The autoplay modes, for checking input the same way. */
 export const AUTOPLAY_MODES: readonly AutoplayMode[] = ['off', 'history', 'related'];
 
@@ -479,6 +502,9 @@ export class Actions {
       // Counted against the person's share and the server's share of the lookups (see Resolver).
       return await this.options.resolver.resolve(input, signal, context.userId, context.guildId);
     } catch (error) {
+      // The database did not answer while what was found was kept: its trouble, said as such (503 with Retry-After,
+      // as for the queue), not as an address that could not be downloaded.
+      if (error instanceof ConnectionError) throw error;
       const message = error instanceof Error ? error.message : String(error);
       // The address was asked of DNS (see Resolver): a lookup was spent on it.
       if (error instanceof AddressError) throw new ActionError('invalid', REASONS.privateNetwork, { spent: true });
@@ -499,9 +525,23 @@ export class Actions {
     // Looked up outside the server's turn; queued and started in one.
     return this.change(context.guildId, async () => {
       const result = await this.enqueue(context, tracks, at);
-      await this.options.players.get(context.guildId).play();
-      return result;
+      return this.startIfIdle(context.guildId, result);
     });
+  }
+
+  // Starts the player when nothing plays, and says whether that started the first of the items added: the queue's
+  // first is played, which is theirs only when they went in at its front.
+  private async startIfIdle(guildId: string, result: AddResult): Promise<AddResult> {
+    const player = this.options.players.get(guildId);
+    const started = await player.play();
+    return { ...result, started: started && this.playsFirst(guildId, result.items) };
+  }
+
+  // Whether the first of the items added plays now: it went in at the front, and its track is the current one.
+  private playsFirst(guildId: string, items: readonly QueueItem[]): boolean {
+    const first = items[0];
+    if (first?.position !== 0) return false;
+    return this.options.players.get(guildId).snapshot().track?.id === first.track.id;
   }
 
   // Queues what fits: tracks over the length limit are left out, the rest up to the queue limit, and then up to the
@@ -529,8 +569,8 @@ export class Actions {
     if (fitting.length === 0) {
       if (skippedFull > 0 && roomy.length === 0)
         throw new ActionError('conflict', `the queue is full (${queueMax} tracks)`);
-      if (skippedLimit > 0) throw new ActionError('conflict', `each person may have ${limit} tracks in the queue here`);
-      throw new ActionError('invalid', `longer than the ${Math.round(trackMax / 60_000)} minute limit`);
+      if (skippedLimit > 0) throw new ActionError('conflict', overLimit(limit));
+      throw new ActionError('invalid', tooLongWords(tracks, trackMax));
     }
     const ids = fitting.map((track) => track.id);
     let items: QueueItem[];
@@ -550,7 +590,8 @@ export class Actions {
       const place = at === 'end' ? ((await this.options.store.queue.autoplayTail(context.guildId)) ?? 'end') : at;
       items = await this.options.queue.add(context.guildId, ids, place, context.userId);
     }
-    return { items, skippedTooLong, skippedFull, skippedLimit, skippedNotFound: 0 };
+    // Not started yet: the caller starts the player, and says whether that played the first of them.
+    return { items, skippedTooLong, skippedFull, skippedLimit, skippedNotFound: 0, started: false };
   }
 
   // A link of Deezer, Spotify or Apple Music: its tracks, found on YouTube, go into the queue as they are found and in
@@ -573,6 +614,8 @@ export class Actions {
     // Held to the server's limit of tracks per person as any add is (see enqueue).
     let skippedLimit = 0;
     let started = false;
+    // Whether the link's first track found began playing at once (see AddResult.started).
+    let playing = false;
     const take = async (tracks: Track[]): Promise<void> => {
       // After this link's last track still waiting, so the link's order holds whatever else changes meanwhile (one
       // that started playing leaves the next place to the rest); "at the end" stays at the end.
@@ -604,8 +647,9 @@ export class Actions {
         // The first track found plays now (the current one skipped), or starts the player if nothing played.
         if (now) {
           if (!(await player.play())) await player.skip();
+          playing = this.playsFirst(context.guildId, part.items);
         } else {
-          await player.play();
+          playing = (await player.play()) && this.playsFirst(context.guildId, part.items);
         }
       }
     };
@@ -635,13 +679,12 @@ export class Actions {
       if (skippedFull > 0) throw new ActionError('conflict', `the queue is full (${this.queueMax} tracks)`);
       if (skippedLimit > 0) {
         const limit = (await this.options.store.settings.community(context.guildId)).personLimit;
-        throw new ActionError('conflict', `each person may have ${limit} tracks in the queue here`);
+        throw new ActionError('conflict', overLimit(limit));
       }
-      if (skippedTooLong > 0)
-        throw new ActionError('invalid', `longer than the ${Math.round(this.trackMaxMs / 60_000)} minute limit`);
+      if (skippedTooLong > 0) throw new ActionError('invalid', tooLongWords(skippedTooLong, this.trackMaxMs));
       throw new ActionError('not-found', 'none of its tracks was found on YouTube');
     }
-    return { items, skippedTooLong, skippedFull, skippedLimit, skippedNotFound: notFound };
+    return { items, skippedTooLong, skippedFull, skippedLimit, skippedNotFound: notFound, started: playing };
   }
 
   /** Puts what an input finds first and plays it now; the current track is skipped. */
@@ -654,7 +697,7 @@ export class Actions {
       const player = this.options.players.get(context.guildId);
       // Idle: play starts the first of the new items. Otherwise skipping moves on to it.
       if (!(await player.play())) await player.skip();
-      return result;
+      return { ...result, started: this.playsFirst(context.guildId, result.items) };
     });
   }
 
@@ -784,8 +827,7 @@ export class Actions {
   async remove(context: ActionContext, itemId: number): Promise<void> {
     this.control(context);
     await this.change(context.guildId, async () => {
-      if (!(await this.options.queue.remove(context.guildId, itemId)))
-        throw new ActionError('not-found', 'that track is no longer in the queue');
+      if (!(await this.options.queue.remove(context.guildId, itemId))) throw new ActionError('not-found', NOT_IN_QUEUE);
     });
   }
 
@@ -875,8 +917,7 @@ export class Actions {
       const playlist = await this.options.store.playlists.find(context.guildId, name);
       if (!playlist) throw new ActionError('not-found', `there is no playlist named "${name.trim()}"`);
       const result = await this.enqueue(context, await this.options.store.playlists.tracks(playlist.id), at);
-      await this.options.players.get(context.guildId).play();
-      return result;
+      return this.startIfIdle(context.guildId, result);
     });
   }
 
@@ -1233,6 +1274,8 @@ export class Actions {
     } catch (error) {
       // The asker went away (the next key was typed): its own abort, as it is.
       if (signal?.aborted) throw error;
+      // The database not answering is said as such (503), not as a search that found nothing.
+      if (error instanceof ConnectionError) throw error;
       if (error instanceof BusyError)
         throw new ActionError('unavailable', error.message, { retryAfterMs: BUSY_RETRY_MS });
       throw new ActionError('not-found', plainReason(error instanceof Error ? error.message : String(error)));
@@ -1309,8 +1352,7 @@ export class Actions {
         liked.map((entry) => entry.track),
         at,
       );
-      await this.options.players.get(context.guildId).play();
-      return result;
+      return this.startIfIdle(context.guildId, result);
     });
   }
 
@@ -1426,6 +1468,10 @@ export class Actions {
           throw new ActionError('unavailable', error.message, { retryAfterMs: LIST_RETRY_MS });
         throw error;
       }
+      // A lookup whose tracks the database did not answer for is the database's trouble (503), not a line that could
+      // not be found: the import is refused as a whole, nothing saved, as a change of the queue is.
+      const down = results.find((result) => result instanceof ConnectionError);
+      if (down) throw down;
       results.forEach((result, at) => {
         const index = asked[at];
         if (index !== undefined && !(result instanceof Error)) found[index] = result;
@@ -1453,8 +1499,11 @@ export class Actions {
     });
   }
 
-  // Store errors are mistakes in the request (an unknown item, a name taken); they become "invalid" or "conflict".
+  // Store errors are mistakes in the request (an unknown item, a name taken); they become "invalid" or "conflict". An
+  // item no longer in the queue is not found (404), in the words a remove of one uses: a move and a jump answered 400
+  // for it where a remove answered 404, and the API's guide says 404.
   private fromStore(error: unknown): unknown {
+    if (error instanceof NotInQueue) return new ActionError('not-found', NOT_IN_QUEUE);
     if (!(error instanceof StoreError)) return error;
     return new ActionError(/exists/.test(error.message) ? 'conflict' : 'invalid', error.message);
   }

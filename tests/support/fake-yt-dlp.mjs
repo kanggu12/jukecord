@@ -6,14 +6,22 @@
 //   FAKE_YTDLP_AUDIO  an audio file streamed to stdout for -o -, or copied for --output <file>
 //   FAKE_YTDLP_FAIL   when set, print it as an error and exit 1 (a removed video, say)
 //   FAKE_YTDLP_ARGS   when set, append the received arguments to this file, one run per line (to check the flags)
+//   FAKE_YTDLP_VERSION  the version it says it is (2026.10.26 by default); one older than 2025.11.12 refuses
+//                     --js-runtimes as such a yt-dlp does, with its usage and "no such option" (exit 2)
 import fs from 'node:fs';
 
 const args = process.argv.slice(2);
 if (process.env.FAKE_YTDLP_ARGS) fs.appendFileSync(process.env.FAKE_YTDLP_ARGS, `${JSON.stringify(args)}\n`);
 
+const version = process.env.FAKE_YTDLP_VERSION ?? '2026.10.26';
 if (args.includes('--version')) {
-  process.stdout.write('2026.10.26\n');
+  process.stdout.write(`${version}\n`);
   process.exit(0);
+}
+// A yt-dlp from before --js-runtimes, as Debian's 2025.04.30 answers a run that names it.
+if (version < '2025.11.12' && args.includes('--js-runtimes')) {
+  process.stderr.write('Usage: yt-dlp [OPTIONS] URL [URL...]\n\nyt-dlp: error: no such option: --js-runtimes\n');
+  process.exit(2);
 }
 // FAKE_YTDLP_FAIL_ONCE: fail the first run with this message (a marker file remembers the run), then work.
 if (

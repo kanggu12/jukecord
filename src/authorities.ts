@@ -58,32 +58,58 @@ const DISK = {
       return false;
     }
   },
+  exists: (file: string) => fs.existsSync(file),
 };
 
 /**
- * Reads JUKECORD_CA_FILE as the settings do (a path from the working folder), or says what is wrong with it. Nothing
- * is trusted here; see trustAuthorities.
+ * Reads JUKECORD_CA_FILE as the settings do (a path from the working folder), or says what is wrong with it: a file
+ * that is not there apart from one that cannot be read (its user, its mode). Nothing is trusted here; see
+ * trustAuthorities.
  */
 export function readAuthorities(
   file: string | null,
   cwd: string,
-  files: { read(file: string): string; readable(file: string): boolean } = DISK,
+  files: { read(file: string): string; readable(file: string): boolean; exists?(file: string): boolean } = DISK,
 ): { authorities: Authorities | null; problem: string | null } {
   if (file === null) return { authorities: null, problem: null };
   const full = path.resolve(cwd, file);
-  if (!files.readable(full)) return { authorities: null, problem: `JUKECORD_CA_FILE: ${full} cannot be read` };
+  if (!files.readable(full)) {
+    // Not there at all (a first start that names a file not copied in yet), or there but not readable by jukecord.
+    const there = files.exists ? files.exists(full) : true;
+    return { authorities: null, problem: `JUKECORD_CA_FILE: ${full} ${there ? 'cannot be read' : 'is not there'}` };
+  }
   const read = certificatesIn(files.read(full));
   if ('problem' in read) return { authorities: null, problem: `JUKECORD_CA_FILE: ${full} ${read.problem}` };
   return { authorities: { file: full, certificates: read.certificates }, problem: null };
 }
+
+// Node's own default list as it was before the host's authorities were added to it (see trustedInstead); null while
+// none were.
+let nodeOwn: string[] | null = null;
 
 /**
  * Trusts the authorities besides Node's default list, for every TLS connection made after this, in this thread (the
  * main one: jukecord makes none in its workers). Returns how many were added.
  */
 export function trustAuthorities(authorities: Authorities): number {
-  tls.setDefaultCACertificates([...tls.getCACertificates('default'), ...authorities.certificates]);
-  return authorities.certificates.length;
+  // Node's own list, kept before it is changed: what a change of the host's authorities is tried with.
+  nodeOwn ??= tls.getCACertificates('default');
+  const current = tls.getCACertificates('default');
+  // Each certificate once, however often it is asked for (the command trusts the environment's file first, and
+  // `jukecord db` then what the settings name, which may be the same file).
+  const known = new Set(current.map((pem) => pem.trim()));
+  const added = authorities.certificates.filter((pem) => !known.has(pem.trim()));
+  if (added.length > 0) tls.setDefaultCACertificates([...current, ...added]);
+  return added.length;
+}
+
+/**
+ * What a TLS connection trusts with these authorities of the host's in place of the ones in use: Node's own list
+ * (without the host's added at the start) and these. A change of JUKECORD_CA_FILE is tried with it before it is
+ * saved, as the next start would trust (src/settings/service.ts).
+ */
+export function trustedInstead(certificates: readonly string[]): string[] {
+  return [...(nodeOwn ?? tls.getCACertificates('default')), ...certificates];
 }
 
 // The codes Node gives a certificate it cannot trace to an authority it trusts: the failures JUKECORD_CA_FILE answers

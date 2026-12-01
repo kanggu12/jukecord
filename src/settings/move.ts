@@ -144,6 +144,26 @@ export interface DatabaseMoveOptions {
   readonly now?: () => number;
 }
 
+/**
+ * Whether a database's address answers, trusting `trust` for its TLS (the authorities a change would have the next
+ * start trust), or why not in one sentence (never the password). Only read: nothing is made there. For a change of
+ * the authorities, checked before it is saved (src/settings/service.ts).
+ */
+export async function databaseAnswers(address: DatabaseAddress, trust?: readonly string[]): Promise<string | null> {
+  try {
+    // Tried once and only read, as a test of an address is (see DatabaseMove.test).
+    const sql = await openExecutor(address, { pool: 1, waitMs: 0, readOnly: true, ...(trust ? { trust } : {}) });
+    try {
+      const health = await healthOf(sql);
+      return health.ok ? null : (health.error ?? 'it does not answer');
+    } finally {
+      await sql.close();
+    }
+  } catch (error) {
+    return error instanceof ConnectionError || error instanceof StoreError ? error.message : String(error);
+  }
+}
+
 export class DatabaseMove {
   private readonly options: DatabaseMoveOptions;
   private readonly now: () => number;
@@ -312,14 +332,20 @@ export class DatabaseMove {
     return this.state;
   }
 
-  /** Stops a copy under way (the target keeps what it held) and forgets the move. */
-  async cancel(): Promise<void> {
+  /**
+   * Stops a copy under way (the target keeps what it held) and forgets the move; true when there was one to stop, so
+   * a cancel of none is not said as a move stopped.
+   */
+  async cancel(): Promise<boolean> {
     if (this.state?.phase === 'switching')
       throw new ActionError('conflict', 'the switch is under way; it cannot be stopped');
+    // Whether a move was there before this cancel: copying, copied or failed.
+    const there = this.state !== null;
     this.abort?.abort();
     await this.copying;
     this.state = null;
     this.target = null;
+    return there;
   }
 
   /**

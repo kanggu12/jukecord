@@ -47,6 +47,15 @@ const SQL_MODE = [
 // MariaDB's "record has changed since last read" (its snapshot isolation).
 const REFUSED = new Set([1213, 1020]);
 
+/**
+ * How long a statement's answer is waited for before its connection is given up, unless the pool's options say: the
+ * longest a statement of jukecord's may wait on the server (the migrations' turn, a minute) and 10 s more. A server
+ * that stops answering (paused, or cut off on the way with nothing closed) left a statement waiting for as long as it
+ * stayed away, and the music with it: MySQL has no limit of its own on a write's answer, which PostgreSQL's
+ * query_timeout gives (src/store/postgres.ts). Past it, the statement fails as the database not answering.
+ */
+export const MYSQL_ANSWER_MS = 70_000;
+
 // mysql2's typed parameters: the factory of a value sent with a type of its own (mysql2.TypedParameter).
 type Typed = (value: number | bigint) => unknown;
 
@@ -103,7 +112,7 @@ export function splitStatements(sql: string): string[] {
 export function binlogRefusal(logBin: unknown, format: unknown, mariadb: boolean): string | null {
   // log_bin answers 1 or 0 (a number, or the text of one); the format in any case.
   if (Number(logBin) !== 1 || String(format).toUpperCase() !== 'STATEMENT') return null;
-  return `${mariadb ? 'MariaDB' : 'MySQL'} writes its binary log as STATEMENT, which refuses jukecord's writes: set binlog_format to ROW or MIXED (the default) on the server`;
+  return `${mariadb ? 'MariaDB' : 'MySQL'} writes its binary log as STATEMENT, which refuses jukecord's writes: set binlog_format to ROW (MySQL's default) or MIXED (MariaDB's) on the server`;
 }
 
 export class MysqlExecutor extends PooledExecutor<PoolConnection> {
@@ -117,6 +126,8 @@ export class MysqlExecutor extends PooledExecutor<PoolConnection> {
   // How many statements and transactions wait for a connection, and how many hold one (for the metrics).
   private waiting = 0;
   private busy = 0;
+  // How long a statement's answer is waited for before its connection is given up (see MYSQL_ANSWER_MS).
+  private readonly answerMs: number;
 
   private constructor(
     pool: Pool,
@@ -130,6 +141,7 @@ export class MysqlExecutor extends PooledExecutor<PoolConnection> {
     this.bigint = parts.bigint;
     this.setup = parts.setup;
     this.ready = parts.ready;
+    this.answerMs = options.answerTimeoutMs ?? MYSQL_ANSWER_MS;
     const size = options.pool ?? DEFAULT_POOL;
     // The pool's use: busy and waiting as counted here; idle from the pool's list of free connections when it has one
     // (a field of mysql2's own, read only for the metrics), else what is left of the pool's size.
@@ -223,7 +235,7 @@ export class MysqlExecutor extends PooledExecutor<PoolConnection> {
     try {
       // A connection the pool opened since: set up before its first statement.
       if (!this.ready.has(connection.connection)) {
-        for (const statement of this.setup) await connection.query(statement);
+        for (const statement of this.setup) await connection.query({ sql: statement, timeout: this.answerMs });
         this.ready.add(connection.connection);
       }
     } catch (error) {
@@ -259,12 +271,17 @@ export class MysqlExecutor extends PooledExecutor<PoolConnection> {
         this.release(own, broken);
       }
     }
-    // Several statements without values (a migration): one at a time, as text.
+    // Several statements without values (a migration): one at a time, as text. Each answer is waited for so long
+    // (answerMs): a server that stopped answering (paused, or cut off on the way with nothing closed) fails it, and
+    // the connection is given up, where it waited for as long as the server stayed away.
     if (params === undefined) {
-      for (const statement of splitStatements(sql)) await connection.query(statement);
+      for (const statement of splitStatements(sql)) await connection.query({ sql: statement, timeout: this.answerMs });
       return { rows: [], changes: 0, lastId: null };
     }
-    const [result] = await connection.execute(sql, params.map((value) => this.bound(value)) as never);
+    const [result] = await connection.execute(
+      { sql, timeout: this.answerMs },
+      params.map((value) => this.bound(value)) as never,
+    );
     // A query answers with its rows; a statement that writes, with what it did.
     if (Array.isArray(result)) return { rows: result as unknown as SqlRow[], changes: 0, lastId: null };
     const header = result as ResultSetHeader;

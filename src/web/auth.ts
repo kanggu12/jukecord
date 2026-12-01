@@ -82,6 +82,24 @@ export function hashSecret(secret: string): string {
   return createHash('sha256').update(secret).digest('hex');
 }
 
+/** What a token that names no login is told: it was revoked, or is another jukecord's (it was told "log in first"). */
+export const TOKEN_NOT_VALID = 'that token is not valid (revoked, or made for another jukecord)';
+/** What a browser whose login cookie names no login any more is told (logged out elsewhere, ended, or timed out). */
+export const LOGIN_ENDED = 'the login has ended; log in again';
+
+/**
+ * What a request is told when it names no login that works (401), by what it carried, read as Auth.identify reads it:
+ * a token, a browser's login, a guest's, or nothing at all. Only nothing at all is "log in first".
+ */
+export function notLoggedIn(headers: { authorization?: string | undefined; cookie?: string | undefined }): string {
+  // A bearer header wins over a cookie, as it does when the login is read.
+  if (/^Bearer\s+\S+$/i.test(headers.authorization ?? '')) return TOKEN_NOT_VALID;
+  const secret = parseCookies(headers.cookie).get(SESSION_COOKIE);
+  // A guest's cookie is its listening link's: the link has ended (or was revoked), and a new link lets it in again.
+  if (secret) return secret.startsWith(GUEST_PREFIX) ? 'the listening link has ended' : LOGIN_ENDED;
+  return 'log in first';
+}
+
 /** Reads a Cookie header into a map. Malformed parts are skipped; the last of two equal names wins. */
 export function parseCookies(header: string | undefined): Map<string, string> {
   const cookies = new Map<string, string>();
@@ -240,6 +258,20 @@ export class LoginLimiter {
   }
 
   /**
+   * How long a refused try waits: the longest time left of the windows of the keys that are blocked (each closes ten
+   * minutes after its first failure), in milliseconds; 0 when none is.
+   */
+  async wait(keys: readonly string[]): Promise<number> {
+    const waits = await Promise.all(
+      keys.map(async (key) => {
+        const count = Number((await this.cache.get(`auth:fail:${key}`)) ?? 0);
+        return count >= this.limit ? this.cache.left(`auth:fail:${key}`) : 0;
+      }),
+    );
+    return Math.max(0, ...waits);
+  }
+
+  /**
    * Counts one failure for each key, after the try (one jukecord answers itself, a token or a link), and says whether
    * any of them was blocked already before this one: the try after the twentieth failure is the first one refused.
    */
@@ -277,6 +309,8 @@ export interface SessionInfo {
   readonly expiresAt: number;
   /** Whether it is the login of the caller. */
   readonly current: boolean;
+  /** Whether its way of logging in (SSO, the directory) is no longer set up here: it logs nobody in while so. */
+  readonly wayOff: boolean;
 }
 
 // How many hex digits of a login's hash make its ID in the API.
@@ -582,6 +616,9 @@ export class Auth {
         seenAt: row.seenAt,
         expiresAt: row.expiresAt,
         current: row.idHash === caller.sessionHash,
+        // A login through a way that is no longer set up logs nobody in, though it is kept for its hours (the way set up
+        // again lets it in again): said, where it was listed as any other.
+        wayOff: principal !== null && !this.wayIsOn(principal),
       };
     });
   }
@@ -593,6 +630,13 @@ export class Auth {
   async endSessions(id: string): Promise<string[]> {
     if (!new RegExp(`^[0-9a-f]{${SESSION_ID_DIGITS}}$`).test(id)) return [];
     const rows = await this.options.store.sessions.withPrefix(id);
+    for (const row of rows) await this.options.store.sessions.remove(row.idHash);
+    return rows.map((row) => row.idHash);
+  }
+
+  /** Ends every panel login but `except` (the caller's own, when it is one): the hashes of those ended. */
+  async endEverySession(except: string | null): Promise<string[]> {
+    const rows = (await this.options.store.sessions.list()).filter((row) => row.idHash !== except);
     for (const row of rows) await this.options.store.sessions.remove(row.idHash);
     return rows.map((row) => row.idHash);
   }

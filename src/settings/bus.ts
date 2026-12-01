@@ -7,6 +7,7 @@
  * when its bus is back, and once a minute in any case, so every service ends up with what the database holds.
  */
 
+import { ActionError } from '../app/actions.ts';
 import { decode, encode } from '../bus/codec.ts';
 import type { CommandClient } from '../bus/commands.ts';
 import type { BusNames, BusTransport } from '../bus/transport.ts';
@@ -15,7 +16,14 @@ import type { Logger } from '../log.ts';
 import type { DiscordLoginTest } from './discord.ts';
 import type { DatabaseTest, MoveFailure, MoveState } from './move.ts';
 import type { ServerTest, ServerUse } from './servers.ts';
-import type { AuthoritiesView, ChangedSetting, HostSettings, HostSettingsPort, HostSettingsView } from './service.ts';
+import {
+  type AuthoritiesView,
+  type ChangedSetting,
+  type HostSettings,
+  type HostSettingsPort,
+  type HostSettingsView,
+  setInEnvironment,
+} from './service.ts';
 
 /** The commands an edge sends the core for the page's calls (each answered by the core's settings service). */
 export const SETTINGS_COMMANDS = [
@@ -140,9 +148,49 @@ export function remoteSettings(client: CommandClient): HostSettingsPort {
       client.call<MoveState>('settings.move-start', [url, replace, password ?? null]),
     moveState: () =>
       client.call<{ state: MoveState | null; lastFailure: MoveFailure | null }>('settings.move-state', []),
-    cancelMove: () => client.call<undefined>('settings.move-cancel', []),
+    // Whether there was a move to stop, as the core's service says.
+    cancelMove: () => client.call<{ stopped: boolean }>('settings.move-cancel', []),
     switchMove: () =>
       client.call<{ where: string; restarts: boolean; supervisor: Supervisor }>('settings.move-switch', []),
+  };
+}
+
+/**
+ * The settings as a split's edge serves them: the core's (over the bus), with this edge's own values in place of the
+ * core's for what each edge reads from its own environment (HostSettings.edgeView), and a change of a setting this
+ * edge's environment sets refused here (it would change nothing on this edge, where the environment wins).
+ */
+export function edgeSettings(core: HostSettingsPort, own: HostSettings, edge: string): HostSettingsPort {
+  // A view, or a change's answer with one, as this edge shows it.
+  const shown = (view: HostSettingsView) => own.edgeView(view, edge);
+  const changed = async (
+    answer:
+      | { changed: ChangedSetting[]; view: HostSettingsView }
+      | Promise<{ changed: ChangedSetting[]; view: HostSettingsView }>,
+  ) => {
+    const done = await answer;
+    return { changed: done.changed, view: shown(done.view) };
+  };
+  // Refuses names this edge's environment sets, as one process refuses its environment's (409).
+  const refuse = (names: readonly string[]): void => {
+    for (const name of names) {
+      const variable = own.setsHere(name);
+      if (variable !== null) throw new ActionError('conflict', setInEnvironment(name, variable, true));
+    }
+  };
+  return {
+    ...core,
+    view: async () => shown(await core.view()),
+    change: (values, revisions) => {
+      refuse(Object.keys(values));
+      return changed(core.change(values, revisions));
+    },
+    reset: (names, revisions) => {
+      refuse(names);
+      return changed(core.reset(names, revisions));
+    },
+    importAuthorities: (pem) => changed(core.importAuthorities(pem)),
+    removeAuthorities: () => changed(core.removeAuthorities()),
   };
 }
 

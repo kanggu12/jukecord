@@ -34,7 +34,7 @@ import { playerMetrics } from '../../src/metrics/service.ts';
 import { type CoreServices, startCoreServices } from '../../src/roles/core.ts';
 import { type Edge, startEdge } from '../../src/roles/edge.ts';
 import { transportPart } from '../../src/roles/health.ts';
-import { announceOnBus, announceRestart, remoteSettings, takeInFromBus } from '../../src/settings/bus.ts';
+import { announceOnBus, announceRestart, edgeSettings, remoteSettings, takeInFromBus } from '../../src/settings/bus.ts';
 import { SettingsFile } from '../../src/settings/file.ts';
 import { SPLIT } from '../../src/settings/layers.ts';
 import { HostSettings } from '../../src/settings/service.ts';
@@ -116,7 +116,7 @@ export interface Split {
   /** Starts a core (a second one waits for the first's lease, as a real one does). */
   core(): Promise<TestCore>;
   /** Starts an edge, listening, that streams from `core`'s internal port (with another secret, to test a mistake). */
-  edge(core: TestCore, options?: { secret?: string }): Promise<TestEdge>;
+  edge(core: TestCore, options?: { secret?: string; env?: Record<string, string> }): Promise<TestEdge>;
   /** Stops everything still running and removes what the test made. */
   close(): Promise<void>;
 }
@@ -322,7 +322,10 @@ export async function split(bus: TestBus, options: SplitOptions = {}): Promise<S
     };
   };
 
-  const edge = async (to: TestCore, given: { secret?: string } = {}): Promise<TestEdge> => {
+  const edge = async (
+    to: TestCore,
+    given: { secret?: string; env?: Record<string, string> } = {},
+  ): Promise<TestEdge> => {
     const logs = new MemorySink();
     const log = createLogger({ level: 'debug', sinks: [logs] });
     const name = serviceId('edge');
@@ -333,13 +336,15 @@ export async function split(bus: TestBus, options: SplitOptions = {}): Promise<S
     // The settings as this edge holds them: it takes in each change the core tells, from the database, and applies its
     // own at once (its cap of live connections, here).
     let webServer: { hub: { setTotal(total: number): void } } | null = null;
+    // Its own environment (a test may add to it, as Compose gives each edge its own).
+    const env = { JUKECORD_DATA_DIR: dataDir, ...(given.env ?? {}) };
     const settings = new HostSettings({
-      env: { JUKECORD_DATA_DIR: dataDir },
+      env,
       cwd: '/srv',
       store,
       file: new SettingsFile(dataDir),
       rules: SPLIT,
-      started: loadConfig({ JUKECORD_DATA_DIR: dataDir }, '/srv'),
+      started: loadConfig(env, '/srv'),
       supervisor: 'none',
       log,
       role: 'edge',
@@ -363,6 +368,8 @@ export async function split(bus: TestBus, options: SplitOptions = {}): Promise<S
       coreUrl: to.internalUrl,
       secret: given.secret ?? SECRET,
       fetchTimeoutMs: 60_000,
+      // Its own settings in effect, for doctor, as main.ts gives them.
+      config: () => settings.config,
       web: {
         host: '127.0.0.1',
         port: 0,
@@ -377,8 +384,8 @@ export async function split(bus: TestBus, options: SplitOptions = {}): Promise<S
         ...(options.logins ? { loginSettings: options.logins } : {}),
         // Never behind: a busy test machine must not make changes fail at random (as tests/support/web.ts does).
         behind: () => false,
-        // The host's settings: the core's, over the bus.
-        settings: (client) => remoteSettings(client),
+        // The host's settings: the core's, over the bus, with this edge's own values, as main.ts serves them.
+        settings: (client) => edgeSettings(remoteSettings(client), settings, name),
       },
       log,
       ...(options.coreLostAfterMs !== undefined ? { coreLostAfterMs: options.coreLostAfterMs } : {}),

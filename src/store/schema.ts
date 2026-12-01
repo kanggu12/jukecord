@@ -4,7 +4,8 @@
  *
  * SQLite runs migrations 1 to 8 as they were released. PostgreSQL and MySQL start at a baseline that makes schema 8 in
  * one go (SERVER_BASELINE below), and every migration after 8 is written for the three together: `sql` for SQLite and
- * `postgres` and `mysql` beside it (a test fails a migration past the baseline without both).
+ * `postgres` and `mysql` beside it (a test fails a migration past the baseline without both). A migration a server
+ * needs nothing of (one that gives SQLite what the servers had from the start) is `SELECT 1` there.
  *
  * A migration is never edited once released: a data directory that already ran it would not run it again. Changes
  * go in a new entry at the end. Tests open a fresh database and every older one jukecord can meet. MySQL commits each
@@ -349,6 +350,33 @@ export const MIGRATIONS: readonly Migration[] = [
         PRIMARY KEY (name)
       ) ${MYSQL_TABLE};
     `,
+  },
+  {
+    version: 11,
+    // A queue item's id is never given again, on SQLite as on the servers: SQLite gave a new row the largest id there
+    // is and one more, so the id of the last item, played or removed, went to the next one added, and a panel or a
+    // script holding the old id removed or moved another track. AUTOINCREMENT keeps the largest id ever given (in
+    // sqlite_sequence); a column cannot take it in place, so the table is made again with its rows, ids and all.
+    // From the largest id there is now: one removed before this migration may still be given once.
+    sql: `
+      CREATE TABLE queue_items_kept (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        guild_id  TEXT    NOT NULL,
+        position  INTEGER NOT NULL,
+        track_id  INTEGER NOT NULL REFERENCES tracks(id),
+        added_by  TEXT,
+        added_at  INTEGER NOT NULL
+      );
+      INSERT INTO queue_items_kept (id, guild_id, position, track_id, added_by, added_at)
+        SELECT id, guild_id, position, track_id, added_by, added_at FROM queue_items;
+      DROP TABLE queue_items;
+      ALTER TABLE queue_items_kept RENAME TO queue_items;
+      CREATE INDEX queue_items_by_guild ON queue_items(guild_id, position);
+    `,
+    // The servers' ids are an identity (PostgreSQL) and AUTO_INCREMENT (MySQL 8.0 and MariaDB 10.11 keep its counter
+    // across restarts): never given again already. Nothing to do; the version moves on with SQLite's.
+    postgres: 'SELECT 1',
+    mysql: 'SELECT 1',
   },
 ];
 

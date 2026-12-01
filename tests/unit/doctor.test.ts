@@ -50,6 +50,7 @@ function setup(options: {
   const directory = new FakeDirectory();
   return {
     dir,
+    cache,
     run: async () =>
       runDoctor({
         config,
@@ -121,6 +122,35 @@ describe('runDoctor', () => {
     }
   });
 
+  it('says one track as one, and sizes and durations in their units', async () => {
+    const { dir, cache, run } = setup({
+      env: { JUKECORD_VOICE_IDLE: '90s', JUKECORD_REST_AFTER: '2m', JUKECORD_LOG_FILES: '1' },
+    });
+    try {
+      // One track in the media cache, kept as a fetch keeps it.
+      const source = 'https://example.com/watch?v=v1';
+      const key = MediaCache.keyOf(source);
+      const tmp = cache.tmpPath(key);
+      fs.writeFileSync(tmp, Buffer.alloc(1024));
+      cache.commit(key, tmp, { source, durationMs: 1000, loudness: null });
+      const report = await run();
+      assert.match(report.checks.find((check) => check.name === 'media cache')?.detail ?? '', /^1 track, /);
+      assert.deepEqual(
+        [
+          report.settings['cache limit'],
+          report.settings['fetch timeout'],
+          report.settings['longest track'],
+          report.settings['log rotation'],
+          report.settings['leave voice when alone after'],
+          report.settings['pause with nobody listening after'],
+        ],
+        ['2 GiB', '1 min', '3 h', '1 file of 5 MiB', '90 s', '2 min'],
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('fails for an ffmpeg without Opus or a bot that cannot connect, and warns for an old yt-dlp', async () => {
     const { dir, run } = setup({ opus: false, token: true, ready: false, ytdlp: '2026.03.17' });
     try {
@@ -133,6 +163,38 @@ describe('runDoctor', () => {
       assert.match(report.checks.find((check) => check.name === 'ffmpeg')?.detail ?? '', /no libopus/);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails a yt-dlp too old for YouTube, and says only what the host can do about a newer one', async () => {
+    // A distribution's (from source): too old for YouTube, with what to do.
+    const debian = setup({ ytdlp: '2025.04.30' });
+    try {
+      const check = (await debian.run()).checks.find((entry) => entry.name === 'yt-dlp');
+      assert.equal(check?.status, 'fail');
+      assert.match(check?.detail ?? '', /^2025\.04\.30 is too old for YouTube, which needs 2025\.11\.12 or newer/);
+    } finally {
+      fs.rmSync(debian.dir, { recursive: true, force: true });
+    }
+    // One of the host's own, older than the newest: how to update it (no image that brings it).
+    const own = setup({ ytdlp: '2026.03.17', latest: '2026.10.26' });
+    try {
+      const check = (await own.run()).checks.find((entry) => entry.name === 'yt-dlp');
+      assert.equal(check?.status, 'warn');
+      assert.match(check?.detail ?? '', /^2026\.03\.17; 2026\.10\.26 is out: update it the way it was installed/);
+      assert.doesNotMatch(check?.detail ?? '', /image/);
+    } finally {
+      fs.rmSync(own.dir, { recursive: true, force: true });
+    }
+    // jukecord's own (the image's, a release folder's): it changes with jukecord, nothing for the host to do here.
+    for (const binary of ['/opt/yt-dlp/yt-dlp', '/srv/jukecord-0.5.0-linux-x64/lib/yt-dlp/yt-dlp_linux']) {
+      const bundled = setup({ ytdlp: '2026.03.17', latest: '2026.10.26', env: { JUKECORD_YTDLP: binary } });
+      try {
+        const check = (await bundled.run()).checks.find((entry) => entry.name === 'yt-dlp');
+        assert.deepEqual([check?.status, check?.detail], ['ok', "2026.03.17, jukecord's own"]);
+      } finally {
+        fs.rmSync(bundled.dir, { recursive: true, force: true });
+      }
     }
   });
 

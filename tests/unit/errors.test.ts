@@ -48,6 +48,12 @@ describe('sayError', () => {
     assert.equal(sayNotice('Neon Rain: taken out of the looping queue', 'ko'), 'Neon Rain: 대기열 반복에서 뺌');
   });
 
+  it('says why the player holds while the database does not answer, in both languages', () => {
+    const notice = 'the database does not answer; the next track starts once it does';
+    assert.equal(sayNotice(notice, 'en'), 'The database does not answer; the next track starts once it does');
+    assert.equal(sayNotice(notice, 'ko'), '데이터베이스가 응답하지 않음: 응답하면 다음 곡을 재생함');
+  });
+
   it('says a place in the track for a seek before its start, not a place in the queue', () => {
     assert.equal(sayError('the position must be 0 or more', 'ko'), kept('재생 위치는 0초⍽이상이어야 함'));
   });
@@ -72,10 +78,33 @@ describe('sayError', () => {
       'jukecord has as many live connections as it allows',
       'too many live connections for this login; close a tab or two',
       'too many live connections from this address; close a tab or two',
-      'too many failed logins; wait ten minutes',
+      'too many failed logins from this address; try again in 10 minutes',
+      'too many failed logins from this address; try again in 1 minute',
     ]) {
       assert.notEqual(sayError(reason, 'ko'), sayError(reason, 'en'), `no Korean for "${reason}"`);
     }
+  });
+
+  it('says a track over the length limit and a private address with the settings to change, in both languages', () => {
+    assert.equal(
+      sayError('"Long Mix" is longer than the 180 minute limit (Settings › Longest track, JUKECORD_TRACK_MAX)', 'ko'),
+      '"Long Mix": 180분 제한보다 긴 곡(설정 › 가장 긴 곡, JUKECORD_TRACK_MAX)',
+    );
+    assert.equal(
+      sayError(
+        'all 12 tracks are longer than the 180 minute limit (Settings › Longest track, JUKECORD_TRACK_MAX)',
+        'ko',
+      ),
+      '12곡 모두 180분 제한보다 긴 곡(설정 › 가장 긴 곡, JUKECORD_TRACK_MAX)',
+    );
+    assert.match(sayError(REASONS.privateNetwork, 'ko'), /설정 › 사설망 주소.*JUKECORD_ALLOW_PRIVATE_ADDRESSES/);
+    // A player's failure on such a track keeps its title whole (no ": " in the reason to split it at).
+    assert.equal(
+      sayFailure(`Neon Rain: ${REASONS.privateNetwork}`, 'en'),
+      kept(
+        'Could not play Neon Rain because its address is on a⍽private network (Settings › Private network addresses allows those)',
+      ),
+    );
   });
 
   it('translates the messages with values, and every short reason', () => {
@@ -110,6 +139,23 @@ describe('sayError', () => {
       kept('친구 로그인으로는 서버 설정이나 토큰을 바꿀⍽수⍽없음'),
     );
     assert.equal(sayError('no such address: GET /api/v1/nothing', 'ko'), '없는 주소: GET /api/v1/nothing');
+    // Where a setting the environment sets is set, and the way out of a reset refused alone.
+    assert.equal(
+      sayError(
+        'JUKECORD_DISCORD_TOKEN is set by JUKECORD_DISCORD_TOKEN_FILE in the environment jukecord starts with; change it there, then start jukecord again',
+        'ko',
+      ),
+      'JUKECORD_DISCORD_TOKEN: jukecord를 시작하는 환경 변수 JUKECORD_DISCORD_TOKEN_FILE로 정해짐. 거기서 바꾸고 jukecord를 다시 시작하세요',
+    );
+    assert.equal(
+      sayError('reset them together: JUKECORD_OIDC_ISSUER, JUKECORD_OIDC_CLIENT_ID', 'ko'),
+      '함께 기본값으로 되돌리세요: JUKECORD_OIDC_ISSUER, JUKECORD_OIDC_CLIENT_ID',
+    );
+    // A limit of one track per person, in the singular, and in Korean as the plural is.
+    assert.equal(
+      sayError('each person may have 1 track in the queue here', 'ko'),
+      kept('이 서버에서는 한 사람이 대기열에 1곡까지 추가할⍽수⍽있음'),
+    );
     // jukecord's name keeps its small letter at the start of a sentence, as everywhere else.
     assert.equal(
       sayError('jukecord runs without a Discord bot here, so there are no roles', 'en'),

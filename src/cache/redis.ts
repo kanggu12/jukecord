@@ -141,6 +141,12 @@ export class RedisCache implements Cache {
     return Number(await this.call(runScript(this.client, INCREMENT, [this.entry(key)], [by, ttl(ttlMs), command])));
   }
 
+  async left(key: string): Promise<number> {
+    // PTTL: the milliseconds left; -2 for no key, -1 for one with no expiry (none of jukecord's): nothing left.
+    const ms = Number(await this.call(this.client.sendCommand(['PTTL', this.entry(key)])));
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+
   async spend(keys: readonly string[], rate: TokenRate): Promise<number> {
     if (keys.length === 0) return 0;
     const buckets = keys.map((key) => this.bucket(key));

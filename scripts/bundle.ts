@@ -75,6 +75,16 @@ export const YTDLP_PROGRAM: Readonly<Record<Target, string>> = {
   'windows-arm64': 'yt-dlp_arm64.exe',
 };
 
+/**
+ * The program that loads Node.js's Linux builds (their ELF interpreter): glibc's, at the place each processor's glibc
+ * keeps it. The launcher looks for it before it starts Node.js, which without it fails with "not found" for a file that
+ * is there (Alpine and other systems built on musl have none). macOS and Windows need no such check.
+ */
+export const LOADER: Readonly<Partial<Record<Target, string>>> = {
+  'linux-x64': '/lib64/ld-linux-x86-64.so.2',
+  'linux-arm64': '/lib/ld-linux-aarch64.so.1',
+};
+
 // npm's names for a target's system and processor. They pick which build of a native module is installed; for Linux
 // the one for glibc, which the release's Node.js runs on, and not musl's.
 const NPM_PLATFORM: Readonly<Record<Target, { os: string; cpu: string; libc?: string }>> = {
@@ -294,14 +304,20 @@ function addTexts(target: Target, stage: string): void {
   fs.writeFileSync(path.join(stage, 'THIRD_PARTY_NOTICES.md'), notices);
 }
 
-/** The launcher, with the name of yt-dlp's program for the target filled in. */
+/** The launcher, with the name of yt-dlp's program for the target filled in, and on Linux Node.js's loader. */
 function addLauncher(target: Target, stage: string): void {
   if (isWindows(target)) {
     const template = fs.readFileSync('deploy/bundle/jukecord.cmd', 'utf8');
     fs.writeFileSync(path.join(stage, 'jukecord.cmd'), crlf(template.replaceAll('@YTDLP@', YTDLP_PROGRAM[target])));
+    // Its check of .env's encoding, which cmd cannot read (the launcher for Linux and macOS has its own, in sh).
+    fs.mkdirSync(path.join(stage, 'lib'), { recursive: true });
+    fs.copyFileSync('deploy/bundle/envfile.cjs', path.join(stage, 'lib', 'envfile.cjs'));
   } else {
     const template = fs.readFileSync('deploy/bundle/jukecord', 'utf8');
-    fs.writeFileSync(path.join(stage, 'jukecord'), template.replaceAll('@YTDLP@', YTDLP_PROGRAM[target]));
+    fs.writeFileSync(
+      path.join(stage, 'jukecord'),
+      template.replaceAll('@YTDLP@', YTDLP_PROGRAM[target]).replaceAll('@LOADER@', LOADER[target] ?? ''),
+    );
   }
 }
 

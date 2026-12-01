@@ -195,7 +195,7 @@ and encodes it again
 | `/shuffle` `/dedupe` `/clear`                | the whole queue                                                           |
 | `/autoplay`                                  | when the queue runs out: off, past plays, related tracks                  |
 | `/history`                                   | recently played                                                           |
-| `/playlist save, load, list, rename, delete` | saved playlists                                                           |
+| `/playlist save, load, list, rename, delete` | saved playlists; load puts one at the end or next                         |
 | `/playlist export, import`                   | a saved playlist as a file, and a playlist from an attached file          |
 | `/like`, `/likes show, add, remove`          | like the track playing; your likes: the list, all into the queue, one off |
 | `/lyrics`                                    | the lyrics of the track playing, a page at a time                         |
@@ -280,9 +280,9 @@ the host's own sign-in and directory without logging anyone in
 ./jukecord auth test-ldap mina                # also looks a person up: their groups and level, no password
 ```
 
-`jukecord session list` shows every panel login that has not ended, and `jukecord session end <login ID>` logs one out;
-`jukecord settings list` and the commands after it show and change jukecord's own settings
-([the command](#the-command)).
+`jukecord session list` shows every panel login that has not ended, `jukecord session end <login ID>` logs one out and
+`jukecord session end --all` every one but the host's own (`DELETE /api/v1/sessions`); `jukecord settings list` and the
+commands after it show and change jukecord's own settings ([the command](#the-command)).
 
 ## Health and metrics
 
@@ -332,13 +332,19 @@ index beside the sections marks the one being read; on a narrow window, keys und
   first only when asked, and one holding another program's tables is refused. **Copy**: every row, while jukecord
   plays on, with the copy's progress, which can be stopped and started again. **Switch**: jukecord stops, copies
   what changed since, saves the new address and starts again on it, the music pausing meanwhile; the old database
-  stays as it was.
+  stays as it was. Where nothing would start jukecord again, the switch is refused, as a restart is.
 - **Certificate authorities**: the file every TLS connection trusts besides the built-in ones, where it comes from, and
   each certificate in it (who it is, who signed it, until when). A PEM pasted or picked there is checked, kept as a file
   of the data folder (0600) and applied at the next restart; **Remove** puts it away. The page's tests trust what is
   pasted before it is saved.
 - **Services**, in a split only: the core and each edge, with its version, how long it has run and whether it is
-  ready. What each service reads from its own environment (the addresses, the port, the secrets) is locked there.
+  ready. What each service reads from its own environment (the addresses, the port, the secrets) is locked there, and
+  shown with the value of the edge the page is served by.
+
+A change of what the next start connects to is tried before it is saved, as the page's tests try it: a shared cache
+that does not answer, or certificate authorities that would leave the database or a cache over TLS unverified, are
+refused with the test's words, and nothing is saved (such a change kept jukecord from starting, with no page left to
+mend it).
 
 A saved value is kept in `settings.json` in the data folder (0600) when jukecord needs it before the database opens
 (where it listens, the database's address, the shared cache, the certificate authorities) or when it is a secret:
@@ -354,8 +360,8 @@ alone stays the server's own settings: [above](#the-servers-settings)). A name i
 ```bash
 ./jukecord settings list                              # every setting by group, its value and where it is from
 ./jukecord settings get queue-max
-./jukecord settings set queue-max 2000 log-level debug   # all or nothing; - reads a value from the standard input
-./jukecord settings reset log-level
+./jukecord settings set queue-max 2000 log-level debug   # all or nothing; - reads one value from the standard input
+./jukecord settings reset log-level                   # several names: put back together (oidc-issuer oidc-client-id ...)
 ./jukecord settings test-database postgres://jukecord:...@db.example.internal/jukecord   # also test-cache, test-bus
 ./jukecord settings ca                                # the certificate authorities; ca import <file>, ca remove
 ./jukecord settings move-database postgres://jukecord:...@db.example.internal/jukecord
@@ -364,8 +370,9 @@ alone stays the server's own settings: [above](#the-servers-settings)). A name i
 ```
 
 The tests (`test-database`, `test-cache`, `test-bus`, and `auth test-oidc` and `test-ldap`) take `--ca <file>`, more
-authorities to trust for that test alone. `move-database` takes `--replace` to empty a target that holds data. The
-[API](API.md#the-hosts-settings) offers the same.
+authorities to trust for that test alone. `move-database` takes `--replace` to empty a target that holds data; it is the
+one way to another database (`settings set database-url` is refused: a new address alone would leave the data behind).
+The [API](API.md#the-hosts-settings) offers the same.
 
 ### Every setting
 

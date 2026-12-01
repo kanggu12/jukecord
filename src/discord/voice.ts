@@ -33,13 +33,14 @@ import { ActionError, type VoiceChannelInfo, type VoiceControl } from '../app/ac
 import type { Bus } from '../core/bus.ts';
 import { type Clock, systemClock, type TimerHandle } from '../core/clock.ts';
 import { Countdowns } from '../core/countdowns.ts';
-import { throwFromTimer } from '../core/lanes.ts';
+import { throwFromTimer, timerFailure } from '../core/lanes.ts';
 import type { PlayerOutput, PreparedMedia } from '../core/player.ts';
 import type { Players } from '../core/players.ts';
 import { isPlain, PLAIN_SOUND, type Sound } from '../core/sound.ts';
 import type { Logger } from '../log.ts';
 import type { Ffmpeg } from '../media/ffmpeg.ts';
 import { childEnv, meterChild } from '../media/process.ts';
+import type { Outage } from '../store/outage.ts';
 
 // Below this offset the file is played from its start: the 3 s fade-in at the top covers the difference.
 const FROM_START_MS = 50;
@@ -258,6 +259,8 @@ export class VoiceManager implements VoiceControl {
   private readonly clock: Clock;
   private readonly soundAt = new Map<string, number>();
   private readonly soundTimers = new Map<string, TimerHandle>();
+  // The database not answering while a change of sound reads it: waited out (store/outage.ts).
+  private readonly outage: Outage | undefined;
 
   constructor(options: {
     client: Client;
@@ -269,8 +272,10 @@ export class VoiceManager implements VoiceControl {
     bus?: Bus;
     stays?: (guildId: string) => boolean | Promise<boolean>;
     sound?: (guildId: string) => Sound | Promise<Sound>;
+    outage?: Outage;
   }) {
     this.bus = options.bus ?? null;
+    this.outage = options.outage;
     // Without the setting (tests that do not care), the host's time alone decides for every server.
     this.stays = options.stays ?? (() => false);
     // Without it, every server's voice gets the cached file as it is.
@@ -368,15 +373,21 @@ export class VoiceManager implements VoiceControl {
       guildId,
       this.clock.setTimeout(() => {
         this.soundTimers.delete(guildId);
-        // Read and started again a moment later; a failure is the timer's, as it was when this ran in it.
-        void (async () => {
-          // A stream started meanwhile (the next track, a resume) has the newest sound already: nothing to start again.
-          if (!(await this.stale(guildId))) return;
-          this.soundAt.set(guildId, this.clock.now());
-          await this.players.get(guildId).restartOutputs();
-        })().catch(throwFromTimer);
+        this.soundLater(guildId);
       }, wait),
     );
+  }
+
+  // The change of sound that waited for the cooldown (see soundChanged): read and started again now. A database that
+  // does not answer while the sound is read is waited out, and this runs again once it answers; any other failure is
+  // the timer's, as it was when this ran in it.
+  private soundLater(guildId: string): void {
+    void (async () => {
+      // A stream started meanwhile (the next track, a resume) has the newest sound already: nothing to start again.
+      if (!(await this.stale(guildId))) return;
+      this.soundAt.set(guildId, this.clock.now());
+      await this.players.get(guildId).restartOutputs();
+    })().catch(timerFailure(this.outage, `voice ${guildId}`, () => this.soundLater(guildId)));
   }
 
   // Whether the bot is in a server's voice with a stream whose sound is not the server's sound now (or may not be: one

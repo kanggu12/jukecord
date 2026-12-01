@@ -28,6 +28,8 @@ export type ToolTask =
   | 'encode'
   | 'encode-file'
   | 'mp3'
+  // A direct link's tags and length, read when it is looked up.
+  | 'probe'
   | 'voice';
 
 /** How a run ended: well, with a failure of its own, at its time limit, stopped by jukecord, or never started. */

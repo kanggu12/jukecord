@@ -15,6 +15,7 @@
  * One rule keeps lanes from waiting on each other forever: a turn never waits for a turn of another server's lane.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { Outage } from '../store/outage.ts';
 
 // One turn: the server it is for, and whether it is still running (its context outlives it in timers it set).
 interface Turn {
@@ -37,12 +38,26 @@ function settled<T>(task: () => T | Promise<T>): Promise<T> {
 /**
  * Throws a failure out of the event loop, as an uncaught exception: what a timer's own throw was before its work
  * became asynchronous. main.ts logs it, saves where every server is and exits, and the restart policy starts jukecord
- * again; a test hears it as the failure of the test running.
+ * again; a test hears it as the failure of the test running. Only for a bug: a database that does not answer is
+ * waited out instead (timerFailure below).
  */
 export function throwFromTimer(error: unknown): void {
   process.nextTick(() => {
     throw error;
   });
+}
+
+/**
+ * What a timer's work does with its failure: a database that does not answer is waited out (store/outage.ts: said
+ * once in the log, and `again` runs once it answers), anything else is a bug, thrown out of the event loop as before
+ * (throwFromTimer). Without an outage to wait with (a test that gives none), every failure is thrown.
+ */
+export function timerFailure(outage: Outage | undefined, who: string, again: () => void): (error: unknown) => void {
+  return (error) => {
+    // The database not answering: said once, and the work goes on later.
+    if (outage?.met(error, who, again)) return;
+    throwFromTimer(error);
+  };
 }
 
 export class GuildLanes {

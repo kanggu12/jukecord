@@ -1,8 +1,8 @@
 # Installing jukecord
 
 For the person who hosts jukecord: Docker Compose step by step, an address for friends, logging in with Discord,
-starting with the machine, a Raspberry Pi, the release's programs without Docker, running from source, settings and
-restarts, the database, logins through your own accounts, your own certificate authorities, a split into services,
+starting with the machine, a Raspberry Pi, the release's programs without Docker, running from source, behind a
+proxy, settings and restarts, the database, logins through your own accounts, your own certificate authorities, a split into services,
 monitoring, updates and backups. [Kubernetes](KUBERNETES.md) has the Helm chart.
 
 ## Docker Compose
@@ -16,7 +16,7 @@ git clone https://github.com/kanggu12/jukecord.git && cd jukecord
 ```
 
 1. The first `up` makes `.env` from `.env.example` and builds the image, which carries Node, ffmpeg and yt-dlp. It
-   compiles FFmpeg: about a minute on a fast desktop, longer on a small machine.
+   compiles FFmpeg: about two minutes on a fast desktop, six on four cores, longer on a small machine.
 2. `./jukecord open` makes a login link and opens the panel, on this machine only until you give it
    [an address for friends](#friends-on-other-machines).
 3. For Discord, put the bot's token in `.env` as `JUKECORD_DISCORD_TOKEN`
@@ -69,7 +69,8 @@ JUKECORD_PORT=8796
 ```
 
 Its data is then in the `jukecord-second_jukecord-data` volume. Each copy needs its own bot: Discord lets one token
-hold one connection.
+hold one connection. Without a name of its own, `./jukecord` in the second checkout stops and names the folder of the
+first: what it did would be done to that copy and its data.
 
 ### Friends on other machines
 
@@ -167,6 +168,10 @@ sudo sed "s#/opt/jukecord#$PWD#" deploy/systemd/jukecord.service | sudo tee /etc
 sudo systemctl daemon-reload && sudo systemctl enable --now jukecord
 ```
 
+`systemctl status jukecord` says what the unit did at its start, not whether jukecord runs now: after a
+`./jukecord down` it still reads `active (exited)`. `./jukecord status` says whether it runs, and
+`sudo systemctl restart jukecord` starts it again.
+
 ### Raspberry Pi and other arm64 machines
 
 The same commands work on a Raspberry Pi 4 or 5 with a 64-bit system and on ARM servers: the image is built for arm64
@@ -177,7 +182,9 @@ The cache holds up to 2 GiB by default; `JUKECORD_CACHE_MAX` sets a size that fi
 
 Each release has jukecord for Linux, macOS and Windows, on x64 and on arm64: one folder with its own Node.js, FFmpeg
 and yt-dlp, so nothing else is installed. It runs on Linux with glibc 2.28 or newer (Debian 10, Ubuntu 20.04, a
-64-bit Raspberry Pi OS and later), on macOS 13.5 or newer and on Windows 10 or newer.
+64-bit Raspberry Pi OS and later), on macOS 13.5 or newer and on Windows 10 or newer. Alpine and other systems built on
+musl have no glibc: there, jukecord runs with [Docker Compose](#docker-compose) or [from source](#from-source), and
+the programs say so when started.
 
 **Linux** (x64; on a Raspberry Pi 4 or 5 and other ARM machines, `x64` becomes `arm64`)
 
@@ -201,19 +208,22 @@ tar -xf jukecord-0.4.0-windows-x64.zip
 cd jukecord-0.4.0-windows-x64; .\jukecord start
 ```
 
-`jukecord start` runs jukecord in that terminal until Ctrl+C. In a second terminal in the same folder, `./jukecord open`
-(`.\jukecord open` on Windows) logs this computer's browser in to the panel, and every other
-[jukecord command](README.md#the-jukecord-command) works the same way: `./jukecord np`,
-`./jukecord add <address or words>`.
+`jukecord start` runs jukecord in that terminal until Ctrl+C, or on Linux and macOS until `./jukecord down` in
+another. In a second terminal in the same folder, `./jukecord open` (`.\jukecord open` on Windows) logs this
+computer's browser in to the panel, and every other [jukecord command](README.md#the-jukecord-command) works the same
+way: `./jukecord np`, `./jukecord add <address or words>`.
 
 - **Settings**: copy `.env.example` to `.env` in the folder. It takes the settings of Compose's `.env`
-  (`JUKECORD_DISCORD_TOKEN` for the bot); `JUKECORD_HOST=0.0.0.0` opens the panel to the network. The panel's
-  **Settings** page changes the others while jukecord runs, and `jukecord start` starts it again when it restarts
-  ([settings and restarts](#settings-and-restarts)).
+  (`JUKECORD_DISCORD_TOKEN` for the bot); `JUKECORD_HOST=0.0.0.0` opens the panel to the network, and
+  `JUKECORD_PUBLIC_URL=http://<this machine's address>:8795` puts that address in every link. Without it the start's
+  line names this machine's addresses (`network=`) and `./jukecord open` gives the login link at each of them besides
+  localhost. The panel's **Settings** page changes the others while jukecord runs, and `jukecord start` starts it
+  again when it restarts ([settings and restarts](#settings-and-restarts)).
 - **Data**: the database, the saved settings, the cache, the logs and the backups are in `~/.local/share/jukecord` on
   Linux, `~/Library/Application Support/jukecord` on macOS and `%LOCALAPPDATA%\jukecord` on Windows.
   `JUKECORD_DATA_DIR` puts them elsewhere, and `JUKECORD_DATABASE_URL` puts the database on a server
-  ([the database](#the-database)).
+  ([the database](#the-database)). One jukecord runs on one data folder: a second copy on the same machine needs a
+  `JUKECORD_DATA_DIR` and a `JUKECORD_PORT` of its own, or it is refused, naming the one that runs there.
 - **Updating**: unpack the newer release beside the folder and copy `.env` into it. It finds the same data, and the
   database moves to the newer schema on the first start, as with Compose.
 - **Downloaded with a browser**, macOS keeps the programs in the folder from starting until they are let through:
@@ -285,8 +295,39 @@ npm start
 ```
 
 Without the token it runs browser-only. The data goes to `./data`, with the host token in `./data/host-token`, so
-`node src/cli/main.ts link` in the same folder makes a login link. yt-dlp needs a JavaScript runtime for YouTube:
-jukecord passes it its own Node.
+`node src/cli/main.ts link` in the same folder makes a login link (the start says so too).
+
+YouTube needs yt-dlp 2025.11.12 or newer, which runs YouTube's scripts with a JavaScript runtime: jukecord passes it
+its own Node. A distribution's package is often older (Debian 13 has 2025.04.30, Ubuntu 24.04 2024.04.09): it plays
+direct links and the other sites, and `node src/cli/main.ts doctor` and the start say it is too old for YouTube. A
+newer one comes from `pipx install yt-dlp`, or as yt-dlp's own program from its
+[releases](https://github.com/yt-dlp/yt-dlp/releases) (`JUKECORD_YTDLP` names it when it is not on the `PATH`).
+
+## Behind a proxy
+
+On a network whose way out is a proxy (a school's, an office's), jukecord reads it from its environment as curl does:
+`HTTPS_PROXY` for https addresses, `HTTP_PROXY` for http ones (in lowercase too), `ALL_PROXY` for either, and
+`NO_PROXY` for the hosts it reaches directly. Set them in `.env` with Compose and the release's programs, in the
+environment from source, and in the chart's `env` on Kubernetes:
+
+```bash
+HTTPS_PROXY=http://proxy.example.internal:3128
+HTTP_PROXY=http://proxy.example.internal:3128
+NO_PROXY=localhost,127.0.0.1,.example.internal,10.0.0.0/8
+```
+
+- What goes through it: yt-dlp's fetches, the covers, the lyrics, other services' links, and `doctor`'s look at
+  yt-dlp's releases. The start says `jukecord reaches the internet through a proxy`, with which.
+- Each address is checked first, as without a proxy: one on a private network, or a name this machine's name servers
+  place on one, is refused before the proxy hears of it. A name they cannot look up goes to the proxy by its name.
+- `NO_PROXY` takes names (each with the names under it: `.example.internal` and `example.internal` alike), addresses
+  and ranges (`10.0.0.0/8`), a port after a name, and `*` for every host.
+- The proxy is an `http://` or `https://` address, with a user and password in it when it asks for them
+  (`http://user:password@proxy.example.internal:3128`, percent-encoded as in any address). A SOCKS proxy is not one
+  jukecord speaks: the start says so, and connects directly.
+- Discord does not go through it: the bot's connection and its voice (UDP, which an HTTP proxy cannot carry) need a
+  way out of their own, and so does logging in with Discord or with an identity provider outside. Browser-only,
+  jukecord needs no more than the proxy.
 
 ## Settings and restarts
 
@@ -298,6 +339,12 @@ Each setting is taken from the first of three places that has it:
 2. **A saved value**, from the **Settings** page ([the guide](README.md#the-settings-page)), `jukecord settings set`
    or the API.
 3. **Its default** ([every setting](README.md#every-setting)).
+
+`.env` takes one setting a line, `NAME=value`; spaces around the `=` and an `export` before the name are fine. A line
+that starts with `#` is a comment, and so is the rest of a line after a space and a `#`. A value with `#` or `$` in it
+goes in single quotes (`'pa#ss$word'`), and a path is written whole: `~` and `$HOME` are not expanded. The release's
+programs stop at a line Node.js would read otherwise than written (a `#` inside a value, a `~`, a file saved with a
+byte-order mark), and say its number and what to change.
 
 The saved values jukecord needs before its database opens (where it listens, the database's address and pool, the
 shared cache, the certificate authorities) are kept in `settings.json` in the data folder, and so is every saved
@@ -451,6 +498,8 @@ services:
       POSTGRES_DB: jukecord
       POSTGRES_PASSWORD: choose-a-password
     volumes:
+      # Where PostgreSQL 18 and newer keep their data. With 14 to 17, mount it at /var/lib/postgresql/data instead:
+      # here, their data would go to a volume of its own that `down` leaves behind, and the next `up` starts empty.
       - database-data:/var/lib/postgresql
     healthcheck:
       test: [CMD-SHELL, pg_isready -U jukecord -d jukecord]
@@ -480,16 +529,20 @@ same way with its own image and variables, as `deploy/split/compose.mysql.yaml` 
 While jukecord runs, the host can move it from the panel: **Settings**, **Database**, **Move to another database**,
 or `jukecord settings move-database <address>` ([the guide](README.md#the-settings-page)). It copies every row while
 the music plays; the switch then stops jukecord, copies what changed since, saves the new address in `settings.json`
-and starts again on it, by what runs jukecord ([settings and restarts](#settings-and-restarts)). The old database
-stays as it was. A database address set in the environment stays in charge, so the move is refused then: change it
-there, with the copy below.
+and starts again on it, by what runs jukecord ([settings and restarts](#settings-and-restarts)). Where nothing would
+start it again (jukecord run by hand in a terminal), the switch is refused as a restart is: stop jukecord and copy with
+`jukecord db copy` below instead. The old database stays as it was. A database address set in the environment stays in
+charge, so the move is refused then: change it there, with the copy below.
 
 `jukecord db copy <from> [<to>]` copies every row of one database into another, of the same kind or not. It reads the
 source as one moment's view and never writes to it (a SQLite file is opened read-only), so jukecord may keep running
 on it, and writes the target in one transaction: a copy that fails changes nothing, and a target file it made is
 removed. A target that holds data is refused, unless `--replace` empties it first in the same
-transaction. Without `<to>`, or with the word `configured`, the target is the database jukecord is set to use. Copy
-into a database jukecord uses only while it is stopped.
+transaction. Without `<to>`, or with the word `configured`, the target is the database jukecord is set to use. A
+database a running jukecord uses is refused as a target ("a running jukecord uses ...: stop it before copying into
+it"): every jukecord service holds its database while it runs (on SQLite, through the empty `jukecord.db.lock` beside
+the file), so stop them all first, as the restores below do. A jukecord that starts while a copy goes into its
+database waits for the copy to end.
 
 With Docker Compose, from the SQLite file in the volume to the PostgreSQL above:
 
@@ -530,8 +583,9 @@ Round trip: 0.85 ms
 Rows: 12571 (1000 tracks, 10000 plays, 1000 queued, 3 playlists)
 ```
 
-Both end with the command's [exit codes](README.md#the-jukecord-command): 1 for a refusal (a target that holds data, a
-schema of another jukecord, the same database twice), 2 for a typing mistake, 3 when the database does not answer.
+Both end with the command's [exit codes](README.md#the-jukecord-command): 1 for a refusal (a target that holds data or
+that a running jukecord uses, a schema of another jukecord, the same database twice, a password or a certificate the
+database refuses), 2 for a typing mistake, 3 when the database does not answer (worth trying again later).
 `--json` prints what they report as JSON.
 
 ## Logging in through your own accounts
@@ -555,8 +609,8 @@ Someone who logs in this way is a **member**, at the level their groups give the
   not see jukecord's settings.
 - A member's login lasts eight hours, and a level changes at the person's next login. The host and `admin` members
   see every login under the menu's **Logins** (or with `jukecord session list`) and end any of them there (or with
-  `jukecord session end <ID>`): its browser is logged out at once. A member's login also ends when its way of logging
-  in is turned off.
+  `jukecord session end <ID>`, or every one with `--all`): its browser is logged out at once. A member's login also
+  ends when its way of logging in is turned off, and the list says so.
 - What a member adds, likes and saves shows their name. jukecord keeps that name and the time of their last login,
   nothing else of theirs.
 - Members make no API tokens, since a token would outlast what their groups say at the next login. An admin member
@@ -714,16 +768,18 @@ password.
 A database, a Redis or Valkey, an identity provider or a directory whose certificate a private authority signed (a
 company's, a cluster's, your own) is reached once jukecord trusts that authority. `JUKECORD_CA_FILE` names a PEM file
 with the certificates of one or more authorities, and every TLS connection jukecord makes then trusts them besides the
-ones Node.js ships with. The file is read when jukecord starts, so a change applies at the next start.
+ones Node.js ships with. The file is read when jukecord starts, so a change applies at the next start. `jukecord db`
+trusts the same file, wherever it was set (the environment, or the page's `settings.json`).
 
 - **The panel**, in one process: **Settings**, **Certificate authorities**, takes a PEM pasted or from a file and
   shows each certificate in it: whom it names, who signed it, until when. A private key is refused. jukecord keeps it
   as a file of the data folder that only its user may read (0600), names that file in `settings.json` and trusts it
   after a restart. `jukecord settings ca import ca.pem` does the same, `jukecord settings ca` shows what is trusted,
   and `jukecord settings ca remove` puts it away.
-- **Docker Compose**: the file goes into the volume, readable:
-  `chmod 644 ca.pem && docker compose cp ca.pem jukecord:/data/ca.pem`, then `JUKECORD_CA_FILE=/data/ca.pem` in
-  `.env` and `./jukecord up`.
+- **Docker Compose**: the file goes into the volume, readable, before the first start too (`docker compose create`
+  makes jukecord's container and its volume without starting it, and changes nothing after a start):
+  `chmod 644 ca.pem && docker compose create jukecord && docker compose cp ca.pem jukecord:/data/ca.pem`, then
+  `JUKECORD_CA_FILE=/data/ca.pem` in `.env` and `./jukecord up`.
 - **The Compose split**: the file goes in `deploy/split/ca/`, which the core and every edge mount at
   `/run/jukecord-ca` (an edge's data folder lasts only as long as its container), and
   `JUKECORD_CA_FILE=/run/jukecord-ca/ca.pem` in the checkout's `.env`.
@@ -793,18 +849,26 @@ docker compose -f deploy/split/compose.yaml exec edge1 jukecord link
   into services keeps them. `deploy/split/.env` has the split's own: the two secrets, the port, the image. In
   `deploy/split` itself, a plain `docker compose` finds `compose.yaml` and that `.env`.
 - Only the front is published, on `JUKECORD_BIND` and `JUKECORD_PORT` (127.0.0.1:8795).
+- A released image (`JUKECORD_IMAGE` in `deploy/split/.env`) is pulled, never built: start the split with `up -d`,
+  without `--build`, and take a newer one with `pull`, then `up -d`. With `--build` Compose stops at once, naming
+  `JUKECORD_IMAGE-is-a-released-image-pulled-not-built`, rather than build this checkout under the release's name.
 - With MySQL in place of PostgreSQL, every command also takes `-f deploy/split/compose.mysql.yaml`.
 - The `jukecord` command runs in an edge: `docker compose -f deploy/split/compose.yaml exec edge1 jukecord status`.
   `./jukecord` is the one process's front door.
 
-A one-process jukecord's data moves in before the split's first start, with the copy run in the core's place:
+A one-process jukecord's data moves in before the split's first start, from a backup made while it runs: whatever
+its database (the volume's SQLite file, or a server it was moved to from the panel), and whatever its project's name.
+The copy runs in the core's place, into the split's database:
 
 ```bash
+./jukecord backup                     # prints the backup's whole path, in ./backups
 ./jukecord down
-docker compose -f deploy/split/compose.yaml up -d database
-docker compose -f deploy/split/compose.yaml run --rm --no-deps -v jukecord_jukecord-data:/old core \
-  jukecord db copy sqlite:/old/jukecord.db
-docker compose -f deploy/split/compose.yaml up -d --build
+split="docker compose -f deploy/split/compose.yaml"
+$split up -d --wait database           # until it answers
+$split run --rm --no-deps -T --entrypoint sh core -c 'cat > /data/restore.db' < backups/jukecord-<time>.db
+$split run --rm --no-deps core jukecord db copy sqlite:/data/restore.db
+$split run --rm --no-deps --entrypoint rm core /data/restore.db
+$split up -d --build
 ```
 
 `exec edge1 jukecord backup` makes a backup in the core's volume (the core makes it), as `JUKECORD_BACKUP_AT` does
@@ -916,18 +980,22 @@ PrometheusRule for the Prometheus Operator:
 
 ## Everyday use
 
-| To                   | With Docker Compose                                                        |
-| :------------------- | :------------------------------------------------------------------------- |
-| Open the panel       | `./jukecord open`                                                          |
-| See how it runs      | `./jukecord status`, and `./jukecord doctor` to check every part           |
-| Read the log         | `./jukecord logs`, or the **Log** page in the panel                        |
-| Change a setting     | the panel's **Settings** page, or `./jukecord settings set <name> <value>` |
-| Back up the database | `./jukecord backup`, into `./backups`                                      |
-| Update               | `./jukecord backup && git pull && ./jukecord update`                       |
-| Stop                 | `./jukecord down`; the data stays                                          |
+| To                   | With Docker Compose                                                        | With the release's programs                                   |
+| :------------------- | :------------------------------------------------------------------------- | :------------------------------------------------------------ |
+| Start                | `./jukecord up`                                                            | `./jukecord start` (or `up`), in a terminal of its own        |
+| Open the panel       | `./jukecord open`                                                          | the same                                                      |
+| See how it runs      | `./jukecord status`, and `./jukecord doctor` to check every part           | the same                                                      |
+| Read the log         | `./jukecord logs`, or the **Log** page in the panel                        | the same; the console is in the terminal it runs in           |
+| Change a setting     | the panel's **Settings** page, or `./jukecord settings set <name> <value>` | the same, or `.env` and a restart                             |
+| Back up the database | `./jukecord backup`, into `./backups`                                      | `./jukecord backup`, into the data folder's `backups`         |
+| Put a backup back    | `./jukecord restore <file>`                                                | `./jukecord restore <file>`, once jukecord is stopped         |
+| Update               | `./jukecord backup && git pull && ./jukecord update`                       | a newer release unpacked beside it ([above](#without-docker)) |
+| Stop                 | `./jukecord down`; the data stays                                          | `./jukecord down`, or Ctrl+C where it runs; the data stays    |
+| Start over           | `./jukecord down -v`: the data volume goes too; the next `up` starts empty | stop it, and move the data folder away                        |
 
-Any other word goes to the `jukecord` command inside: `./jukecord np`, `./jukecord add <address or words>`
-([the jukecord command](README.md#the-jukecord-command)). On Kubernetes it runs through `kubectl exec`.
+Any other word goes to the `jukecord` command: `./jukecord np`, `./jukecord add <address or words>`
+([the jukecord command](README.md#the-jukecord-command)); `stop` among them stops the music. On Kubernetes it runs
+through `kubectl exec`.
 
 ## Updating
 
@@ -960,6 +1028,17 @@ copy that file of the data folder too. To put one back:
 - A file that is not a whole jukecord backup (another file, or a backup cut short) is refused before anything stops,
   whatever its size.
 
+With the release's programs (and from source, `node src/cli/main.ts restore`), stop jukecord (`./jukecord down`, or
+Ctrl+C where it runs), then:
+
+```bash
+./jukecord restore ~/.local/share/jukecord/backups/jukecord-<time>.db
+```
+
+It checks the file whole first, and is refused while jukecord runs on the data folder. The database it replaces stays
+beside it, as `jukecord.db.before-restore-<time>` (on a database server, `jukecord-before-restore-<time>.db` in the
+data folder); a jukecord started meanwhile waits for it to end.
+
 ### On a database server
 
 A backup of PostgreSQL or MySQL/MariaDB is a SQLite file of the whole database too, read as one moment's view, so any
@@ -969,14 +1048,8 @@ snapshots) work beside it.
 - With `JUKECORD_DATABASE_URL` in `.env`, `./jukecord restore <file>` copies the backup into that database in one
   transaction, all of it or nothing. What the database held is saved in the volume first, as
   `jukecord-before-restore-<time>.db`.
-- With the release's programs, stop jukecord, then copy the backup into the database jukecord uses, and start it
-  again:
-
-  ```bash
-  ./jukecord db copy configured sqlite:before-restore.db    # what it holds now, beside the data
-  ./jukecord db copy sqlite:/path/to/jukecord-<time>.db --replace
-  ```
-
+- With the release's programs, stop jukecord, and `./jukecord restore <file>` does the same: what the database holds
+  is saved in the data folder first, and the backup goes in in one transaction.
 - On Kubernetes, [backup and restore](KUBERNETES.md#backup-and-restore) has both kinds.
 
 ### Every day

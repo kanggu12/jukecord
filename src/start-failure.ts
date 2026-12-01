@@ -1,0 +1,155 @@
+/**
+ * The commonest reasons a start fails, said in one sentence with what to do, as a setting jukecord refuses is: a data
+ * folder this user may not make or write, a full disk, a port another program holds, an address the machine does not
+ * have. These ended on Node's stack trace; the trace is still there for anything else (a fault of jukecord's own, which
+ * the trace helps find), and after the sentence when JUKECORD_LOG_LEVEL is debug.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { hostAndPort } from './reach.ts';
+import { freeSpace, thisUser } from './store/refusals.ts';
+
+// A system error's own fields: its code, the call, the path or the address and port it was about.
+type SystemError = Error & {
+  readonly code?: unknown;
+  readonly syscall?: unknown;
+  readonly path?: unknown;
+  readonly address?: unknown;
+  readonly port?: unknown;
+};
+
+// The deepest folder on the way to `dir` that is there: where a folder that cannot be made would have been made.
+function lastThere(dir: string): string {
+  let at = path.dirname(dir);
+  while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
+  return at;
+}
+
+/** Why the data folder cannot be used, by the error of making or writing it. */
+function folderSays(error: unknown, dir: string, step: 'made' | 'written'): string {
+  const fields = error as SystemError;
+  switch (fields.code) {
+    case 'EACCES':
+    case 'EPERM':
+      // Made: the folder on the way that this user may not write in. Written: the data folder itself.
+      return step === 'made'
+        ? `the data folder ${dir} cannot be made: the user ${thisUser()} may not write in ${lastThere(dir)}; set JUKECORD_DATA_DIR to a folder it can write`
+        : `the user ${thisUser()} may not write in the data folder ${dir}; give it the folder (chown), or set JUKECORD_DATA_DIR to one it can write`;
+    case 'EROFS':
+      return `the data folder ${dir} is on a disk mounted read-only; set JUKECORD_DATA_DIR to a folder on one jukecord can write`;
+    case 'EEXIST':
+    case 'ENOTDIR':
+      // A file where the folder would be, or where a folder on the way to it would be (each system says one of the
+      // two codes for either).
+      return fs.existsSync(dir)
+        ? `the data folder ${dir} is a file, not a folder; set JUKECORD_DATA_DIR to a folder, or move the file away`
+        : `the data folder ${dir} cannot be made: a file is in the way (${lastThere(dir)}); set JUKECORD_DATA_DIR to a folder, or move the file away`;
+    case 'ENOSPC':
+      return `the disk of the data folder ${dir} is full; free some space and start jukecord again`;
+    default:
+      return `the data folder ${dir} cannot be ${step} (${(error as Error).message})`;
+  }
+}
+
+/**
+ * A file where the data folder would be, or where a folder on the way to it would be, said as the data folder's
+ * problem; null otherwise. Nothing is made or written: what is there is only looked at.
+ */
+export function fileInTheWay(dir: string): string | null {
+  // The data folder itself, then each folder on the way to it, up to the first that is there.
+  for (let at = dir; ; at = path.dirname(at)) {
+    let stat: fs.Stats | null = null;
+    try {
+      stat = fs.statSync(at);
+    } catch {
+      // Not there (made later), or not for this user to look at (said when it is made).
+    }
+    if (stat?.isDirectory()) return null;
+    if (stat)
+      return folderSays(Object.assign(new Error('a file'), { code: at === dir ? 'EEXIST' : 'ENOTDIR' }), dir, 'made');
+    if (path.dirname(at) === at) return null;
+  }
+}
+
+/** A data folder that cannot be used: the sentence, and whether a setting mends it (a full disk is no setting's). */
+export interface FolderProblem {
+  readonly message: string;
+  readonly setting: boolean;
+}
+
+/**
+ * Whether the data folder can be used, checked before anything is read from it: it is made when it is not there, and
+ * a file is written in it and removed (a real write: a folder of another user, a disk mounted read-only or full shows
+ * here, where a mode bit would not tell). The problem, or null.
+ */
+export function dataFolderProblem(dir: string): FolderProblem | null {
+  const problem = (error: unknown, step: 'made' | 'written'): FolderProblem => ({
+    message: folderSays(error, dir, step),
+    setting: (error as SystemError).code !== 'ENOSPC',
+  });
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+  } catch (error) {
+    return problem(error, 'made');
+  }
+  // Named for this process alone, so two starting at once do not meet in it.
+  const probe = path.join(dir, `.start-${process.pid}`);
+  try {
+    fs.writeFileSync(probe, 'jukecord');
+  } catch (error) {
+    return problem(error, 'written');
+  } finally {
+    fs.rmSync(probe, { force: true });
+  }
+  return null;
+}
+
+/** What a start that failed knew: the ports it listens on, and the command that asks a running jukecord. */
+export interface StartContext {
+  /** JUKECORD_PORT's port, and a core's JUKECORD_INTERNAL_PORT, by port. */
+  readonly ports: ReadonlyMap<number, string>;
+  /** The jukecord command as the host types it here ("./jukecord", "node src/cli/main.ts"). */
+  readonly command: string;
+}
+
+/**
+ * A failed start's error said as a sentence with what to do, or null for any other error (shown with its trace). The
+ * context names the setting of a port, and the command to ask what holds it.
+ */
+export function startFailure(error: unknown, context: StartContext | null): string | null {
+  if (!(error instanceof Error)) return null;
+  const fields = error as SystemError;
+  const port = typeof fields.port === 'number' ? fields.port : null;
+  const address = typeof fields.address === 'string' ? fields.address : null;
+  // The setting that names the port, by which port it was (JUKECORD_PORT unless a core's internal one).
+  const setting = (port !== null ? context?.ports.get(port) : undefined) ?? 'JUKECORD_PORT';
+  if (fields.syscall === 'listen' && address !== null && port !== null) {
+    const where = hostAndPort(address, port);
+    switch (fields.code) {
+      case 'EADDRINUSE':
+        return `${where} is in use by another program${context ? ` (another jukecord? ${context.command} status says)` : ''}; set ${setting} to a free port`;
+      case 'EADDRNOTAVAIL':
+        return `JUKECORD_HOST ${address} is not an address of this machine; 0.0.0.0 listens on all of them, 127.0.0.1 on this machine alone`;
+      case 'EAFNOSUPPORT':
+        return `this machine has no IPv6, which JUKECORD_HOST ${address} asks for; 0.0.0.0 listens on every IPv4 address`;
+      case 'EACCES':
+      case 'EPERM':
+        return `port ${port} is one only the system's administrator may open (below 1024); set ${setting} to 1024 or above`;
+    }
+  }
+  const file = typeof fields.path === 'string' ? fields.path : null;
+  switch (fields.code) {
+    case 'ENOSPC': {
+      const free = file ? freeSpace(path.dirname(file)) : null;
+      return `the disk is full${file ? ` (writing ${file}${free ? `, ${free}` : ''})` : ''}; free some space and start jukecord again`;
+    }
+    case 'EACCES':
+    case 'EPERM':
+      if (file === null) return null;
+      return `the user ${thisUser()} may not use ${file}; give it to that user (chown), or set JUKECORD_DATA_DIR to a folder it can write`;
+    case 'EROFS':
+      if (file === null) return null;
+      return `${file} is on a disk mounted read-only; set JUKECORD_DATA_DIR to a folder on one jukecord can write`;
+  }
+  return null;
+}

@@ -9,7 +9,10 @@ import path from 'node:path';
 import { AUTH_VARIABLES, type AuthSettings, describeAuth, readAuthSettings } from './auth/settings.ts';
 import { type Authorities, describeAuthorities, readAuthorities } from './authorities.ts';
 import { LINK_SERVICES, type LinkService } from './media/links.ts';
+import { hostAndPort } from './reach.ts';
 import { definition, KNOWN_VARIABLES } from './settings/definitions.ts';
+import { shellPath } from './settings/paths.ts';
+import { durationWords, sizeWords } from './settings/words.ts';
 import { type DatabaseAddress, defaultSqliteFile, describeAddress, parseDatabaseAddress } from './store/address.ts';
 import { parseDuration, parseSize, UnitError } from './util/units.ts';
 
@@ -202,10 +205,18 @@ export const REDIS_SCHEMES = ['redis:', 'rediss:', 'valkey:', 'valkeys:'];
 // The shortest internal secret taken: as long as the 32 random bytes jukecord's own secrets are, in hex.
 const SECRET_MIN = definition('JUKECORD_INTERNAL_SECRET').minLength ?? 0;
 
+// The settings that name a file or a folder of this machine, taken as they are written (relative ones from the working
+// folder), and read nowhere else here: one written as a shell writes it is refused (see shellWritten in loadConfig).
+// The files read here are checked where they are read (the authorities, the cookies, the directory's authority, the
+// secrets' _FILE twins), and a SQLite address's path where it is parsed.
+const PATH_SETTINGS = ['JUKECORD_DATA_DIR', 'JUKECORD_YTDLP', 'JUKECORD_FFMPEG'] as const;
+
 /** File access loadConfig needs, passed in so tests can give it files without touching the disk. */
 export interface ConfigFiles {
   read(file: string): string;
   readable(file: string): boolean;
+  /** Whether a file is there at all (one that is not is said apart from one that cannot be read). */
+  exists?(file: string): boolean;
 }
 
 /** The files on this machine, as loadConfig reads them by default (the login settings' test reads them so too). */
@@ -219,6 +230,7 @@ export const diskFiles: ConfigFiles = {
       return false;
     }
   },
+  exists: (file) => fs.existsSync(file),
 };
 
 const LOG_LEVELS: readonly LogLevel[] = ['debug', 'info', 'warn', 'error'];
@@ -266,6 +278,14 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
       return value;
     };
 
+  // A path only a shell would expand ("~/music", "$HOME/music"), which nothing expanded on its way here: refused with
+  // the whole one to write, rather than taken as a folder named "~" (settings/paths.ts). Null for a path to take.
+  const shellWritten = (name: string): void => {
+    const text = get(name);
+    const said = text === null ? null : shellPath(text);
+    if (said) problems.push(`${name}: ${said}`);
+  };
+  for (const name of PATH_SETTINGS) shellWritten(name);
   // The data directory: relative paths are taken from the working directory, so `./data` works in a checkout.
   const dataDir = path.resolve(cwd, get('JUKECORD_DATA_DIR') ?? defaultText('JUKECORD_DATA_DIR'));
 
@@ -321,6 +341,12 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
     if (value !== null) {
       problems.push(`set ${name} or ${name}_FILE, not both`);
       return value;
+    }
+    // A file named as a shell writes it ("~/secrets/token"): said as that, not as a file that cannot be read.
+    const shell = shellPath(file);
+    if (shell) {
+      problems.push(`${name}_FILE: ${shell}`);
+      return null;
     }
     const full = path.resolve(cwd, file);
     if (!files.readable(full)) {
@@ -397,6 +423,9 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
     // Under a minute refuses ordinary songs; over a day is no limit at all.
     trackMaxMs: duration('JUKECORD_TRACK_MAX'),
     cookies: read('JUKECORD_YTDLP_COOKIES', null as string | null, (text) => {
+      // Named as a shell writes it: said as that, not as a file that cannot be read.
+      const shell = shellPath(text);
+      if (shell) throw new Error(shell);
       const full = path.resolve(cwd, text);
       if (!files.readable(full)) throw new Error(`${full} cannot be read`);
       return full;
@@ -433,16 +462,16 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
     });
   };
 
-  // How long the bot waits alone in a voice channel; "0" turns leaving by itself off.
-  const voice = { idleMs: offOr('JUKECORD_VOICE_IDLE', (text) => text.trim() === '0', 'never leave') };
+  // "0" or "off", in any case: the page and the command show a duration turned off as "off" (settings/words.ts), so
+  // what they show is what they take (`settings set voice-idle off` was refused).
+  const turnedOff = (text: string) => text.trim() === '0' || text.trim().toLowerCase() === 'off';
+
+  // How long the bot waits alone in a voice channel; "0" or "off" turns leaving by itself off.
+  const voice = { idleMs: offOr('JUKECORD_VOICE_IDLE', turnedOff, 'never leave') };
 
   // How long a playing server that nobody hears (the bot out of voice, no browser playing along) waits before it
   // pauses; "0" or "off" lets it play on to nobody, as before.
-  const restAfterMs = offOr(
-    'JUKECORD_REST_AFTER',
-    (text) => text === '0' || text.toLowerCase() === 'off',
-    'never pause',
-  );
+  const restAfterMs = offOr('JUKECORD_REST_AFTER', turnedOff, 'never pause');
 
   // A backup every day at a time of day ("04:30", in the time zone jukecord runs in), or none ("off", the default), and
   // how many stay: each is a whole copy of the database.
@@ -513,8 +542,23 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
 
   // The host's own certificate authorities: read now, so a wrong path or a file without a certificate stops the start
   // with its reason, as a secret's file does. They are trusted by the start itself (src/main.ts), before any connection.
-  const authorities = readAuthorities(get('JUKECORD_CA_FILE'), cwd, files);
-  if (authorities.problem) problems.push(authorities.problem);
+  // A file named as a shell writes it is said as that, and not read.
+  const caText = get('JUKECORD_CA_FILE');
+  const caShell = caText === null ? null : shellPath(caText);
+  if (caShell) problems.push(`JUKECORD_CA_FILE: ${caShell}`);
+  const authorities = readAuthorities(caShell ? null : caText, cwd, files);
+  if (authorities.problem) {
+    // In Compose's container a file of the volume is copied in from the machine, before the first start too (the
+    // guide's order ended in "no container found"): how, with the path the setting names.
+    const docker = get('JUKECORD_SUPERVISOR')?.trim().toLowerCase() === 'docker';
+    const missing = authorities.problem.endsWith(' is not there');
+    const full = path.resolve(cwd, get('JUKECORD_CA_FILE') ?? '');
+    problems.push(
+      docker && missing
+        ? `${authorities.problem} (with Docker Compose: docker compose create jukecord, then docker compose cp <the PEM file> jukecord:${full}, then ./jukecord up)`
+        : authorities.problem,
+    );
+  }
 
   // The metrics token: a secret like the others (or its file), long enough that guessing it is hopeless, and one word,
   // as a bearer token is.
@@ -691,7 +735,7 @@ export function describeConfig(config: Config): Record<string, string> {
     database: describeAddress(config.database.address),
     'database connections':
       config.database.address.kind === 'sqlite' ? 'one (a file)' : `up to ${config.database.pool}`,
-    listen: `${config.host}:${config.port}`,
+    listen: hostAndPort(config.host, config.port),
     'public address': config.publicUrl ?? 'not set',
     'trust proxy headers': String(config.trustProxy),
     'discord token': secret(config.discord.token),
@@ -699,19 +743,20 @@ export function describeConfig(config: Config): Record<string, string> {
     'discord oauth secret': secret(config.discord.clientSecret),
     'yt-dlp': config.media.ytdlp,
     ffmpeg: config.media.ffmpeg,
-    'cache limit': `${config.media.cacheMaxBytes} bytes`,
-    'fetch timeout': `${config.media.fetchTimeoutMs} ms`,
+    // Sizes and durations in their units, as the settings page says them ("2 GiB", "3 h"), not as raw numbers.
+    'cache limit': sizeWords(config.media.cacheMaxBytes),
+    'fetch timeout': durationWords(config.media.fetchTimeoutMs),
     prefetch: String(config.media.prefetch),
     'log level': config.log.level,
     'log format': config.log.format,
-    'log rotation': `${config.log.files} files of ${config.log.maxBytes} bytes`,
-    'longest track': `${config.media.trackMaxMs} ms`,
+    'log rotation': `${config.log.files} file${config.log.files === 1 ? '' : 's'} of ${sizeWords(config.log.maxBytes)}`,
+    'longest track': durationWords(config.media.trackMaxMs),
     'yt-dlp cookies': config.media.cookies ?? 'not set',
     'private addresses': config.media.allowPrivate ? 'allowed' : 'refused',
     'queue limit': String(config.queueMax),
     'live connections limit': String(config.liveMax),
-    'leave voice when alone after': config.voice.idleMs === 0 ? 'never' : `${config.voice.idleMs} ms`,
-    'pause with nobody listening after': config.restAfterMs === 0 ? 'never' : `${config.restAfterMs} ms`,
+    'leave voice when alone after': config.voice.idleMs === 0 ? 'never' : durationWords(config.voice.idleMs),
+    'pause with nobody listening after': config.restAfterMs === 0 ? 'never' : durationWords(config.restAfterMs),
     'daily backup': config.backups.at ? `at ${timeOfDay(config.backups.at)}, keeping ${config.backups.keep}` : 'off',
     lyrics: config.lyrics ? 'from LRCLIB' : 'off',
     'links read': config.links.services.size > 0 ? [...config.links.services].join(', ') : 'none',

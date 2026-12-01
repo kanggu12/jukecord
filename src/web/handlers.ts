@@ -36,6 +36,11 @@ export interface HandlerDeps {
   readonly directory: () => BotAccount | null;
   /** The address people open the panel at, for login links. */
   readonly publicUrl: string;
+  /**
+   * The panel's addresses for other machines, when jukecord listens on every address and no public address is set (its
+   * links then carry localhost, which opens on this machine only): a login link is given at each of them too.
+   */
+  readonly elsewhere?: readonly string[];
   readonly logDir: string;
   readonly logFiles: number;
   readonly backupDir: string;
@@ -281,6 +286,13 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
     for (const hash of ended) live.endSession(hash, 'the host ended this login');
     return OK;
   },
+  // Every login but the caller's own (a browser of the host's stays in; a token is no login to keep): one by one, each
+  // said "Done", was the way before.
+  'sessions-end': async ({ caller, deps, live }) => {
+    const ended = await deps.auth.endEverySession(caller?.sessionHash ?? null);
+    for (const hash of ended) live.endSession(hash, 'the host ended this login');
+    return { ended: ended.length };
+  },
 
   logs: async ({ query, deps }) => {
     const asked = {
@@ -299,7 +311,14 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
     if (caller?.principal.kind !== 'host') throw new ActionError('forbidden', 'only the host can make login links');
     const scope = query.scope ?? 'admin';
     const link = await deps.auth.createLink(scope);
-    return { url: `${deps.publicUrl}/auth/link/${link.code}`, expiresAt: link.expiresAt, scope };
+    // The same link at the addresses other machines reach, when its own address is this machine's alone.
+    const others = (deps.elsewhere ?? []).map((base) => `${base}/auth/link/${link.code}`);
+    return {
+      url: `${deps.publicUrl}/auth/link/${link.code}`,
+      expiresAt: link.expiresAt,
+      scope,
+      ...(others.length > 0 ? { others } : {}),
+    };
   },
   backup: async ({ deps }) => {
     // Named by the time, so backups sort and none replaces another; the newest JUKECORD_BACKUP_KEEP stay. Written
@@ -311,7 +330,13 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
   },
   doctor: async ({ deps }) => {
     const report = await deps.doctor();
-    return { ok: report.ok, checks: report.checks.map((check) => ({ ...check })), settings: { ...report.settings } };
+    return {
+      ok: report.ok,
+      checks: report.checks.map((check) => ({ ...check })),
+      settings: { ...report.settings },
+      // In a split, the answering edge's own settings beside the core's.
+      ...(report.edge ? { edge: { name: report.edge.name, settings: { ...report.edge.settings } } } : {}),
+    };
   },
   // The login page's ways in: Discord, the identity provider and the directory, each when it is set up.
   'auth-methods': ({ deps }) => ({
@@ -357,8 +382,12 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
   'settings-test-database': async ({ caller, body, deps }) => ({
     ...(await hostSettings(deps, caller).testDatabase(body.url, body.ca, body.password)),
   }),
-  'auth-test-discord': async ({ caller, body, deps }) => {
-    const found = await hostSettings(deps, caller).testDiscordLogin(body.settings ?? {});
+  // Whoever may test the identity provider's and the directory's logins may test Discord's (the operation's access:
+  // the host, or a member at the admin level), as the guides treat the three; the settings themselves stay the host's
+  // alone to see and change. The saved secret goes to Discord's own address only (src/settings/discord.ts).
+  'auth-test-discord': async ({ body, deps }) => {
+    if (!deps.settings) throw new ActionError('unavailable', 'the login settings cannot be tested here');
+    const found = await deps.settings.testDiscordLogin(body.settings ?? {});
     return { ok: found.ok, checks: found.checks.map((check) => ({ ...check })) };
   },
   'settings-test-cache': async ({ caller, body, deps }) => ({
@@ -385,8 +414,9 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
     return { supervisor, restarts };
   },
   'database-move-cancel': async ({ caller, deps }) => {
-    await hostSettings(deps, caller).cancelMove();
-    return OK;
+    // Whether a move was stopped: a cancel of none answers so, where it read like one stopped.
+    const { stopped } = await hostSettings(deps, caller).cancelMove();
+    return { ...OK, stopped };
   },
   restart: async ({ caller, deps }) => ({ ...(await hostSettings(deps, caller).restartNow()), restarts: true }),
 

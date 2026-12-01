@@ -309,7 +309,10 @@ describe('each part, changed while it runs', () => {
     assert.equal(await queue.size(dj.guildId), 10);
     // A shorter longest track refuses one that was fine.
     actions.setLimits({ queueMax: 1000, trackMaxMs: 30_000 });
-    await assert.rejects(actions.add(dj, 'e', 'end'), /longer than the 1 minute limit|longer than the 0 minute limit/);
+    await assert.rejects(
+      actions.add(dj, 'e', 'end'),
+      /is longer than the [01] minute limit \(Settings › Longest track/,
+    );
     // Lyrics off: refused, and the status says so.
     assert.equal(actions.status().lyrics, true);
     actions.setLyrics(null);

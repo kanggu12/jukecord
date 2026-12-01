@@ -9,13 +9,15 @@
  * mysql://...), or as the word `configured`: the database jukecord uses here (JUKECORD_DATABASE_URL, its _FILE, or
  * the data folder's jukecord.db), which is also what status looks at and what copy writes into when none is given.
  *
- * Exit codes, as the other commands': 0 done, 1 refused (a target that holds data, a schema of another jukecord, the
- * same database twice), 2 a typing mistake, 3 the database did not answer.
+ * Exit codes, as the other commands': 0 done, 1 refused (a target that holds data or that a running jukecord uses, a
+ * schema of another jukecord, the same database twice, a password or a certificate the database refused), 2 a typing
+ * mistake, 3 the database did not answer.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ConfigError } from '../config.ts';
+import { trustAuthorities } from '../authorities.ts';
+import { type Config, ConfigError } from '../config.ts';
 import { readSettingsFile, SettingsFileError } from '../settings/file.ts';
 import { ONE_PROCESS } from '../settings/layers.ts';
 import { dataFolderOf, firstSettings } from '../settings/start.ts';
@@ -28,12 +30,15 @@ import {
   withoutPassword,
 } from '../store/address.ts';
 import { copyStore } from '../store/copy.ts';
-import { ConnectionError } from '../store/network.ts';
+import { takeDatabase } from '../store/hold.ts';
+import { ConnectionError, pause } from '../store/network.ts';
 import { openExecutor } from '../store/open.ts';
+import { databaseRefusal } from '../store/refusals.ts';
 import { TABLES } from '../store/schema.ts';
 import { type SqlExecutor, StoreError } from '../store/sql.ts';
 import { SqliteExecutor } from '../store/sqlite.ts';
 import { fileIdentity, healthOf, identityOf, LATEST_SCHEMA, Store, schemaVersionOf, sizeOf } from '../store/store.ts';
+import { counted } from '../util/count.ts';
 import { formatSize } from '../util/units.ts';
 
 /** The help of the db commands, as `jukecord help db` prints it. */
@@ -44,7 +49,7 @@ export const DB_HELP = [
   '',
   'An address: sqlite: (the data folder’s jukecord.db), sqlite:/path/file.db, postgres://user:password@host/db,',
   'mysql://user:password@host/db, or configured (the database jukecord uses here). These run on the database itself,',
-  'so they work while jukecord is stopped; copy into a database jukecord is using only while it is stopped.',
+  'so they work while jukecord is stopped; a copy into a database a running jukecord uses is refused: stop it first.',
 ].join('\n');
 
 // How long a db command waits for a server that does not answer yet: a person waits at the terminal.
@@ -76,19 +81,7 @@ export async function runDatabaseCommand(
       print(DB_HELP);
       return verb === undefined ? 2 : 0;
     }
-    // The settings, for the database jukecord uses and the data folder a SQLite path is taken from: the environment's
-    // and settings.json's (a database moved to from the panel's Settings is named there), as jukecord reads them
-    // before it opens its database.
-    let saved: ReturnType<typeof readSettingsFile>;
-    try {
-      saved = readSettingsFile(dataFolderOf(env, process.cwd()));
-    } catch (error) {
-      if (error instanceof SettingsFileError) throw new ConfigError([error.message]);
-      throw error;
-    }
-    const first = firstSettings(env, process.cwd(), saved, ONE_PROCESS);
-    if (!first.config) throw new ConfigError(first.problems);
-    const config = first.config;
+    const config = hostConfig(env);
     const address = (text: string): DatabaseAddress => {
       if (text === 'configured') return config.database.address;
       try {
@@ -122,9 +115,11 @@ export async function runDatabaseCommand(
       failed('usage', error.message);
       return 2;
     }
+    // A database that did not answer (3: a script may try again later), or one that refused (1: a wrong password, no
+    // such database, a TLS refusal, which trying again does not mend; it was 3 too, and a script retried forever).
     if (error instanceof ConnectionError) {
-      failed('unreachable', error.message);
-      return 3;
+      failed(error.transient ? 'unreachable' : 'refused', error.message);
+      return error.transient ? 3 : 1;
     }
     if (error instanceof StoreError) {
       failed('refused', error.message);
@@ -135,6 +130,30 @@ export async function runDatabaseCommand(
     failed('failed', error instanceof Error ? error.message : String(error));
     return 1;
   }
+}
+
+/**
+ * The settings jukecord reads before it opens its database, for the database it uses and the data folder a SQLite path
+ * is taken from: the environment's and settings.json's (a database moved to from the panel's Settings is named there).
+ * The host's certificate authorities among them are trusted from here on (see below). A ConfigError when they cannot
+ * be read.
+ */
+export function hostConfig(env: NodeJS.ProcessEnv): Config {
+  let saved: ReturnType<typeof readSettingsFile>;
+  try {
+    saved = readSettingsFile(dataFolderOf(env, process.cwd()));
+  } catch (error) {
+    if (error instanceof SettingsFileError) throw new ConfigError([error.message]);
+    throw error;
+  }
+  const first = firstSettings(env, process.cwd(), saved, ONE_PROCESS);
+  if (!first.config) throw new ConfigError(first.problems);
+  // The host's certificate authorities as jukecord itself reads them: the environment's, or those saved from the
+  // settings page into settings.json, which the command's entry does not read. Trusted before anything connects, so
+  // a database on a certificate of the host's own authority is reached as jukecord reaches it (status, copy and the
+  // front door's restore failed there on TLS).
+  if (first.config.ca) trustAuthorities(first.config.ca);
+  return first.config;
 }
 
 // An error met while working on one database, said with the database it is about (a SQLite error does not name its
@@ -162,11 +181,18 @@ async function status(address: DatabaseAddress, json: boolean): Promise<string> 
   });
 }
 
-// The status of one database that is there, in words or as JSON.
-async function described(address: DatabaseAddress, json: boolean): Promise<string> {
-  const sql = await openExecutor(address, { waitMs: WAIT_MS, pool: 1, readOnly: true });
+// The status of one database that is there, in words or as JSON (the address's product as its server says it is).
+async function described(asked: DatabaseAddress, json: boolean): Promise<string> {
+  let address = asked;
+  const sql = await openExecutor(asked, { waitMs: WAIT_MS, pool: 1, readOnly: true });
   try {
     const health = await healthOf(sql);
+    // The server as it says it is: a MariaDB reached by mysql:// was named MySQL here, and MariaDB by the status.
+    const products = { postgres: 'PostgreSQL', mysql: 'MySQL', mariadb: 'MariaDB' } as const;
+    address =
+      address.kind === 'sqlite' || health.backend === 'sqlite'
+        ? address
+        : { ...address, product: products[health.backend] };
     const schema = health.schema ?? (await schemaVersionOf(sql));
     const bytes = await sizeOf(sql);
     // The rows of each table, for a schema this jukecord knows (a copy is checked by them).
@@ -202,16 +228,27 @@ async function described(address: DatabaseAddress, json: boolean): Promise<strin
       `Size: ${bytes === null ? 'not said' : formatSize(bytes)}`,
       `Round trip: ${health.roundTripMs ?? '?'} ms`,
     ];
-    if (rows) {
-      const total = Object.values(rows).reduce((sum, count) => sum + count, 0);
-      lines.push(
-        `Rows: ${total} (${rows.tracks} tracks, ${rows.history} plays, ${rows.queue_items} queued, ${rows.playlists} playlists)`,
-      );
-    }
+    if (rows) lines.push(rowsLine(rows));
     return lines.join('\n');
   } finally {
     await sql.close();
   }
+}
+
+/**
+ * The rows of a database in one line: all of them, then the tracks, the plays, what is queued and the playlists, one of
+ * a kind as one ("1 track", where every count was a plural).
+ */
+export function rowsLine(rows: Readonly<Record<string, number>>): string {
+  // Every table's rows count toward the whole; four of them are named.
+  const total = Object.values(rows).reduce((sum, count) => sum + count, 0);
+  const kinds = [
+    counted(rows.tracks ?? 0, 'track', 'tracks'),
+    counted(rows.history ?? 0, 'play', 'plays'),
+    `${rows.queue_items ?? 0} queued`,
+    counted(rows.playlists ?? 0, 'playlist', 'playlists'),
+  ];
+  return `Rows: ${total} (${kinds.join(', ')})`;
 }
 
 // How many rows each table of jukecord's schema has.
@@ -222,8 +259,14 @@ async function countRows(sql: SqlExecutor): Promise<Record<string, number>> {
   return counts;
 }
 
-// Copies every row of one database into another (see src/store/copy.ts), and says what it did.
-async function copy(from: DatabaseAddress, to: DatabaseAddress, replace: boolean, dataDir: string, json: boolean) {
+/** Copies every row of one database into another (see src/store/copy.ts), and says what it did. */
+export async function copy(
+  from: DatabaseAddress,
+  to: DatabaseAddress,
+  replace: boolean,
+  dataDir: string,
+  json: boolean,
+): Promise<string> {
   // The same database by its address, or under another one: a link to the file (asked of the files at once), a host
   // name and its address (asked of the servers once both answer, below).
   const same = new StoreError('the source and the target are the same database');
@@ -232,6 +275,36 @@ async function copy(from: DatabaseAddress, to: DatabaseAddress, replace: boolean
     if (fileIdentity(from.file) === fileIdentity(to.file)) throw same;
   }
   if (from.kind === 'sqlite' && !fs.existsSync(from.file)) throw new StoreError(`there is no database at ${from.file}`);
+  // A database a running jukecord uses is not copied into: it would be emptied (or filled) under that jukecord. Taken
+  // alone before anything is opened or made in it, and kept until the copy is over, so none starts on it meanwhile
+  // (store/hold.ts). A SQLite file not made yet has no jukecord on it.
+  const hold = to.kind === 'sqlite' && !fs.existsSync(to.file) ? null : await takeTarget(to);
+  try {
+    return await copyHeld(from, to, replace, dataDir, json);
+  } finally {
+    await hold?.release();
+  }
+}
+
+// Takes the target alone (see copy), waiting for a server that does not answer yet as the copy's connections do. A
+// failure names the database, as the copy's own do.
+async function takeTarget(to: DatabaseAddress) {
+  const started = Date.now();
+  for (;;) {
+    try {
+      return await takeDatabase(to);
+    } catch (error) {
+      if (!(error instanceof ConnectionError)) throw about(`the target, ${describeAddress(to)}`, error);
+      if (!error.transient || Date.now() - started + 1000 > WAIT_MS)
+        throw new ConnectionError(`${describeAddress(to)}: ${error.message}`, error.transient, { cause: error });
+      await pause(1000);
+    }
+  }
+}
+
+// The copy itself, once the target is had (see copy).
+async function copyHeld(from: DatabaseAddress, to: DatabaseAddress, replace: boolean, dataDir: string, json: boolean) {
+  const same = new StoreError('the source and the target are the same database');
   const options = { waitMs: WAIT_MS, pool: 2 };
   // The source as it is: at this jukecord's schema, or (a SQLite file of an older jukecord, an old backup) a copy of
   // it brought up to date beside the data, so the file itself is not changed.
@@ -256,7 +329,8 @@ async function copy(from: DatabaseAddress, to: DatabaseAddress, replace: boolean
       else opened = await Store.open(sql);
     } catch (error) {
       unmake();
-      throw about(`the target, ${describeAddress(to)}`, error);
+      // A user that may not make jukecord's tables there, a full disk: said with what to do, as jukecord's start says it.
+      throw about(`the target, ${describeAddress(to)}`, databaseRefusal(error, to) ?? error);
     }
     if (!opened) throw same;
     const target = opened;
@@ -281,7 +355,7 @@ async function copy(from: DatabaseAddress, to: DatabaseAddress, replace: boolean
       }
       const width = Math.max(...report.tables.map((entry) => entry.name.length));
       return [
-        `Copied ${report.rows} rows in ${(report.ms / 1000).toFixed(1)} s`,
+        `Copied ${counted(report.rows, 'row', 'rows')} in ${(report.ms / 1000).toFixed(1)} s`,
         `  from ${describeAddress(from)}`,
         `  to   ${describeAddress(to)}`,
         ...report.tables.map((entry) => `  ${entry.name.padEnd(width)}  ${entry.rows}`),

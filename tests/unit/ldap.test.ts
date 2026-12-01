@@ -9,7 +9,15 @@ import net from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import type { InjectOptions } from 'fastify';
 import type { ClientOptions } from 'ldapts';
-import { bindRefusal, escapeFilterValue, fillFilter, IN_CHAIN, LdapError, LdapLogin } from '../../src/auth/ldap.ts';
+import {
+  bindRefusal,
+  escapeFilterValue,
+  fillFilter,
+  GROUPS_MAX,
+  IN_CHAIN,
+  LdapError,
+  LdapLogin,
+} from '../../src/auth/ldap.ts';
 import type { LdapSettings, OidcSettings } from '../../src/auth/settings.ts';
 import { MemoryCache } from '../../src/cache/memory.ts';
 import { createLogger } from '../../src/log.ts';
@@ -297,6 +305,35 @@ describe('LdapLogin', () => {
     assert.ok(server.log.includes(`search dc=example,dc=org (member:${IN_CHAIN}:=${ALICE_DN})`));
   });
 
+  it('reads every group of a person in more than a directory gives one answer, page by page', async () => {
+    const server = directory();
+    // Alice in 1,200 groups more (past Active Directory's thousand for an answer that is not paged), DJs among them.
+    for (let index = 0; index < 1200; index += 1)
+      server.groups.push({ dn: `cn=team-${index},ou=groups,dc=example,dc=org`, members: [ALICE_DN] });
+    const ldap = login(server, { groupFilter: '(member={dn})' });
+    const found = await ldap.login('alice', 'alice-password');
+    assert.equal(found.groups.length, 1202);
+    assert.ok(found.groups.includes('cn=djs,ou=groups,dc=example,dc=org'));
+  });
+
+  it('refuses a person in more groups than jukecord reads, saying why, not as one in none', async () => {
+    const server = directory();
+    for (let index = 0; index <= GROUPS_MAX; index += 1)
+      server.groups.push({ dn: `cn=team-${index},ou=groups,dc=example,dc=org`, members: [ALICE_DN] });
+    const ldap = login(server, { groupFilter: '(member={dn})' });
+    try {
+      await ldap.login('alice', 'alice-password');
+      assert.fail('logged in');
+    } catch (error) {
+      assert.ok(error instanceof LdapError);
+      assert.equal(error.code, 'groups');
+      assert.equal(
+        error.message,
+        `the group search finds more than ${GROUPS_MAX} groups for this account; narrow it with JUKECORD_LDAP_GROUP_FILTER or JUKECORD_LDAP_GROUP_BASE_DN`,
+      );
+    }
+  });
+
   it("fills a group filter's name with the person's own, never with what they typed", async () => {
     const server = directory();
     // memberUid is compared case and all (caseExactIA5Match): a name typed otherwise must not choose the groups.
@@ -428,6 +465,9 @@ describe('logging in with a directory account through the server', () => {
     const blocked = await form('Carol', 'guess', '10.3.1.1');
     assert.equal(blocked.statusCode, 429);
     assert.equal(blocked.json().error.code, 'too-many');
+    // When the name's ten minutes end, and the words for a name rather than an address.
+    assert.ok(Number(blocked.headers['retry-after']) > 0, 'Retry-After');
+    assert.match(blocked.json().error.message, /^too many failed logins for this name; try again in \d+ minutes?$/);
     // The directory was not asked for the refused try.
     const asked = fake.log.filter((line) => line.includes('(uid=Carol)')).length;
     assert.equal(asked, 0);

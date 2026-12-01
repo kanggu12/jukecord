@@ -33,11 +33,12 @@ import type { EdgeListeners } from '../bus/presence.ts';
 import type { Ending } from '../bus/relay.ts';
 import type { Bus } from '../core/bus.ts';
 import { steadyNow } from '../core/clock.ts';
-import { GuildLanes, throwFromTimer } from '../core/lanes.ts';
+import { GuildLanes, throwFromTimer, timerFailure } from '../core/lanes.ts';
 import type { PlayerSnapshot } from '../core/player.ts';
 import type { Logger } from '../log.ts';
 import { type Metrics, NO_METRICS } from '../metrics/registry.ts';
 import { type LiveMetrics, liveMetrics } from '../metrics/web.ts';
+import type { Outage } from '../store/outage.ts';
 import type { UserRepository } from '../store/store.ts';
 import { addressKey, type Caller } from './auth.ts';
 import type { AccessPort, ActionsPort } from './core.ts';
@@ -208,6 +209,11 @@ export interface EventHubOptions {
   readonly remote?: boolean;
   /** Where the connections and what is sent on them are counted; nowhere in tests that do not look. */
   readonly metrics?: Metrics;
+  /**
+   * The database not answering while one process makes a message a timer sends (a queue, the votes): waited out, and
+   * the message sent again once it answers (store/outage.ts).
+   */
+  readonly outage?: Outage;
 }
 
 // The labels of the two kinds of frame, made once (every message to every panel is counted).
@@ -835,12 +841,17 @@ export class EventHub {
 
   // A message for a server's panels that could not be made. An edge's reads are the core's commands, which fail
   // while the core is away or late: said in the log (once a minute) and left, the panels hearing the next change or
-  // asking again once the core is back. In one process it is jukecord's own trouble: thrown from the timer as before
-  // (`fromTimer`), or passed on to the bus, which says which listener failed, as before; a state that could not be
-  // read is said either way, since the panel asking for it is told.
-  private unsent(error: unknown, what: string, guildId: string, fromTimer: boolean): void {
+  // asking again once the core is back. In one process it is jukecord's own trouble: a timer's message waits for a
+  // database that does not answer (said once, and `again` sends it once it answers, store/outage.ts), any other
+  // failure is thrown from the timer as before (`fromTimer`); a listener's is passed on to the bus, which says which
+  // listener failed, as before; a state that could not be read is said either way, since the panel asking for it is
+  // told.
+  private unsent(error: unknown, what: string, guildId: string, fromTimer: boolean, again?: () => void): void {
     if (!this.options.remote && what !== 'state') {
-      if (fromTimer) throwFromTimer(error);
+      if (fromTimer) {
+        timerFailure(this.options.outage, `panels ${what} ${guildId}`, again ?? (() => {}))(error);
+        return;
+      }
       throw error;
     }
     if (!this.options.remote) {
@@ -945,9 +956,15 @@ export class EventHub {
           client.queueVersion = start.version;
           this.write(client, frame(client));
         }
-      }).catch((error: unknown) => this.unsent(error, 'queue', guildId, true));
+      }).catch((error: unknown) => this.unsent(error, 'queue', guildId, true, () => this.queueAgain(guildId)));
     }, wait);
     room.queueTimer.unref();
+  }
+
+  // Sends a server's queue again (the database answered again), to its panels as they are now.
+  private queueAgain(guildId: string): void {
+    const room = this.rooms.get(guildId);
+    if (room) this.queueSoon(guildId, room);
   }
 
   // Who listens in a server: worked out when it changed, not for every message. In a split jukecord the other edges'
@@ -1024,7 +1041,11 @@ export class EventHub {
       room.votesTimer = null;
       room.votesSentAt = steadyNow();
       void this.post(guildId, () => this.sendVotes(guildId, room)).catch((error: unknown) =>
-        this.unsent(error, 'votes', guildId, true),
+        this.unsent(error, 'votes', guildId, true, () => {
+          // Sent again once the database answers, to the panels as they are then.
+          const now = this.rooms.get(guildId);
+          if (now) this.votesSoon(guildId, now);
+        }),
       );
     }, wait);
     room.votesTimer.unref();

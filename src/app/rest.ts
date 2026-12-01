@@ -13,9 +13,10 @@
 import type { Bus } from '../core/bus.ts';
 import type { Clock } from '../core/clock.ts';
 import { Countdowns } from '../core/countdowns.ts';
-import { type GuildLanes, throwFromTimer } from '../core/lanes.ts';
+import { type GuildLanes, timerFailure } from '../core/lanes.ts';
 import type { Players } from '../core/players.ts';
 import type { Logger } from '../log.ts';
+import type { Outage } from '../store/outage.ts';
 
 export interface RestOptions {
   readonly bus: Bus;
@@ -30,6 +31,8 @@ export interface RestOptions {
   /** How long a playing server may go unheard before it rests; 0 never rests. */
   readonly afterMs: number;
   readonly log: Logger;
+  /** The database not answering while a server rests (its state saved): waited out (store/outage.ts). */
+  readonly outage?: Outage;
 }
 
 export class Rest {
@@ -115,7 +118,8 @@ export class Rest {
   }
 
   // The wait is over: still unheard, so it rests. Looked at and paused in one turn of the server's, after whatever
-  // change it waited behind; a failure is the countdown's, as it was when this ran in its timer.
+  // change it waited behind. A database that does not answer is waited out (the server is looked at again once it
+  // answers); any other failure is the countdown's, as it was when this ran in its timer.
   private expired(guildId: string): void {
     void this.options.lanes
       .later(guildId, async () => {
@@ -126,6 +130,6 @@ export class Rest {
             afterSeconds: Math.round(this.afterMs / 1000),
           });
       })
-      .catch(throwFromTimer);
+      .catch(timerFailure(this.options.outage, `rest ${guildId}`, () => this.check(guildId)));
   }
 }

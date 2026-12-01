@@ -118,7 +118,12 @@ describe('media, end to end', { skip: !haveFfmpeg() && 'ffmpeg with libopus and 
     assert.equal(cache.count(), 1);
     // yt-dlp was told to use Node for JavaScript, to ignore config files, to keep its cache in the data directory and
     // to make every connection through the address guard: the lookup and the download alike.
-    const runs = fs.readFileSync(path.join(dir, 'args.log'), 'utf8').trim().split('\n');
+    // (Its version, asked once first, is no lookup or download.)
+    const runs = fs
+      .readFileSync(path.join(dir, 'args.log'), 'utf8')
+      .trim()
+      .split('\n')
+      .filter((run) => run !== JSON.stringify(['--version']));
     assert.ok(runs.length >= 2, `only ${runs.length} yt-dlp runs were recorded`);
     for (const run of runs) {
       const args = JSON.parse(run) as string[];
@@ -177,6 +182,23 @@ describe('media, end to end', { skip: !haveFfmpeg() && 'ffmpeg with libopus and 
     } finally {
       process.env.FAKE_YTDLP_AUDIO = before;
     }
+  });
+
+  it('keeps the length of the file it made on the track, where the site said another', async () => {
+    const { media, store } = await build();
+    // The site's figure, a little off the five seconds the file holds.
+    const track = await store.tracks.upsert({
+      source: 'https://example.com/measured',
+      url: 'https://example.com/measured',
+      title: 'Measured',
+      uploader: null,
+      durationMs: 4321,
+      thumbnail: null,
+    });
+    const prepared = await media.prepare(track, new AbortController().signal);
+    assert.notEqual(prepared.durationMs, 4321);
+    // The lists, the player and the command line show one length from now on: the file's.
+    assert.equal((await store.tracks.get(track.id))?.durationMs, prepared.durationMs);
   });
 
   it('answers a known address from the database without asking the site', async () => {

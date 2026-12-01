@@ -132,14 +132,10 @@ eachDatabase('a connection lost under jukecord', (db) => {
   });
 
   it('gives up a statement whose answer never comes (a connection dropped on the way), and goes on', {
-    // Without the wait for the answer it would hang there for hours: failed after a while instead.
+    // Without the wait for the answer it would hang there for hours (on MySQL for as long as the server stayed away,
+    // the music's lane with it): failed after a while instead.
     timeout: 15_000,
-    skip:
-      db.kind === 'sqlite'
-        ? NO_CONNECTION
-        : db.kind === 'mysql'
-          ? 'the answer timeout is PostgreSQL’s (MySQL’s writes have no time limit to set one above)'
-          : false,
+    skip: db.kind === 'sqlite' ? NO_CONNECTION : false,
   }, async () => {
     const address = await serverAddress(db);
     const proxy = await TcpProxy.start(address.host, address.port);

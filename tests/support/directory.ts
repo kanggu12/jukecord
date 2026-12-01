@@ -3,7 +3,7 @@
  * groups, a service account, filters read with ldapts' own parser, Active Directory's nested-group rule, and the
  * refusals a directory gives. Every operation is written down in order, so a test sees what was sent and what was not.
  */
-import { FilterParser, InvalidCredentialsError, StrongAuthRequiredError } from 'ldapts';
+import { FilterParser, InvalidCredentialsError, SizeLimitExceededError, StrongAuthRequiredError } from 'ldapts';
 import type { DirectoryClient } from '../../src/auth/ldap.ts';
 import { IN_CHAIN } from '../../src/auth/ldap.ts';
 
@@ -37,6 +37,11 @@ export class FakeDirectoryServer {
   unreachable = false;
   /** When set, a bind sent in the clear is refused, as Active Directory with LDAP signing required refuses it. */
   encryptedOnly = false;
+  /**
+   * The most entries the directory gives one search that does not page (Active Directory's MaxPageSize, a thousand);
+   * more fails it, as a directory's own size limit does. A paged search is given every page, up to its own sizeLimit.
+   */
+  maxUnpaged = 1000;
 
   /** The connect function LdapLogin takes. */
   readonly connect = (): DirectoryClient => {
@@ -96,8 +101,13 @@ export class FakeDirectoryServer {
           ...this.groups.map((group) => ({ dn: group.dn, member: [...group.members], cn: firstName(group.dn) })),
         ];
         const found = entries.filter((entry) => under(entry.dn) && variants(entry).some((one) => filter.matches(one)));
+        // Past the search's own limit, or past the directory's for an answer that is not paged: the search fails, as
+        // a directory's does (ldapts throws), the entries read so far lost with it.
+        const limit = options.sizeLimit > 0 ? options.sizeLimit : Number.POSITIVE_INFINITY;
+        if (found.length > limit || (!options.paged && found.length > this.maxUnpaged))
+          throw new SizeLimitExceededError('Size Limit Exceeded');
         return {
-          searchEntries: found.slice(0, options.sizeLimit || found.length).map((entry) => {
+          searchEntries: found.map((entry) => {
             // Only the attributes asked for, as a directory answers ("1.1": none).
             const kept: Record<string, unknown> = { dn: entry.dn };
             for (const name of options.attributes)

@@ -14,11 +14,17 @@
  * jukecord said to try again later (a rate, a busy moment: an answer with Retry-After). Under --json a failure is said
  * as JSON too, on stderr: {"error":{"code","message"}}, with the API's code, or usage or unreachable.
  */
+// First of all: an older Node.js than jukecord needs is told so and stops here, before any other module runs.
+import '../node-version.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readAuthorities, trustAuthorities, withAuthorityHint } from '../authorities.ts';
+import { holderOf } from '../folder-hold.ts';
+import { clusterLinkNote, commandWord, helpCommand } from '../reach.ts';
+import { quietWhenReaderGoes } from '../util/pipes.ts';
 import { VERSION } from '../version.ts';
 import { API, API_PREFIX, OPERATIONS, type OperationName, type OperationSpec } from '../web/api.ts';
+import { readLogs } from '../web/logs.ts';
 import { type FieldSchema, GuildId, misfit } from '../web/schemas.ts';
 import { COMMANDS, type Command, needsGuild, type Request, UsageError, type Words } from './commands.ts';
 
@@ -34,9 +40,36 @@ class ApiError extends Error {
   }
 }
 
-/** jukecord could not be reached. */
+/** jukecord could not be reached; `refused` when nothing listened there (the connection was refused). */
 class Unreachable extends Error {
   override name = 'Unreachable';
+  readonly refused: boolean;
+  constructor(message: string, refused = false) {
+    super(message);
+    this.refused = refused;
+  }
+}
+
+/** How long a command waits for a jukecord that is starting here (it holds its data folder, and does not answer yet). */
+export const STARTING_WAIT_MS = 30_000;
+
+// Whether an address is this machine's own (where the data folder of the jukecord it reaches is this one's too).
+function local(url: string): boolean {
+  try {
+    return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+// What a jukecord that is starting said last that went wrong, since it started (its log, newest first): a database
+// that does not answer yet, a setting refused. Null when it said nothing of the kind.
+function lastTrouble(dataDir: string, since: number | null): string | null {
+  const [record] = readLogs(path.join(dataDir, 'logs'), { limit: 1, level: 'warn' }, 1);
+  if (!record || (since !== null && record.time < new Date(since).toISOString())) return null;
+  const fields = record.fields as { reason?: unknown; error?: { message?: unknown } };
+  const reason = typeof fields.reason === 'string' ? fields.reason : fields.error?.message;
+  return `${record.msg}${typeof reason === 'string' ? ` (${reason})` : ''}`;
 }
 
 /**
@@ -68,6 +101,8 @@ export const SWITCHES: ReadonlySet<string> = new Set([
   'synced',
   'after-track',
   'replace',
+  // session end --all: every login at once.
+  'all',
 ]);
 
 // What people type from Discord's names, to the command it means here.
@@ -158,8 +193,9 @@ export function groupOf(typed: readonly string[]): OperationName[] {
 
 /** A group's help: how its commands are typed, then each with its arguments and what it does. */
 export function groupHelp(typed: readonly string[], operations: readonly OperationName[]): string {
-  // The words after the group's name, as the choice to make: "playlist <save|load|...> ...".
-  const choices = operations.map((operation) => COMMANDS[operation].name.split(' ')[typed.length]);
+  // The words after the group's name, as the choice to make: "playlist <save|load|...> ...", each once ("ca",
+  // "ca import" and "ca remove" made "ca|ca|ca").
+  const choices = [...new Set(operations.map((operation) => COMMANDS[operation].name.split(' ')[typed.length]))];
   return [`Usage: jukecord ${typed.join(' ')} <${choices.join('|')}> ...`, ...listing(operations)].join('\n');
 }
 
@@ -223,6 +259,7 @@ export function helpText(): string {
     'The database itself, from here (also while jukecord is stopped; jukecord help db says more):',
     '  db status [<address>]             The database: kind, version, schema, size, round trip',
     '  db copy <from> [<to>] [--replace] Every row of one database into another',
+    '  restore <file>                    Put a backup back, while jukecord is stopped',
     '',
     'Settings: JUKECORD_URL, JUKECORD_TOKEN, JUKECORD_GUILD (or the options above).',
     'Without a token, the host token in the data directory is used.',
@@ -277,7 +314,9 @@ export class Client {
         error instanceof Error
           ? withAuthorityHint(error.cause instanceof Error ? error.cause.message : error.message, error)
           : String(error);
-      throw new Unreachable(`jukecord is not answering at ${this.base} (${reason})`);
+      // Nothing listening there (refused): a jukecord that is starting looks like that until its port is open.
+      const refused = (error as { cause?: { code?: unknown } } | null)?.cause?.code === 'ECONNREFUSED';
+      throw new Unreachable(`jukecord is not answering at ${this.base} (${reason})`, refused);
     }
     const text = await response.text();
     let json: unknown = null;
@@ -309,11 +348,14 @@ export function connection(
     const value = flags.get(name);
     return typeof value === 'string' && value ? value : null;
   };
-  const url = flag('url') ?? env.JUKECORD_URL ?? `http://127.0.0.1:${env.JUKECORD_PORT ?? '8795'}`;
-  let token = flag('token') ?? env.JUKECORD_TOKEN ?? null;
+  // A variable that is empty counts as unset, as the guides say and as a copied .env.example has every default
+  // (NAME=); `??` alone kept the empty text and sent every command to port 80. Spaces around a value do not count.
+  const set = (name: string) => env[name]?.trim() || null;
+  const url = flag('url') ?? set('JUKECORD_URL') ?? `http://127.0.0.1:${set('JUKECORD_PORT') ?? '8795'}`;
+  let token = flag('token') ?? set('JUKECORD_TOKEN');
   if (!token) {
     // The host token, readable by the user jukecord runs as (inside the container, the same user as the CLI).
-    const file = path.join(path.resolve(env.JUKECORD_DATA_DIR ?? 'data'), 'host-token');
+    const file = path.join(path.resolve(set('JUKECORD_DATA_DIR') ?? 'data'), 'host-token');
     try {
       token = fs.readFileSync(file, 'utf8').trim() || null;
     } catch {
@@ -323,11 +365,15 @@ export function connection(
   return { url, token };
 }
 
-/** Runs one command line; returns the exit code. Output goes through `print` (tests catch it). */
+/**
+ * Runs one command line; returns the exit code. Output goes through `print` (tests catch it). `startingMs` is how long
+ * it waits for a jukecord that is starting here (tests shorten it).
+ */
 export async function run(
   argv: readonly string[],
   env: NodeJS.ProcessEnv,
   print: (text: string, error?: boolean) => void,
+  startingMs = STARTING_WAIT_MS,
 ): Promise<number> {
   // -h is --help, as in most commands: as an option only, before any "--" (after it, "-h" is something to search for).
   const end = argv.indexOf('--');
@@ -355,6 +401,19 @@ export async function run(
     );
     return 2;
   };
+  // Putting a backup back (jukecord restore <file>): on the data folder and the database themselves, as the db commands
+  // are, while jukecord is stopped (it is refused while one runs there).
+  if (words.args[0] === 'restore' || (words.args[0] === 'help' && words.args[1] === 'restore')) {
+    const { runRestore, RESTORE_HELP } = await import('./restore.ts');
+    if (words.args[0] === 'help' || words.flags.has('help')) {
+      print(RESTORE_HELP);
+      return 0;
+    }
+    // It takes the file alone: any option is a typing mistake.
+    const option = [...words.flags.keys()][0];
+    if (option !== undefined) return mistake(`there is no option --${option} for restore`);
+    return runRestore(words.args.slice(1), env, print);
+  }
   // One command's help: "help add", or "add --help".
   const asked = words.args[0] === 'help' ? words.args.slice(1) : words.flags.has('help') ? words.args : [];
   if (asked.length > 0) {
@@ -365,7 +424,7 @@ export async function run(
       print(groupHelp(asked, group));
       return 0;
     }
-    if (!found) return mistake(`there is no command "${asked.join(' ')}" (see jukecord --help)`);
+    if (!found) return mistake(`there is no command "${asked.join(' ')}" (see ${helpCommand(env)})`);
     // A command that is also a group's name ("help settings": the server's, and the host's settings list ...): its
     // own help, then its group's.
     const both = found.rest.length === 0 && group.length > 0;
@@ -380,7 +439,7 @@ export async function run(
   for (const [name, value] of words.flags) {
     // --after-track belongs to "stop" alone (afterTrack took it from there); anywhere else it is a mistake.
     if (!VALUED.has(name) && (!SWITCHES.has(name) || name === 'after-track'))
-      return mistake(`there is no option --${name} (see jukecord --help)`);
+      return mistake(`there is no option --${name} (see ${helpCommand(env)})`);
     if (VALUED.has(name) && (value === true || value === '')) return mistake(`--${name} needs a value`);
     if (SWITCHES.has(name) && value !== true) return mistake(`--${name} takes no value`);
   }
@@ -395,7 +454,8 @@ export async function run(
       print([`jukecord ${words.args.join(' ')}: say which one`, ...lines].join('\n'), true);
       return 2;
     }
-    return mistake(`there is no command "${words.args.join(' ')}" (see jukecord --help)`);
+    // The help as it is asked for where the command runs: ./jukecord help with the front door and the programs.
+    return mistake(`there is no command "${words.args.join(' ')}" (see ${helpCommand(env)})`);
   }
   const { operation, command, rest } = found;
   const { url, token } = connection(words.flags, env);
@@ -405,106 +465,156 @@ export async function run(
   const failed = (code: string, message: string, text: string): void => {
     print(json ? JSON.stringify({ error: { code, message } }, null, 2) : text, true);
   };
-  try {
-    // Words after a command that takes none were left out, and the command did what it does alone.
-    if (command.usage === '' && rest.length > 0) throw noWords(operation, rest);
-    // The server is asked for only when something needs it, so a typing mistake is said before any connection.
-    let guild: string | null = null;
-    const guildOf = async (): Promise<string> => {
-      guild ??= await chooseGuild(client, words.flags, env);
-      return guild;
-    };
-    // The queue as it is now, asked once for a command that looks at it twice (move: the track and the new place).
-    let queued: Promise<{ items: { id: number }[] }> | null = null;
-    const queueNow = async () => {
-      queued ??= guildOf().then(
-        (id) => client.call('queue', { params: { guild: id } }) as Promise<{ items: { id: number }[] }>,
-      );
-      return queued;
-    };
-    const lookups = {
-      // The queue as it is now, to turn a 1-based number into an item ID.
-      queueItemId: async (position: number) => {
-        const queue = await queueNow();
-        const item = queue.items[position - 1];
-        if (!item)
-          throw new UsageError(`there is no track number ${position} in the queue (it has ${queue.items.length})`);
-        return item.id;
-      },
-      // How many tracks are queued, to check a new place in the numbers people typed.
-      queueSize: async () => (await queueNow()).items.length,
-      // The track playing now, for liking it.
-      currentTrackId: async () => {
-        const player = (await client.call('now-playing', { params: { guild: await guildOf() } })) as {
-          track: { id: number } | null;
-        };
-        if (!player.track) throw new ApiError('conflict', 'nothing is playing');
-        return player.track.id;
-      },
-      // The liked track at a 1-based number, as `jukecord likes` shows them.
-      likedTrackId: async (position: number) => {
-        const liked = (await client.call('likes', { params: { guild: await guildOf() } })) as {
-          track: { id: number };
-        }[];
-        const entry = liked[position - 1];
-        if (!entry) throw new UsageError(`there is no liked track number ${position} (there are ${liked.length})`);
-        return entry.track.id;
-      },
-    };
-    const request = await command.request({ args: rest, flags: words.flags }, lookups);
-    checkOptions(operation, request, words.flags);
-    if (needsGuild(operation)) await guildOf();
-    const answer = await client.call(operation, {
-      ...request,
-      params: { ...(guild ? { guild } : {}), ...(request.params ?? {}) },
-    });
-    print(json ? JSON.stringify(answer, null, 2) : command.show(answer, { args: rest, flags: words.flags }));
-    // The self-check and the login settings' tests fail the command when a check failed, so scripts and monitors can
-    // tell.
-    if (
-      operation === 'doctor' ||
-      operation === 'auth-test-oidc' ||
-      operation === 'auth-test-ldap' ||
-      operation === 'auth-test-discord'
-    ) {
-      const checks = (answer as { checks?: { status: string }[] }).checks ?? [];
-      if (checks.some((check) => check.status === 'fail')) return 1;
-    }
-    // A test of an address fails the command when it cannot be used (the database's when jukecord could not move
-    // there), as a failed check does, so a script can stop on it.
-    const tests = ['settings-test-database', 'settings-test-cache', 'settings-test-bus'];
-    if (tests.includes(operation) && (answer as { ok?: boolean }).ok === false) return 1;
-    return 0;
-  } catch (error) {
-    if (error instanceof UsageError) {
+  // A jukecord on this machine that is starting (it holds its data folder, its port is not open yet: a split's edge
+  // just after `up -d`, a database waited for) is waited for a while, the command said once, then run when it answers;
+  // still not answering, it is said to be starting, with what its log said last. Nothing was sent while the connection
+  // was refused, so the command is run again from its start.
+  const dataDir = path.resolve(env.JUKECORD_DATA_DIR?.trim() || 'data');
+  const until = Date.now() + startingMs;
+  let waited = false;
+  for (;;) {
+    const code = await attempt();
+    if (code !== null) return code;
+    waited = true;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+
+  // One run of the command: its exit code, or null to run it again once a starting jukecord has had a moment.
+  async function attempt(): Promise<number | null> {
+    try {
+      // Words after a command that takes none were left out, and the command did what it does alone.
+      if (command.usage === '' && rest.length > 0) throw noWords(operation, rest);
+      // The server is asked for only when something needs it, so a typing mistake is said before any connection.
+      let guild: string | null = null;
+      const guildOf = async (): Promise<string> => {
+        guild ??= await chooseGuild(client, words.flags, env);
+        return guild;
+      };
+      // The queue as it is now, asked once for a command that looks at it twice (move: the track and the new place).
+      let queued: Promise<{ items: { id: number }[] }> | null = null;
+      const queueNow = async () => {
+        queued ??= guildOf().then(
+          (id) => client.call('queue', { params: { guild: id } }) as Promise<{ items: { id: number }[] }>,
+        );
+        return queued;
+      };
+      const lookups = {
+        // The queue as it is now, to turn a 1-based number into an item ID.
+        queueItemId: async (position: number) => {
+          const queue = await queueNow();
+          const item = queue.items[position - 1];
+          if (!item)
+            throw new UsageError(`there is no track number ${position} in the queue (it has ${queue.items.length})`);
+          return item.id;
+        },
+        // How many tracks are queued, to check a new place in the numbers people typed.
+        queueSize: async () => (await queueNow()).items.length,
+        // The track playing now, for liking it.
+        currentTrackId: async () => {
+          const player = (await client.call('now-playing', { params: { guild: await guildOf() } })) as {
+            track: { id: number } | null;
+          };
+          if (!player.track) throw new ApiError('conflict', 'nothing is playing');
+          return player.track.id;
+        },
+        // The liked track at a 1-based number, as `jukecord likes` shows them.
+        likedTrackId: async (position: number) => {
+          const liked = (await client.call('likes', { params: { guild: await guildOf() } })) as {
+            track: { id: number };
+          }[];
+          const entry = liked[position - 1];
+          if (!entry) throw new UsageError(`there is no liked track number ${position} (there are ${liked.length})`);
+          return entry.track.id;
+        },
+      };
+      const request = await command.request({ args: rest, flags: words.flags }, lookups);
+      // The operation the words run: the command's own, or the one a form of it names (settings reset of several
+      // names).
+      const target = command.operation?.({ args: rest, flags: words.flags }) ?? operation;
+      checkOptions(target, request, words.flags);
+      if (needsGuild(target)) await guildOf();
+      const answer = await client.call(target, {
+        ...request,
+        params: { ...(guild ? { guild } : {}), ...(request.params ?? {}) },
+      });
+      print(json ? JSON.stringify(answer, null, 2) : command.show(answer, { args: rest, flags: words.flags }));
+      // A login link to localhost, which opens on this machine only, from a jukecord open to the network: the same link at
+      // the addresses other machines reach, beside it (on stderr: the link alone stays on stdout, for `open` to take).
+      const others = operation === 'login-link' ? ((answer as { others?: string[] }).others ?? []) : [];
+      if (!json) for (const other of others) print(`From another machine: ${other}`, true);
+      // In a cluster's pod, a link to localhost is the one jukecord makes without a public address: where it opens.
+      const link = operation === 'login-link' ? (answer as { url?: string }).url : undefined;
+      if (!json && link !== undefined && /^http:\/\/localhost[:/]/.test(link)) {
+        const url = new URL(link);
+        const note = clusterLinkNote({
+          supervisor: env.KUBERNETES_SERVICE_HOST ? 'kubernetes' : 'none',
+          port: Number(url.port || 80),
+          path: url.pathname,
+        });
+        if (note) print(`jukecord: ${note}`, true);
+      }
+      // The self-check and the login settings' tests fail the command when a check failed, so scripts and monitors can
+      // tell.
+      if (
+        operation === 'doctor' ||
+        operation === 'auth-test-oidc' ||
+        operation === 'auth-test-ldap' ||
+        operation === 'auth-test-discord'
+      ) {
+        const checks = (answer as { checks?: { status: string }[] }).checks ?? [];
+        if (checks.some((check) => check.status === 'fail')) return 1;
+      }
+      // A test of an address fails the command when it cannot be used (the database's when jukecord could not move
+      // there), as a failed check does, so a script can stop on it.
+      const tests = ['settings-test-database', 'settings-test-cache', 'settings-test-bus'];
+      if (tests.includes(operation) && (answer as { ok?: boolean }).ok === false) return 1;
+      return 0;
+    } catch (error) {
+      if (error instanceof UsageError) {
+        failed(
+          'usage',
+          error.message,
+          `jukecord ${command.name}: ${error.message}\nUsage: jukecord ${command.name} ${command.usage}`.trimEnd(),
+        );
+        return 2;
+      }
+      if (error instanceof Unreachable) {
+        const holder = error.refused && local(url) ? holderOf(dataDir) : null;
+        if (holder?.what === 'jukecord' && Date.now() < until) {
+          if (!waited) print(`jukecord is starting (pid ${holder.pid}); waiting for it to answer`, true);
+          return null;
+        }
+        // Still starting: why, as its log says; or it ended while this waited.
+        let message = error.message;
+        const log = path.join(dataDir, 'logs', 'jukecord.log');
+        if (holder?.what === 'jukecord') {
+          const trouble = lastTrouble(dataDir, holder.since);
+          message = `jukecord is still starting and does not answer at ${url} yet${trouble ? `: ${trouble}` : ''}; try again in a moment (its log: ${log})`;
+        } else if (waited) {
+          const trouble = lastTrouble(dataDir, null);
+          message = `jukecord stopped before it answered${trouble ? `: ${trouble}` : ''} (its log: ${log})`;
+        }
+        failed('unreachable', message, message);
+        return 3;
+      }
+      // Refused for want of a login: no token at all says how to give one; a token that did not work says so.
+      if (error instanceof ApiError && error.code === 'unauthorized') {
+        const message = token
+          ? 'the token was refused (revoked, or made for another jukecord)'
+          : 'needs a token: --token or JUKECORD_TOKEN (make one with jukecord token create <name>)';
+        failed(error.code, message, `jukecord: ${message}`);
+        return 1;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      // jukecord's own sentences start with its name ("jukecord runs without a Discord bot here ..."): not twice.
       failed(
-        'usage',
-        error.message,
-        `jukecord ${command.name}: ${error.message}\nUsage: jukecord ${command.name} ${command.usage}`.trimEnd(),
+        error instanceof ApiError ? error.code : 'failed',
+        message,
+        message.startsWith('jukecord ') ? message : `jukecord: ${message}`,
       );
-      return 2;
+      // Told to try again later (Retry-After): its own exit code, so a script can tell it from a refusal.
+      return error instanceof ApiError && error.retryAfter !== null ? 4 : 1;
     }
-    if (error instanceof Unreachable) {
-      failed('unreachable', error.message, error.message);
-      return 3;
-    }
-    // Refused for want of a login: no token at all says how to give one; a token that did not work says so.
-    if (error instanceof ApiError && error.code === 'unauthorized') {
-      const message = token
-        ? 'the token was refused (revoked, or made for another jukecord)'
-        : 'needs a token: --token or JUKECORD_TOKEN (make one with jukecord token create <name>)';
-      failed(error.code, message, `jukecord: ${message}`);
-      return 1;
-    }
-    const message = error instanceof Error ? error.message : String(error);
-    // jukecord's own sentences start with its name ("jukecord runs without a Discord bot here ..."): not twice.
-    failed(
-      error instanceof ApiError ? error.code : 'failed',
-      message,
-      message.startsWith('jukecord ') ? message : `jukecord: ${message}`,
-    );
-    // Told to try again later (Retry-After): its own exit code, so a script can tell it from a refusal.
-    return error instanceof ApiError && error.retryAfter !== null ? 4 : 1;
   }
 }
 
@@ -518,11 +628,12 @@ async function chooseGuild(
   const id = new RegExp((GuildId as { pattern?: string }).pattern ?? '');
   const chosen = flags.get('guild');
   if (typeof chosen === 'string' && chosen) {
-    if (!id.test(chosen)) throw new UsageError('--guild takes a server ID (see jukecord servers)');
+    if (!id.test(chosen)) throw new UsageError(`--guild takes a server ID (see ${commandWord(env)} servers)`);
     return chosen;
   }
   if (env.JUKECORD_GUILD) {
-    if (!id.test(env.JUKECORD_GUILD)) throw new UsageError('JUKECORD_GUILD takes a server ID (see jukecord servers)');
+    if (!id.test(env.JUKECORD_GUILD))
+      throw new UsageError(`JUKECORD_GUILD takes a server ID (see ${commandWord(env)} servers)`);
     return env.JUKECORD_GUILD;
   }
   const guilds = (await client.call('guilds', {})) as { id: string; name: string }[];
@@ -548,6 +659,9 @@ export function trustHostAuthorities(env: NodeJS.ProcessEnv, cwd: string): strin
 
 // Run as a program (not imported by a test).
 if (import.meta.main) {
+  // Piped into head or a pager that stops reading: the rest of the output is dropped and the command ends with its own
+  // code, quietly, as a Unix tool does (it ended on a trace of Node's twenty lines).
+  quietWhenReaderGoes();
   const print = (text: string, error?: boolean) => (error ? process.stderr : process.stdout).write(`${text}\n`);
   // Before anything connects; a file that cannot be used is a setting's mistake (exit 2), said before the command runs.
   const problem = trustHostAuthorities(process.env, process.cwd());

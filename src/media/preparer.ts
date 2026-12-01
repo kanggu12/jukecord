@@ -19,6 +19,7 @@ import type { Track } from '../core/types.ts';
 import type { Logger } from '../log.ts';
 import { type FetchMetrics, failureKind, fetchMetrics } from '../metrics/media.ts';
 import { type Metrics, NO_METRICS } from '../metrics/registry.ts';
+import { ConnectionError } from '../store/network.ts';
 import type { TrackRepository } from '../store/store.ts';
 import { BusyError } from './busy.ts';
 import { MediaCache } from './cache.ts';
@@ -147,7 +148,12 @@ export class Media implements MediaPreparer {
     // not counted (every one would be a miss, and say nothing of how well the cache keeps what is played).
     if (priority === 'now') this.counted.lookups.inc(cached ? HIT : MISS);
     // From the cache: nothing was asked of the site (the player tells the two apart, see PreparedMedia.fromCache).
-    if (cached) return { file: this.options.cache.opusPath(key), durationMs: cached.durationMs, fromCache: true };
+    if (cached) {
+      // The file's own length goes onto a track that says another (made before 0.5, or a site's figure looked up
+      // again since), once; beside the play, which does not wait for the database.
+      if (track.durationMs !== Math.round(cached.durationMs)) void this.keepLength(track, cached.durationMs);
+      return { file: this.options.cache.opusPath(key), durationMs: cached.durationMs, fromCache: true };
+    }
     let job = this.jobs.get(key);
     // A download being stopped (everyone left it) is not joined: it can only end in "cancelled". A new one starts.
     if (!job || job.abort.signal.aborted) {
@@ -198,6 +204,37 @@ export class Media implements MediaPreparer {
   }
 
   // Downloads and encodes one track into the cache, when its turn comes (at once for a track somebody waits for).
+  // Keeps a track's measured loudness in the database, for its next fetch. The file is ready (and in the cache, with
+  // its loudness beside it) either way: a database that does not answer costs this one value, which the track's next
+  // fetch measures again, not the track. Before, the fetch failed then, the player skipped the track as one that could
+  // not be got ready, and the site's watch counted a failure of the site's.
+  private async keepLoudness(track: Track, loudness: number): Promise<void> {
+    try {
+      await this.options.tracks.setLoudness(track.id, loudness);
+    } catch (error) {
+      if (!(error instanceof ConnectionError)) throw error;
+      this.options.log.warn("could not keep a track's loudness: the database does not answer", {
+        title: track.title,
+        reason: error.message,
+      });
+    }
+  }
+
+  // Keeps a track's measured length on it. As for its loudness, a database that does not answer costs this one value
+  // (the next file made or found measures it again), never the track; nor does any other failure, said in the log.
+  private async keepLength(track: Track, durationMs: number): Promise<void> {
+    try {
+      await this.options.tracks.setLength(track.id, durationMs);
+    } catch (error) {
+      if (error instanceof ConnectionError)
+        this.options.log.warn("could not keep a track's length: the database does not answer", {
+          title: track.title,
+          reason: error.message,
+        });
+      else this.options.log.warn("could not keep a track's length", { title: track.title, error });
+    }
+  }
+
   private start(track: Track, key: string, priority: Priority): Job {
     const abort = new AbortController();
     const cache = this.options.cache;
@@ -291,13 +328,20 @@ export class Media implements MediaPreparer {
         cache.commit(key, tmp, { source: track.source, durationMs, loudness });
         // Fetched from the site just now: it answers.
         this.options.watch?.worked(track.url);
-        if (loudness !== null) await this.options.tracks.setLoudness(track.id, loudness);
+        // What the file measured goes onto the track: its loudness, and its own length in place of the site's figure
+        // (or none), so the lists, the player and the command line show one length from now on. Side by side: a
+        // database that is slow to answer holds the track once, not once for each.
+        await Promise.all([
+          loudness !== null ? this.keepLoudness(track, loudness) : null,
+          track.durationMs !== Math.round(durationMs) ? this.keepLength(track, durationMs) : null,
+        ]);
         this.options.log.info('cached a track', {
           title: track.title,
           seconds: Math.round(durationMs / 1000),
           took: `${((steadyNow() - started) / 1000).toFixed(1)} s`,
         });
-        // Counted once everything of it is done: a failure of the last step (the loudness kept) is a failed fetch.
+        // Counted once everything of it is done: a failure of the last step (the loudness kept, but for a database
+        // that does not answer) is a failed fetch.
         this.counted.outcomes.inc(FETCHED);
         this.counted.duration.observe((steadyNow() - started) / 1000);
         return { file: cache.opusPath(key), durationMs };

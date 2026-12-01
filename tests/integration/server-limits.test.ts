@@ -188,7 +188,9 @@ describe('the web server times requests, not answers', () => {
       });
       socket.on('error', () => {});
       socket.on('close', done);
-      setTimeout(done, 8000).unref();
+      // Only a guard against a server that stops answering: the run ends as soon as all 1000 are in. A busy machine
+      // (a load of 40 and more) took longer than 8 s to make the answers, which failed the count, not the server.
+      setTimeout(done, 60_000).unref();
     });
     // Every request answered, in order: the first 128 at least (more when answers went out while the rest of the
     // requests were still arriving), the others refused.

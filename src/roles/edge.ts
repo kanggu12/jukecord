@@ -18,17 +18,26 @@
  * Its readiness is the database's, the bus's and the shared cache's, as one process's is, and the core's heartbeat:
  * an edge that hears no core has nothing to serve, so a front that asks /readyz sends it no browsers.
  */
-import type { Principal } from '../app/access.ts';
-import { type DoctorReport, discordLinkCheck } from '../app/doctor.ts';
+import { contextWithoutDiscord, type Principal } from '../app/access.ts';
+import type { ActionContext } from '../app/actions.ts';
+import {
+  type Check,
+  type DoctorReport,
+  databaseCheck,
+  dataDirectoryCheck,
+  discordLinkCheck,
+  edgeSettings,
+} from '../app/doctor.ts';
 import { cachePart, databasePart, Health } from '../app/health.ts';
 import type { LoginChecks } from '../auth/check.ts';
 import { type AuthSettings, describeAuth } from '../auth/settings.ts';
 import { type CoreChange, CoreWatch } from '../bus/beat.ts';
-import { COMMAND_LIMIT_MS, CommandClient } from '../bus/commands.ts';
+import { COMMAND_LIMIT_MS, CommandClient, coreAwayWords } from '../bus/commands.ts';
 import { Presence, PresenceReporter } from '../bus/presence.ts';
 import { EventReceiver, EventSender } from '../bus/relay.ts';
 import type { BusNames, BusTransport } from '../bus/transport.ts';
 import type { Cache } from '../cache/cache.ts';
+import type { Config } from '../config.ts';
 import type { Bus } from '../core/bus.ts';
 import type { Logger } from '../log.ts';
 import type { MetricsRegistry } from '../metrics/registry.ts';
@@ -84,8 +93,12 @@ export class QueueVersions {
   }
 }
 
-/** The actions as commands to the core, answering what Actions answers. */
-export function remoteActions(client: CommandClient, versions: QueueVersions): ActionsPort {
+/**
+ * The actions as commands to the core, answering what Actions answers; the ones that only read the database every
+ * service shares are answered here from it, with no core needed (a server's playlists: refused while the core was
+ * away, though nothing of the core's is in them).
+ */
+export function remoteActions(client: CommandClient, versions: QueueVersions, store?: Store): ActionsPort {
   const port: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
   for (const name of WEB_ACTIONS) {
     const at = SIGNAL_AT[name as WebAction];
@@ -105,13 +118,22 @@ export function remoteActions(client: CommandClient, versions: QueueVersions): A
       return value;
     };
   }
+  // A server's playlists, as Actions.playlists reads them.
+  if (store) port.playlists = async (context: unknown) => store.playlists.list((context as ActionContext).guildId);
   return port as unknown as ActionsPort;
 }
 
-/** The access rules as commands to the core, which asks Discord (and remembers its answers for a minute). */
-export function remoteAccess(client: CommandClient, log: Logger): AccessPort {
+/**
+ * The access rules as commands to the core, which asks Discord (and remembers its answers for a minute). While no core
+ * is heard (`coreAway`), a login whose rights are not Discord's word (the host, a friend, a member by their level) has
+ * them here, so what the edge answers from the database answers it; anyone else waits for the core.
+ */
+export function remoteAccess(client: CommandClient, log: Logger, coreAway: () => boolean = () => false): AccessPort {
   return {
-    context: (principal, guildId) => client.call('access.context', [principal, guildId]),
+    context: async (principal, guildId) => {
+      const offline = coreAway() ? contextWithoutDiscord(principal, guildId) : null;
+      return offline ?? client.call('access.context', [principal, guildId]);
+    },
     guilds: (principal: Principal) => client.call('access.guilds', [principal]),
     forget: (userId) => {
       client.call('access.forget', [userId]).catch((error: unknown) => {
@@ -138,6 +160,8 @@ export interface EdgeOptions {
   readonly coreUrl: string;
   readonly secret: string;
   readonly fetchTimeoutMs: number;
+  /** This edge's own settings in effect (its environment's, with the changes it took in), for doctor. */
+  readonly config: () => Config;
   readonly web: {
     readonly host: string;
     readonly port: number;
@@ -179,6 +203,10 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
   const { transport, names, bus, log } = options;
   // When this edge started, for the core's list of its services.
   const startedAt = Date.now();
+  // The core's watch, made below (the client must listen first): how long the core has been away, for the words of
+  // what cannot reach it.
+  let watching: CoreWatch | null = null;
+  const away = () => coreAwayWords(watching?.awayFor() ?? null);
   const client = await CommandClient.start({
     transport,
     names,
@@ -186,6 +214,7 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
     log: log.child('commands'),
     report: busReport(options.registry, CORE_COMMANDS),
     limitMs: (command) => commandLimit(command, options.fetchTimeoutMs),
+    away,
   });
   const versions = new QueueVersions();
   // The web server, once made (the parts below are started first and hear it late).
@@ -211,6 +240,7 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
       restart(`the core was ${change}`, change === 'lost' || change === 'replaced');
     },
   });
+  watching = watch;
   let wasDown = false;
   const offChange = transport.onChange((up) => {
     if (!up) {
@@ -241,13 +271,13 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
     log: log.child('presence'),
     changed: (guildId) => web?.hub.elsewhereChanged(guildId),
   });
-  const actions = remoteActions(client, versions);
-  const access = remoteAccess(client, log);
+  const actions = remoteActions(client, versions, options.store);
+  const access = remoteAccess(client, log, () => !watch.seen);
   const host: HostJobs = {
     backup: () => client.call('core.backup', []),
     logs: (query: LogQuery) => client.call<LogLine[]>('core.logs', [query]),
   };
-  const files = new RemoteFiles({ coreUrl: options.coreUrl, secret: options.secret, log: log.child('files') });
+  const files = new RemoteFiles({ coreUrl: options.coreUrl, secret: options.secret, log: log.child('files'), away });
   const facts = () => watch.facts;
   const { web: settings } = options;
   // Whether this edge can serve, part by part: its database, its bus and its shared cache, as one process's, and
@@ -308,20 +338,43 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
       get discordMode() {
         return facts()?.discordMode ?? false;
       },
-      // The core's self-check, with this edge's login settings in place of the core's: logins happen here (a split's
-      // core has none of its own to show).
+      // The core's self-check, each check marked as the core's, with this edge's own parts beside it (its data folder,
+      // often a small disk of its own, and its connection to the database) and its own settings: an edge showed the
+      // core's folder, disk and environment as if they were its own (the core's free space for a 64 MiB tmpfs, the
+      // core's port). Logins happen here, so their settings and the link of an SSO login to Discord are this edge's.
       doctor: async () => {
         const report = await client.call<DoctorReport>('core.doctor', [options.auth.discordLogin]);
-        if (!settings.loginSettings) return report;
+        const config = options.config();
+        const core = report.checks
+          .filter((check) => check.name !== 'sso discord link')
+          .map((check) => ({ ...check, service: 'core' as const }));
+        // This edge's own parts, each run on its own (one that cannot run is a failed check, as in runDoctor).
+        const own: Check[] = [];
+        const parts: [string, () => Omit<Check, 'name'> | Promise<Omit<Check, 'name'>>][] = [
+          ['data directory', () => dataDirectoryCheck(config.dataDir)],
+          ['database', () => databaseCheck(options.store)],
+        ];
+        for (const [name, run] of parts) {
+          try {
+            own.push({ name, ...(await run()), service: 'edge' });
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            own.push({ name, status: 'fail', detail, service: 'edge' });
+          }
+        }
+        const link = settings.loginSettings
+          ? discordLinkCheck(settings.loginSettings, options.auth.discordLogin)
+          : null;
+        const checks = [...core, ...own, ...(link ? [{ ...link, service: 'edge' as const }] : [])];
+        // The core's settings with this edge's logins in place of the core's (a split's core has none), as 0.4 answered;
+        // this edge's own settings beside them, its logins among them.
         const theirs = Object.entries(report.settings).filter(([key]) => !/^(sso|directory) /.test(key));
-        // What this edge's login settings say of an SSO login's link to a Discord user, in place of the core's.
-        const link = discordLinkCheck(settings.loginSettings, options.auth.discordLogin);
-        const checks = [...report.checks.filter((check) => check.name !== 'sso discord link'), ...(link ? [link] : [])];
+        const logins = settings.loginSettings ? describeAuth(settings.loginSettings) : {};
         return {
-          ...report,
           ok: checks.every((check) => check.status !== 'fail'),
           checks,
-          settings: { ...Object.fromEntries(theirs), ...describeAuth(settings.loginSettings) },
+          settings: settings.loginSettings ? { ...Object.fromEntries(theirs), ...logins } : report.settings,
+          edge: { name: options.name, settings: { ...edgeSettings(config), ...logins } },
         };
       },
       host,

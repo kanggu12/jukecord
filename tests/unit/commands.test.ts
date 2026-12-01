@@ -47,3 +47,30 @@ describe('slash commands', () => {
     }
   });
 });
+
+describe("the slash commands' Korean words", () => {
+  // A command's name is what people type: kept. What it shows (its description, its choices) is the panel's words.
+  const korean = (name: string) => {
+    const found = commandDefinitions().find((command) => command.name === name);
+    assert.ok(found, name);
+    return found as unknown as {
+      name_localizations: Record<string, string>;
+      description_localizations: Record<string, string>;
+      options: {
+        description_localizations: Record<string, string>;
+        choices?: { value: string; name_localizations: Record<string, string> }[];
+      }[];
+    };
+  };
+
+  it("keep the names people type, and show the panel's words: 음향 and 원음, 정지", () => {
+    const sound = korean('sound');
+    assert.equal(sound.name_localizations.ko, '음향효과');
+    assert.equal(sound.options[0]?.choices?.find((choice) => choice.value === 'off')?.name_localizations.ko, '원음');
+    assert.doesNotMatch(JSON.stringify(sound), /효과 없음|음향 효과/);
+    const stop = korean('stop');
+    assert.equal(stop.name_localizations.ko, '정지');
+    // 멈춤 beside 정지 read as two things, as the panel found.
+    assert.doesNotMatch(JSON.stringify(stop), /멈춤/);
+  });
+});

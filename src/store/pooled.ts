@@ -50,8 +50,9 @@ export interface PoolOptions extends ExecutorOptions {
   /** How long one statement may run before the server ends it (30 s by default). */
   readonly statementTimeoutMs?: number;
   /**
-   * How long jukecord waits for a statement's answer before it gives the connection up (PostgreSQL's: the statement's
-   * own limit and 10 s more by default, for an answer that never comes over a connection lost without a word).
+   * How long jukecord waits for a statement's answer before it gives the connection up, for an answer that never comes
+   * over a connection lost without a word: PostgreSQL's, the statement's own limit and 10 s more by default; MySQL's,
+   * the longest wait of a statement of jukecord's and 10 s more (MYSQL_ANSWER_MS).
    */
   readonly answerTimeoutMs?: number;
   /** How long an unused connection stays open (30 s by default; tests that open many pools close them sooner). */

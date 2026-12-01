@@ -20,6 +20,7 @@ import { VERSION } from '../version.ts';
 import { isPrivateAddress, resolveAll } from './address.ts';
 import { BusyError } from './busy.ts';
 import { type CoverType, MediaCache } from './cache.ts';
+import { DIRECT, type ProxyRules, requestThrough } from './proxy.ts';
 
 /** The largest picture kept: a big album cover is a few hundred kilobytes; more is not a thumbnail. */
 export const COVER_MAX_BYTES = 2 * 1024 ** 2;
@@ -92,6 +93,8 @@ export interface FetchRules {
   readonly allowed?: (address: string) => boolean;
   readonly maxBytes?: number;
   readonly timeoutMs?: number;
+  /** The proxy a picture's request goes through, as the environment names it (proxy.ts); none by default. */
+  readonly proxy?: ProxyRules;
 }
 
 // One answer of a site, read only as far as the rules allow.
@@ -103,105 +106,124 @@ async function ask(url: URL, rules: Required<FetchRules>, signal: AbortSignal): 
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new CoverError('not a web address');
   // "[::1]" in an address is "::1" to the resolver.
   const host = url.hostname.replace(/^\[|\]$/g, '');
+  // Behind the environment's proxy: checked the same way, then asked of the proxy by name; a name the name servers
+  // here cannot answer for goes to the proxy, which looks it up.
+  const proxy = rules.proxy.forTarget(url.protocol, host, Number(url.port || (url.protocol === 'https:' ? 443 : 80)));
   let addresses: string[];
   try {
     addresses = net.isIP(host) ? [host] : await rules.lookup(host);
   } catch {
-    throw new CoverError('no such site');
+    if (!proxy) throw new CoverError('no such site');
+    addresses = [];
   }
   // Every allowed address of the name, IPv4 first, as the egress guard tries them (a container often has no IPv6 route).
   const usable = addresses.filter((address) => rules.allowed(address)).sort((a, b) => net.isIP(a) - net.isIP(b));
-  if (usable.length === 0) throw new CoverError('the picture is on a private network');
+  // Through a proxy, which looks the name up again, every address of it must be allowed; directly, one is enough.
+  if (proxy ? usable.length < addresses.length : usable.length === 0)
+    throw new CoverError('the picture is on a private network');
   const first = usable[0] ?? '';
   const client = url.protocol === 'https:' ? https : http;
+  const headers = {
+    // The kinds of picture jukecord keeps; no cookies, no referrer, nothing about who asked.
+    accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9',
+    'user-agent': `jukecord/${VERSION}`,
+  };
   return new Promise<Answer>((resolve, reject) => {
-    const request = client.request(
-      url,
-      {
-        method: 'GET',
-        headers: {
-          // The kinds of picture jukecord keeps; no cookies, no referrer, nothing about who asked.
-          accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9',
-          'user-agent': `jukecord/${VERSION}`,
-        },
-        // A connection of its own, closed after the answer: nothing is pooled with another site's address.
-        agent: false,
-        signal,
-        // Node connects to what this answers instead of asking the system: only the addresses checked above, so a name
-        // that answers differently the second time cannot lead anywhere else (an IP address in the URL is not looked
-        // up at all, and was checked as itself).
-        lookup: (_name, options, callback) => {
-          if (options.all)
-            callback(
-              null,
-              usable.map((address) => ({ address, family: net.isIP(address) })),
-            );
-          else callback(null, first, net.isIP(first));
-        },
-      },
-      (response) => {
-        const status = response.statusCode ?? 0;
-        const location = response.headers.location;
-        // A redirect: the next address is checked by the same rules before anything is asked of it.
-        if (status >= 300 && status < 400 && location) {
-          response.resume();
-          try {
-            resolve({ redirect: new URL(location, url) });
-          } catch {
-            reject(new CoverError('the site sent a redirect that is not an address'));
-          }
-          return;
-        }
-        // Anything but a picture's own answer: a "not found" picture (YouTube sends a grey one) is not this cover.
-        if (status !== 200) {
-          response.resume();
-          reject(new CoverError(`the site answered ${status}`));
-          return;
-        }
-        const type = String(response.headers['content-type'] ?? '');
-        // Said to be something else (a page): not read at all. A missing type is left to the bytes to say.
-        if (type && !type.toLowerCase().startsWith('image/')) {
-          response.resume();
-          reject(new CoverError(`the site sent ${type.split(';')[0]}, not a picture`));
-          return;
-        }
-        const length = Number(response.headers['content-length']);
-        if (Number.isFinite(length) && length > rules.maxBytes) {
-          response.destroy();
-          reject(new CoverError('the picture is larger than jukecord keeps'));
-          return;
-        }
-        // The body, counted as it comes: a site that sends more than it said, or says nothing, is cut at the limit.
-        const chunks: Buffer[] = [];
-        let size = 0;
-        response.on('data', (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > rules.maxBytes) {
-            response.destroy();
-            reject(new CoverError('the picture is larger than jukecord keeps'));
-            return;
-          }
-          chunks.push(chunk);
-        });
-        response.on('end', () => {
-          const bytes = Buffer.concat(chunks);
-          const kind = sniffImage(bytes);
-          if (!kind) reject(new CoverError('what the site sent is not a picture jukecord keeps'));
-          else resolve({ picture: { bytes, type: kind } });
-        });
-        // A connection cut halfway: whatever came is not a whole picture (after a whole one this changes nothing).
-        response.on('close', () => {
-          if (!response.complete) reject(new CoverError('the site stopped sending'));
-        });
-        response.on('error', (error) => reject(new CoverError(error.message)));
-      },
-    );
+    const answered = (response: http.IncomingMessage) => picture(response, url, rules, resolve, reject);
+    const request = proxy
+      ? requestThrough(proxy, url, { headers, signal }, answered)
+      : client.request(
+          url,
+          {
+            method: 'GET',
+            headers,
+            // A connection of its own, closed after the answer: nothing is pooled with another site's address.
+            agent: false,
+            signal,
+            // Node connects to what this answers instead of asking the system: only the addresses checked above, so a
+            // name that answers differently the second time cannot lead anywhere else (an IP address in the URL is
+            // not looked up at all, and was checked as itself).
+            lookup: (_name, options, callback) => {
+              if (options.all)
+                callback(
+                  null,
+                  usable.map((address) => ({ address, family: net.isIP(address) })),
+                );
+              else callback(null, first, net.isIP(first));
+            },
+          },
+          answered,
+        );
     request.on('error', (error) => {
       // The time limit (or jukecord stopping) aborted it: said as that, not as the socket's own words.
       reject(new CoverError(signal.aborted ? 'the site took too long' : error.message));
     });
     request.end();
   });
+}
+
+// Reads a site's answer as a picture, a redirect, or why it is neither.
+function picture(
+  response: http.IncomingMessage,
+  url: URL,
+  rules: Required<FetchRules>,
+  resolve: (answer: Answer) => void,
+  reject: (error: unknown) => void,
+): void {
+  const status = response.statusCode ?? 0;
+  const location = response.headers.location;
+  // A redirect: the next address is checked by the same rules before anything is asked of it.
+  if (status >= 300 && status < 400 && location) {
+    response.resume();
+    try {
+      resolve({ redirect: new URL(location, url) });
+    } catch {
+      reject(new CoverError('the site sent a redirect that is not an address'));
+    }
+    return;
+  }
+  // Anything but a picture's own answer: a "not found" picture (YouTube sends a grey one) is not this cover.
+  if (status !== 200) {
+    response.resume();
+    reject(new CoverError(`the site answered ${status}`));
+    return;
+  }
+  const type = String(response.headers['content-type'] ?? '');
+  // Said to be something else (a page): not read at all. A missing type is left to the bytes to say.
+  if (type && !type.toLowerCase().startsWith('image/')) {
+    response.resume();
+    reject(new CoverError(`the site sent ${type.split(';')[0]}, not a picture`));
+    return;
+  }
+  const length = Number(response.headers['content-length']);
+  if (Number.isFinite(length) && length > rules.maxBytes) {
+    response.destroy();
+    reject(new CoverError('the picture is larger than jukecord keeps'));
+    return;
+  }
+  // The body, counted as it comes: a site that sends more than it said, or says nothing, is cut at the limit.
+  const chunks: Buffer[] = [];
+  let size = 0;
+  response.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > rules.maxBytes) {
+      response.destroy();
+      reject(new CoverError('the picture is larger than jukecord keeps'));
+      return;
+    }
+    chunks.push(chunk);
+  });
+  response.on('end', () => {
+    const bytes = Buffer.concat(chunks);
+    const kind = sniffImage(bytes);
+    if (!kind) reject(new CoverError('what the site sent is not a picture jukecord keeps'));
+    else resolve({ picture: { bytes, type: kind } });
+  });
+  // A connection cut halfway: whatever came is not a whole picture (after a whole one this changes nothing).
+  response.on('close', () => {
+    if (!response.complete) reject(new CoverError('the site stopped sending'));
+  });
+  response.on('error', (error) => reject(new CoverError(error.message)));
 }
 
 // A picture given inline ("data:image/png;base64,..."): taken as it is, checked like a fetched one. Nothing is fetched.
@@ -227,6 +249,7 @@ export async function fetchPicture(address: string, rules: FetchRules = {}, sign
     allowed: rules.allowed ?? ((candidate) => !isPrivateAddress(candidate)),
     maxBytes: rules.maxBytes ?? COVER_MAX_BYTES,
     timeoutMs: rules.timeoutMs ?? COVER_TIMEOUT_MS,
+    proxy: rules.proxy ?? DIRECT,
   };
   if (address.startsWith('data:')) return inline(address, full.maxBytes);
   // The whole fetch, redirects included, within the time limit; and stopped with whoever asked.
@@ -251,6 +274,8 @@ export interface CoversOptions {
   readonly log: Logger;
   /** Whether addresses on private networks may be fetched (JUKECORD_ALLOW_PRIVATE_ADDRESSES). */
   readonly allowPrivate?: boolean;
+  /** The proxy the environment names for the pictures' sites (proxy.ts); none by default. */
+  readonly proxy?: ProxyRules;
   /** Fetches one picture (tests replace it); fetchPicture by default. */
   readonly fetch?: (address: string, signal: AbortSignal) => Promise<Picture>;
   /** How many pictures are fetched at once (default 4). */
@@ -286,8 +311,10 @@ export class Covers {
       lookup: async (host: string) => (await dns.lookup(host, { all: true })).map((found) => found.address),
       allowed: () => true,
     };
+    const proxy = options.proxy ? { proxy: options.proxy } : {};
     this.fetch =
-      options.fetch ?? ((address, signal) => fetchPicture(address, options.allowPrivate ? anywhere : {}, signal));
+      options.fetch ??
+      ((address, signal) => fetchPicture(address, options.allowPrivate ? { ...anywhere, ...proxy } : proxy, signal));
   }
 
   /** The cover a track has in the cache now (marked as used), or null; nothing is fetched. */

@@ -12,7 +12,9 @@ export const BOT_CHECK = /confirm you.?re not a bot|prove it is not a bot/i;
 /** The reasons a person can be shown; `the site answered N` carries the HTTP status. */
 export const REASONS = {
   botCheck: 'YouTube is refusing this server for now',
-  privateNetwork: 'that address is on a private network',
+  // Without ": " in it: a player's failure is its track's title, ": ", and one of these (core/say.ts splits there).
+  privateNetwork:
+    'that address is on a private network, which the host allows in Settings › Private network addresses (JUKECORD_ALLOW_PRIVATE_ADDRESSES)',
   unavailable: 'the video is unavailable',
   notYet: 'it has not started yet',
   nothingToPlay: 'there is nothing to play at that address',
@@ -22,10 +24,13 @@ export const REASONS = {
   nothingFound: 'nothing was found',
   failed: 'it could not be downloaded',
   offline: 'jukecord cannot reach the internet',
+  ytdlpTooOld: "jukecord's yt-dlp is too old for YouTube",
 } as const;
 
 /** The short reason for a failure, from the full text of the error. */
 export function plainReason(message: string): string {
+  // A yt-dlp older than YouTube needs (media/ytdlp.ts says so before its own words): whatever it said after.
+  if (/too old for YouTube/i.test(message)) return REASONS.ytdlpTooOld;
   if (BOT_CHECK.test(message)) return REASONS.botCheck;
   if (/private network/i.test(message)) return REASONS.privateNetwork;
   // Nothing jukecord can play there: a page it does not know, no sound in it, or sound locked by DRM. Before the

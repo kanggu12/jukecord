@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ActionError } from '../app/actions.ts';
-import { readAuthorities } from '../authorities.ts';
+import { readAuthorities, trustedInstead } from '../authorities.ts';
 import type { Config, ConfigFiles, Supervisor } from '../config.ts';
 import type { Logger } from '../log.ts';
 import { ConnectionError, DATABASE_DOWN, DATABASE_RETRY_MS } from '../store/network.ts';
@@ -50,7 +50,14 @@ import {
   sourceOf,
   strays,
 } from './layers.ts';
-import { type DatabaseMove, type DatabaseTest, type MoveFailure, type MoveState, withPassword } from './move.ts';
+import {
+  type DatabaseMove,
+  type DatabaseTest,
+  databaseAnswers,
+  type MoveFailure,
+  type MoveState,
+  withPassword,
+} from './move.ts';
 import { problemsOf, readLayers, type SettingProblem, withoutNames } from './read.ts';
 import { restartRefusal } from './restart.ts';
 import { type ServerTest, type ServerUse, testServer } from './servers.ts';
@@ -67,6 +74,18 @@ export class SettingsRefused extends ActionError {
   constructor(problems: readonly SettingProblem[]) {
     super('invalid', problems.map((problem) => problem.message).join('; '), { problems });
   }
+}
+
+/**
+ * What a change of a setting the environment sets is told: where it is set (its own variable, or the variable that
+ * sets it, a secret's _FILE), and what to do. It said "set by the environment (JUKECORD_LOG_LEVEL)", the name twice.
+ * `edge`: the environment of the edge that answers, in a split.
+ */
+export function setInEnvironment(name: string, variable: string, edge = false): string {
+  const by = variable === name ? '' : ` by ${variable}`;
+  return edge
+    ? `${name} is set${by} in this edge's environment; change it there, then start this edge again`
+    : `${name} is set${by} in the environment jukecord starts with; change it there, then start jukecord again`;
 }
 
 /** Why a setting cannot be changed here: set by the environment, read from it alone in a split, or the data folder. */
@@ -113,6 +132,18 @@ export interface SettingState {
   readonly running: string | null;
   /** A saved value of it that was refused when jukecord started, why (the default or the environment's is in use). */
   readonly refused: string | null;
+  /**
+   * A value saved under the environment's, which the environment hides and which applies again once it no longer sets
+   * the setting (a reset takes it away); `value` null for a secret, which is never shown. Null when nothing is saved
+   * under it, and for a setting the environment does not set.
+   */
+  readonly savedUnder: { readonly value: string | null } | null;
+  /**
+   * Whose value this is in a split jukecord: the answering edge's own ('edge': a setting the edges read from their own
+   * environment, which the edge fills in, see edgeView), or the core's ('core': its environment, or the value every
+   * service shares from the database, or the default); null in one process, which has one value of each.
+   */
+  readonly service: 'core' | 'edge' | null;
 }
 
 /** A service of a split jukecord, as the page's Services section lists it. */
@@ -158,6 +189,8 @@ export interface HostSettingsView {
   readonly services: readonly ServiceInfo[];
   /** The host's certificate authorities: where they come from and what the file holds. */
   readonly authorities: AuthoritiesView;
+  /** The edge that answered, by its run's name on the bus, whose own values the settings marked `edge` are; null in one process. */
+  readonly edge: string | null;
 }
 
 /** The host's certificate authorities as the page, the API and the command show them. */
@@ -336,11 +369,56 @@ export class HostSettings {
     }
     const services = (await this.options.services?.()) ?? [];
     const shown = this.viewOf(layers);
-    return { ...shown, services, authorities: this.authoritiesOf(shown) };
+    return { ...shown, services, authorities: this.authoritiesOf(shown), edge: null };
+  }
+
+  /**
+   * The core's view as an edge of a split shows it: each setting an edge reads from its own environment (in a split,
+   * what settings.json would hold, and any the edge's environment sets) with this edge's own value, locked, in place
+   * of the core's, which was what the page showed of the port, the data folder, the role and the core's address.
+   * Marked `service: 'edge'`; the others `core`. This service is the edge's own settings (its environment, its start).
+   */
+  edgeView(view: HostSettingsView, edge: string): HostSettingsView {
+    return { ...view, settings: view.settings.map((setting) => this.edgeSetting(setting)), edge };
+  }
+
+  /** Whether this edge's own environment sets a setting (a change of it through this edge would change nothing here). */
+  setsHere(name: string): string | null {
+    const setting = findDefinition(name);
+    return setting ? environmentVariable(setting, this.options.env) : null;
+  }
+
+  // One setting as this edge holds it, when it is one of the edge's own (see edgeView).
+  private edgeSetting(setting: SettingState): SettingState {
+    const own = findDefinition(setting.name);
+    if (!own?.roles.includes('edge')) return { ...setting, service: 'core' };
+    const { env, rules } = this.options;
+    const variable = environmentVariable(own, env);
+    // A value every service shares (saved in the database), which this edge's environment does not override.
+    if (variable === null && !rules.environmentOnly(own)) return { ...setting, service: 'core' };
+    const secret = own.secret === true;
+    // The environment's text (not a file's, which is a secret's), or the default when it sets none.
+    const text = variable === null ? own.default : variable === own.name ? (env[own.name]?.trim() ?? null) : null;
+    return {
+      ...setting,
+      value: secret ? null : text,
+      set: secret ? shownValue(this.current, own.name) !== null : text !== null && text !== '',
+      shown: SHOWN.has(own.name) ? shownValue(this.current, own.name) : null,
+      source: variable === null ? 'default' : 'environment',
+      variable,
+      editable: false,
+      locked: variable === null ? 'split' : 'environment',
+      pending: false,
+      running: null,
+      refused: null,
+      // Its environment's alone: nothing of the database's is under it here.
+      savedUnder: null,
+      service: 'edge',
+    };
   }
 
   // The authorities as the view's setting has them, with what the file holds now.
-  private authoritiesOf(shown: Omit<HostSettingsView, 'services' | 'authorities'>): AuthoritiesView {
+  private authoritiesOf(shown: Omit<HostSettingsView, 'services' | 'authorities' | 'edge'>): AuthoritiesView {
     const setting = shown.settings.find((entry) => entry.name === CA_FILE);
     const dataDir = this.options.started.dataDir;
     const named = setting?.value ?? null;
@@ -362,7 +440,7 @@ export class HostSettings {
   }
 
   // The view over layers already read (the services are added by view()).
-  private viewOf(layers: SavedLayers): Omit<HostSettingsView, 'services' | 'authorities'> {
+  private viewOf(layers: SavedLayers): Omit<HostSettingsView, 'services' | 'authorities' | 'edge'> {
     const { env, rules, started } = this.options;
     const usable = this.usable(layers);
     // As it would read after a restart; when that cannot be read (a saved value refused meanwhile), what runs.
@@ -424,6 +502,11 @@ export class HostSettings {
         running: pending && !secret ? shownValue(started, setting.name) : null,
         refused:
           refused && (saved?.revision ?? 0) === refused.revision && source.kind !== 'environment' ? refused.why : null,
+        // Saved, and hidden by the environment's value (it came back unseen once the environment no longer set it).
+        savedUnder:
+          source.kind === 'environment' && saved?.value != null ? { value: secret ? null : saved.value } : null,
+        // One process has one value of each; a split's core says its own (an edge puts in its own, see edgeView).
+        service: this.options.role === 'core' ? 'core' : this.options.role === 'edge' ? 'edge' : null,
       };
     });
     const pending = settings.filter((setting) => setting.pending).map((setting) => setting.name);
@@ -525,8 +608,12 @@ export class HostSettings {
   ): Promise<ChangedSetting[]> {
     const entries = Object.entries(values);
     if (entries.length === 0) throw new ActionError('invalid', 'say which settings to change');
-    // Each name a setting this page can change.
-    for (const [name] of entries) this.changeable(name);
+    // Each name a setting this page can change; a reset of one the environment sets takes away what is saved under it.
+    for (const [name, value] of entries) this.changeable(name, value === null);
+    // The database's address is changed by moving the database (its rows copied there first, then the switch): a new
+    // address saved alone started jukecord on a database without them at the next restart. The page offers only the
+    // move; the command and the API are told where it is.
+    if (entries.some(([name]) => name === DATABASE_URL)) throw new ActionError('conflict', MOVE_INSTEAD);
     let layers: SavedLayers;
     try {
       layers = await this.layers();
@@ -556,7 +643,7 @@ export class HostSettings {
     // A saved secret is never sent to a place the change moves its way to (another directory, another provider, the
     // same directory unencrypted): the host types it again for the new place, or puts it away.
     const moved = secretsMoved(layers, changes);
-    if (moved.length > 0) throw new SettingsRefused(moved);
+    if (moved.length > 0) throw this.refusedWithWayOut(layers, changes, moved);
     // Authorities named by hand (a path typed, not a PEM given to the page) are held to what an import is: an
     // authority's certificate at least, never a key, nothing else in the file.
     const authorities = changes.find((change) => change.name === CA_FILE && change.value !== null);
@@ -570,7 +657,16 @@ export class HostSettings {
     const before = new Set(this.read(layers).problems);
     const after = this.read(candidate);
     const brought = problemsOf(after.problems.filter((problem) => !before.has(problem)));
-    if (brought.length > 0) throw new SettingsRefused(brought);
+    if (brought.length > 0) throw this.refusedWithWayOut(layers, changes, brought);
+    // What the next start connects to with the change, tried now as the page's tests try it: refused, nothing saved,
+    // when it cannot be reached (see unreachable).
+    if (after.config) {
+      const unreachable = await this.unreachable(
+        changes.map((change) => change.name),
+        after.config,
+      );
+      if (unreachable.length > 0) throw new SettingsRefused(unreachable);
+    }
     const shown = (config: Config | null, name: string): string | null =>
       config && !findDefinition(name)?.secret ? shownValue(config, name) : null;
     const was = this.read(layers).config;
@@ -603,6 +699,112 @@ export class HostSettings {
       to: shown(after.config, change.name),
       applies: findDefinition(change.name)?.applies ?? 'restart',
     }));
+  }
+
+  // The problems a change would bring, by the start's rules (a saved secret sent elsewhere first), none when it goes.
+  private problemsWith(layers: SavedLayers, changes: readonly SettingWrite[]): SettingProblem[] {
+    const moved = secretsMoved(layers, changes);
+    if (moved.length > 0) return moved;
+    const file = changes.filter((change) => storedIn(findDefinition(change.name) as SettingDefinition) === 'file');
+    const candidate = withChanges(
+      layers,
+      file,
+      changes.filter((change) => !file.includes(change)),
+    );
+    const before = new Set(this.read(layers).problems);
+    return problemsOf(this.read(candidate).problems.filter((problem) => !before.has(problem)));
+  }
+
+  /**
+   * A change refused for its problems, and when it only puts settings back, the way out: the settings to put back with
+   * them, so the reset goes through (SSO taken off: its issuer, client and groups, each refused alone by the others'
+   * rules). Found from the settings the problems name that are saved, added until the reset goes, or else every saved
+   * setting of the same part (a way of logging in off whole). Said as one more problem, naming them all.
+   */
+  private refusedWithWayOut(
+    layers: SavedLayers,
+    changes: readonly SettingWrite[],
+    problems: readonly SettingProblem[],
+  ): SettingsRefused {
+    if (!changes.every((change) => change.value === null)) return new SettingsRefused(problems);
+    const asked = new Set(changes.map((change) => change.name));
+    // A setting worth putting back: saved, and not set by the environment (whose value stays whatever is saved).
+    const putBack = (name: string): boolean => {
+      const setting = findDefinition(name);
+      return (
+        setting != null &&
+        savedOf(setting, layers)?.value != null &&
+        environmentVariable(setting, this.options.env) === null
+      );
+    };
+    const goes = (names: ReadonlySet<string>): boolean =>
+      this.problemsWith(
+        layers,
+        [...names].map((name) => ({ name, value: null })),
+      ).length === 0;
+    let found: Set<string> | null = null;
+    // The saved settings the refusals name, round after round (each set may bring the next rule's).
+    const named = new Set(asked);
+    let refused: readonly SettingProblem[] = problems;
+    for (let round = 0; round < 5 && found === null; round += 1) {
+      const more = refused.flatMap((problem) => problem.names).filter((name) => !named.has(name) && putBack(name));
+      if (more.length === 0) break;
+      for (const name of more) named.add(name);
+      refused = this.problemsWith(
+        layers,
+        [...named].map((name) => ({ name, value: null })),
+      );
+      if (refused.length === 0) found = named;
+    }
+    // Every saved setting of the parts asked about.
+    if (found === null) {
+      const parts = new Set([...asked].map((name) => findDefinition(name)?.part).filter((part) => part !== undefined));
+      const whole = new Set([
+        ...asked,
+        ...SETTINGS.filter(
+          (setting) => setting.part !== undefined && parts.has(setting.part) && putBack(setting.name),
+        ).map((setting) => setting.name),
+      ]);
+      if (whole.size > asked.size && goes(whole)) found = whole;
+    }
+    if (found === null) return new SettingsRefused(problems);
+    // In the table's order, as the page and the guide list them.
+    const together = SETTINGS.map((setting) => setting.name).filter((name) => found?.has(name));
+    // Names alone, with commas: a list both languages read (an "and" would stay English in Korean).
+    return new SettingsRefused([
+      ...problems,
+      { names: together, message: `reset them together: ${together.join(', ')}` },
+    ]);
+  }
+
+  // What the next start would connect to with a change and could not, each in the words of the page's own test: a
+  // shared cache it cannot reach (src/settings/servers.ts), and with new authorities, the database and the cache over
+  // TLS (an authority left out that signed one of them). Saved, such a change stopped the next start (a minute of
+  // waiting for the cache, then again at every restart), and under Compose no page was left to mend it.
+  private async unreachable(names: readonly string[], next: Config): Promise<SettingProblem[]> {
+    const problems: SettingProblem[] = [];
+    const authorities = names.includes(CA_FILE);
+    // The authorities the next start trusts, when the change gives it others: Node's own and the new ones (the ones
+    // in use now go with the old file). Unchanged, what this process trusts now is what the next start trusts.
+    const trust = authorities ? trustedInstead(next.ca?.certificates ?? []) : undefined;
+    // The shared cache: a server the change names, or one over TLS that new authorities must still let in.
+    const cache = next.cacheUrl;
+    if (cache !== 'memory' && (names.includes(CACHE_URL) || (authorities && /^(rediss|valkeys):/i.test(cache)))) {
+      const test = await testServer(cache, 'cache', trust);
+      if (!test.ok)
+        problems.push({
+          names: [names.includes(CACHE_URL) ? CACHE_URL : CA_FILE],
+          message: `${CACHE_URL}: ${test.problem}`,
+        });
+    }
+    // The database over TLS, with new authorities (its address is the move's to change, which tests it).
+    const database = next.database.address;
+    if (authorities && database.kind !== 'sqlite' && database.tls !== 'disable') {
+      const problem = await databaseAnswers(database, trust);
+      if (problem !== null)
+        problems.push({ names: [CA_FILE], message: `${CA_FILE}: with these authorities, ${problem}` });
+    }
+    return problems;
   }
 
   // Puts the database's rows of a change back to what they were (settings.json could not take its part).
@@ -749,28 +951,41 @@ export class HostSettings {
     return { state: move.current, lastFailure: move.lastFailure() };
   }
 
-  /** Stops a move's copy under way (the target keeps what it held) and forgets the move. */
-  async cancelMove(): Promise<void> {
-    await this.mover().cancel();
-    this.options.log.info('the database move was cancelled');
+  /**
+   * Stops a move's copy under way (the target keeps what it held) and forgets the move; `stopped` says whether there
+   * was one, which the command line and the page say (a cancel of none was said as a move stopped).
+   */
+  async cancelMove(): Promise<{ readonly stopped: boolean }> {
+    const stopped = await this.mover().cancel();
+    // Said in the log only for a move there was.
+    if (stopped) this.options.log.info('the database move was cancelled');
+    return { stopped };
   }
 
   /**
    * Switches to the database a finished copy went into: jukecord stops as for a restart, copies once more after every
-   * part that writes has stopped, writes the new address to settings.json, and starts again on it (where nothing
-   * would start it again, it stays stopped and uses the new database when started). A failure of that last copy
-   * writes nothing: jukecord starts again on the database it used, and the page says why.
+   * part that writes has stopped, writes the new address to settings.json, and is started again on it by what runs it.
+   * Refused (409) where nothing would start it again (a terminal running it by hand), as a restart is: it went on
+   * before, and jukecord stopped on the new address with nobody to start it. A failure of that last copy writes
+   * nothing: jukecord starts again on the database it used, and the page says why. Asked again while it switches, the
+   * switch under way is the answer.
    */
   switchMove(): { readonly where: string; readonly restarts: boolean; readonly supervisor: Supervisor } {
     this.changeable('JUKECORD_DATABASE_URL');
     const move = this.mover();
     const restart = this.options.restart;
     if (!restart) throw new ActionError('unavailable', 'jukecord cannot restart itself here');
+    // Nothing would start jukecord again on the new database: said as a restart says it, with what to do.
+    const refusal = restartRefusal(this.options.supervisor);
+    if (refusal) throw new ActionError('conflict', refusal);
     if (this.stopping === 'restart')
       throw new ActionError('conflict', 'jukecord is restarting; switch to the database once it is back');
+    // Asked twice: the switch under way is the answer (it said there was no finished copy, which there was).
+    const under = move.current;
+    if (this.stopping === 'switch' && under?.phase === 'switching')
+      return { where: under.where, restarts: true, supervisor: this.options.supervisor };
     const { where } = move.switching();
     this.stopping = 'switch';
-    const restarts = restartRefusal(this.options.supervisor) === null;
     // The last copy may take as long as the first did, and then some: the stop waits for it.
     const copyMs = move.current?.ms ?? 0;
     const last = async () => {
@@ -778,21 +993,25 @@ export class HostSettings {
         const url = await move.finalCopy();
         await this.options.file.write([{ name: 'JUKECORD_DATABASE_URL', value: url }]);
         move.clearFailure();
-        this.options.log.info('moved to another database; jukecord starts on it now', { to: where });
+        // What runs jukecord starts it again a moment after this (the switch is refused where nothing would).
+        this.options.log.info('moved to another database; jukecord starts again on it', { to: where });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         move.recordFailure(reason);
-        this.options.log.error('the move to another database did not finish; the database in use stays', {
-          to: where,
-          reason,
-        });
+        this.options.log.error(
+          'the move to another database did not finish; jukecord starts again on the one it used',
+          {
+            to: where,
+            reason,
+          },
+        );
       }
     };
     const withinMs = 10_000 + 3 * copyMs + 30_000;
-    // Started again (the restart's own code), or stopped for good where nothing starts it again (0: a clean stop).
-    setTimeout(() => restart(restarts ? { last, withinMs } : { code: 0, last, withinMs }), 200);
-    this.options.log.info('switching to another database', { to: where, restarts });
-    return { where, restarts, supervisor: this.options.supervisor };
+    // Started again, by the restart's own code, for what runs jukecord.
+    setTimeout(() => restart({ last, withinMs }), 200);
+    this.options.log.info('switching to another database', { to: where });
+    return { where, restarts: true, supervisor: this.options.supervisor };
   }
 
   // The move, where one can be made.
@@ -803,14 +1022,16 @@ export class HostSettings {
   }
 
   // Refuses a setting this page cannot change here (the environment's, the data folder, a split's), saying why.
-  private changeable(name: string): void {
+  // Refuses a name this page cannot change. `resetting`: a reset, which may take away a value saved under the
+  // environment's (it was refused, and the saved value came back unseen once the environment no longer set it).
+  private changeable(name: string, resetting = false): void {
     const { env, rules } = this.options;
     const setting = findDefinition(name);
     if (!setting || setting.panel === false) throw new ActionError('invalid', `${name} is not a jukecord setting`);
     if (setting.layer === 'environment')
       throw new ActionError('conflict', `${name} is set where jukecord starts, not here`);
     const variable = environmentVariable(setting, env);
-    if (variable !== null) throw new ActionError('conflict', `${name} is set by the environment (${variable})`);
+    if (variable !== null && !resetting) throw new ActionError('conflict', setInEnvironment(name, variable));
     if (rules.environmentOnly(setting))
       throw new ActionError('conflict', `${name} comes from each service's environment in a split jukecord`);
   }
@@ -932,6 +1153,13 @@ function checkFile(file: string): string | null {
 
 // The host's certificate authorities' setting, which the page keeps a file for.
 const CA_FILE = 'JUKECORD_CA_FILE';
+// The shared cache's address, tried before it is saved (see unreachable).
+const CACHE_URL = 'JUKECORD_CACHE_URL';
+
+// The database's address, which only a database move changes (see write), and what a change of it is told.
+const DATABASE_URL = 'JUKECORD_DATABASE_URL';
+export const MOVE_INSTEAD =
+  'JUKECORD_DATABASE_URL changes by moving the database, which copies its rows there first: jukecord settings move-database <address>, or POST /api/v1/settings/database-move';
 
 // How long a page waits for the settings' database (see HostSettings.answered): far more than a server that answers
 // takes (a save is milliseconds), and short enough that a page says the database is silent rather than hang.

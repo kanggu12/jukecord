@@ -29,11 +29,20 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   // Only seek gives it: a time in the track, not a place in the queue.
   ['the position must be 0 or more', '재생 위치는 0초 이상이어야 함'],
   ['there is nothing to save: the queue is empty', '저장할 곡 없음: 대기열이 비어 있음'],
-  [/^longer than the (\d+) minute limit$/, '$1분 제한보다 긴 곡'],
+  [
+    /^"(.+)" is longer than the (\d+) minute limit \(Settings › Longest track, JUKECORD_TRACK_MAX\)$/s,
+    '"$1": $2분 제한보다 긴 곡(설정 › 가장 긴 곡, JUKECORD_TRACK_MAX)',
+  ],
+  [
+    /^all (\d+) tracks are longer than the (\d+) minute limit \(Settings › Longest track, JUKECORD_TRACK_MAX\)$/,
+    '$1곡 모두 $2분 제한보다 긴 곡(설정 › 가장 긴 곡, JUKECORD_TRACK_MAX)',
+  ],
   ['that role is not in this server', '이 서버에 없는 역할'],
   ['that track is no longer in the queue', '대기열에 없는 곡'],
   ['the bot is not in that server', '봇이 그 서버에 없음'],
   ['there is no track with that number in the queue', '대기열에 그 번호의 곡이 없음'],
+  // A place past the end of the queue, for a move (/move, as the command line says it).
+  [/^there is no number (\d+) in the queue \(it has (\d+)\)$/, '대기열에 $1번 자리가 없음($2곡 있음)'],
   [/^there is no playlist named "(.+)"$/, '"$1" 플레이리스트 없음'],
   [/^a playlist named "(.+)" exists$/, '"$1" 플레이리스트가 이미 있음'],
   ['a playlist name is 1 to 100 characters', '플레이리스트 이름은 1자부터 100자까지'],
@@ -53,6 +62,12 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['you are not a member of that server', '그 서버의 멤버가 아님'],
   // The ones only the panel and the API give (the bot never meets them).
   ['log in first', '먼저 로그인하세요'],
+  // A token, or a browser's login, that names no login any more (src/web/auth.ts notLoggedIn).
+  [
+    'that token is not valid (revoked, or made for another jukecord)',
+    '쓸 수 없는 토큰: 폐기했거나 다른 jukecord에서 만든 토큰',
+  ],
+  ['the login has ended; log in again', '로그인이 끝남: 다시 로그인하세요'],
   ['only the host can use jukecord here', '여기서는 호스트만 jukecord를 쓸 수 있음'],
   ['there is no such server here', '여기에 없는 서버'],
   ['there is no such token of yours', '내 토큰 목록에 없는 토큰'],
@@ -78,6 +93,15 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     'jukecord가 시작하거나 다시 시작하는 중: 잠시 뒤 다시 시도하세요',
   ],
   ['jukecord did not answer in time; try again in a moment', 'jukecord가 제때 답하지 않음: 잠시 뒤 다시 시도하세요'],
+  // A split's core away past a restart (src/bus/commands.ts coreAwayWords), by minutes or hours.
+  [
+    /^jukecord's core has not answered for (\d+) minutes?; check that it is running$/,
+    'jukecord 코어가 $1분째 응답하지 않음: 코어가 실행 중인지 확인하세요',
+  ],
+  [
+    /^jukecord's core has not answered for (\d+) hours; check that it is running$/,
+    'jukecord 코어가 $1시간째 응답하지 않음: 코어가 실행 중인지 확인하세요',
+  ],
   // A server's state that could not be read for a live connection (the panel asks again).
   [
     'jukecord could not read this server now; try again in a moment',
@@ -117,6 +141,10 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   // What a member's level (their groups at the host's identity provider or directory) does not let them do.
   ['your groups let you look and listen, not change the music', '그룹 권한으로는 보고 듣기만 할 수 있음'],
   [
+    "your groups let you look and listen, not change the music or the server's settings",
+    '그룹 권한으로는 보고 듣기만 할 수 있고 음악이나 서버 설정은 바꿀 수 없음',
+  ],
+  [
     "your groups let you change the music, not the server's settings or tokens",
     '그룹 권한으로는 음악만 바꿀 수 있고 서버 설정이나 토큰은 바꿀 수 없음',
   ],
@@ -146,10 +174,21 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     'too many live connections from this address; close a tab or two',
     '이 주소의 실시간 연결이 너무 많음: 탭을 한두 개 닫으세요',
   ],
-  ['too many failed logins; wait ten minutes', '로그인 실패가 너무 많음: 10분 뒤 다시 시도하세요'],
+  // A try held back after too many failed logins (src/web/server.ts tooManyWords), and when it may try again.
+  [
+    /^too many failed logins from this address; try again in (\d+) minutes?$/,
+    '이 주소의 로그인 실패가 너무 많음: $1분 뒤 다시 시도하세요',
+  ],
+  [
+    /^too many failed logins for this name; try again in (\d+) minutes?$/,
+    '이 이름의 로그인 실패가 너무 많음: $1분 뒤 다시 시도하세요',
+  ],
   // The reasons a track could not be got (core/reasons.ts).
   [REASONS.botCheck, '지금은 YouTube가 이 jukecord를 막고 있음'],
-  [REASONS.privateNetwork, '사설망 주소라 가져오지 않음'],
+  [
+    REASONS.privateNetwork,
+    '사설망 주소라 가져오지 않음(호스트가 설정 › 사설망 주소에서 허용할 수 있음, JUKECORD_ALLOW_PRIVATE_ADDRESSES)',
+  ],
   [REASONS.unavailable, '볼 수 없는 영상'],
   [REASONS.notYet, '아직 시작하지 않음'],
   [REASONS.nothingToPlay, '그 주소에는 재생할 수 있는 것이 없음'],
@@ -159,6 +198,7 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [REASONS.nothingFound, '검색 결과 없음'],
   [REASONS.failed, '가져오지 못함'],
   [REASONS.offline, 'jukecord가 인터넷에 연결하지 못함'],
+  [REASONS.ytdlpTooOld, 'jukecord의 yt-dlp가 YouTube에 쓰기에는 너무 오래됨'],
   // A site's answer by its status ("the site answered 404") is said in words, in either language: siteAnswer() below.
   // The audio of a long track for a browser that needs MP3, while its copy is still being made.
   [
@@ -167,6 +207,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ],
   // What the player did by itself (PlayerSnapshot.notice), after the track's title.
   ['taken out of the looping queue', '대기열 반복에서 뺌'],
+  // The player holding at the end of a track, or on one that failed, while the database does not answer.
+  [
+    'the database does not answer; the next track starts once it does',
+    '데이터베이스가 응답하지 않음: 응답하면 다음 곡을 재생함',
+  ],
   // Pause and play on, when the player is that way already.
   ['it is already paused', '이미 일시정지됨'],
   ['the track is getting ready', '곡을 준비하는 중'],
@@ -222,10 +267,13 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   // How a server's people share the music.
   ['only people who can manage the server can change this setting', '서버 관리 권한이 있어야 이 설정을 바꿀 수 있음'],
   ['only people listening can vote to skip', '듣고 있는 사람만 건너뛰기에 투표할 수 있음'],
-  [/^each person may have (\d+) tracks in the queue here$/, '이 서버에서는 한 사람이 대기열에 $1곡까지 추가할 수 있음'],
+  [
+    /^each person may have (\d+) tracks? in the queue here$/,
+    '이 서버에서는 한 사람이 대기열에 $1곡까지 추가할 수 있음',
+  ],
   [/^the limit is 0 \(none\) to (\d+) tracks$/, '제한은 0(없음)부터 $1곡까지'],
   [/^the volume is 0 to (\d+) percent$/, '음량은 0부터 $1퍼센트까지'],
-  [/^the sound is one of (.+)$/, '음향 효과는 $1 중 하나'],
+  [/^the sound is one of (.+)$/, '음향은 $1 중 하나'],
   // Searching (the add field's list, Discord's suggestions, the API).
   ['searching is not set up here', '여기서는 검색을 쓸 수 없음'],
   ['nothing to search for', '찾을 말이 없음'],
@@ -288,6 +336,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   // The host's settings (src/settings): a change refused, the database away, a restart.
   ['the database does not answer', '데이터베이스가 응답하지 않음'],
   ['the database does not answer; try again in a moment', '데이터베이스가 응답하지 않음: 잠시 뒤 다시 시도하세요'],
+  // The database's address, which only a database move changes (src/settings/service.ts MOVE_INSTEAD).
+  [
+    'JUKECORD_DATABASE_URL changes by moving the database, which copies its rows there first: jukecord settings move-database <address>, or POST /api/v1/settings/database-move',
+    'JUKECORD_DATABASE_URL은 데이터베이스 옮기기로 바꿈(먼저 행을 그쪽으로 복사함): jukecord settings move-database <주소>, 또는 POST /api/v1/settings/database-move',
+  ],
   ['the database does not answer; nothing was saved', '데이터베이스가 응답하지 않음: 아무것도 저장하지 않음'],
   [
     'the database does not answer; the change may still be saved when it does',
@@ -296,7 +349,25 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['say which settings to change', '바꿀 설정을 정하세요'],
   [/^(JUKECORD_\w+) is not a jukecord setting$/, '$1: jukecord 설정이 아님'],
   [/^(JUKECORD_\w+) is set where jukecord starts, not here$/, '$1: jukecord를 시작하는 곳에서 정함'],
-  [/^(JUKECORD_\w+) is set by the environment \((JUKECORD_\w+)\)$/, '$1: 환경 변수($2)로 정해짐'],
+  // A setting the environment sets (src/settings/service.ts setInEnvironment): where, and what to do.
+  [
+    /^(JUKECORD_\w+) is set in the environment jukecord starts with; change it there, then start jukecord again$/,
+    '$1: jukecord를 시작하는 환경 변수로 정해짐. 거기서 바꾸고 jukecord를 다시 시작하세요',
+  ],
+  [
+    /^(JUKECORD_\w+) is set by (JUKECORD_\w+) in the environment jukecord starts with; change it there, then start jukecord again$/,
+    '$1: jukecord를 시작하는 환경 변수 $2로 정해짐. 거기서 바꾸고 jukecord를 다시 시작하세요',
+  ],
+  [
+    /^(JUKECORD_\w+) is set in this edge's environment; change it there, then start this edge again$/,
+    '$1: 이 엣지의 환경 변수로 정해짐. 거기서 바꾸고 이 엣지를 다시 시작하세요',
+  ],
+  [
+    /^(JUKECORD_\w+) is set by (JUKECORD_\w+) in this edge's environment; change it there, then start this edge again$/,
+    '$1: 이 엣지의 환경 변수 $2로 정해짐. 거기서 바꾸고 이 엣지를 다시 시작하세요',
+  ],
+  // The way out of a reset refused alone: the settings to put back with it.
+  [/^reset them together: (.+)$/, '함께 기본값으로 되돌리세요: $1'],
   [
     /^(JUKECORD_\w+) comes from each service's environment in a split jukecord$/,
     '$1: 나눠 띄운 jukecord에서는 서비스마다 환경 변수로 정함',
@@ -625,6 +696,10 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     'JUKECORD_DATABASE_URL: postgres://사용자:암호@호스트/데이터베이스, mysql://…, sqlite: 꼴의 주소가 아님',
   ],
   [
+    'JUKECORD_DATABASE_URL is not an address like postgres://user:password@host/database (a password with @ : / ? # % in it is written percent-encoded: %40 %3A %2F %3F %23 %25)',
+    'JUKECORD_DATABASE_URL: postgres://사용자:암호@호스트/데이터베이스 꼴의 주소가 아님(암호에 든 @ : / ? # %는 %40 %3A %2F %3F %23 %25로 씀)',
+  ],
+  [
     /^JUKECORD_DATABASE_URL starts with (\S+), not sqlite:, postgres:\/\/, postgresql:\/\/, mysql:\/\/ or mariadb:\/\/$/,
     'JUKECORD_DATABASE_URL: sqlite:, postgres://, postgresql://, mysql://, mariadb:// 가운데 하나로 시작해야 함($1)',
   ],
@@ -718,7 +793,13 @@ const CAUSES: ReadonlyMap<string, { readonly en: string; readonly ko: string }> 
     REASONS.botCheck,
     { en: 'YouTube is refusing this jukecord for now', ko: '지금은 YouTube가 이 jukecord를 막고 있어' },
   ],
-  [REASONS.privateNetwork, { en: 'its address is on a private network', ko: '사설망 주소라' }],
+  [
+    REASONS.privateNetwork,
+    {
+      en: 'its address is on a private network (Settings › Private network addresses allows those)',
+      ko: '사설망 주소라(설정 › 사설망 주소에서 허용)',
+    },
+  ],
   [REASONS.unavailable, { en: 'the video is unavailable', ko: '볼 수 없는 영상이라' }],
   [REASONS.notYet, { en: 'it has not started yet', ko: '아직 시작 전이라' }],
   // Not "재생할 수 있는 것이 없는": the sentence ends in 재생하지 못함.
@@ -730,6 +811,10 @@ const CAUSES: ReadonlyMap<string, { readonly en: string; readonly ko: string }> 
   // Not "it could not be downloaded": after "Could not play ... because" it said "could not" twice.
   [REASONS.failed, { en: 'the download failed', ko: '다운로드에 실패해' }],
   [REASONS.offline, { en: 'jukecord cannot reach the internet', ko: 'jukecord가 인터넷에 연결되지 않아' }],
+  [
+    REASONS.ytdlpTooOld,
+    { en: "jukecord's yt-dlp is too old for YouTube", ko: 'jukecord의 yt-dlp가 YouTube에 쓰기에는 너무 오래돼서' },
+  ],
 ]);
 
 // The no-break space: a line that wraps never breaks at it. Made from its code, so no editor turns it into a plain space

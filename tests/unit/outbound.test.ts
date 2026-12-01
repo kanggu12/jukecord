@@ -9,12 +9,14 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import type net from 'node:net';
+import { connect as netConnect } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createLogger } from '../../src/log.ts';
 import { type EgressGuard, startEgressGuard } from '../../src/media/egress.ts';
 import { OutboundError, outbound } from '../../src/media/outbound.ts';
+import { proxyRules } from '../../src/media/proxy.ts';
 
 // Names as the guard resolves them here: "public.test" is this machine, let through in place of the internet;
 // "inside.test" is on a private network.
@@ -128,6 +130,35 @@ describe('outbound requests', () => {
     // Straight out, without a guard, the same.
     const straight = outbound({ proxy: null, ca: tls?.cert ?? '' });
     assert.equal((await straight(new URL(`https://localhost:${securePort}/x`), {})).status, 200);
+  });
+
+  it('goes straight out through the proxy the environment names, TLS to the site inside its tunnel', {
+    skip: !tls,
+  }, async () => {
+    // A proxy that tunnels every CONNECT to the test's own HTTPS site, whatever name it is asked for.
+    const asked: string[] = [];
+    const proxy = http.createServer((_request, response) => response.end());
+    proxy.on('connect', (request: http.IncomingMessage, socket: net.Socket) => {
+      asked.push(String(request.url));
+      const far = netConnect(securePort, '127.0.0.1', () => {
+        socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        far.pipe(socket);
+        socket.pipe(far);
+      });
+      far.on('error', () => socket.destroy());
+      socket.on('error', () => far.destroy());
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    try {
+      const upstream = proxyRules({ HTTPS_PROXY: `http://127.0.0.1:${(proxy.address() as net.AddressInfo).port}` });
+      // No guard (private addresses allowed): the request itself goes through the proxy, by the site's name.
+      const get = outbound({ proxy: null, upstream, ...(tls ? { ca: tls.cert } : {}) });
+      const answered = await get(new URL('https://public.test/lyrics?q=1'), { 'user-agent': 'jukecord/test' });
+      assert.deepEqual(JSON.parse(answered.body), { path: '/lyrics?q=1', agent: 'jukecord/test' });
+      assert.deepEqual(asked, ['public.test:443']);
+    } finally {
+      proxy.close();
+    }
   });
 
   it('gives up on a site that takes too long or answers too much', async () => {

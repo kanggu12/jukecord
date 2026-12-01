@@ -35,10 +35,15 @@ describe('permanentFailure', () => {
       'ERROR: Unsupported URL: https://example.com/page',
       'ERROR: unable to download video data: HTTP Error 404: Not Found',
       'HTTP Error 410: Gone',
-      'that address is on a private network',
+      'that address is on a private network, which jukecord does not fetch from',
     ]) {
       assert.equal(permanentFailure(message), true, message);
     }
+    // Said with the setting that allows such addresses, which the host may turn on.
+    assert.equal(
+      plainReason('192.168.1.5 is on a private network, which jukecord does not fetch from'),
+      'that address is on a private network, which the host allows in Settings › Private network addresses (JUKECORD_ALLOW_PRIVATE_ADDRESSES)',
+    );
     // What the moment is: the network, the site's servers, a refusal for now, a time limit.
     for (const message of [
       'HTTP Error 503: Service Unavailable',

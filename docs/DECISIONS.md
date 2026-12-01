@@ -109,6 +109,14 @@ Discord's voice carries Opus. Preparing every track as Ogg Opus once means voice
 encoder in the process and no native Opus module (a common source of build failures on arm64). The same file is what
 browsers play.
 
+## A track's length is its file's, in whole seconds rounded
+
+A site's length is a figure of its own (YouTube rounds to the second, some sites say none), and the file jukecord makes
+is a little longer or shorter. Once jukecord has made a track's file, or found it in its cache, the length it measured
+is the track's, so the lists, the player and the command line show one length. Lengths and places are shown in whole
+seconds rounded to the nearest, as the sites round theirs: a file of 136.6 s is YouTube's 2:17, and the bar at the end
+reads 2:17 / 2:17, where flooring kept a second's gap to every site's figure.
+
 ## yt-dlp's own build, run with the image's Node
 
 yt-dlp needs a JavaScript runtime for YouTube. Its official single-folder build carries Python and everything else it
@@ -123,6 +131,12 @@ yt-dlp follows redirects and fetches what a playlist lists, and a name can resol
 another for the fetch. A proxy that yt-dlp must use sees every connection and connects only where it checked, which
 covers all of them with one rule and no change to yt-dlp. For a media server on the local network,
 `JUKECORD_ALLOW_PRIVATE_ADDRESSES` turns the rule off.
+
+Behind a proxy the host names (`HTTPS_PROXY`, `NO_PROXY`), that guard checks each connection as before and then asks
+the proxy for it by name, so domain rules of the proxy's still apply; a name only the proxy can look up goes to it
+unchecked by address, as the proxy's network decides it. jukecord reads the variables itself, for its own requests
+alone: Node's `NODE_USE_ENV_PROXY` sent every request of the process through the proxy, the command's to 127.0.0.1
+and an edge's to its core among them unless `NO_PROXY` named them, and connected past the address jukecord checked.
 
 ## Debian, not Alpine
 

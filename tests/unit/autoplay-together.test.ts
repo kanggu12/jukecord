@@ -154,7 +154,8 @@ describe('autoplay with taking turns and the limit per person', () => {
     const first = await actions.add(ANN, 't1');
     assert.equal(first.skippedLimit, 0);
     assert.equal(await owners(), 'aAAA');
-    await assert.rejects(actions.add(ANN, 't6'), /each person may have 1 tracks in the queue here/);
+    // One track, in the singular (it said "1 tracks").
+    await assert.rejects(actions.add(ANN, 't6'), /each person may have 1 track in the queue here/);
   });
 });
 

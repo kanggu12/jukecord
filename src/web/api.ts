@@ -16,6 +16,7 @@ import {
   DatabaseTestSchema,
   DiscordTestSchema,
   DoctorSchema,
+  EndedSchema,
   GuildId,
   GuildSchema,
   HistoryEntrySchema,
@@ -28,6 +29,7 @@ import {
   LogRecordSchema,
   LyricsSchema,
   MeSchema,
+  MoveCancelledSchema,
   MovedSchema,
   MoveSchema,
   MoveStateSchema,
@@ -69,6 +71,7 @@ export const ACCOUNT_OPERATIONS = [
   'token-revoke',
   'sessions',
   'session-end',
+  'sessions-end',
   'logs',
   'login-link',
   'backup',
@@ -542,6 +545,14 @@ export const API = {
     }),
     response: OkSchema,
   }),
+  'sessions-end': op({
+    method: 'DELETE',
+    path: '/sessions',
+    summary: 'End every panel login but the one asking: their browsers are logged out at once',
+    tag: 'host',
+    access: 'host',
+    response: EndedSchema,
+  }),
   logs: op({
     method: 'GET',
     path: '/logs',
@@ -570,7 +581,19 @@ export const API = {
     // Who the browser logs in as: the host itself (admin, the default), or a friend who may view (read) or control.
     // In the query, so a request without a body (every one before friends) still makes the host's link.
     query: Type.Object({ scope: Type.Optional(ScopeSchema) }),
-    response: Type.Object({ url: Type.String(), expiresAt: Type.Integer(), scope: ScopeSchema }),
+    response: Type.Object({
+      url: Type.String(),
+      expiresAt: Type.Integer(),
+      scope: ScopeSchema,
+      // The same link at the machine's addresses, when it listens on every address with no public address set (url
+      // then carries localhost, which another machine cannot open).
+      others: Type.Optional(
+        Type.Array(Type.String(), {
+          description:
+            'The same link at the addresses other machines reach, when jukecord listens on every address with no public address',
+        }),
+      ),
+    }),
   }),
   backup: op({
     method: 'POST',
@@ -783,7 +806,7 @@ export const API = {
     summary: 'Stop a database move’s copy (the target keeps what it held) and forget the move',
     tag: 'host',
     access: 'host',
-    response: OkSchema,
+    response: MoveCancelledSchema,
   }),
   restart: op({
     method: 'POST',

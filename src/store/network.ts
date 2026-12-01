@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import type { ConnectionOptions } from 'node:tls';
 import { untrustedAuthority, withoutNodeAdvice } from '../authorities.ts';
+import { hostAndPort } from '../reach.ts';
 import type { ServerAddress } from './address.ts';
 
 /**
@@ -83,9 +84,17 @@ export function tlsOptions(
   return { options, verify };
 }
 
-// Where the server is, for the messages.
+// Where the server is, for the messages (an IPv6 address in brackets, as people write it with a port).
 function where(address: ServerAddress): string {
-  return address.socket !== null && address.host === '' ? address.socket : `${address.host}:${address.port}`;
+  return address.socket !== null && address.host === '' ? address.socket : hostAndPort(address.host, address.port);
+}
+
+// What may keep a server from answering at all: in a cluster, a NetworkPolicy first (the chart's lets jukecord out only
+// to what networkPolicy.egressTo names; a database in another namespace waited a minute, said as a firewall).
+function inTheWay(): string {
+  return process.env.KUBERNETES_SERVICE_HOST
+    ? "a NetworkPolicy such as the chart's, which networkPolicy.egressTo opens to it; a firewall; or the wrong address"
+    : 'a firewall, or the wrong address';
 }
 
 // The Node error codes of a connection that did not get through, and whether waiting may help each.
@@ -104,7 +113,7 @@ const NETWORK: Readonly<Record<string, { transient: boolean; say: (address: Serv
   },
   ETIMEDOUT: {
     transient: true,
-    say: (address) => `${where(address)} did not answer in time (a firewall, or the wrong address)`,
+    say: (address) => `${where(address)} did not answer in time (${inTheWay()})`,
   },
   ECONNRESET: { transient: true, say: (address) => `${where(address)} cut the connection` },
   EPIPE: { transient: true, say: (address) => `${where(address)} cut the connection` },
@@ -148,7 +157,7 @@ export function connectionFailure(error: unknown, address: ServerAddress): Conne
   }
   // A connection that took too long (pg says it in words, mysql2 with its own code).
   if (/timeout exceeded when trying to connect|Connection terminated due to connection timeout/i.test(message)) {
-    return new ConnectionError(`${where(address)} did not answer in time (a firewall, or the wrong address)`, true, {
+    return new ConnectionError(`${where(address)} did not answer in time (${inTheWay()})`, true, {
       cause: error,
     });
   }
@@ -161,9 +170,10 @@ export function connectionFailure(error: unknown, address: ServerAddress): Conne
   ) {
     return new ConnectionError(`${where(address)} cut the connection (${message})`, true, { cause: error });
   }
-  // A statement whose answer did not come in time (pg's query_timeout, see src/store/postgres.ts): the connection is
-  // given up, since an answer that comes later would be taken for the next statement's.
-  if (/Query read timeout/i.test(message)) {
+  // A statement whose answer did not come in time (pg's query_timeout, see src/store/postgres.ts; mysql2's timeout, see
+  // src/store/mysql.ts): the connection is given up, since an answer that comes later would be taken for the next
+  // statement's.
+  if (/Query read timeout|Query inactivity timeout/i.test(message) || code === 'PROTOCOL_SEQUENCE_TIMEOUT') {
     return new ConnectionError(
       `${where(address)} did not answer a statement in time (the connection is given up)`,
       true,
