@@ -4229,6 +4229,10 @@ kbd {
   .main {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
+    /* The cards one after another from the top, whatever room is left under them: a guest's few cards on a tablet
+       held upright were spread over the window's height, a band of 95 px of empty page between the queue and the
+       card of who listens. */
+    align-content: start;
   }
   .card.fill {
     flex: none;
@@ -4425,11 +4429,11 @@ kbd {
     margin-top: 0;
   }
 }
-/* The now-playing keys keep their words while their row has room for all of them on one line (the widest, Korean
-   while paused by touch, takes 469 px); with less, only the main key does. Measured on the row, not the card: beside
-   the disc, in two columns up to a window about 1,060 px wide, the card was wide enough by the old rule and the last
-   key went alone onto a second row. */
-@container now-keys (max-width: 480px) {
+/* The now-playing keys keep their words while their row has room for all of them on one line (the widest, English
+   with Repeat's "Repeat: queue", takes 409 px; Korean 398); with less, only the main key does. Measured on the row,
+   not the card: beside the disc, in two columns up to a window about 1,060 px wide, the card was wide enough by the
+   old rule and the last key went alone onto a second row. */
+@container now-keys (max-width: 424px) {
   .now .keys:not(.alone) .key:has(.label) :is(.label, .votes-dot) {
     display: none;
   }
@@ -4535,6 +4539,17 @@ kbd {
   }
   .now .disc {
     --size: 112px;
+  }
+  /* A tablet held upright (a card of 700 px or more, a window of 744 to 900): the disc beside the words at a laptop's
+     size, as on a laptop. Over them, alone at the card's left, it left about 580 px of empty glass beside it. */
+  @container card (min-width: 700px) {
+    .now {
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: var(--s-20);
+    }
+    .now .disc {
+      --size: 152px;
+    }
   }
   .listen .mini {
     display: flex;

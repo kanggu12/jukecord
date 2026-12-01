@@ -49,3 +49,33 @@ export function syncText(
 export function resumesForGuest(me: Pick<Me, 'kind'> | null, player: Pick<Player, 'status' | 'track'> | null): boolean {
   return me?.kind === 'guest' && player?.status === 'paused' && Boolean(player.track);
 }
+
+/**
+ * Whether the playing card offers this browser's Listen key: to someone with no keys of the transport (a guest, a
+ * login that may only look) while a track plays or gets ready and this browser does not listen yet. Their card said
+ * "Playing" over an empty row with no sound, the only way to hear it the bar's key in the window's far corner.
+ */
+export function listenInCard(
+  transport: boolean,
+  listening: boolean,
+  player: Pick<Player, 'status' | 'track'> | null,
+): boolean {
+  // Gone once this browser listens (the bar says how it plays along then), and for whoever has the transport's keys.
+  if (transport || listening || !player?.track) return false;
+  // Getting ready counts as playing: between two tracks the key would go and come back a moment later.
+  return player.status === 'playing' || player.status === 'loading';
+}
+
+// The listening bar's own press of its Listen key, set once the bar is made (views/listen.ts): the playing card's key
+// makes the same press, inside the person's tap, which is what lets a phone's browser start the sound.
+let listenPress: () => void = () => {};
+
+/** Says what a press of the bar's Listen key does (the bar, once it is made). */
+export function onListenPress(press: () => void): void {
+  listenPress = press;
+}
+
+/** Presses the bar's Listen key from elsewhere (the playing card's own Listen key). */
+export function pressListen(): void {
+  listenPress();
+}

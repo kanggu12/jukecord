@@ -912,22 +912,69 @@ await sweep('login', FEW);
 
 await api('POST', '/guilds/local/player/resume');
 await until('playing');
+// Repeat says its mode in words wherever the row's other keys say theirs: a bare icon among keys with words, off, the
+// queue and one track differed by a small "1" and a tooltip.
+async function repeatInWords(page) {
+  const off = await page.evaluate(() => {
+    const keys = document.querySelector('.now .keys');
+    if (!keys || keys.hidden) return null;
+    const said = (key) => [...(key?.querySelectorAll('.label') ?? [])].some((label) => label.getClientRects().length);
+    const others = ['skip', 'stop'].some((act) => said(keys.querySelector(`[data-act="${act}"]`)));
+    const repeat = keys.querySelector('[data-act="repeat"]');
+    if (!repeat || repeat.hidden || !others) return null;
+    const face = repeat.querySelector('.face:not([aria-hidden="true"]) .label');
+    return face?.getClientRects().length && face.textContent.trim()
+      ? null
+      : 'Repeat is a bare icon among keys with words';
+  });
+  if (off) throw new Error(off);
+}
+// The playing card's disc beside its words wherever the card is 700 px wide or more (a tablet held upright too), over
+// them only on a narrower one: over them in a 736 px card, it left about 580 px of empty glass beside it.
+async function discBeside(page) {
+  const off = await page.evaluate(() => {
+    const card = document.querySelector('.card[aria-labelledby="now-h"]');
+    const art = card?.querySelector('.now .art')?.getBoundingClientRect();
+    const info = card?.querySelector('.now .info')?.getBoundingClientRect();
+    if (!art || !info) return null;
+    const wide = card.getBoundingClientRect().width >= 700;
+    const beside = art.right <= info.left && art.top < info.bottom && info.top < art.bottom;
+    // One column of cards (900 px or less): over the words only on a card under 700 px; two columns keep it beside.
+    const oneColumn = matchMedia('(max-width: 900px)').matches;
+    if (wide && !beside)
+      return `a card ${Math.round(card.getBoundingClientRect().width)} px wide has its disc over the words`;
+    if (oneColumn && !wide && beside)
+      return `a card ${Math.round(card.getBoundingClientRect().width)} px wide has its disc beside the words`;
+    return null;
+  });
+  if (off) throw new Error(off);
+}
 // A track playing, at every width: the queue's head steady with its longest words, every row's line whole with who
 // added the track, the lists faded at their edges, the content in the middle past its widest; the history's rows with
-// their heart and list key, the voice card's words in one column, the heart after the title.
-await sweep('playing', SIZES, async (page) => {
-  await headSteady(page);
-  await rowsWhole(page);
-  await edgesFade(page);
-  await pageCentred(page);
-  await libraryKeys(page, 'like,more');
-  await voiceColumn(page);
-  await heartAfterTitle(page);
-  // The history's list shown, in its head.
-  await choicesInBlue(page);
-  await iconKeysNamed(page);
-  await searchWhole(page);
-});
+// their heart and list key, the voice card's words in one column, the heart after the title, Repeat in words beside
+// keys with words, the disc beside the words on a card of 700 px or more, the titles' links by the pointer. A tablet
+// held upright (768) and a laptop's 1024 are photographed too.
+await sweep(
+  'playing',
+  [...SIZES, [768, 1024]],
+  async (page) => {
+    await headSteady(page);
+    await rowsWhole(page);
+    await edgesFade(page);
+    await pageCentred(page);
+    await libraryKeys(page, 'like,more');
+    await voiceColumn(page);
+    await heartAfterTitle(page);
+    // The history's list shown, in its head.
+    await choicesInBlue(page);
+    await iconKeysNamed(page);
+    await searchWhole(page);
+    await repeatInWords(page);
+    await discBeside(page);
+    await titlesByPointer(page);
+  },
+  { shoot: [768, 1024] },
+);
 // The app's version beside the mark at every width, read where people look for it (the narrowest phones hid it for the
 // server's name), the mark at the page's side as the cards' edges are (the version's room is the server's name's to
 // give, cut short, then the connection's word's).
@@ -4269,36 +4316,49 @@ if (!ONLY || ONLY.has('guest-paused')) {
   await until('playing');
 }
 // A guest's first open of a listening link, in a browser that holds sound back until a tap (as a phone's does): nothing
-// plays by itself, the bar offers Listen here and says nothing has gone wrong, and that press is the tap the browser
-// waits for: the sound starts with it and keeps in time with the server.
+// plays by itself, and both the bar and the playing card offer Listen here (the card said "Playing" over an empty row,
+// the bar's key in the window's far corner the only way to hear it), the bar saying nothing has gone wrong.
+async function soundHeldBack(page) {
+  // The browser's rule, as a phone's: an audio element plays only after a tap on the page.
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      return navigator.userActivation?.hasBeenActive
+        ? play.call(this)
+        : Promise.reject(new DOMException('held back until a tap', 'NotAllowedError'));
+    };
+  });
+  await asGuest(page);
+  await page.waitForSelector('.now [data-act="listen-card"]:not([hidden])');
+  const before = await page.evaluate(() => ({
+    key: document.querySelector('.listen [data-act="listen"]')?.textContent ?? '',
+    card: document.querySelector('.now [data-act="listen-card"]')?.textContent ?? '',
+    said: document.querySelector('.listen .what span')?.textContent ?? '',
+  }));
+  if (!/Listen here|여기서 듣기/.test(before.key) || !/Listen here|여기서 듣기/.test(before.card) || before.said)
+    throw new Error(
+      `a guest's first view: the bar's key says "${before.key}", the card's "${before.card}", the bar "${before.said}"`,
+    );
+}
+// Before the tap, photographed on a tablet held upright and a laptop's 1024 too.
+await sweep('guest-first-before', [...FEW, [768, 1024]], soundHeldBack, { login: false, shoot: [768, 1024] });
+// The card's key pressed: that press is the tap the browser waits for, as the bar's own is (the same press): the sound
+// starts with it and keeps in time with the server, and the card's key goes (the bar says it listens).
 await sweep(
   'guest-first',
-  FEW,
+  [...FEW, [768, 1024]],
   async (page) => {
-    // The browser's rule, as a phone's: an audio element plays only after a tap on the page.
-    await page.addInitScript(() => {
-      const play = HTMLMediaElement.prototype.play;
-      HTMLMediaElement.prototype.play = function () {
-        return navigator.userActivation?.hasBeenActive
-          ? play.call(this)
-          : Promise.reject(new DOMException('held back until a tap', 'NotAllowedError'));
-      };
-    });
-    await asGuest(page);
-    const before = await page.evaluate(() => ({
-      key: document.querySelector('[data-act="listen"]')?.textContent ?? '',
-      said: document.querySelector('.listen .what span')?.textContent ?? '',
-    }));
-    if (!/Listen here|여기서 듣기/.test(before.key) || before.said)
-      throw new Error(`a guest's first view: the key says "${before.key}", the bar "${before.said}"`);
-    await page.click('[data-act="listen"]');
+    await soundHeldBack(page);
+    await page.click('.now [data-act="listen-card"]');
     await page
       .locator('.listen .what span')
       // Its words as shown: Korean keeps "재생 중" together with a no-break space (core/say.ts together()).
       .filter({ hasText: /^(In\ssync|맞춰\s재생\s중)$/ })
       .waitFor({ timeout: 20000 });
+    if (await page.locator('.now [data-act="listen-card"]:visible').count())
+      throw new Error('the card still offers Listen here while this browser listens');
   },
-  { login: false },
+  { login: false, shoot: [768, 1024] },
 );
 // A friend the host let in to control, from a login link.
 await sweep(

@@ -11,7 +11,7 @@
  */
 import { api, coverUrl, type Player } from '../api.ts';
 import { fill, h, icon, refill, setOff } from '../dom.ts';
-import { restingSync, type Sync, syncText } from '../listening.ts';
+import { onListenPress, restingSync, type Sync, syncText } from '../listening.ts';
 import type { Live } from '../live.ts';
 import { SoundGraph } from '../sound.ts';
 import { keep, mayControl, maySkip, positionNow, skipTitle, state, t, update, watch } from '../state.ts';
@@ -410,7 +410,7 @@ export function listenBar(live: Live): HTMLElement {
   listenOn = () => {
     if (!state.listening) listen(true);
   };
-  toggle.onclick = () => {
+  const press = () => {
     // Blocked: this press is the asking the browser waited for.
     if (state.listening && sync === 'blocked') {
       playFromPress();
@@ -418,6 +418,12 @@ export function listenBar(live: Live): HTMLElement {
     }
     listen(!state.listening);
   };
+  toggle.onclick = press;
+  // The playing card's Listen key (for whoever has no keys of the transport) is this key's press: it only ever starts
+  // listening, as it is there only while this browser does not listen (a second tap on it never stops the sound).
+  onListenPress(() => {
+    if (!state.listening) press();
+  });
   slider.oninput = () => {
     const value = Number(slider.value) / 100;
     sound.setVolume(value * fade);

@@ -24,7 +24,7 @@ import {
 import { ONE_COLUMN } from '../columns.ts';
 import { avatarUrl, cssUrl, face, fill, h, icon, keepingFocus, refill, setOff, subLine } from '../dom.ts';
 import type { IconName } from '../icons.ts';
-import { resumesForGuest } from '../listening.ts';
+import { listenInCard, pressListen, resumesForGuest } from '../listening.ts';
 import type { Live } from '../live.ts';
 import {
   isLiked,
@@ -355,10 +355,22 @@ export function nowCard(live: Live): HTMLElement {
   const pause = h('button', { class: 'key primary faces', type: 'button', 'data-act': 'pause' });
   const skip = h('button', { class: 'key', type: 'button', 'data-act': 'skip' });
   const stop = h('button', { class: 'key', type: 'button', 'data-act': 'stop' });
-  const repeat = h('button', { class: 'key square', type: 'button', 'data-act': 'repeat' });
+  // Repeat says its mode in words where the row's other keys say theirs, its three faces in one place as the main
+  // key's are: the key is as wide as its widest face, so it never sends itself onto a second row as the mode changes
+  // (as a bare icon, off, the queue and one track differed by a small "1" and a tooltip).
+  const repeat = h('button', { class: 'key faces', type: 'button', 'data-act': 'repeat' });
+  // Listen here, for someone with no keys of the transport (a guest, a login that may only look) while a track plays
+  // and this browser does not listen: the bar's own key's press (listening.ts), in the card's otherwise empty row.
+  const listenKey = h(
+    'button',
+    { class: 'key primary', type: 'button', 'data-act': 'listen-card' },
+    icon('headphones'),
+    h('span', { class: 'label' }),
+  );
+  listenKey.onclick = () => pressListen();
   // The transport alone: removing the track without a play in the history waits in More, with words that say how it
   // differs from Skip (on a phone's row of icons it was a bare minus beside Stop, which nobody could read).
-  const keys = h('div', { class: 'keys' }, pause, skip, stop, repeat);
+  const keys = h('div', { class: 'keys' }, pause, skip, stop, repeat, listenKey);
   // The heart beside the title: liking is about the track, not the player, so it is not among the keys.
   const like = h(
     'button',
@@ -575,12 +587,21 @@ export function nowCard(live: Live): HTMLElement {
           : maySkip() && track
             ? 'skip'
             : 'none';
-    // The key that has the keyboard focus now, to hand it on if it is not drawn any more (below).
-    const focused = keys.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
-    keys.hidden = keySet === 'none';
-    // Skip alone (a vote) is a key with its words and its face at every width: the narrow cards' row of bare icons is
-    // for the whole transport (style.css).
-    keys.classList.toggle('alone', keySet === 'skip');
+    // The key that has the keyboard focus now, to hand it on if it is not drawn any more (below); Listen here hands its
+    // own on as it goes (to the bar's key).
+    const focused =
+      keys.contains(document.activeElement) && document.activeElement !== listenKey
+        ? (document.activeElement as HTMLElement)
+        : null;
+    // With no keys of the transport, this browser's Listen key while a track plays and it does not listen yet; once it
+    // listens the key goes, its focus handed to the bar's own key (which says it listens now).
+    const offered = listenInCard(keySet !== 'none', state.listening, player);
+    (listenKey.lastElementChild as HTMLElement).textContent = words.listenHere;
+    setShown(listenKey, offered, document.querySelector<HTMLElement>('.listen [data-act="listen"]'));
+    keys.hidden = keySet === 'none' && !offered;
+    // Skip alone (a vote), or Listen here alone, is a key with its words and its face at every width: the narrow cards'
+    // row of bare icons is for the whole transport (style.css).
+    keys.classList.toggle('alone', keySet === 'skip' || offered);
     for (const key of [pause, stop, repeat]) key.hidden = keySet !== 'all';
     skip.hidden = keySet === 'none';
     // While the track gets ready (waiting for its turn to download, or downloading) there is nothing to press: Pause
@@ -653,8 +674,22 @@ export function nowCard(live: Live): HTMLElement {
     stop.title = words.stop;
     setOff(stop, !control || !track, pause, addField);
     const mode2 = player?.repeat ?? 'off';
-    refill(repeat, mode2, icon(mode2 === 'track' ? 'repeat-1' : 'repeat'));
+    // Its three faces, the one in use shown: its icon (the "1" of one track) and its mode in short words, which a
+    // narrow row of bare icons leaves out as it does the other keys' (style.css hides each .label).
+    refill(
+      repeat,
+      `${mode2}|${Object.values(words.repeatShort).join('|')}`,
+      ...(['off', 'queue', 'track'] as const).map((name) =>
+        h(
+          'span',
+          { class: 'face', 'aria-hidden': name === mode2 ? null : 'true' },
+          icon(name === 'track' ? 'repeat-1' : 'repeat'),
+          h('span', { class: 'label' }, words.repeatShort[name]),
+        ),
+      ),
+    );
     repeat.setAttribute('aria-pressed', String(mode2 !== 'off'));
+    // Its name in whole words, to the pointer and to screen readers ("Repeat the queue").
     const repeatLabel = { off: words.repeatOff, track: words.repeatTrack, queue: words.repeatQueue }[mode2];
     repeat.title = repeatLabel;
     repeat.setAttribute('aria-label', repeatLabel);
@@ -782,7 +817,10 @@ export function nowCard(live: Live): HTMLElement {
     void act(repeat, () => api.repeat(guild(), next[state.player?.repeat ?? 'off']));
   };
 
-  watch(['player', 'lang', 'guild', 'me', 'queue', 'live', 'liveWaiting', 'status', 'votes', 'liked'], draw);
+  watch(
+    ['player', 'lang', 'guild', 'me', 'queue', 'live', 'liveWaiting', 'status', 'votes', 'liked', 'listening'],
+    draw,
+  );
   draw();
   // The moving parts move only while playing.
   window.setInterval(() => {

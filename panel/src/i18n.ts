@@ -50,6 +50,11 @@ const EN = {
   repeatOff: 'Repeat off',
   repeatTrack: 'Repeat this track',
   repeatQueue: 'Repeat the queue',
+  // The Repeat key's own words, short as the transport's others are, its mode after the colon as Autoplay's key has it.
+  repeatShort: { off: 'Repeat off', queue: 'Repeat: queue', track: 'Repeat: track' } as Record<
+    'off' | 'queue' | 'track',
+    string
+  >,
   addedBy: (name: string) => `added by ${name}`,
   byHost: 'added by the host',
   // Who added a track, in a row's line under its title: first, and short, so a phone's narrow row never cuts it.
@@ -1123,6 +1128,7 @@ const KO: Strings = {
   repeatOff: '반복 끔',
   repeatTrack: '한 곡 반복',
   repeatQueue: '대기열 반복',
+  repeatShort: { off: '반복 끔', queue: '대기열 반복', track: '한 곡 반복' },
   addedBy: (name: string) => `${name} 님이 추가`,
   byHost: '호스트가 추가',
   rowBy: (name: string) => `${name} 님이 추가`,

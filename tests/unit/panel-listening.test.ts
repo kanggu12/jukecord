@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Player } from '../../panel/src/api.ts';
 import { words } from '../../panel/src/i18n.ts';
-import { restingSync, resumesForGuest, syncText } from '../../panel/src/listening.ts';
+import { listenInCard, restingSync, resumesForGuest, syncText } from '../../panel/src/listening.ts';
 
 // A player's state as the snapshots carry it, with only what these rules read.
 const track = { id: 7, title: 'Paper Boats on the River' } as Player['track'];
@@ -42,5 +42,25 @@ describe('a guest of a paused player', () => {
     assert.equal(resumesForGuest({ kind: 'guest' }, player('paused', false)), false);
     assert.equal(resumesForGuest(null, player('paused')), false);
     for (const lang of ['en', 'ko'] as const) assert.ok(words(lang).resumesHere.trim(), lang);
+  });
+});
+
+describe("the playing card's own Listen key", () => {
+  it('is offered to whoever has no keys of the transport while a track plays here, until this browser listens', () => {
+    // A guest's or a looking login's card said "Playing" over an empty row: the key is there while a track plays or
+    // gets ready (between two tracks it would go and come back a moment later).
+    assert.equal(listenInCard(false, false, player('playing')), true);
+    assert.equal(listenInCard(false, false, player('loading')), true);
+    // Listening already: the bar says how it plays along, and the card's key goes.
+    assert.equal(listenInCard(false, true, player('playing')), false);
+    // Whoever has the transport's keys has the bar's key beside them: no second one in the card.
+    assert.equal(listenInCard(true, false, player('playing')), false);
+    // Nothing to hear: paused, stopped, no track, no state yet.
+    assert.equal(listenInCard(false, false, player('paused')), false);
+    assert.equal(listenInCard(false, false, player('idle', false)), false);
+    assert.equal(listenInCard(false, false, player('playing', false)), false);
+    assert.equal(listenInCard(false, false, null), false);
+    // Its words are the bar's key's, in both languages.
+    for (const lang of ['en', 'ko'] as const) assert.ok(words(lang).listenHere.trim(), lang);
   });
 });
