@@ -3,7 +3,9 @@
  * one process on a database another jukecord acts on is refused at its start, saying so and what to do, and starts once
  * the first stopped. A core frozen past its lease (stopped with SIGSTOP, as a paused machine or container is) wakes up
  * after another core took over, and steps down without writing anything over the next core's state, and without one
- * more heartbeat that would have every edge follow it again. Each service is a process of its own on free ports, a
+ * more heartbeat that would have every edge follow it again. A jukecord whose connections to the database are cut on its
+ * side alone (a proxy, a load balancer, a NAT forgetting the flow) takes its hold back and plays on, where it took its
+ * own earlier session for another jukecord and stopped. Each service is a process of its own on free ports, a
  * throwaway data folder each, browser-only (nothing reaches Discord); on SQLite and each server database the tests
  * have, a split with JUKECORD_TEST_BUS_URL's bus.
  */
@@ -18,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import type { ServerAddress } from '../../src/store/address.ts';
 import { TEST_BUS_URL } from '../support/bus.ts';
 import { eachDatabase } from '../support/databases.ts';
+import { halfProxy } from '../support/halfproxy.ts';
 import { cut } from '../support/holds.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -225,5 +228,32 @@ eachDatabase('two jukecords on one database', (db) => {
     await said(again, 'the panel and the API are up');
     again.child.kill('SIGTERM');
     assert.equal(await again.exited, 0, again.output());
+  });
+});
+
+eachDatabase('a jukecord whose database connections are cut on its side alone', (db) => {
+  it('takes its hold back from its own earlier session and plays on, rather than stop for another jukecord', {
+    timeout: LIMIT,
+    skip: db.kind === 'sqlite' && 'a file’s lock has no connection to cut',
+  }, async () => {
+    // Its database through something that forgets flows: the server keeps each session when the jukecord's end resets.
+    const address = (await db.address()) as ServerAddress;
+    const proxy = await halfProxy(address.host, address.port);
+    try {
+      const url = new URL(await db.url());
+      url.hostname = '127.0.0.1';
+      url.port = String(proxy.port);
+      const run = service({ JUKECORD_DATABASE_URL: url.href, JUKECORD_PORT: String(await freePort()) });
+      await said(run, 'the panel and the API are up');
+      proxy.cutClients();
+      await said(run, 'this jukecord acts on the database alone again');
+      // Still the jukecord that plays: it answers, and stopped for nobody.
+      assert.equal((await api(run, 'GET', '/status')).status, 200);
+      assert.doesNotMatch(run.output(), /another jukecord acts on the database|stopping/);
+      run.child.kill('SIGTERM');
+      assert.equal(await run.exited, 0, run.output());
+    } finally {
+      await proxy.close();
+    }
   });
 });

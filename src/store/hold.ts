@@ -25,10 +25,18 @@
  * A hold whose connection is lost (the database restarted, the connection cut) is taken again at once, and again a
  * little later each time while it cannot be, said in the log; it was taken again only ten seconds later, and a copy
  * started meanwhile was not refused. One found taken meanwhile is said to the service, which stops. The kept
- * connections say something every few seconds, so a server's idle timeout never closes them; and the acting one asks
- * the server to end it once it has heard nothing for a minute, so a jukecord that vanished without closing it (its
- * machine gone, the network cut, its process frozen) lets the next one act within a minute, where the server would keep
- * it for hours.
+ * connections say something every few seconds, so a server's idle timeout never closes them; and each asks the server
+ * to end it once it has heard nothing for a minute, so a jukecord that vanished without closing it (its machine gone,
+ * the network cut, its process frozen) lets the next one act, and a copy in, within a minute, where the server would
+ * keep it for hours.
+ *
+ * A connection can be cut on this jukecord's side alone (a proxy, a load balancer or a NAT that forgot the flow): the
+ * server keeps the session, and its lock, until that minute is over. Each hold remembers which session of the server's
+ * took its lock (PostgreSQL's backend, MySQL's connection id), so the acting hold, finding its lock held as it takes it
+ * again, asks who holds it: its own earlier session is ended (it is this jukecord's, cut on the way) and the lock taken
+ * again, where the jukecord took it for another and stopped. The session is written in the data folder too, so a start
+ * that finds its own earlier session holding the lock (a restart within that minute) waits for the server to end it,
+ * saying so, rather than refuse to start as if another jukecord acted there.
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -58,6 +66,13 @@ const AGAIN_MAX_MS = 30_000;
 // main thread a watchdog ends after half a minute of silence.
 const KEEP_ALIVE_MS = 15_000;
 const SILENT_FOR_S = 60;
+// How long the acting lock is tried again once this jukecord's own earlier session was ended (the server lets the lock
+// go as that session ends, a moment later), and how long a start waits past the server's idle limit for it.
+const RECLAIM_MS = 5000;
+const OWN_WAIT_MARGIN_MS = 15_000;
+
+/** The file in the data folder that says which session of the server's holds this jukecord's acting hold. */
+export const ACTING_RECORD = 'acting.json';
 
 /** The file beside a SQLite database whose locks are the holds (see the module comment). */
 export function lockFileOf(file: string): string {
@@ -104,26 +119,46 @@ export class ActingElsewhere extends Error {
   }
 }
 
-// One try at a lock: it was had (and is kept until `release`), or someone else holds it (null).
-type Try = { readonly release: () => Promise<void> } | null;
+// A session of the server's, as it tells them apart: PostgreSQL's backend by its process number and when it started
+// (a number is given again once its backend ended), MySQL's and MariaDB's connection by its id (null start).
+interface Session {
+  readonly id: number;
+  readonly since: string | null;
+}
+
+// Whether two sessions are one.
+function sameSession(a: Session | null, b: Session | null): boolean {
+  return a !== null && b !== null && a.id === b.id && a.since === b.since;
+}
+
+// One try at a lock: it was had (and is kept until `release`, on the session named, where the server has sessions),
+// or someone else holds it (null).
+type Try = { readonly release: () => Promise<void>; readonly session: Session | null } | null;
 
 // A database's holds, by its kind, each tried once.
 interface Kind {
-  // A service's share of the running hold, or null while a copy holds it alone; `lost` hears that its connection went.
-  share(lost: () => void): Promise<Try>;
-  // The acting hold, or null while another jukecord has it; `lost` hears that its connection went.
-  act(lost: () => void): Promise<Try>;
+  // A service's share of the running hold, or null while a copy holds it alone; `lost` hears that its connection went,
+  // which the server ends after `silentForS` without a word.
+  share(lost: () => void, silentForS: number): Promise<Try>;
+  // The acting hold, or null while another jukecord has it; `lost` and `silentForS` as for share.
+  act(lost: () => void, silentForS: number): Promise<Try>;
   // Both alone, for a copy, or null while a service holds or acts on the database.
   alone(): Promise<Try>;
+  // The session that holds the acting hold now, or null (none, not known, or SQLite, whose locks are a process's).
+  holder(): Promise<Session | null>;
+  // Ends a session of the server's (one of this jukecord's own that was cut on the way); nothing if it is gone.
+  end(session: Session): Promise<void>;
 }
 
-/** What a kept hold tells the service that holds it while it runs. */
+/** What a kept hold tells the service that holds it while it runs, and how it is kept. */
 export interface HoldEvents {
   /**
    * The hold was lost with its connection, and found taken by someone else when it was taken again: a copy into the
    * database (the running hold), or another jukecord acting on it (the acting hold). Said once; the service stops.
    */
   readonly taken?: () => void;
+  /** How long the server waits for a word on the hold's connection before it ends it, in seconds (a minute). */
+  readonly silentForS?: number;
 }
 
 // What a kept hold says in the log as it is lost, held again, and found taken.
@@ -135,26 +170,45 @@ interface Words {
 
 // A hold kept for as long as the service runs (see the module comment): taken again when its connection is lost, at
 // once and then a little later each time while it cannot be, until it is had again, found taken (told), or given back.
+// With `reclaim` (the acting hold), a lock found held as it is taken again is asked who holds it, and the session it
+// was had on before, cut on the way and kept by the server, is ended and the lock taken once more.
 class Kept implements DatabaseHold {
   private current: Try = null;
   private stopped = false;
   private retrying = false;
+  // The session the hold was had on when its connection was lost: this jukecord's own, should the server still keep it.
+  private earlier: Session | null = null;
   private readonly take: (lost: () => void) => Promise<Try>;
   private readonly log: Logger;
   private readonly words: Words;
   private readonly events: HoldEvents;
+  private readonly reclaim: ((earlier: Session) => Promise<boolean>) | null;
+  // Heard with each session the hold is had on (written in the data folder, see holdActing), and as it is given back.
+  private readonly had: (session: Session | null) => void;
 
-  constructor(take: (lost: () => void) => Promise<Try>, log: Logger, words: Words, events: HoldEvents) {
+  constructor(
+    take: (lost: () => void) => Promise<Try>,
+    log: Logger,
+    words: Words,
+    events: HoldEvents,
+    own: {
+      readonly reclaim?: (earlier: Session) => Promise<boolean>;
+      readonly had?: (session: Session | null) => void;
+    } = {},
+  ) {
     this.take = take;
     this.log = log;
     this.words = words;
     this.events = events;
+    this.reclaim = own.reclaim ?? null;
+    this.had = own.had ?? (() => {});
   }
 
   /** Tries it once: had, someone else's (null), or a failure of the database's (thrown). */
   async first(): Promise<Try> {
     const taken = await this.take(this.lost);
     this.current = taken;
+    if (taken) this.had(taken.session);
     return taken;
   }
 
@@ -163,9 +217,10 @@ class Kept implements DatabaseHold {
     this.again();
   }
 
-  // Heard when the hold's connection went away: said, and taken again.
+  // Heard when the hold's connection went away: said, and taken again (its session remembered, see reclaim).
   readonly lost = (): void => {
     if (this.stopped) return;
+    this.earlier = this.current?.session ?? this.earlier;
     this.current = null;
     this.log.warn(this.words.lost);
     this.again();
@@ -181,13 +236,27 @@ class Kept implements DatabaseHold {
         if (waitMs > 0) await pause(waitMs);
         if (this.stopped) break;
         try {
-          const taken = await this.take(this.lost);
+          let taken = await this.take(this.lost);
+          // Held: by the session this jukecord had it on, cut on its side alone and kept by the server? That one is
+          // ended, and the lock taken again as the server lets it go.
+          if (!taken && !this.stopped && this.reclaim && this.earlier && (await this.reclaim(this.earlier))) {
+            this.log.warn(
+              'the database still kept this jukecord’s hold on a connection cut on the way; that session was ended, and the hold is taken again',
+            );
+            const until = Date.now() + RECLAIM_MS;
+            while (!taken && !this.stopped && Date.now() < until) {
+              await pause(200);
+              taken = await this.take(this.lost);
+            }
+          }
           if (this.stopped) {
             await taken?.release().catch(() => {});
             break;
           }
           if (taken) {
             this.current = taken;
+            this.earlier = null;
+            this.had(taken.session);
             this.log.info(this.words.back);
             break;
           }
@@ -208,7 +277,11 @@ class Kept implements DatabaseHold {
     this.stopped = true;
     const holding = this.current;
     this.current = null;
-    await holding?.release().catch(() => {});
+    if (!holding) return;
+    await holding.release().catch(() => {});
+    // Given back on its connection: no session of this jukecord's holds it any more. One lost, and not had again,
+    // stays written down: the server may keep that session for a while, and the next start should know it for its own.
+    this.had(null);
   }
 }
 
@@ -223,7 +296,8 @@ export async function holdDatabase(
   events: HoldEvents = {},
 ): Promise<DatabaseHold> {
   const kind = kindOf(address);
-  const kept = new Kept((lost) => kind.share(lost), log, RUNNING, events);
+  const silentForS = events.silentForS ?? SILENT_FOR_S;
+  const kept = new Kept((lost) => kind.share(lost, silentForS), log, RUNNING, events);
   let waitedSaid = false;
   for (;;) {
     let taken: Try;
@@ -270,16 +344,38 @@ const ACTING: Words = {
  * Takes the acting hold of a database (see the module comment), for the jukecord that plays on it, until release.
  * Another holding it: refused at once with ActingElsewhere, or, with `wait` (a split's core, which waits for the one
  * before it as it waits for its lease), waited for, said when the wait begins and every half minute after. One that
- * cannot be had at all (the database does not answer it) is tried again in the background, said once.
+ * cannot be had at all (the database does not answer it) is tried again in the background, said once. `record` is the
+ * file in the data folder that keeps which session holds it (ACTING_RECORD): one held by this jukecord's own earlier
+ * session, which the server keeps after a cut on the way, is waited for until the server ends that session, said once.
  */
 export async function holdActing(
   address: DatabaseAddress,
   log: Logger,
-  options: { readonly wait: boolean; readonly retryMs?: number; readonly events?: HoldEvents },
+  options: {
+    readonly wait: boolean;
+    readonly retryMs?: number;
+    readonly events?: HoldEvents;
+    readonly record?: string;
+  },
 ): Promise<DatabaseHold> {
   const kind = kindOf(address);
-  const kept = new Kept((lost) => kind.act(lost), log, ACTING, options.events ?? {});
+  const events = options.events ?? {};
+  const silentForS = events.silentForS ?? SILENT_FOR_S;
+  // The database the record speaks of: a record of another database says nothing of this one.
+  const database = databaseOf(address);
+  const kept = new Kept((lost) => kind.act(lost, silentForS), log, ACTING, events, {
+    // Taken again after its connection was lost: its own earlier session, found holding the lock, is ended.
+    reclaim: async (earlier) => {
+      if (!sameSession(await kind.holder(), earlier)) return false;
+      await kind.end(earlier);
+      return true;
+    },
+    // Each session it is had on is kept in the data folder for the next start, and forgotten as it is given back.
+    had: (session) => keepRecord(options.record, database, session),
+  });
   let toldAt = Number.NEGATIVE_INFINITY;
+  // Since when the start has found its own earlier session holding the lock (null: not yet), said as it is first found.
+  let ownSince: number | null = null;
   for (;;) {
     let taken: Try;
     try {
@@ -293,12 +389,62 @@ export async function holdActing(
       return kept;
     }
     if (taken) return kept;
+    // Held by this jukecord's own earlier session (a restart soon after its connection was cut on the way): waited for
+    // until the server ends it, for its idle limit and a margin, rather than refused as another jukecord's.
+    if (await ownEarlier(kind, options.record, database)) {
+      if (ownSince === null) {
+        ownSince = Date.now();
+        log.warn(
+          'this jukecord’s own earlier connection to the database still holds it (cut on the way; the server ends it once it has heard nothing on it for a while); jukecord waits for that, then starts',
+          { seconds: silentForS },
+        );
+      }
+      if (Date.now() - ownSince < silentForS * 1000 + OWN_WAIT_MARGIN_MS) {
+        await pause(Math.min(options.retryMs ?? 1000, 1000));
+        continue;
+      }
+    }
     if (!options.wait) throw new ActingElsewhere(address);
     if (Date.now() - toldAt >= 30_000) {
       toldAt = Date.now();
       log.warn('another jukecord acts on this database; this core waits until it stops (only one may act on it)');
     }
     await pause(options.retryMs ?? 2000);
+  }
+}
+
+// A database as a record names it: its kind, its name and its schema, without the way to it (the same database reached
+// through a proxy, or by another host name, is one).
+function databaseOf(address: DatabaseAddress): string {
+  return address.kind === 'sqlite'
+    ? `sqlite ${address.file}`
+    : `${address.kind} ${address.database} ${address.schema ?? ''}`;
+}
+
+// Whether the acting lock is held by the session this jukecord's record says it was had on: its own earlier one.
+async function ownEarlier(kind: Kind, record: string | undefined, database: string): Promise<boolean> {
+  if (!record) return false;
+  let kept: { database?: unknown; session?: { id?: unknown; since?: unknown } } | null = null;
+  try {
+    kept = JSON.parse(fs.readFileSync(record, 'utf8'));
+  } catch {
+    // None (a first start, or one given back as it should be), or not readable: nothing known of an earlier session.
+    return false;
+  }
+  if (kept?.database !== database || typeof kept.session?.id !== 'number') return false;
+  const since = typeof kept.session.since === 'string' ? kept.session.since : null;
+  return sameSession(await kind.holder().catch(() => null), { id: kept.session.id, since });
+}
+
+// Keeps in the data folder which session holds the acting hold, for the next start (see ownEarlier), or forgets it once
+// it is given back. A record that cannot be written costs that start a refusal it could have waited out, nothing more.
+function keepRecord(record: string | undefined, database: string, session: Session | null): void {
+  if (!record) return;
+  try {
+    if (session === null) fs.rmSync(record, { force: true });
+    else fs.writeFileSync(record, `${JSON.stringify({ database, session })}\n`, { mode: 0o600 });
+  } catch {
+    // Not kept: see above.
   }
 }
 
@@ -311,7 +457,7 @@ export async function actedOn(address: DatabaseAddress): Promise<boolean> {
   if (address.kind === 'sqlite' && !fs.existsSync(lockFileOf(address.file))) return false;
   try {
     // Heard of no loss: the hold is given back as soon as it is had.
-    const taken = await kindOf(address).act(() => {});
+    const taken = await kindOf(address).act(() => {}, SILENT_FOR_S);
     if (!taken) return true;
     await taken.release();
     return false;
@@ -372,6 +518,8 @@ function sqliteKind(file: string): Kind {
           db.close();
         }
       },
+      // The system's locks are this process's: no session of a server to tell apart, nor left behind.
+      session: null,
     };
   };
   return {
@@ -385,16 +533,23 @@ function sqliteKind(file: string): Kind {
     act: async () => attempt((db) => db.exec('BEGIN IMMEDIATE')),
     // A write begun alone: the exclusive lock, which no running service's read nor the acting one's write may share.
     alone: async () => attempt((db) => db.exec('BEGIN EXCLUSIVE')),
+    // A lock of the system's goes with the process that held it: nothing is ever kept for one that is gone.
+    holder: async () => null,
+    end: async () => {},
   };
 }
 
 // Says something on a kept connection every few seconds, until it stops: a server's idle timeout (MySQL's wait_timeout
 // is eight hours by default; a host may set PostgreSQL's idle_session_timeout) would otherwise end it, hold and all.
-function keepAlive(say: () => Promise<unknown>): () => void {
-  const timer = setInterval(() => {
-    // A word that fails is the connection's going, which it says itself (its 'error' or 'end').
-    say().catch(() => {});
-  }, KEEP_ALIVE_MS);
+function keepAlive(say: () => Promise<unknown>, silentForS: number): () => void {
+  const timer = setInterval(
+    () => {
+      // A word that fails is the connection's going, which it says itself (its 'error' or 'end').
+      say().catch(() => {});
+    },
+    // Well within the time the server waits for a word (four words in it), and every few seconds at most.
+    Math.min(KEEP_ALIVE_MS, (silentForS * 1000) / 4),
+  );
   // Never what keeps a process from ending.
   timer.unref();
   return () => clearInterval(timer);
@@ -432,8 +587,9 @@ function postgresKind(address: ServerAddress): Kind {
   };
   type Client = Awaited<ReturnType<typeof connect>>;
   // A lock of the session for a service, asked with `ask` (true: had): kept on its connection, which says something
-  // every few seconds, and whose loss is heard (`lost`); `before` is said to the server first.
-  const kept = async (ask: string, key: string, lost: () => void, before?: string): Promise<Try> => {
+  // every few seconds, whose loss is heard (`lost`), and which the server ends after `silentForS` without a word (a
+  // server that does not know the setting, older than PostgreSQL 14, keeps it as before). Had, it names its session.
+  const kept = async (ask: string, key: string, lost: () => void, silentForS: number): Promise<Try> => {
     const client = await connect();
     // Heard at once, and the hold taken again; an 'error' nobody listens to would end the process.
     let gone = false;
@@ -446,10 +602,15 @@ function postgresKind(address: ServerAddress): Kind {
     };
     client.on('error', went);
     client.on('end', went);
-    let answer: { rows: { got?: unknown }[] };
+    let answer: { rows: { got?: unknown; id?: unknown; since?: unknown }[] };
     try {
-      if (before) await client.query(before).catch(() => {});
-      answer = await client.query(`SELECT ${ask}(hashtextextended($1, 0)) AS got`, [key]);
+      await client.query(`SET idle_session_timeout = '${Math.round(silentForS)}s'`).catch(() => {});
+      // The lock, and the session it is had on: its backend's number and when that backend started.
+      answer = await client.query(
+        `SELECT ${ask}(hashtextextended($1, 0)) AS got, pg_backend_pid() AS id,
+                (SELECT backend_start::text FROM pg_stat_activity WHERE pid = pg_backend_pid()) AS since`,
+        [key],
+      );
     } catch (error) {
       // Asked of a connection that failed on the way: not held, and said as the database's failure.
       gone = true;
@@ -461,14 +622,26 @@ function postgresKind(address: ServerAddress): Kind {
       await client.end().catch(() => {});
       return null;
     }
-    quiet = keepAlive(() => client.query('SELECT 1'));
+    quiet = keepAlive(() => client.query('SELECT 1'), silentForS);
+    const row = answer.rows[0];
     return {
       release: async () => {
         gone = true;
         quiet();
         await client.end().catch(() => {});
       },
+      session: { id: Number(row?.id), since: typeof row?.since === 'string' ? row.since : null },
     };
+  };
+  // A question on a connection of its own, closed after it: who holds a lock, or ending a session.
+  const ask = async <T>(question: (client: Client) => Promise<T>): Promise<T> => {
+    const client = await connect();
+    client.on('error', () => {});
+    try {
+      return await question(client);
+    } finally {
+      await client.end().catch(() => {});
+    }
   };
   // Asks for a lock without waiting on a copy's connection: whether it was had.
   const take = async (client: Client, ask: string, key: string): Promise<boolean> => {
@@ -476,10 +649,32 @@ function postgresKind(address: ServerAddress): Kind {
     return (answer.rows[0] as { got?: unknown } | undefined)?.got === true;
   };
   return {
-    share: (lost) => kept('pg_try_advisory_lock_shared', running, lost),
-    // The server ends the session once it has heard nothing on it for a minute (see the module comment); a server
-    // that does not know the setting (older than PostgreSQL 14) keeps it as before.
-    act: (lost) => kept('pg_try_advisory_lock', acting, lost, `SET idle_session_timeout = '${SILENT_FOR_S}s'`),
+    share: (lost, silentForS) => kept('pg_try_advisory_lock_shared', running, lost, silentForS),
+    act: (lost, silentForS) => kept('pg_try_advisory_lock', acting, lost, silentForS),
+    // The session that holds the acting lock: the database's own list of locks, by its key (a 64-bit key is a lock's
+    // class and object numbers together), with when that backend started.
+    holder: () =>
+      ask(async (client) => {
+        const answer = await client.query(
+          `SELECT l.pid AS id, a.backend_start::text AS since
+             FROM pg_locks l LEFT JOIN pg_stat_activity a ON a.pid = l.pid
+            WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+              AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+              AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended($1, 0)
+            LIMIT 1`,
+          [acting],
+        );
+        const row = answer.rows[0] as { id?: unknown; since?: unknown } | undefined;
+        return row ? { id: Number(row.id), since: typeof row.since === 'string' ? row.since : null } : null;
+      }),
+    // Ended only if that backend still is the one that started then (a number is given again once its backend ended).
+    end: (session) =>
+      ask(async (client) => {
+        await client.query(
+          'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid = $1 AND backend_start::text = $2',
+          [session.id, session.since],
+        );
+      }),
     alone: async () => {
       const client = await connect();
       client.on('error', () => {});
@@ -490,7 +685,7 @@ function postgresKind(address: ServerAddress): Kind {
           (await take(client, 'pg_try_advisory_lock', acting))
         )
           // Closing the session gives the locks back.
-          return { release: () => client.end().catch(() => {}) };
+          return { release: () => client.end().catch(() => {}), session: null };
       } catch (error) {
         await client.end().catch(() => {});
         throw connectionFailure(error, address) ?? error;
@@ -533,8 +728,9 @@ function mysqlKind(address: ServerAddress): Kind {
     return Number((rows as { got?: unknown }[])[0]?.got) === 1;
   };
   // A hold of a service: the first of `choices` that is free, kept on its connection, which says something every few
-  // seconds and whose loss is heard (`lost`); `before` is said to the server first.
-  const kept = async (choices: readonly string[], lost: () => void, before?: string): Promise<Try> => {
+  // seconds, whose loss is heard (`lost`), and which the server ends after `silentForS` without a word. Had, it names
+  // its session: the connection's id.
+  const kept = async (choices: readonly string[], lost: () => void, silentForS: number): Promise<Try> => {
     const connection = await connect();
     let gone = false;
     let quiet = (): void => {};
@@ -547,16 +743,19 @@ function mysqlKind(address: ServerAddress): Kind {
     connection.on('error', went);
     connection.on('end', went);
     try {
-      if (before) await connection.query(before);
+      await connection.query(`SET SESSION wait_timeout = ${Math.round(silentForS)}`);
+      const [ids] = await connection.query('SELECT CONNECTION_ID() AS id');
+      const id = Number((ids as { id?: unknown }[])[0]?.id);
       for (const name of choices) {
         if (await take(connection, name)) {
-          quiet = keepAlive(() => connection.query('SELECT 1'));
+          quiet = keepAlive(() => connection.query('SELECT 1'), silentForS);
           return {
             release: async () => {
               gone = true;
               quiet();
               await connection.end().catch(() => connection.destroy());
             },
+            session: { id, since: null },
           };
         }
       }
@@ -571,11 +770,32 @@ function mysqlKind(address: ServerAddress): Kind {
     await connection.end().catch(() => connection.destroy());
     return null;
   };
+  // A question on a connection of its own, closed after it: who holds the acting name, or ending a connection.
+  const ask = async <T>(question: (connection: Connection) => Promise<T>): Promise<T> => {
+    const connection = await connect();
+    connection.on('error', () => {});
+    try {
+      return await question(connection);
+    } finally {
+      await connection.end().catch(() => connection.destroy());
+    }
+  };
+  // The connection that holds the acting name now, by its id, or null.
+  const holderOn = async (connection: Connection): Promise<Session | null> => {
+    const [rows] = await connection.query('SELECT IS_USED_LOCK(?) AS id', [acting]);
+    const id = Number((rows as { id?: unknown }[])[0]?.id);
+    return id > 0 ? { id, since: null } : null;
+  };
   return {
     // The first name free: one service's share.
-    share: (lost) => kept(names, lost),
-    // The server ends the connection once it has heard nothing on it for a minute (see the module comment).
-    act: (lost) => kept([acting], lost, `SET SESSION wait_timeout = ${SILENT_FOR_S}`),
+    share: (lost, silentForS) => kept(names, lost, silentForS),
+    act: (lost, silentForS) => kept([acting], lost, silentForS),
+    holder: () => ask(holderOn),
+    // Ended only while it still holds the acting name (an id is never given again while the server runs).
+    end: (session) =>
+      ask(async (connection) => {
+        if (sameSession(await holderOn(connection), session)) await connection.query(`KILL ${Math.floor(session.id)}`);
+      }),
     alone: async () => {
       const connection = await connect();
       connection.on('error', () => {});
@@ -587,7 +807,7 @@ function mysqlKind(address: ServerAddress): Kind {
           return null;
         }
       }
-      return { release: () => connection.end().catch(() => connection.destroy()) };
+      return { release: () => connection.end().catch(() => connection.destroy()), session: null };
     },
   };
 }
