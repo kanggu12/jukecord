@@ -880,6 +880,10 @@ const EN = {
   factSso: 'Identity provider',
   factDirectory: 'Directory',
   areaDatabase: (kind: string) => `jukecord keeps its data in ${kind}`,
+  // The SQLite file in use, whose data was copied to another database to be used there (a note beside it).
+  areaDatabaseCopiedOut: (to: string, when: string) =>
+    `Its data was copied to ${to} on ${when}; jukecord runs on this file as it was then`,
+  lampCopiedOut: 'Copied elsewhere',
   areaDatabaseMoving: (kind: string) => `Moving to ${kind}`,
   areaDatabaseCopyFailed: (kind: string) => `The copy to ${kind} did not finish`,
   factWhere: 'Where',
@@ -1815,6 +1819,9 @@ const KO: Strings = {
   factSso: 'ID 공급자',
   factDirectory: '디렉터리',
   areaDatabase: (kind: string) => `데이터를 ${kind}에 둠`,
+  areaDatabaseCopiedOut: (to: string, when: string) =>
+    `${when}에 데이터를 ${to}에 복사함, 지금은 그때 그대로인 이 파일로 실행 중`,
+  lampCopiedOut: '다른 곳에 복사됨',
   areaDatabaseMoving: (kind: string) => `${kind}로 옮기는 중`,
   areaDatabaseCopyFailed: (kind: string) => `${kind}로 복사하다 멈춤`,
   factWhere: '위치',

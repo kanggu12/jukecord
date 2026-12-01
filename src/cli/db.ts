@@ -33,6 +33,7 @@ import {
 import { copyStore } from '../store/copy.ts';
 import { lockFileOf, takeDatabase } from '../store/hold.ts';
 import { ConnectionError, pause } from '../store/network.ts';
+import { clearCopiedOut, copiedOut, copiedOutWords, noteCopiedOut } from '../store/note.ts';
 import { openExecutor } from '../store/open.ts';
 import { databaseRefusal } from '../store/refusals.ts';
 import { TABLES } from '../store/schema.ts';
@@ -105,7 +106,17 @@ export async function runDatabaseCommand(
         throw new Usage('copy takes a source and, if not the configured one, a target');
       const from = address(rest[0] ?? '');
       const to = address(rest[1] ?? 'configured');
-      print(await copy(from, to, flags.has('replace'), config.dataDir, json));
+      // The SQLite database in use copied out to a server, to be used there: the file keeps a note of where its data
+      // went (store/note.ts), which a start on it later says (the new address dropped, it went on without a word). A
+      // copy into another SQLite file is an export or a backup as often, and leaves none.
+      const live = config.database.address;
+      const leaving =
+        from.kind === 'sqlite' && live.kind === 'sqlite' && to.kind !== 'sqlite' && sameFile(from.file, live.file);
+      print(
+        await copy(from, to, flags.has('replace'), config.dataDir, json, (named) => {
+          if (leaving && from.kind === 'sqlite') noteCopiedOut(from.file, describeAddress(named));
+        }),
+      );
       return 0;
     }
     throw new Usage(`there is no db command "${verb}" (db status, db copy)`);
@@ -159,6 +170,13 @@ export function hostConfig(env: NodeJS.ProcessEnv): Config {
   return first.config;
 }
 
+// Whether two paths name one file: the same path, or the same file by another (a link to it).
+function sameFile(a: string, b: string): boolean {
+  if (path.resolve(a) === path.resolve(b)) return true;
+  const identity = fileIdentity(a);
+  return identity !== null && identity === fileIdentity(b);
+}
+
 // An error met while working on one database, said with the database it is about (a SQLite error does not name its
 // file); a refusal or an unreachable database names its own already.
 function about(what: string, error: unknown): unknown {
@@ -200,6 +218,8 @@ async function described(asked: DatabaseAddress, json: boolean): Promise<string>
     const bytes = await sizeOf(sql);
     // The rows of each table, for a schema this jukecord knows (a copy is checked by them).
     const rows = schema === LATEST_SCHEMA ? await countRows(sql) : null;
+    // A SQLite file whose data was copied to another database to be used there (store/note.ts): where, and when.
+    const left = asked.kind === 'sqlite' ? copiedOut(asked.file) : null;
     if (json) {
       return JSON.stringify(
         {
@@ -211,6 +231,7 @@ async function described(asked: DatabaseAddress, json: boolean): Promise<string>
           bytes,
           roundTripMs: health.roundTripMs,
           rows,
+          copiedTo: left,
         },
         null,
         2,
@@ -232,6 +253,7 @@ async function described(asked: DatabaseAddress, json: boolean): Promise<string>
       `Round trip: ${health.roundTripMs ?? '?'} ms`,
     ];
     if (rows) lines.push(rowsLine(rows));
+    if (left) lines.push(`Copied out: ${copiedOutWords(left)}`);
     return lines.join('\n');
   } finally {
     await sql.close();
@@ -262,13 +284,17 @@ async function countRows(sql: SqlExecutor): Promise<Record<string, number>> {
   return counts;
 }
 
-/** Copies every row of one database into another (see src/store/copy.ts), and says what it did. */
+/**
+ * Copies every row of one database into another (see src/store/copy.ts), and says what it did; `copied` hears of a
+ * copy that went through, with the target as its server says it is.
+ */
 export async function copy(
   from: DatabaseAddress,
   to: DatabaseAddress,
   replace: boolean,
   dataDir: string,
   json: boolean,
+  copied?: (to: DatabaseAddress) => void,
 ): Promise<string> {
   // The same database by its address, or under another one: a link to the file (asked of the files at once), a host
   // name and its address (asked of the servers once both answer, below).
@@ -285,7 +311,7 @@ export async function copy(
   const made = to.kind === 'sqlite' && !fs.existsSync(to.file) ? to.file : null;
   const hold = await takeTarget(to);
   try {
-    return await copyHeld(from, to, replace, dataDir, json);
+    return await copyHeld(from, to, replace, dataDir, json, copied);
   } finally {
     // The hold's file of a file this copy made, removed while still held alone, so nobody holds it then: whoever
     // comes next makes it again. No file of the hold's is left beside a copy written somewhere (an export, a backup),
@@ -327,7 +353,14 @@ export function namedByServer(address: DatabaseAddress, server: DatabaseServer):
 }
 
 // The copy itself, once the target is had (see copy).
-async function copyHeld(asked: DatabaseAddress, to: DatabaseAddress, replace: boolean, dataDir: string, json: boolean) {
+async function copyHeld(
+  asked: DatabaseAddress,
+  to: DatabaseAddress,
+  replace: boolean,
+  dataDir: string,
+  json: boolean,
+  copied?: (to: DatabaseAddress) => void,
+) {
   let from = asked;
   const same = new StoreError('the source and the target are the same database');
   const options = { waitMs: WAIT_MS, pool: 2 };
@@ -369,6 +402,10 @@ async function copyHeld(asked: DatabaseAddress, to: DatabaseAddress, replace: bo
         unmake();
         throw about(`copying into ${describeAddress(to)}`, error);
       });
+      // A SQLite file copied into holds the data again: a note of its data gone elsewhere is no longer so.
+      if (to.kind === 'sqlite') clearCopiedOut(to.file);
+      // What the caller does once a copy is done, with the target as its server says it is (a note of leaving).
+      copied?.(to);
       if (json) {
         return JSON.stringify(
           {
