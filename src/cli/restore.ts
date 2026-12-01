@@ -28,6 +28,7 @@ import { dataFolderProblem } from '../start-failure.ts';
 import { type DatabaseAddress, describeAddress } from '../store/address.ts';
 import { takeDatabase } from '../store/hold.ts';
 import { ConnectionError } from '../store/network.ts';
+import { clearCopiedOut } from '../store/note.ts';
 import { StoreError } from '../store/sql.ts';
 import { copy, hostConfig } from './db.ts';
 
@@ -113,6 +114,8 @@ function swapFile(target: string, backup: string, stamp: string): string | null 
     if (fs.existsSync(`${target}${part}`)) fs.renameSync(`${target}${part}`, `${saved}${part}`);
   }
   fs.renameSync(incoming, target);
+  // The file holds the backup's data now: a note of its data copied elsewhere is no longer so (store/note.ts).
+  clearCopiedOut(target);
   return kept;
 }
 

@@ -621,7 +621,9 @@ Copied 12571 rows in 0.3 s
 `./jukecord db ...` runs in jukecord's container, or in a container of its own while jukecord is stopped, so a SQLite
 address there is a path inside the container, where `/data` is the volume. `./jukecord status` then says
 `Database: PostgreSQL`. The SQLite file stays in the volume until you remove it, and the media cache stays where it
-was.
+was. The file keeps a note of where its data went (`jukecord.db.copied-to.json` beside it), as after the panel's
+move: a start on it later (the new address dropped), `db status` and the panel's Database tile say so, and a copy
+or a backup put back into it takes the note away.
 
 - **The release's programs**: stop jukecord, set `JUKECORD_DATABASE_URL` in `.env`, run `./jukecord db copy sqlite:`
   (the data folder's file), and start it again.

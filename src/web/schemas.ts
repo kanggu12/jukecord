@@ -943,6 +943,18 @@ export const SettingsViewSchema = Type.Object(
         ),
       ),
     ),
+    // Where the data of the SQLite database in use was copied to be used, and when; null when it was not.
+    copiedTo: Type.Optional(
+      Nullable(
+        Type.Object(
+          {
+            to: Type.String({ description: 'The database its data went to, in words without a password' }),
+            at: Type.Integer({ description: 'When (milliseconds since the epoch)' }),
+          },
+          { description: 'Where the data of the SQLite database in use was copied to be used; null when it was not' },
+        ),
+      ),
+    ),
   },
   { title: 'HostSettings' },
 );

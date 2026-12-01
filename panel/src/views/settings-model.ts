@@ -747,21 +747,33 @@ export function summaryOf(
       const target = move ? (/^[^(]+/.exec(move.where)?.[0]?.trim() ?? move.where) : '';
       // A copy that failed is a problem, in its colour and its own words (it read "Moving", in the waiting colour).
       const failed = move?.phase === 'failed';
+      // The SQLite file in use after its data went to another database to be used there (a note beside it): where,
+      // and when, where the tile said it was in use as ever.
+      const copied = view.copiedTo ?? null;
       const state: Lamp = failure
         ? { tone: 'bad', word: words.lampDidNotFinish }
         : failed
           ? { tone: 'bad', word: words.lampCopyFailed }
           : move
             ? { tone: 'pause', word: words.lampMoving }
-            : { tone: 'play', word: words.lampInUse };
+            : copied
+              ? { tone: 'bad', word: words.lampCopiedOut }
+              : { tone: 'play', word: words.lampInUse };
+      // The time in the page's language, to the minute.
+      const when = (at: number) =>
+        new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(
+          new Date(at),
+        );
       return {
         ...base,
-        lamp: failure || move ? state : (lamp ?? state),
+        lamp: failure || move || copied ? state : (lamp ?? state),
         sentence: failed
           ? words.areaDatabaseCopyFailed(target)
           : move
             ? words.areaDatabaseMoving(target)
-            : words.areaDatabase(kind),
+            : copied
+              ? words.areaDatabaseCopiedOut(copied.to, when(copied.at))
+              : words.areaDatabase(kind),
         facts: [
           [words.factWhere, place || kind],
           [words.factConnections, /^SQLite\b/.test(shown) ? words.connectionsOne : words.upTo(pool)],

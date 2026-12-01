@@ -1220,6 +1220,8 @@ fi
 for part in jukecord.db jukecord.db-wal jukecord.db-shm; do
   if [ -f "$part" ]; then mv "$part" "$part.before-restore-$STAMP"; fi
 done
+# The backup is the data of the file now: a note of its data copied elsewhere is no longer so.
+rm -f jukecord.db.copied-to.json
 mv jukecord.db.restoring jukecord.db'
     # What it moved aside comes on its output: the database before it, when there was one (none before a first start).
     kept=$(compose run --rm --no-deps -T -e "STAMP=$stamp" --entrypoint sh "$service" -c "$swap" <"$file")

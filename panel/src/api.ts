@@ -498,6 +498,8 @@ export interface HostSettingsView {
    * there, and the database in use as `db copy` takes it. Null where the page can move it.
    */
   byHand?: { command: string; database: string } | null;
+  /** Where the data of the SQLite database in use was copied to be used, and when; null when it was not. */
+  copiedTo?: { to: string; at: number } | null;
 }
 /** One certificate of the host's authorities. */
 export interface Certificate {
