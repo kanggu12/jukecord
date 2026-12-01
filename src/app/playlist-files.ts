@@ -47,9 +47,17 @@ const EXTENSION: Readonly<Record<PlaylistFormat, string>> = { text: 'txt', m3u: 
 
 /** A file name for a playlist: its name without the characters file systems refuse, and the kind's extension. */
 export function fileName(name: string, format: PlaylistFormat): string {
-  // Each character a file system refuses (the separators, wildcards, quotes and control characters) becomes "_".
+  // Each character a file system refuses (the separators, wildcards, quotes and control characters) becomes "_", and
+  // so does a mark that turns the direction of the text after it, which made a file's name read backwards (a name kept
+  // from before names were refused them).
   const clean = [...name]
-    .map((character) => (character < ' ' || '\\/:*?"<>|'.includes(character) ? '_' : character))
+    .map((character) =>
+      character < ' ' ||
+      '\\/:*?"<>|'.includes(character) ||
+      /[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(character)
+        ? '_'
+        : character,
+    )
     .join('')
     .trim()
     .slice(0, 80);

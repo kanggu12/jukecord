@@ -8,6 +8,7 @@
  */
 import type { QueueRepository } from '../store/store.ts';
 import type { Bus } from './bus.ts';
+import { firstVersion } from './clock.ts';
 import { Fence } from './fence.ts';
 import type { GuildLanes } from './lanes.ts';
 import { addInTurns, inTurns, type Playing } from './turns.ts';
@@ -23,18 +24,28 @@ export class QueueService {
   private readonly repo: QueueRepository;
   private readonly bus: Bus;
   private readonly lanes: GuildLanes;
-  // The change counter of each server, starting at 0 when jukecord starts. Every live message carries the whole queue
-  // with its counter, so a client keeps the newest it has seen; changes close together can arrive as one message, and
-  // the counter then jumps (see web/events.ts).
+  // The change counter of each server, starting from the clock when jukecord starts (see firstVersion), so it only
+  // grows, across restarts too. Every live message carries the whole queue with its counter, so a client keeps the
+  // newest it has seen; changes close together can arrive as one message, and the counter then jumps (see
+  // web/events.ts).
   private readonly versions = new Map<string, number>();
   // Whether this jukecord may still act (core/fence.ts): one that may not writes nothing into a queue.
   private readonly fence: Fence;
+  // Where every server's counter starts.
+  private readonly start: number;
 
-  constructor(repo: QueueRepository, bus: Bus, lanes: GuildLanes, fence: Fence = new Fence()) {
+  constructor(
+    repo: QueueRepository,
+    bus: Bus,
+    lanes: GuildLanes,
+    fence: Fence = new Fence(),
+    start: number = firstVersion(),
+  ) {
     this.repo = repo;
     this.bus = bus;
     this.lanes = lanes;
     this.fence = fence;
+    this.start = start;
   }
 
   /** A server's queue in play order. */
@@ -54,7 +65,7 @@ export class QueueService {
 
   /** The current change counter of a server's queue. */
   version(guildId: string): number {
-    return this.versions.get(guildId) ?? 0;
+    return this.versions.get(guildId) ?? this.start;
   }
 
   /** Adds tracks (already stored as tracks) and returns the new queue items. */

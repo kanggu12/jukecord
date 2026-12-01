@@ -364,7 +364,9 @@ as the same bytes to every panel; a client that cannot unpack gzip gets the JSON
 
 One script, or a crowd pressing skip, could make jukecord do more than one process can: each skip starts yt-dlp and
 ffmpeg, and each change goes out to every panel. Changes are held to a rate per login and per address, so one source
-cannot crowd out the others, and the host (its own command line) is not held to it. When jukecord is behind anyway,
+cannot crowd out the others, and the host itself (its own command line, its browsers) is not held to it. A token the
+host makes for something else (a dashboard, an overlay, a friend's script) is: it runs where the host cannot watch it,
+and one leaked or looping held to nothing could take every place there is. When jukecord is behind anyway,
 the measure is the event loop's delay rather than the processor's use: a busy processor is fine while the loop keeps
 up, and the loop's delay is what the voice of every server and every panel feel. Work that can be asked for again in
 a moment (audio, changes) is then turned away at once with 503, which costs almost nothing, instead of being queued
@@ -408,6 +410,15 @@ went long ago. A search's results show their pictures the same way before anythi
 of the track it becomes, so the content security policy allows pictures from jukecord and from Discord's own address
 (people's avatars, the servers' icons) only. Discord's cards keep the site's address: Discord fetches pictures itself,
 through its own proxy, and cannot reach jukecord.
+
+## What counts as a play
+
+A play goes into the history, which Recently played, the statistics, Wrapped and autoplay's past plays are counted
+from, once it has played 30 seconds, or half of a track shorter than a minute (so a short one played to its end always
+counts). It counted from one second, so a skip after two was a play, and a track skipped again and again filled the
+lists. How far it played is its place in the track, which a restart keeps: a track brought back after one and played
+on is the same play, written once when it ends. jukecord's stop hands the play to the next start (it no longer moves
+on to the next track meanwhile), which wrote it twice before: once as the stop went on, once at the end of the rest.
 
 ## The song of the year
 
@@ -474,7 +485,10 @@ what is forbidden, so a new operation is closed to guests until it is opened. Th
 hash; it travels after a `#` in the link, which browsers never send to a server, so it never lands in a server's or a
 reverse proxy's log, and the panel's page sends it to jukecord in a request of its own (from the panel's own pages
 only). A link takes 25 browsers at most, a server keeps 50 links at most, and failed codes count against an address as
-failed logins do. Revoking deletes the link and its guests' sessions, and their live connections end at once.
+failed logins do. Revoking deletes the link and its guests' sessions, and their live connections end at once. A link
+is often posted where anyone finds it, so a guest is told nothing of the server's people but their names: who added a
+track by name, with `addedBy` as "someone" in place of the Discord ID, and of who listens in browsers only how many,
+with no names, IDs or pictures; the voice channel is said to be there, not named.
 
 ## Friends let in by the host
 
@@ -591,6 +605,16 @@ usually a live take or a video with a long intro), an official audio upload firs
 version (live, cover, remix) the track does not. A link gives at most a hundred tracks, searched three at a time in
 turns shared with imported playlists, apart from the lookups people wait for; the first one plays while the rest are
 found.
+
+## A playlist file describes, the site says
+
+A jukecord playlist file, and an M3U's `#EXTINF` lines, say each track's title, uploader, picture and length, so a
+file of five hundred tracks is imported with no lookup. What a file says of an address jukecord does not know yet stays
+with the importing server's playlist: it is not that address's own track, which every server's adds of the address are
+answered from. A file made that track before, so whoever added the address afterwards, in any server, got the file's
+words and picture for good, and a length made up let a longer track past the limit. The address's own track is made by
+a lookup on its site: when someone adds the address, or when the described entry is got ready to play, which then plays
+as the track the site says it is, its real length held to the limit of tracks.
 
 ## jukecord's own requests follow yt-dlp's address rule
 

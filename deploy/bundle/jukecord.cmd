@@ -38,9 +38,8 @@ if /i "%~1"=="-h" goto help
 if /i "%~1"=="--help" goto help
 if /i "%~1"=="down" goto down
 rem .env as Node.js will read it, before anything does: a line it would read otherwise than written (a # inside a
-rem value, a ~ in a path, the file saved as UTF-16 by PowerShell 5's > or with a byte-order mark) stops every command
-rem but the help and down here, each such line said with what to change (lib\envfile.cjs, exit 2), as the launcher for
-rem Linux and macOS does.
+rem value, a ~ in a path, the file saved as UTF-16 by PowerShell 5's >) stops every command but the help and down
+rem here, each such line said with what to change (lib\envfile.cjs, exit 2), as the launcher for Linux and macOS does.
 if exist "%settings%" "%node%" "%here%\lib\envfile.cjs" "%settings%" || exit /b 2
 if /i "%~1"=="start" goto start
 if /i "%~1"=="up" goto start

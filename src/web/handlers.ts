@@ -22,7 +22,7 @@ import type { API, OperationName, OperationSpec } from './api.ts';
 import type { Auth, Caller } from './auth.ts';
 import type { AccessPort, ActionsPort, BotAccount, HostJobs } from './core.ts';
 import { readLogs } from './logs.ts';
-import type { Presenter } from './present.ts';
+import { forGuest, type Presenter, queueForGuest } from './present.ts';
 
 /** What handlers reach for. */
 export interface HandlerDeps {
@@ -125,7 +125,11 @@ function trustOf(caller: Caller | null, ca: string | undefined): readonly string
 
 /** Every operation's handler; a missing one fails the type check. */
 export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]> } = {
-  'now-playing': async ({ context, deps }) => deps.presenter.player(await deps.actions.nowPlaying(context)),
+  // A guest of a listening link is shown who added a track by name only (see forGuest).
+  'now-playing': async ({ context, caller, deps }) => {
+    const player = await deps.presenter.player(await deps.actions.nowPlaying(context));
+    return caller?.principal.kind === 'guest' ? forGuest(player) : player;
+  },
   'play-now': async ({ context, body, deps }) => {
     const result = await deps.actions.playNow(context, body.input);
     return { ...result, items: await deps.presenter.items(result.items) };
@@ -141,7 +145,10 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
   repeat: async ({ context, body, deps }) => deps.presenter.player(await deps.actions.repeat(context, body.mode)),
   stop: async ({ context, deps }) => deps.presenter.player(await deps.actions.stop(context)),
 
-  queue: async ({ context, deps }) => deps.presenter.queue(await deps.actions.queue(context)),
+  queue: async ({ context, caller, deps }) => {
+    const queue = await deps.presenter.queue(await deps.actions.queue(context));
+    return caller?.principal.kind === 'guest' ? queueForGuest(queue) : queue;
+  },
   add: async ({ context, body, deps }) => {
     const result = await deps.actions.add(context, body.input, body.at ?? 'end');
     return { ...result, items: await deps.presenter.items(result.items) };
@@ -305,11 +312,12 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
     const records = deps.host ? await deps.host.logs(asked) : readLogs(deps.logDir, asked, deps.logFiles);
     return records.map((record) => ({ ...record }));
   },
-  'login-link': async ({ caller, query, deps }) => {
+  'login-link': async ({ caller, query, body, deps }) => {
     // The host's own: a link makes a host's session (and from it a token that never expires) or a friend's of thirty
     // days, either of which would outlive the level a member's groups gave them at their login.
     if (caller?.principal.kind !== 'host') throw new ActionError('forbidden', 'only the host can make login links');
-    const scope = query.scope ?? 'admin';
+    // The query's scope, else the body's (where every other change takes its options), else the host's own.
+    const scope = query.scope ?? body.scope ?? 'admin';
     const link = await deps.auth.createLink(scope);
     // The same link at the addresses other machines reach, when its own address is this machine's alone.
     const others = (deps.elsewhere ?? []).map((base) => `${base}/auth/link/${link.code}`);
@@ -371,8 +379,13 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
     return plainSetting(found);
   },
   'host-settings-change': async ({ caller, body, deps }) => {
-    const { changed, view } = await hostSettings(deps, caller).change(body.values, body.revisions);
-    return { changed: changed.map((entry) => ({ ...entry })), view: plainView(view) };
+    const { changed, view, refused } = await hostSettings(deps, caller).change(body.values, body.revisions);
+    return {
+      changed: changed.map((entry) => ({ ...entry })),
+      view: plainView(view),
+      // The names a reset of several left out, with why (none when it left out none).
+      ...(refused ? { refused: refused.map((entry) => ({ ...entry })) } : {}),
+    };
   },
   'host-setting-reset': async ({ caller, params, query, deps }) => {
     const revisions = query.revision === undefined ? undefined : { [params.name]: query.revision };

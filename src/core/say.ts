@@ -46,6 +46,10 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [/^there is no playlist named "(.+)"$/, '"$1" 플레이리스트 없음'],
   [/^a playlist named "(.+)" exists$/, '"$1" 플레이리스트가 이미 있음'],
   ['a playlist name is 1 to 100 characters', '플레이리스트 이름은 1자부터 100자까지'],
+  [
+    "a playlist name cannot hold line breaks, other control characters or marks that turn the text's direction",
+    '플레이리스트 이름에는 줄바꿈 같은 제어 문자나 글의 방향을 바꾸는 문자를 쓸 수 없음',
+  ],
   ['could not connect to the voice channel in time', '음성 채널에 제때 연결하지 못함'],
   [
     'jukecord is still connecting to Discord; try again in a moment',
@@ -124,6 +128,8 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ["the logout came without the panel's CSRF token", '로그아웃 요청에 CSRF 토큰이 없음'],
   ['that track is not playing or queued in this server', '이 서버에서 재생 중이거나 대기열에 있는 곡이 아님'],
   ['the track is not prepared yet', '아직 준비되지 않은 곡'],
+  // A Range past the end of a track's audio (416, src/web/files.ts).
+  ['that range is past the end of the audio', '오디오 끝을 넘는 범위'],
   [
     'jukecord is making other MP3 copies right now; try again in a moment',
     '다른 MP3를 만드는 중: 잠시 뒤 다시 시도하세요',
@@ -199,6 +205,7 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     REASONS.ytdlpTooOld,
     '이 yt-dlp는 YouTube에 쓰기에는 너무 오래됨: 업데이트하거나 JUKECORD_YTDLP에 새 버전을 지정하세요',
   ],
+  [REASONS.overLimit, '설정 › 가장 긴 곡보다 긴 곡'],
   // A site's answer by its status ("the site answered 404") is said in words, in either language: siteAnswer() below.
   // The audio of a long track for a browser that needs MP3, while its copy is still being made.
   [
@@ -529,6 +536,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     'nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and start it yourself',
     '여기서는 jukecord를 다시 띄워 줄 것이 없음(터미널처럼 감독 프로그램 없이 실행 중): 직접 멈추고 다시 시작하세요',
   ],
+  // A database move started where nothing would start jukecord again (src/settings/restart.ts moveRefusal).
+  [
+    'a database move ends in a restart, and nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and copy with jukecord db copy',
+    '데이터베이스 옮기기는 다시 시작으로 끝나는데 여기서는 jukecord를 다시 띄워 줄 것이 없음(터미널처럼 감독 프로그램 없이 실행 중): jukecord를 멈추고 jukecord db copy로 복사하세요',
+  ],
   // The settings' rules (src/config.ts, src/auth/settings.ts, src/store/address.ts, src/util/units.ts), as a refused
   // change shows them: each names its variable, and a value it quotes goes at the end in Korean.
   [/^(JUKECORD_\w+): "(.*)" is not a whole number$/, '$1: 정수가 아님("$2")'],
@@ -736,6 +748,28 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     'JUKECORD_DATABASE_URL sqlite: takes a path, not a host',
     'JUKECORD_DATABASE_URL: sqlite:에는 호스트 없이 경로만 씀',
   ],
+  // A request that does not fit its operation (src/web/server.ts unfit, src/web/schemas.ts misfit), by the field it
+  // names: last, so a message above that says the same of one field in its own words is the one taken.
+  ['the body must be a JSON object', '요청 본문은 JSON 객체여야 함'],
+  [/^([\w.]+) is not a field of this operation$/, '$1: 이 요청에는 없는 필드'],
+  [/^(\w+) is missing$/, '$1: 값이 없음'],
+  [/^(\w+) is empty$/, '$1: 비어 있음'],
+  [/^(\w+) is at most (\d+) characters$/, '$1: 최대 $2자'],
+  [/^(\w+) is at least (\d+) characters$/, '$1: 최소 $2자'],
+  [/^(\w+) is a whole number, (-?\d+) to (-?\d+)$/, '$1: $2부터 $3까지의 정수'],
+  [/^(\w+) is a whole number, (-?\d+) or more$/, '$1: $2 이상의 정수'],
+  [/^(\w+) is a whole number, (-?\d+) or less$/, '$1: $2 이하의 정수'],
+  [/^(\w+) is a whole number$/, '$1: 정수여야 함'],
+  [/^(\w+) is a number, (-?\d+) to (-?\d+)$/, '$1: $2부터 $3까지의 수'],
+  [/^(\w+) is a number, (-?\d+) or more$/, '$1: $2 이상의 수'],
+  [/^(\w+) is a number, (-?\d+) or less$/, '$1: $2 이하의 수'],
+  [/^(\w+) is a number$/, '$1: 수여야 함'],
+  [/^(\w+) is (-?\d+) to (-?\d+)$/, '$1: $2부터 $3까지'],
+  [/^(\w+) is (-?\d+) or more$/, '$1: $2 이상'],
+  [/^(\w+) is (-?\d+) or less$/, '$1: $2 이하'],
+  // A choice of fixed words ("mode is off, track or queue"): the words as they are typed, listed.
+  [/^(\w+) is ((?:[\w-]+, )*[\w-]+) or ([\w-]+)$/, '$1: $2, $3 중 하나'],
+  [/^guild is a Discord server ID, or "local"$/, 'guild: 디스코드 서버 ID나 "local"이어야 함'],
 ];
 
 // The few messages people read in other English words than the API's: [the API's message, the words for people].
@@ -815,6 +849,7 @@ const CAUSES: ReadonlyMap<string, { readonly en: string; readonly ko: string }> 
     REASONS.ytdlpTooOld,
     { en: 'this yt-dlp is too old for YouTube', ko: '이 yt-dlp가 YouTube에 쓰기에는 너무 오래돼서' },
   ],
+  [REASONS.overLimit, { en: 'it is longer than Settings › Longest track allows', ko: '설정 › 가장 긴 곡보다 길어서' }],
 ]);
 
 // The no-break space: a line that wraps never breaks at it. Made from its code, so no editor turns it into a plain space

@@ -62,19 +62,20 @@ eachDatabase('what differs between the databases', (db) => {
     const store = await db.open();
     // SQLite kept such a text cut short, PostgreSQL failed with an error of its own, MySQL kept it whole.
     const nul = 'a\u0000b';
-    const refused = (what: string, work: () => Promise<unknown>) =>
+    // A playlist's name holds no control character at all, NUL among them, and says so in those words.
+    const refused = (what: string, work: () => Promise<unknown>, said = /NUL/) =>
       assert.rejects(work, (error: unknown) => {
         assert.ok(error instanceof StoreError, `${what}: ${String(error)}`);
-        assert.match(error.message, /NUL/);
+        assert.match(error.message, said);
         return true;
       });
-    await refused('a playlist’s name', () => store.playlists.save(GUILD, nul, [], null));
+    await refused('a playlist’s name', () => store.playlists.save(GUILD, nul, [], null), /control characters/);
     await refused('a token’s name', () =>
       store.tokens.create({ hash: 'nul-token', name: nul, kind: 'host', userId: null, scope: 'read' }),
     );
     await refused('a track’s title', () => store.tracks.upsert(track('https://example.com/nul', nul)));
     const list = await store.playlists.save(GUILD, 'kept', [], null);
-    await refused('a playlist’s new name', () => store.playlists.rename(list.id, nul));
+    await refused('a playlist’s new name', () => store.playlists.rename(list.id, nul), /control characters/);
     // Nothing of them was kept.
     assert.deepEqual(
       (await store.playlists.list(GUILD)).map((playlist) => playlist.name),

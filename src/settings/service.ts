@@ -59,7 +59,7 @@ import {
   withPassword,
 } from './move.ts';
 import { problemsOf, readLayers, type SettingProblem, withoutNames } from './read.ts';
-import { restartRefusal } from './restart.ts';
+import { moveRefusal, restartRefusal } from './restart.ts';
 import { type ServerTest, type ServerUse, testServer } from './servers.ts';
 import { sameValue, shownValue } from './values.ts';
 
@@ -191,6 +191,13 @@ export interface HostSettingsView {
   readonly authorities: AuthoritiesView;
   /** The edge that answered, by its run's name on the bus, whose own values the settings marked `edge` are; null in one process. */
   readonly edge: string | null;
+  /**
+   * Where Docker Compose publishes jukecord on its machine, as compose.yaml passes it in: the address (JUKECORD_BIND,
+   * 127.0.0.1 unless the host opens it wider) and the port (JUKECORD_PUBLISHED_PORT). The page said where jukecord
+   * listens inside its container (every network, port 8795), which no one outside it reaches. Null where nothing
+   * publishes it (it listens where JUKECORD_HOST and JUKECORD_PORT say).
+   */
+  readonly published: { readonly address: string; readonly port: number } | null;
 }
 
 /** The host's certificate authorities as the page, the API and the command show them. */
@@ -222,6 +229,12 @@ export interface ChangedSetting {
   readonly from: string | null;
   readonly to: string | null;
   readonly applies: 'now' | 'restart';
+}
+
+/** A setting a reset of several names left out, as one that cannot be put back here by itself, and why. */
+export interface RefusedSetting {
+  readonly name: string;
+  readonly message: string;
 }
 
 export interface HostSettingsOptions {
@@ -369,7 +382,16 @@ export class HostSettings {
     }
     const services = (await this.options.services?.()) ?? [];
     const shown = this.viewOf(layers);
-    return { ...shown, services, authorities: this.authoritiesOf(shown), edge: null };
+    return { ...shown, services, authorities: this.authoritiesOf(shown), edge: null, published: this.published() };
+  }
+
+  // Where Compose publishes this process (see HostSettingsView.published): Docker's supervisor, with the address
+  // compose.yaml passes in; null anywhere else (a JUKECORD_BIND carried over in a .env moved from Compose is no
+  // publishing of anything's).
+  private published(): HostSettingsView['published'] {
+    const address = this.options.env.JUKECORD_BIND?.trim();
+    if (this.options.supervisor !== 'docker' || !address) return null;
+    return { address, port: this.current.publishedPort };
   }
 
   /**
@@ -379,7 +401,13 @@ export class HostSettings {
    * Marked `service: 'edge'`; the others `core`. This service is the edge's own settings (its environment, its start).
    */
   edgeView(view: HostSettingsView, edge: string): HostSettingsView {
-    return { ...view, settings: view.settings.map((setting) => this.edgeSetting(setting)), edge };
+    // Where this edge is published, by its own environment (the front's address and port in a split's Compose).
+    return {
+      ...view,
+      settings: view.settings.map((setting) => this.edgeSetting(setting)),
+      edge,
+      published: this.published(),
+    };
   }
 
   /** Whether this edge's own environment sets a setting (a change of it through this edge would change nothing here). */
@@ -418,7 +446,9 @@ export class HostSettings {
   }
 
   // The authorities as the view's setting has them, with what the file holds now.
-  private authoritiesOf(shown: Omit<HostSettingsView, 'services' | 'authorities' | 'edge'>): AuthoritiesView {
+  private authoritiesOf(
+    shown: Omit<HostSettingsView, 'services' | 'authorities' | 'edge' | 'published'>,
+  ): AuthoritiesView {
     const setting = shown.settings.find((entry) => entry.name === CA_FILE);
     const dataDir = this.options.started.dataDir;
     const named = setting?.value ?? null;
@@ -440,7 +470,7 @@ export class HostSettings {
   }
 
   // The view over layers already read (the services are added by view()).
-  private viewOf(layers: SavedLayers): Omit<HostSettingsView, 'services' | 'authorities' | 'edge'> {
+  private viewOf(layers: SavedLayers): Omit<HostSettingsView, 'services' | 'authorities' | 'edge' | 'published'> {
     const { env, rules, started } = this.options;
     const usable = this.usable(layers);
     // As it would read after a restart; when that cannot be read (a saved value refused meanwhile), what runs.
@@ -534,7 +564,9 @@ export class HostSettings {
     values: Readonly<Record<string, string | null>>,
     revisions?: Readonly<Record<string, number>>,
     steps: ChangeSteps = {},
-  ): Promise<{ changed: ChangedSetting[]; view: HostSettingsView }> {
+  ): Promise<{ changed: ChangedSetting[]; view: HostSettingsView; refused?: RefusedSetting[] }> {
+    // A reset of several names puts back the ones it may; the ones it may not are said in the answer (see leftOut).
+    const { kept, refused } = this.leftOut(values);
     // The change runs to its end whatever the page does: under the lock, one change after another in the order they
     // came, then taken in by every service. A database that stops answering holds it (its statements wait for the
     // server); the page is not held with it.
@@ -544,7 +576,7 @@ export class HostSettings {
       try {
         // What the change needs first (the file of authorities it names), under the lock with it.
         steps.before?.();
-        changed = await this.write(values, revisions);
+        changed = await this.write(kept, revisions);
       } finally {
         // What the change leaves to put in order (the page's files of authorities), under the same lock, written or
         // refused: no other change can name or drop a file meanwhile.
@@ -575,7 +607,44 @@ export class HostSettings {
         );
       throw error;
     }
-    return { changed, view: await this.view() };
+    return { changed, view: await this.view(), ...(refused.length > 0 ? { refused } : {}) };
+  }
+
+  /**
+   * A reset of several names (each value null, as `jukecord settings reset` sends several): a name that cannot be put
+   * back here by itself (JUKECORD_DATABASE_URL, which changes by moving the database; a setting set where jukecord
+   * starts, or read from each service's environment in a split; no setting at all) is left out and said with why, and
+   * the others are put back, checked together as ever. One saved database address in the list refused every other
+   * name with it. A change with a value in it, and a reset of one name, stay all or nothing; a reset that leaves
+   * nothing to put back is refused as its first name would be alone.
+   */
+  private leftOut(values: Readonly<Record<string, string | null>>): {
+    kept: Readonly<Record<string, string | null>>;
+    refused: RefusedSetting[];
+  } {
+    const entries = Object.entries(values);
+    // A reset is each value null, or empty, which write takes as the default too (the API's checks may hand a null
+    // over as an empty text).
+    const resets = entries.every(([, value]) => value === null || value.trim() === '');
+    if (entries.length < 2 || !resets) return { kept: values, refused: [] };
+    const kept: Record<string, string | null> = {};
+    const refused: RefusedSetting[] = [];
+    // The first refusal, thrown as it is when no name is left.
+    let first: ActionError | null = null;
+    for (const [name] of entries) {
+      try {
+        // Each name by the rules that refuse it alone, whatever the others are (write checks them all again).
+        this.changeable(name, true);
+        if (name === DATABASE_URL) throw new ActionError('conflict', MOVE_INSTEAD);
+        kept[name] = null;
+      } catch (error) {
+        if (!(error instanceof ActionError)) throw error;
+        first ??= error;
+        refused.push({ name, message: error.message });
+      }
+    }
+    if (first !== null && Object.keys(kept).length === 0) throw first;
+    return { kept, refused };
   }
 
   /**
@@ -936,6 +1005,10 @@ export class HostSettings {
    */
   async startMove(url: string, replace: boolean, password?: string): Promise<MoveState> {
     this.changeable('JUKECORD_DATABASE_URL');
+    // A move ends in a restart, which nothing would make here: refused before its copy, as its switch is (and a
+    // restart), with the way that works without one.
+    const refusal = moveRefusal(this.options.supervisor);
+    if (refusal) throw new ActionError('conflict', refusal);
     const move = this.mover();
     // The password given apart from the address goes into it here (see withPassword).
     const state = await move.start(withPassword(url, password), replace);

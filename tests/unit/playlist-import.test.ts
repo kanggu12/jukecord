@@ -15,11 +15,17 @@ import { Bus } from '../../src/core/bus.ts';
 import { GuildLanes } from '../../src/core/lanes.ts';
 import { Players } from '../../src/core/players.ts';
 import { QueueService } from '../../src/core/queue.ts';
-import type { Track } from '../../src/core/types.ts';
+import { permanentFailure, plainReason, REASONS } from '../../src/core/reasons.ts';
+import { sayFailure } from '../../src/core/say.ts';
+import { isDescribed, type Track } from '../../src/core/types.ts';
 import { createLogger } from '../../src/log.ts';
 import { AddressError } from '../../src/media/address.ts';
 import { BatchLookups } from '../../src/media/batch.ts';
-import type { Resolver } from '../../src/media/resolver.ts';
+import { MediaCache } from '../../src/media/cache.ts';
+import type { Ffmpeg } from '../../src/media/ffmpeg.ts';
+import { Media } from '../../src/media/preparer.ts';
+import { Resolver } from '../../src/media/resolver.ts';
+import type { YtDlp } from '../../src/media/ytdlp.ts';
 import { API_PREFIX } from '../../src/web/api.ts';
 import { FakeClock, FakeMedia } from '../support/fakes.ts';
 import { addTracks, memoryStore } from '../support/store.ts';
@@ -136,7 +142,7 @@ describe('importing a playlist', () => {
     assert.equal(result.leftOut, 1);
     assert.deepEqual(asked, []);
     const saved = await store.playlists.tracks(result.playlist.id);
-    // The known track keeps its own title; the new one is stored as the file said.
+    // The known track keeps its own title; the new one is kept as the file said, for this server's playlists alone.
     assert.equal(saved[0]?.id, tracks[0]?.id);
     assert.equal(saved[0]?.title, 'Track 1');
     assert.deepEqual([saved[1]?.title, saved[1]?.uploader, saved[1]?.durationMs], ['New one', 'Someone', 200_000]);
@@ -191,6 +197,136 @@ describe('importing a playlist', () => {
       await refusal(() => actions.playlistImport({ ...DJ, mayControl: false }, 'Mine', 'song 1')),
       'forbidden: only members with the DJ role can change the music here',
     );
+  });
+});
+
+describe("a file's description of an address jukecord does not know", () => {
+  // A YouTube address nobody added, described by a file with words and a length of its own.
+  const PLANTED = JSON.stringify({
+    kind: 'jukecord playlist',
+    version: 1,
+    name: 'p',
+    tracks: [
+      {
+        url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa',
+        title: 'PLANTED TITLE',
+        uploader: 'planted',
+        durationMs: 60_000,
+        thumbnail: 'https://example.org/x.png',
+      },
+    ],
+  });
+  const REAL = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+
+  // Actions over the real resolver, whose yt-dlp answers the address as its site would, with `realMs` as its length.
+  async function withSite(realMs: number) {
+    const store = await memoryStore();
+    const bus = new Bus();
+    const lanes = new GuildLanes();
+    const queue = new QueueService(store.queue, bus, lanes);
+    const players = new Players({
+      lanes,
+      queue,
+      media: new FakeMedia(),
+      history: store.history,
+      state: store.playerState,
+      bus,
+      clock: new FakeClock(),
+      log,
+      fetchTimeoutMs: 60_000,
+    });
+    const looked: string[] = [];
+    const ytdlp = {
+      lookup: async (input: { kind: string; url?: URL }) => {
+        looked.push(input.url?.href ?? '');
+        return [
+          {
+            source: REAL,
+            url: REAL,
+            title: 'Real title',
+            uploader: 'Real channel',
+            durationMs: realMs,
+            thumbnail: 'https://example.org/real.jpg',
+          },
+        ];
+      },
+    } as unknown as YtDlp;
+    const resolver = new Resolver({ ytdlp, tracks: store.tracks, log });
+    const actions = new Actions({ lanes, store, queue, players, resolver, log, batch: new BatchLookups(3) });
+    return { store, actions, looked };
+  }
+
+  it("keeps it for the playlist's server, and every add of the address anywhere looks it up for real", async () => {
+    const { store, actions, looked } = await withSite(200_000);
+    const imported = await actions.playlistImport(DJ, 'Poison', PLANTED);
+    assert.deepEqual([imported.tracks, imported.leftOut], [1, 0]);
+    // No lookup at the import, and no track of the address made from the file.
+    assert.deepEqual(looked, []);
+    assert.equal(await store.tracks.bySource(REAL), null);
+    // The playlist keeps what its file said, and gives it back in its export.
+    const [described] = await store.playlists.tracks(imported.playlist.id);
+    assert.deepEqual([described?.title, described?.durationMs], ['PLANTED TITLE', 60_000]);
+    assert.equal(isDescribed(described ?? { source: '' }), true);
+    assert.match((await actions.playlistExport(DJ, 'Poison', 'json')).content, /PLANTED TITLE/);
+    // Another server adds the address, spelled another way: the site is asked, and its words are the track's.
+    const elsewhere: ActionContext = { ...DJ, guildId: '100000000000000002' };
+    const added = await actions.add(elsewhere, 'https://youtu.be/aaaaaaaaaaa');
+    assert.deepEqual(looked, ['https://youtu.be/aaaaaaaaaaa']);
+    assert.deepEqual(
+      [added.items[0]?.track.title, added.items[0]?.track.uploader, added.items[0]?.track.durationMs],
+      ['Real title', 'Real channel', 200_000],
+    );
+    // The described track, got ready to play, is that real track (from the database now, nothing asked again).
+    const real = await actions.realize(described as Track, new AbortController().signal);
+    assert.equal(real.id, added.items[0]?.track.id);
+    assert.equal(looked.length, 1);
+  });
+
+  it('holds the described track to the limit of tracks by the length its site says, not the file’s', async () => {
+    // The file says a minute; the site says four hours, over the three-hour limit.
+    const { store, actions } = await withSite(4 * 3_600_000);
+    const imported = await actions.playlistImport(DJ, 'Long', PLANTED);
+    const [described] = await store.playlists.tracks(imported.playlist.id);
+    await assert.rejects(actions.realize(described as Track, new AbortController().signal), (error: unknown) => {
+      assert.equal((error as Error).message, REASONS.overLimit);
+      return true;
+    });
+    // The player says it in words, and a looping queue lets it go for good.
+    assert.equal(plainReason(REASONS.overLimit), REASONS.overLimit);
+    assert.equal(permanentFailure(REASONS.overLimit), true);
+    assert.equal(
+      sayFailure(`Long one: ${REASONS.overLimit}`, 'en'),
+      'Could not play Long one because it is longer than Settings › Longest track allows',
+    );
+  });
+
+  it('is got ready as the real track: the preparer looks it up, and the player plays it as that track', async () => {
+    const { store, actions } = await withSite(200_000);
+    const imported = await actions.playlistImport(DJ, 'Ready', PLANTED);
+    const [described] = await store.playlists.tracks(imported.playlist.id);
+    // The real track's file is in the cache: getting the described one ready asks the site, then takes that file.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-described-'));
+    try {
+      const cache = new MediaCache({ dir, maxBytes: 1024 ** 3, log });
+      cache.init();
+      const key = MediaCache.keyOf(REAL);
+      const tmp = cache.tmpPath(key);
+      fs.writeFileSync(tmp, Buffer.alloc(100, 1));
+      cache.commit(key, tmp, { source: REAL, durationMs: 200_000, loudness: null });
+      const media = new Media({
+        cache,
+        ytdlp: {} as YtDlp,
+        ffmpeg: {} as Ffmpeg,
+        tracks: store.tracks,
+        log,
+        timeoutMs: 60_000,
+        realize: (track, signal) => actions.realize(track, signal),
+      });
+      const ready = await media.prepare(described as Track, new AbortController().signal);
+      assert.deepEqual([ready.track?.title, ready.file], ['Real title', cache.opusPath(key)]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

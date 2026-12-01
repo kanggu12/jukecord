@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { permanentFailure, plainReason, REASONS } from '../../src/core/reasons.ts';
+import { momentaryFailure, permanentFailure, plainReason, REASONS, ytdlpTooOld } from '../../src/core/reasons.ts';
 import { sayError as saidError, sayFailure as saidFailure } from '../../src/core/say.ts';
 import { ytdlpFailure } from '../../src/media/ytdlp.ts';
 
@@ -121,6 +121,40 @@ describe('permanentFailure', () => {
       'yt-dlp failed: Connection reset by peer',
     ]) {
       assert.equal(permanentFailure(message), false, message);
+    }
+  });
+});
+
+describe('momentaryFailure and ytdlpTooOld', () => {
+  it("tell a moment's trouble, which asking again later may get past, from the address's and from a yt-dlp too old", () => {
+    for (const message of [
+      'yt-dlp took longer than 10 s',
+      'Temporary failure in name resolution',
+      'Sign in to confirm you’re not a bot',
+      'the proxy http://proxy.example:3128 did not answer (connect ECONNREFUSED)',
+      'HTTP Error 429: Too Many Requests',
+      'HTTP Error 502: Bad Gateway',
+    ]) {
+      assert.equal(momentaryFailure(message), true, message);
+      assert.equal(ytdlpTooOld(message), false, message);
+    }
+    // About the address itself: asking again changes nothing.
+    for (const message of [
+      'ERROR: [youtube] abc: Video unavailable',
+      'getaddrinfo ENOTFOUND nowhere.example',
+      'nothing was found',
+      'HTTP Error 404: Not Found',
+      'HTTP Error 403: Forbidden',
+    ]) {
+      assert.equal(momentaryFailure(message), false, message);
+    }
+    // The host's to update, by its version or not.
+    for (const message of [
+      'yt-dlp 2025.04.30 is too old for YouTube, which needs 2025.11.12 or newer',
+      'this yt-dlp is too old for YouTube',
+    ]) {
+      assert.equal(ytdlpTooOld(message), true, message);
+      assert.equal(momentaryFailure(message), false, message);
     }
   });
 });

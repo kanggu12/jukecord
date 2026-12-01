@@ -6,7 +6,9 @@
  *   jukecord add <address|words>    add to the queue
  *   jukecord --help                 every command
  *
- * Where it connects: JUKECORD_URL (default http://127.0.0.1:<JUKECORD_PORT or 8795>). How it logs in:
+ * Where it connects: --url or JUKECORD_URL, else the jukecord of this machine where it listens (JUKECORD_HOST and
+ * JUKECORD_PORT, the values saved from the panel, or where the jukecord that holds the data folder says it listens;
+ * 127.0.0.1:8795 by default). How it logs in:
  * JUKECORD_TOKEN or --token, else the host token in the data directory (JUKECORD_DATA_DIR, default ./data), which is
  * how `./jukecord <command>` works with no setup; the host token goes only to localhost and to this machine's own
  * addresses written as such. Which server: --guild or JUKECORD_GUILD, else the only one there is.
@@ -17,13 +19,20 @@
  */
 // First of all: an older Node.js than jukecord needs is told so and stops here, before any other module runs.
 import '../node-version.ts';
+// Then the first name of a .env saved with a byte-order mark, put back under itself before anything reads it.
+import '../env-mark.ts';
+// Then Node's notices about experimental features left out, before a module below loads one (node:sqlite).
+import './quiet.ts';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { readAuthorities, trustAuthorities, withAuthorityHint } from '../authorities.ts';
-import { holderOf } from '../folder-hold.ts';
-import { clusterLinkNote, commandWord, helpCommand, startCommand } from '../reach.ts';
+import type { Holder } from '../folder-hold.ts';
+import { clusterLinkNote, commandWord, everyAddress, helpCommand, startCommand } from '../reach.ts';
+import { definition } from '../settings/definitions.ts';
+import type { FileSettings } from '../settings/file.ts';
+import { rulesFor, savedOf, sourceOf } from '../settings/layers.ts';
 import { quietWhenReaderGoes } from '../util/pipes.ts';
 import { VERSION } from '../version.ts';
 import { API, API_PREFIX, OPERATIONS, type OperationName, type OperationSpec } from '../web/api.ts';
@@ -49,10 +58,16 @@ class Unreachable extends Error {
   readonly refused: boolean;
   /** Why, as the connection said it ("connect ECONNREFUSED 127.0.0.1:8795"). */
   readonly reason: string;
-  constructor(message: string, refused = false, reason = message) {
+  /**
+   * The settings saved from the panel or `settings set` that gave the address, when nothing was asked there: no
+   * jukecord holds the data folder, so none runs at it (see attempt in run). Empty when the connection was tried.
+   */
+  readonly saved: readonly string[];
+  constructor(message: string, refused = false, reason = message, saved: readonly string[] = []) {
     super(message);
     this.refused = refused;
     this.reason = reason;
+    this.saved = saved;
   }
 }
 
@@ -288,14 +303,19 @@ export function helpText(word = commandWord()): string {
 export class Client {
   private readonly base: string;
   private readonly token: string | null;
+  // Why nothing is asked at this address at all (no jukecord runs there, see attempt in run), or null.
+  private readonly absent: Unreachable | null;
 
-  constructor(base: string, token: string | null) {
+  constructor(base: string, token: string | null, absent: Unreachable | null = null) {
     this.base = base.replace(/\/+$/, '');
     this.token = token;
+    this.absent = absent;
   }
 
   /** Calls an operation with its request; returns the JSON answer or throws ApiError / Unreachable. */
   async call(operation: OperationName, request: Request): Promise<unknown> {
+    // Said where the command would first ask, so a typing mistake found before it is still said as one.
+    if (this.absent) throw this.absent;
     const spec: OperationSpec = API[operation];
     // Path parameters are filled in by name and escaped (a playlist called "a/b" stays one segment).
     const pathname = spec.path.replace(/\{(\w+)\}/g, (_match, name: string) => {
@@ -368,9 +388,120 @@ function set(env: NodeJS.ProcessEnv, name: string): string | null {
   return env[name]?.trim() || null;
 }
 
-/** Where the CLI connects, from the options and the environment. */
-export function address(flags: ReadonlyMap<string, string | true>, env: NodeJS.ProcessEnv): string {
-  return given(flags, 'url') ?? set(env, 'JUKECORD_URL') ?? `http://127.0.0.1:${set(env, 'JUKECORD_PORT') ?? '8795'}`;
+/** Where jukecord listens on this machine, as the command finds it when it is named no address. */
+export interface Listening {
+  /** The address it listens on (0.0.0.0 for every one), and its port, as their settings write them. */
+  readonly host: string;
+  readonly port: string;
+  /** The settings whose value saved in settings.json (from the panel, or `settings set`) gave them. */
+  readonly saved: readonly string[];
+}
+
+/** What the command knows of the jukecord on this machine; without it, the environment and the defaults alone. */
+export interface Known {
+  /** Who holds the data folder (folder-hold.ts): a jukecord that runs or starts there says where it listens. */
+  readonly holder?: Holder | null;
+  /** The settings saved in the data folder's settings.json, as jukecord reads them at its start. */
+  readonly saved?: FileSettings;
+}
+
+/** An address, or a port, the command is given that it cannot connect to; said as a typing mistake, naming it. */
+export class SettingMistake extends Error {
+  override name = 'SettingMistake';
+}
+
+// Why an address the command is named cannot be connected to (fetch said "Invalid URL" of it, or failed on it with no
+// word of why), or null when it can: an http:// or https:// address, as the panel's is.
+function urlProblem(text: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return `"${text}" is not an address (http://127.0.0.1:8795, say)`;
+  }
+  return url.protocol === 'http:' || url.protocol === 'https:'
+    ? null
+    : `"${text}" is not an http:// or https:// address`;
+}
+
+// The port as jukecord's start takes it (config.ts reads JUKECORD_PORT by the same rule): a whole number within the
+// settings table's limits; why not, in the words the start says it with, or null when it is one.
+function portProblem(text: string): string | null {
+  // Only plain digits: "88O3" (a letter O) or "1e4" are typing mistakes, not numbers.
+  if (!/^\d+$/.test(text)) return `"${text}" is not a whole number`;
+  const { min, max } = definition('JUKECORD_PORT');
+  const value = Number(text);
+  return value < Number(min) || value > Number(max) ? `${value} is outside ${min}-${max}` : null;
+}
+
+// Where a hold's row says its jukecord listens ("127.0.0.1:8795", "[::]:8795", as hostAndPort writes it), as an
+// address and a port; null for a row that says nothing usable (a test's port 0, or no port).
+function heldAt(listen: string): { host: string; port: string } | null {
+  const match = /^(?:\[([^\]]+)\]|([^:]+)):(\d+)$/.exec(listen);
+  if (!match || portProblem(match[3] ?? '') !== null) return null;
+  return { host: match[1] ?? match[2] ?? '', port: match[3] ?? '' };
+}
+
+/**
+ * Where jukecord listens on this machine, for a command named no address: each of the address and the port as
+ * jukecord reads it at its start (src/settings/start.ts), the environment's (JUKECORD_HOST, JUKECORD_PORT) over the
+ * value saved in settings.json (the panel's Server and network sheet, `settings set`) over the default. A jukecord that
+ * holds the data folder (one that runs, or is starting) says where it listens, which is taken over a saved value: one
+ * saved for the next restart is not where it runs yet. Every command looked at the default port alone, so after the
+ * port was changed from the panel and jukecord restarted, none of them found it again.
+ */
+export function listening(env: NodeJS.ProcessEnv, known: Known = {}): Listening {
+  // The saved values by the rules of this process's role: a split's services take settings.json's from their
+  // environment alone, as their start does.
+  const rules = rulesFor(env);
+  const layers = { file: known.saved ?? new Map(), database: new Map() };
+  // Where the jukecord that holds the data folder listens, from its hold's row (a restore's listens nowhere).
+  const held = known.holder?.what === 'jukecord' && known.holder.listen ? heldAt(known.holder.listen) : null;
+  const saved: string[] = [];
+  // One setting's text: the environment's, else the running jukecord's, else the saved one, else none. A value its
+  // rules refuse (`problem`) is the environment's mistake, said as such (it was "Invalid URL", naming nothing), and
+  // a saved one jukecord's start leaves out (written by hand), as the start does.
+  const text = (name: string, running: string | null, problem: (value: string) => string | null): string | null => {
+    const fromEnvironment = set(env, name);
+    if (fromEnvironment !== null) {
+      const wrong = problem(fromEnvironment);
+      if (wrong !== null) throw new SettingMistake(`${name}: ${wrong}`);
+      return fromEnvironment;
+    }
+    if (running !== null) return running;
+    const setting = definition(name);
+    if (sourceOf(setting, env, layers, rules).kind !== 'saved') return null;
+    const value = savedOf(setting, layers)?.value?.trim() ?? '';
+    if (value === '' || problem(value) !== null) return null;
+    saved.push(name);
+    return value;
+  };
+  const host = text('JUKECORD_HOST', held?.host ?? null, () => null) ?? definition('JUKECORD_HOST').default;
+  const port = text('JUKECORD_PORT', held?.port ?? null, portProblem);
+  return { host: host ?? '127.0.0.1', port: port ?? definition('JUKECORD_PORT').default ?? '8795', saved };
+}
+
+// The address the command reaches a jukecord at that listens on `host`: this machine's loopback for every address
+// (0.0.0.0, ::), as 127.0.0.1, the default, is reached; any other address or name as it is, IPv6 in brackets.
+function reachable(host: string): string {
+  if (everyAddress(host)) return '127.0.0.1';
+  return net.isIPv6(host) ? `[${host}]` : host;
+}
+
+/**
+ * Where the CLI connects: the option, JUKECORD_URL, or else where jukecord listens on this machine (see listening).
+ * One it cannot connect to throws SettingMistake, naming what gave it.
+ */
+export function address(flags: ReadonlyMap<string, string | true>, env: NodeJS.ProcessEnv, known: Known = {}): string {
+  const option = given(flags, 'url');
+  const named = option ?? set(env, 'JUKECORD_URL');
+  if (named !== null) {
+    const problem = urlProblem(named);
+    if (problem !== null) throw new SettingMistake(`${option !== null ? '--url' : 'JUKECORD_URL'}: ${problem}`);
+    return named;
+  }
+  const found = listening(env, known);
+  return `http://${reachable(found.host)}:${found.port}`;
 }
 
 /** How the command tells this machine's own addresses from another's (tests give their own). */
@@ -430,11 +561,12 @@ export function destination(url: string, here: Here = HERE): Destination {
   return mine.check(bare, family === 6 ? 'ipv6' : 'ipv4') ? 'this machine' : 'another machine';
 }
 
-/** Where the CLI connects and with what, from the options and the environment. */
+/** Where the CLI connects and with what, from the options and the environment (and `known`, as address takes it). */
 export function connection(
   flags: ReadonlyMap<string, string | true>,
   env: NodeJS.ProcessEnv,
   here: Here = HERE,
+  known: Known = {},
 ): {
   url: string;
   token: string | null;
@@ -443,7 +575,7 @@ export function connection(
   /** Where the host token was not sent, no token given: another machine, or a name; null when it was looked for. */
   withheld: Exclude<Destination, 'this machine'> | null;
 } {
-  const url = address(flags, env);
+  const url = address(flags, env, known);
   const token = given(flags, 'token') ?? set(env, 'JUKECORD_TOKEN');
   // A token given goes where the command is aimed: the host gave both.
   if (token) return { url, token, folder: null, withheld: null };
@@ -562,8 +694,34 @@ export async function run(
     return mistake(`there is no command "${words.args.join(' ')}" (see ${helpCommand(env)})`);
   }
   const { operation, command, rest } = found;
-  // Where the command connects; what it logs in with is read on each try (see attempt).
-  const url = address(words.flags, env);
+  // An address or a port the command is given that it cannot connect to is said as the mistake it is, naming the
+  // option or the setting, before anything is asked (a letter O in JUKECORD_PORT was "Invalid URL" from the
+  // connection).
+  try {
+    address(words.flags, env);
+  } catch (error) {
+    if (error instanceof SettingMistake) return mistake(error.message);
+    throw error;
+  }
+  // Who holds the data folder (folder-hold.ts) and what settings.json saved (settings/file.ts), loaded only here: both
+  // reach node:sqlite, and Node's notice about that experimental feature is left out (quiet.ts) only for what loads
+  // after the command's own modules.
+  const { heldBefore, holderOf } = await import('../folder-hold.ts');
+  const { readSettingsFile } = await import('../settings/file.ts');
+  // Whether the command is named where jukecord is (--url, JUKECORD_URL); else it finds the one on this machine.
+  const named = given(words.flags, 'url') !== null || set(env, 'JUKECORD_URL') !== null;
+  // Where the command connects, found again at each try (see attempt): a jukecord that starts meanwhile takes its data
+  // folder and says where it listens.
+  let url = '';
+  // jukecord's refusal of a change of the database's address names the move with a bare jukecord, as the API's words
+  // do ("jukecord settings move-database <address>"): said as the command is typed here (./jukecord with the front
+  // door and the programs). The panel offers only the move, so the API's words stay as they are.
+  // A move refused where nothing would start jukecord again names the copy ("jukecord db copy") at its end, said as
+  // it is typed here too.
+  const typedHere = (message: string): string =>
+    message
+      .replace('jukecord settings move-database', () => `${word} settings move-database`)
+      .replace(/jukecord db copy$/, () => `${word} db copy`);
   // Under --json a failure is said as JSON as well, with its code, on stderr; the exit code is the same.
   const json = words.flags.has('json');
   const failed = (code: string, message: string, text: string): void => {
@@ -575,6 +733,18 @@ export async function run(
   // was refused, so the command is run again from its start, with what the standard input gave the first try (it is
   // read once and kept, see readImport).
   const dataDir = path.resolve(env.JUKECORD_DATA_DIR?.trim() || 'data');
+  // What the command knows of the jukecord here, for one try: who holds its data folder, and the settings it saved
+  // (none when settings.json cannot be read: jukecord's start says why, and the defaults are where it would be).
+  const knownHere = (): Known => {
+    if (named) return {};
+    let saved: FileSettings;
+    try {
+      saved = readSettingsFile(dataDir);
+    } catch {
+      saved = new Map();
+    }
+    return { holder: holderOf(dataDir), saved };
+  };
   const until = Date.now() + startingMs;
   let waited = false;
   // Whether a start a moment old was given its moment to take its data folder (see the refusal below), once.
@@ -591,8 +761,21 @@ export async function run(
     // The token of this try. With none given, the host token is read again each time: a first start makes it once its
     // database is open, after a command that waited for that start had looked (and found none), and the try that
     // followed the wait went out with no token and was refused.
-    const { token, folder, withheld } = connection(words.flags, env, here);
-    const client = new Client(url, token);
+    const known = knownHere();
+    url = address(words.flags, env, known);
+    // An address found here (not named) is this machine's jukecord, whatever address it listens on.
+    const ours = !named || local(url);
+    const { token, folder, withheld } = connection(words.flags, env, here, known);
+    // An address saved from the panel or `settings set`, and no jukecord on the data folder, where the last one that
+    // held it has ended: jukecord does not run here, and the saved port may well be another program's (the very
+    // reason a start refused it), so nothing is asked there; said below as jukecord not running, once a start a moment
+    // old has had its moment to take the folder.
+    const saved = named ? [] : listening(env, known).saved;
+    const absent =
+      saved.length > 0 && !known.holder && heldBefore(dataDir)
+        ? new Unreachable(`jukecord is not running at ${url}`, true, `nothing holds its data folder ${dataDir}`, saved)
+        : null;
+    const client = new Client(url, token, absent);
     try {
       // Words after a command that takes none were left out, and the command did what it does alone.
       if (command.usage === '' && rest.length > 0) throw noWords(operation, rest, word);
@@ -650,6 +833,14 @@ export async function run(
         params: { ...(guild ? { guild } : {}), ...(request.params ?? {}) },
       });
       print(json ? JSON.stringify(answer, null, 2) : command.show(answer, { args: rest, flags: words.flags }));
+      // A reset of several names that left some out, as ones that cannot be put back here by themselves (the
+      // database's address, which moves): each said with why, after what was put back, and the command fails as a
+      // refusal does, so a script can tell (under --json, the answer lists them).
+      const refused = (answer as { refused?: { name: string; message: string }[] } | null)?.refused ?? [];
+      if (refused.length > 0) {
+        if (!json) for (const entry of refused) print(`jukecord: not reset: ${typedHere(entry.message)}`, true);
+        return 1;
+      }
       // A login link to localhost, which opens on this machine only, from a jukecord open to the network: the same link at
       // the addresses other machines reach, beside it (on stderr: the link alone stays on stdout, for `open` to take).
       const others = operation === 'login-link' ? ((answer as { others?: string[] }).others ?? []) : [];
@@ -695,7 +886,7 @@ export async function run(
         return 2;
       }
       if (error instanceof Unreachable) {
-        const holder = error.refused && local(url) ? holderOf(dataDir) : null;
+        const holder = error.refused && ours ? holderOf(dataDir) : null;
         if (holder?.what === 'jukecord' && Date.now() < until) {
           if (!waited) print(`jukecord is starting (pid ${holder.pid}); waiting for it to answer`, true);
           return null;
@@ -709,7 +900,7 @@ export async function run(
         } else if (waited) {
           const trouble = lastTrouble(dataDir, null);
           message = `jukecord stopped before it answered${trouble ? `: ${trouble}` : ''} (its log: ${log})`;
-        } else if (error.refused && local(url) && holderOf(dataDir) === null) {
+        } else if (error.refused && ours && holderOf(dataDir) === null) {
           // A start a moment old holds no data folder yet (its Node still loading, a third of a second or so): typed
           // at the same instant as start, the command said jukecord was not running. Given a second, the folder asked
           // again every fifth of one, once; held meanwhile, it is a start under way, waited for as any other.
@@ -728,8 +919,14 @@ export async function run(
           // before the first start too); nothing to say in a pod, which its cluster starts. A connection that failed
           // otherwise (a time limit, a port refused by fetch) is said as it was: something may be there.
           const start = startCommand(env);
-          if (start)
-            message = `jukecord is not running here (nothing answers at ${url}: ${error.reason}); start it with ${start}`;
+          // Not asked at an address saved from the panel or settings set (another program's, maybe): said as where
+          // jukecord answers once it starts, by which saved setting, since nothing was there to answer.
+          const why =
+            error.saved.length > 0
+              ? `it answers at ${url} once started, by ${error.saved.join(' and ')} as saved from the panel or settings set`
+              : `nothing answers at ${url}: ${error.reason}`;
+          if (start) message = `jukecord is not running here (${why}); start it with ${start}`;
+          else if (error.saved.length > 0) message = `jukecord is not running here (${why})`;
         }
         failed('unreachable', message, message);
         return 3;
@@ -757,13 +954,7 @@ export async function run(
         failed(error.code, message, `jukecord: ${message}`);
         return 1;
       }
-      // jukecord's refusal of a change of the database's address names the move with a bare jukecord, as the API's
-      // words do ("jukecord settings move-database <address>"): said as the command is typed here (./jukecord with the
-      // front door and the programs). The panel offers only the move, so the API's words stay as they are.
-      const message = (error instanceof Error ? error.message : String(error)).replace(
-        'jukecord settings move-database',
-        () => `${word} settings move-database`,
-      );
+      const message = typedHere(error instanceof Error ? error.message : String(error));
       // jukecord's own sentences start with its name ("jukecord runs without a Discord bot here ..."): not twice.
       failed(
         error instanceof ApiError ? error.code : 'failed',

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Bus } from '../../src/core/bus.ts';
+import { firstVersion } from '../../src/core/clock.ts';
 import { GuildLanes } from '../../src/core/lanes.ts';
-import { fetchLimitMs, Player, type PlayerSnapshot } from '../../src/core/player.ts';
+import { fetchLimitMs, listened, Player, type PlayerSnapshot } from '../../src/core/player.ts';
 import { QueueService } from '../../src/core/queue.ts';
 import { createLogger, MemorySink } from '../../src/log.ts';
 import { FakeClock, FakeMedia, FakeOutput, flush } from '../support/fakes.ts';
@@ -76,12 +77,35 @@ describe('Player', () => {
     ]);
     await context.clock.advance(10_000);
     assert.equal(context.player.snapshot().positionMs, 10_000);
-    // Each change produced one snapshot with a growing version.
+    // Each change produced one snapshot with a growing version, counted from the clock when the player was made.
     const versions = context.snapshots.map((snapshot) => snapshot.version);
+    const first = firstVersion(Date.UTC(2026, 10, 11)) + 1;
     assert.deepEqual(
       versions,
-      versions.map((_, index) => index + 1),
+      versions.map((_, index) => first + index),
     );
+  });
+
+  it("counts its snapshots from the clock, so a later start's are above an earlier one's", async () => {
+    const context = await setup();
+    await startPlaying(context);
+    for (let i = 0; i < 20; i += 1) await context.player.seek(i * 1000);
+    const before = context.player.snapshot().version;
+    // jukecord starts again a second later: a new player of the same server.
+    await context.clock.advance(1000);
+    const again = new Player({
+      lanes: context.lanes,
+      guildId: GUILD,
+      queue: context.queue,
+      media: new FakeMedia(),
+      history: context.store.history,
+      state: context.store.playerState,
+      bus: context.bus,
+      clock: context.clock,
+      log: createLogger({ level: 'error', sinks: [] }),
+      fetchTimeoutMs: 60_000,
+    });
+    assert.equal(again.snapshot().version > before, true);
   });
 
   it('moves on by the clock at the end when no output is attached (browser-only)', async () => {
@@ -224,8 +248,9 @@ describe('Player', () => {
     );
   });
 
-  it('records a skip after a real listen but not one right after the start', async () => {
-    const context = await setup();
+  it('records a skip after a real listen, 30 s or half a short track, but not one in the first seconds', async () => {
+    const context = await setup({ queued: 5 });
+    // Skipped after half a second, and after two (which counted as played): neither is a listen.
     await startPlaying(context);
     await context.clock.advance(500);
     await context.player.skip();
@@ -233,10 +258,67 @@ describe('Player', () => {
     await flush();
     await context.clock.advance(2000);
     await context.player.skip();
+    // A moment short of 30 s is not one either; 30 s is.
+    context.media.finish(SONG);
+    await flush();
+    await context.clock.advance(29_999);
+    await context.player.skip();
+    context.media.finish(SONG);
+    await flush();
+    await context.clock.advance(30_000);
+    await context.player.skip();
+    // A track shorter than a minute counts at its half: a 40 s one at 20 s.
+    context.media.finish(40_000);
+    await flush();
+    await context.clock.advance(20_000);
+    await context.player.skip();
     assert.deepEqual(
       (await context.store.history.list(GUILD)).map((entry) => [entry.track.title, entry.playedMs]),
-      [['Track 2', 2000]],
+      [
+        ['Track 5', 20_000],
+        ['Track 4', 30_000],
+      ],
     );
+  });
+
+  it('counts a play from 30 s, or half of a track shorter than a minute', () => {
+    assert.equal(listened(29_999, 180_000), false);
+    assert.equal(listened(30_000, 180_000), true);
+    // A length not known (a live stream): 30 s.
+    assert.equal(listened(29_999, null), false);
+    assert.equal(listened(30_000, null), true);
+    // Shorter than a minute: half of it, so one played to its end always counts.
+    assert.equal(listened(9_999, 20_000), false);
+    assert.equal(listened(10_000, 20_000), true);
+    assert.equal(listened(1_000, 2_000), true);
+    // A minute exactly: 30 s, as half of it is.
+    assert.equal(listened(29_999, 60_000), false);
+  });
+
+  it('plays a track a playlist file described as the real track its fetch found', async () => {
+    const context = await setup();
+    assert.equal(await context.player.play(), true);
+    // The track was a file's description; getting it ready looked it up, and found the address's own track.
+    const described = context.media.last().track;
+    const real = await context.store.tracks.upsert({
+      source: 'https://example.com/watch?v=real',
+      url: 'https://example.com/watch?v=real',
+      title: 'Real title',
+      uploader: 'Real channel',
+      durationMs: SONG,
+      thumbnail: null,
+    });
+    context.media.last().resolve({ file: '/cache/real.opus', durationMs: SONG, track: real });
+    await flush();
+    assert.deepEqual(
+      [context.player.snapshot().status, context.player.snapshot().track?.title],
+      ['playing', 'Real title'],
+    );
+    assert.notEqual(described.id, real.id);
+    // Its play goes into the history as the real track.
+    await context.clock.advance(SONG);
+    const [entry] = await context.store.history.list(GUILD);
+    assert.equal(entry?.track.id, real.id);
   });
 
   it('abandons a fetch that is skipped and does not let its late result start playing', async () => {
@@ -402,7 +484,8 @@ describe('Player', () => {
     const output = new FakeOutput();
     await context.player.attach(output);
     await startPlaying(context);
-    await context.clock.advance(3000);
+    // Stopped after a listen (30 s), which goes into the history.
+    await context.clock.advance(30_000);
     assert.equal(await context.player.stop(), true);
     assert.equal(context.player.snapshot().status, 'idle');
     assert.equal(output.calls.at(-1)?.kind, 'stop');
@@ -455,6 +538,50 @@ describe('Player', () => {
     await flush();
     assert.equal(restarted.snapshot().status, 'paused');
     assert.equal(restarted.snapshot().positionMs, 65_000);
+  });
+
+  it('writes a play brought back after a restart once, the listen before the restart counted in it', async () => {
+    for (const after of ['played to its end', 'skipped at once'] as const) {
+      const context = await setup();
+      await startPlaying(context);
+      await context.clock.advance(65_000);
+      // jukecord stops: where it is is saved, and nothing goes into the history.
+      await context.player.checkpoint();
+      assert.equal((await context.store.history.list(GUILD)).length, 0, after);
+      const saved = await context.store.playerState.load(GUILD);
+      const media = new FakeMedia();
+      const restarted = new Player({
+        lanes: context.lanes,
+        guildId: GUILD,
+        queue: context.queue,
+        media,
+        history: context.store.history,
+        state: context.store.playerState,
+        bus: context.bus,
+        clock: context.clock,
+        log: createLogger({ level: 'debug', sinks: [] }),
+        fetchTimeoutMs: 60_000,
+      });
+      await restarted.restore(
+        await context.store.tracks.get(saved?.trackId ?? -1),
+        saved?.addedBy ?? null,
+        saved?.positionMs ?? 0,
+      );
+      media.finish(SONG);
+      await flush();
+      if (after === 'played to its end') {
+        await restarted.resume();
+        await context.clock.advance(SONG - 65_000);
+      } else {
+        // The same play, past its first 30 s before the restart: a listen, as it would have been without one.
+        await restarted.skip();
+      }
+      assert.deepEqual(
+        (await context.store.history.list(GUILD)).map((entry) => [entry.track.title, entry.playedMs]),
+        [['Track 1', after === 'played to its end' ? SONG : 65_000]],
+        after,
+      );
+    }
   });
 });
 

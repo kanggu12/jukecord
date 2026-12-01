@@ -187,6 +187,8 @@ export interface TestServerOptions {
   readonly nothingFound?: readonly string[];
   /** Inputs met while every lookup slot is taken (the resolver's BusyError). */
   readonly busy?: readonly string[];
+  /** Inputs whose lookup fails, with what yt-dlp (or the address guard) said: the time limit, the network, a proxy. */
+  readonly failing?: Readonly<Record<string, string>>;
   /** The caps on live connections (lower than the defaults to test them). */
   readonly live?: Partial<LiveLimits>;
   /** The rates of changes and their clock, and whether jukecord counts as behind (to test the limits). */
@@ -324,6 +326,9 @@ export async function testServer(options: TestServerOptions = {}): Promise<TestS
       // Every lookup slot taken: nothing looked up, for a moment.
       if (options.busy?.includes(input))
         throw new BusyError('jukecord is looking up other tracks right now; try again in a moment');
+      // Looked up, and the lookup failed with these words.
+      const failure = options.failing?.[input];
+      if (failure !== undefined) throw new Error(failure);
       const tracks = found[input];
       if (!tracks) throw new Error(`nothing to add for "${input}"`);
       // Stored one after the other, as the resolver stores what it found.

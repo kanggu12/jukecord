@@ -177,6 +177,35 @@ describe('the jukecord command', () => {
     }
   });
 
+  it("exits 4 for a lookup that met a moment's trouble, 1 for a yt-dlp too old and for an address with nothing", async () => {
+    const troubled = await testServer({
+      listen: true,
+      browserOnly: true,
+      failing: {
+        'http://slow.example/a.ogg': 'yt-dlp took longer than 10 s',
+        'https://youtu.be/ccccccccccc': 'yt-dlp 2025.04.30 is too old for YouTube, which needs 2025.11.12 or newer',
+        'https://youtu.be/ddddddddddd': 'ERROR: [youtube] ddddddddddd: Video unavailable',
+      },
+    });
+    try {
+      const at = { JUKECORD_URL: troubled.url, JUKECORD_DATA_DIR: dataDir };
+      const add = async (input: string) => {
+        const out: string[] = [];
+        const code = await run(['add', input], at, (text) => out.push(text));
+        return [code, out.join('\n')];
+      };
+      // The time limit: try again later (it exited 1, as for an address that does not exist).
+      assert.deepEqual(await add('http://slow.example/a.ogg'), [4, 'jukecord: getting it took too long']);
+      // A yt-dlp too old: a refusal until the host updates it.
+      const old = await add('https://youtu.be/ccccccccccc');
+      assert.equal(old[0], 1);
+      assert.match(String(old[1]), /yt-dlp 2025\.04\.30 is too old for YouTube/);
+      assert.deepEqual(await add('https://youtu.be/ddddddddddd'), [1, 'jukecord: the video is unavailable']);
+    } finally {
+      await troubled.close();
+    }
+  });
+
   it('makes a token that then works on its own', async () => {
     const made = await cli('token create laptop --scope read');
     const token = made.out.split('\n')[0] ?? '';
@@ -960,6 +989,58 @@ describe('the jukecord command as its host types it', () => {
       assert.equal(code, 1);
       assert.deepEqual(err, [
         `jukecord: JUKECORD_DATABASE_URL changes by moving the database, which copies its rows there first: ${word} settings move-database <address>, or POST /api/v1/settings/database-move`,
+      ]);
+    } finally {
+      await server.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a database move where nothing would start jukecord again, before a row is copied, naming the copy', async () => {
+    // jukecord run by hand in a terminal: nothing starts it again after the move's switch, which is a restart.
+    const server = await testServer({ listen: true, hostSettings: { supervisor: 'none' } });
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-alone-'));
+    try {
+      fs.writeFileSync(path.join(dataDir, 'host-token'), `${HOST_TOKEN}\n`);
+      const err: string[] = [];
+      const code = await run(
+        ['settings', 'move-database', 'sqlite:moved.db'],
+        { JUKECORD_SUPERVISOR: 'launcher', JUKECORD_DATA_DIR: dataDir, JUKECORD_URL: server.url },
+        (text, error) => {
+          if (error) err.push(text);
+        },
+      );
+      assert.equal(code, 1);
+      assert.deepEqual(err, [
+        `jukecord: a database move ends in a restart, and nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and copy with ${word} db copy`,
+      ]);
+    } finally {
+      await server.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a reset of several settings', () => {
+  it('puts back the ones it may, says the one it left out with the command that changes it, and fails', async () => {
+    const server = await testServer({ listen: true, hostSettings: {} });
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-reset-'));
+    const env = { JUKECORD_SUPERVISOR: 'launcher', JUKECORD_DATA_DIR: dataDir, JUKECORD_URL: server.url };
+    const word = commandWord(env);
+    try {
+      fs.writeFileSync(path.join(dataDir, 'host-token'), `${HOST_TOKEN}\n`);
+      const quiet = () => {};
+      assert.equal(await run(['settings', 'set', 'log-level', 'warn'], env, quiet), 0);
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await run(['settings', 'reset', 'database-url', 'log-level'], env, (text, error) =>
+        (error ? err : out).push(text),
+      );
+      // The level put back, the database's address said as left out (it failed them all), and a refusal's exit code.
+      assert.equal(code, 1);
+      assert.match(out.join('\n'), /^JUKECORD_LOG_LEVEL: /);
+      assert.deepEqual(err, [
+        `jukecord: not reset: JUKECORD_DATABASE_URL changes by moving the database, which copies its rows there first: ${word} settings move-database <address>, or POST /api/v1/settings/database-move`,
       ]);
     } finally {
       await server.close();

@@ -112,6 +112,28 @@ export function holderOf(folder: string): Holder | null {
 }
 
 /**
+ * Whether the data folder was held and is held no more: its hold's file names a process that has ended, and none runs
+ * on it now. A folder nobody ever held (a first start to come, or one on a disk whose files cannot be locked, where
+ * jukecord runs without a hold) is not: what runs there cannot be told from the hold. Nothing is taken or waited for.
+ */
+export function heldBefore(folder: string): boolean {
+  const file = path.join(folder, HOLD_FILE);
+  if (!fs.existsSync(file)) return false;
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(file, { readOnly: true, timeout: 0 });
+    // The row its last holder wrote, which stays after that process ends (its lock goes with it, the row does not).
+    const holder = readHolder(db);
+    return holder !== null && !running(holder.pid);
+  } catch {
+    // Not readable now (a holder writing its row this very moment): not known, so not said to be over.
+    return false;
+  } finally {
+    db?.close();
+  }
+}
+
+/**
  * Holds a data folder for this process (a jukecord, or a restore), or throws FolderHeld naming who holds it. `wait`
  * waits (polling each `everyMs`) while a restore holds it, as a jukecord starting during one does; `said` hears that it
  * waits, once. A folder whose file cannot be locked at all (a network share without locks) is not held, and says why

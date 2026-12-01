@@ -31,3 +31,14 @@ export function restartRefusal(supervisor: Supervisor): string | null {
     ? 'nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and start it yourself'
     : null;
 }
+
+/**
+ * Why a database move cannot be started here, or null when something starts jukecord again: a move ends in a switch,
+ * which is a restart. Said before a row is copied, with the way that works without one: it copied every row and was
+ * refused only at the switch, a copy's whole time later.
+ */
+export function moveRefusal(supervisor: Supervisor): string | null {
+  return supervisor === 'none'
+    ? 'a database move ends in a restart, and nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and copy with jukecord db copy'
+    : null;
+}
