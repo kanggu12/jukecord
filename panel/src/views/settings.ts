@@ -2177,26 +2177,33 @@ export function settingsPage(): HTMLElement {
     // A restart that changes wait for: what it does, and its key (or why nothing here restarts jukecord).
     if (later > 0 || (change.area === 'discord' && waiting)) {
       const who = words.supervisors[shown.restart.supervisor] ?? shown.restart.supervisor;
-      content.push(
-        // What waits, in the pause colour of a change waiting, as the page's line under its title says it.
-        h(
-          'p',
-          { class: 'set-verdict tone-pause' },
-          icon('rotate-ccw'),
-          h('b', null, words.setWaiting(shown.restart.pending.length || later)),
-        ),
-        h(
-          'p',
-          { class: 'set-note' },
-          shown.restart.refusal ? wholeEnd(sayError(shown.restart.refusal, state.lang)) : words.setRestartText(who),
-        ),
-        progress,
+      // What waits, in the pause colour of a change waiting, as the page's line under its title says it, and what the
+      // restart does: both give their place to the restart's progress and its result once it is asked for.
+      const waitingLine = h(
+        'p',
+        { class: 'set-verdict tone-pause' },
+        icon('rotate-ccw'),
+        h('b', null, words.setWaiting(shown.restart.pending.length || later)),
       );
+      const waitingNote = h(
+        'p',
+        { class: 'set-note' },
+        shown.restart.refusal ? wholeEnd(sayError(shown.restart.refusal, state.lang)) : words.setRestartText(who),
+      );
+      content.push(waitingLine, waitingNote, progress);
       if (shown.restart.refusal === null) {
         const now = footKey(words.restartNow, true, 'restart-now');
         const notNow = footKey(words.restartLater);
         notNow.onclick = () => box.close();
-        now.onclick = () => void restartInSheet(box, change, progress, now, notNow, done);
+        now.onclick = () =>
+          void restartInSheet(
+            box,
+            change,
+            { progress, waiting: [waitingLine, waitingNote], finished: () => stepDone(box, change) },
+            now,
+            notNow,
+            done,
+          );
         box.show(...content);
         box.keys(notNow, now);
         now.focus({ preventScroll: true });
@@ -2209,16 +2216,23 @@ export function settingsPage(): HTMLElement {
   };
 
   // The restart from the sheet: its progress, then whether jukecord answers again, and for the bot whether it is
-  // connected to Discord.
+  // connected to Discord. The lines that said a change waits for it go once it is asked for (left, "A change waits for
+  // a restart" stood over "The bot is connected to Discord"), and its step is marked done once it all went well.
   const restartInSheet = async (
     box: AreaSheet,
     change: Run,
-    progress: HTMLElement,
+    lines: {
+      readonly progress: HTMLElement;
+      readonly waiting: readonly HTMLElement[];
+      /** Marks the change's last step done in the head (its steps are the flow's own). */
+      readonly finished?: () => void;
+    },
     now: HTMLButtonElement,
     notNow: HTMLButtonElement,
     done: HTMLButtonElement,
   ): Promise<void> => {
     const words = t();
+    const progress = lines.progress;
     const line = (name: IconName, text: string, tone = '', spin = false) =>
       fill(
         progress,
@@ -2237,6 +2251,8 @@ export function settingsPage(): HTMLElement {
     }
     restarting = true;
     drawStrip();
+    // Asked for: what waited is under way now, said by the progress alone.
+    for (const waiting of lines.waiting) waiting.remove();
     line('loader-circle', words.setRestarting, '', true);
     const back = await waitForRestart(asked, () => box.isOpen() || page.isConnected);
     restarting = false;
@@ -2256,14 +2272,27 @@ export function settingsPage(): HTMLElement {
         }
         if (!connected) await new Promise((resolve) => setTimeout(resolve, 1000));
       }
-      if (connected) line('circle-check', words.botConnected, 'tone-play');
-      else {
+      if (connected) {
+        line('circle-check', words.botConnected, 'tone-play');
+        lines.finished?.();
+      } else {
         line('circle-alert', words.botNotYet, 'tone-bad');
         progress.append(h('a', { class: 'set-link', href: '/logs', 'data-route': 'logs' }, words.openLog));
       }
-    } else line('circle-check', words.setRestarted, 'tone-play');
+    } else {
+      line('circle-check', words.setRestarted, 'tone-play');
+      lines.finished?.();
+    }
     box.keys(null, done);
     done.focus({ preventScroll: true });
+  };
+
+  // The change's last step marked done in the step bar, as the steps before it are (the restart went well).
+  const stepDone = (box: AreaSheet, change: Run): void => {
+    const shown = view;
+    if (!shown) return;
+    const names = stepNames(change);
+    box.head(AREA_ICON[change.area], areaTitle(shown, change.area, state.lang), names, names.length);
   };
 
   // ---- the authorities ----
@@ -2478,15 +2507,18 @@ export function settingsPage(): HTMLElement {
             ? certificateList(now.certificates)
             : h('p', { class: 'set-note' }, words.caHappensRemove),
         );
-        // The restart offer, as every change's end has it.
-        finishRestart(box, restartRun);
+        // The restart offer, as every change's end has it; done, its step marked as the steps before it.
+        finishRestart(box, restartRun, () =>
+          box.head(AREA_ICON.authorities, areaTitle(shown, 'authorities', state.lang), steps(), steps().length),
+        );
       }
     };
     show();
   };
 
-  // The restart offer at the end of the authorities' change, under what was saved.
-  const finishRestart = (box: AreaSheet, change: Run): void => {
+  // The restart offer at the end of the authorities' change, under what was saved; `finished` marks its last step done
+  // once the restart went well.
+  const finishRestart = (box: AreaSheet, change: Run, finished: () => void): void => {
     const words = t();
     const shown = view;
     if (!shown) return;
@@ -2500,20 +2532,20 @@ export function settingsPage(): HTMLElement {
     }
     const who = words.supervisors[shown.restart.supervisor] ?? shown.restart.supervisor;
     const progress = h('div', { class: 'set-progress', 'aria-live': 'polite' });
-    box.page.append(
-      h(
-        'p',
-        { class: 'set-verdict tone-pause' },
-        icon('rotate-ccw'),
-        h('b', null, words.setWaiting(shown.restart.pending.length)),
-      ),
-      h('p', { class: 'set-note' }, words.setRestartText(who)),
-      progress,
+    // What waits and what the restart does, which give their place to its progress once it is asked for.
+    const waitingLine = h(
+      'p',
+      { class: 'set-verdict tone-pause' },
+      icon('rotate-ccw'),
+      h('b', null, words.setWaiting(shown.restart.pending.length)),
     );
+    const waitingNote = h('p', { class: 'set-note' }, words.setRestartText(who));
+    box.page.append(waitingLine, waitingNote, progress);
     const now = footKey(words.restartNow, true, 'restart-now');
     const notNow = footKey(words.restartLater);
     notNow.onclick = () => box.close();
-    now.onclick = () => void restartInSheet(box, change, progress, now, notNow, done);
+    now.onclick = () =>
+      void restartInSheet(box, change, { progress, waiting: [waitingLine, waitingNote], finished }, now, notNow, done);
     box.keys(notNow, now);
   };
 

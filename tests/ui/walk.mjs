@@ -2145,6 +2145,14 @@ async function discordPage(page, step) {
   if (step === 'restart') return;
   await page.click('.set-sheet [data-key="restart-now"]');
   await page.waitForSelector('.set-sheet [data-key="done"]', { timeout: 20000 });
+  // Restarted, the bot connected: what waited for the restart is no longer said over it, and every step is done.
+  const after = await page.evaluate(() => ({
+    waiting: document.querySelectorAll('.set-sheet .set-verdict.tone-pause').length,
+    steps: document.querySelectorAll('.set-sheet .set-steps li').length,
+    done: document.querySelectorAll('.set-sheet .set-steps li.done').length,
+  }));
+  if (after.waiting > 0 || after.done !== after.steps)
+    throw new Error(`after the restart: ${after.waiting} waiting lines, ${after.done} of ${after.steps} steps done`);
 }
 // Each step a state of its own, named in full (the walk's groups find a state by the name written in its sweep).
 async function discordState(page, step) {
