@@ -128,6 +128,17 @@ export function nowWords(setting: HostSetting, words: Words, lang: Lang, named: 
   return defaultWords(setting, words, lang, named);
 }
 
+/**
+ * A value saved here that the environment's own hides, in words ("saved Warnings, hidden by the environment"; a
+ * secret's never said), or null where nothing is saved under it.
+ */
+export function savedUnderWords(setting: HostSetting, words: Words, lang: Lang): string | null {
+  const under = setting.savedUnder;
+  if (!under) return null;
+  if (under.value === null) return words.setSavedUnderSecret;
+  return words.setSavedUnder(valueWords(setting, under.value, words, lang) ?? under.value);
+}
+
 /** An address with its user and password left out (what may be said of a secret address). */
 export function withoutSecret(address: string): string {
   try {
@@ -164,6 +175,17 @@ export function changeLines(
     .filter((setting) => draft.has(setting.name))
     .map((setting) => {
       const next = draft.get(setting.name) ?? null;
+      // A value saved under the environment's taken away: the saved value goes, at once, and what is in use stays.
+      if (setting.locked && setting.savedUnder && next === null) {
+        const value = setting.savedUnder.value;
+        return {
+          name: setting.name,
+          label: setting.label[lang],
+          from: value === null ? words.setIsSet : words.setSavedValue(valueWords(setting, value, words, lang) ?? value),
+          to: words.setRemovedWord,
+          when: 'now' as const,
+        };
+      }
       const from = nowWords(setting, words, lang, named);
       let to: string;
       if (setting.secret) {
@@ -250,6 +272,11 @@ export function ruleChecks(
     const label = setting.label[lang];
     const ok = (detail: string): Check => ({ name: label, status: 'ok', detail, setting: setting.name });
     const fail = (detail: string): Check => ({ name: label, status: 'fail', detail, setting: setting.name });
+    // A value saved under the environment's taken away: what is in use stays (nothing else to check).
+    if (next === null && setting.locked && setting.savedUnder) {
+      checks.push(ok(words.ruleSavedGoes));
+      continue;
+    }
     // Back to its default: nothing to check.
     if (next === null) {
       checks.push(ok(words.ruleDefault(defaultWords(setting, words, lang, named))));
@@ -1216,6 +1243,12 @@ export function setDraft(
   // Undefined: back to what is saved.
   if (value === undefined) {
     draft.delete(setting.name);
+    return;
+  }
+  // A value the environment sets is not changed here: only a value saved under it can be taken away (null).
+  if (setting.locked) {
+    if (value === null && setting.savedUnder) draft.set(setting.name, null);
+    else draft.delete(setting.name);
     return;
   }
   // A secret is a change once anything is typed, or once it is removed while set.

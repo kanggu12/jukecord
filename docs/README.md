@@ -324,6 +324,9 @@ level does not see it.
   here with what its default is, or the environment with the variable's name, locked), and whether a change applies at
   once or after a restart; a saved change that waits for one says so, with the value in use until then. A row opens the
   change of that setting alone, and **Back to every default** puts back every value saved in the area in one change.
+  A value saved here under one the environment sets (it would come back once the environment no longer set it) is
+  said too, with **Remove the saved value**. Settings that go back to their defaults only together (an identity
+  provider's address and its client) are named when one is put back alone, with a key that puts them all back.
 - **A change** happens in a sheet at the window's edge (rising from the bottom on a phone), in steps: a big choice
   first where there is one (how people open the panel, where the music plays, which way of logging in, where the cache
   is kept), then a few fields with what holds now filled in, the rest behind **More settings** and each saved value

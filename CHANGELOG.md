@@ -75,6 +75,11 @@ All notable changes to jukecord are documented here. The format is based on
 - Settings: the summary before a save said "false → true", and a value waiting for a restart "in use: false". Values
   are said as On and Off and in their units, and a value going back to its default says so; each saved value has a
   key back to its default, and an area's details **Back to every default**.
+- Settings: a value saved here under one the environment sets came back unseen once the environment stopped setting
+  it, and nothing on the page said it was there. The area's details say it ("saved Warnings, hidden by the
+  environment"), with **Remove the saved value**, and **Back to every default** takes such values away too.
+- Settings: putting back an identity provider's address alone was refused, with no way on from the page. The sheet
+  names the settings that go back to their defaults together and puts all of them back in the same change.
 - Settings: only text and number rows could go back to their default. A switch or a choice set back by hand was saved
   as a copy of the default ("false", saved), which then stayed whatever the default became, and a switch's row did not
   say its default. Every kind of setting now goes back to its default as `jukecord settings reset` does: by its key

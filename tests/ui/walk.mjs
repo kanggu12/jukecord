@@ -2037,6 +2037,93 @@ if (!ONLY || ONLY.has('settings-defaults') || ONLY.has('settings-defaults-check'
     values: Object.fromEntries(Object.keys(SAVED_AWAY).map((name) => [name, null])),
   });
 }
+// A value saved here under the environment's own (made up over the walk's answer, as jukecord 0.5.0 says it: the
+// log's level set by the environment, "warn" saved under it, which would come back once the environment no longer
+// set it): the details say it with the key that takes it away, and taking it away changes nothing in use.
+function savedUnderView(page) {
+  editView(page, (view) => {
+    const level = view.settings.find((setting) => setting.name === 'JUKECORD_LOG_LEVEL');
+    Object.assign(level, {
+      value: 'debug',
+      source: 'environment',
+      variable: 'JUKECORD_LOG_LEVEL',
+      locked: 'environment',
+      editable: false,
+      savedUnder: { value: 'warn' },
+    });
+  });
+}
+await sweep('settings-saved-under', SET_SIZES, async (page) => {
+  savedUnderView(page);
+  await settingsPage(page);
+  await openArea(page, 'logging', 'details');
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_LOG_LEVEL"] [data-key="remove-saved"]');
+  const row = await page.evaluate(
+    () => document.querySelector('.set-sheet [data-name="JUKECORD_LOG_LEVEL"]')?.textContent ?? '',
+  );
+  if (!/(saved\sWarnings,\shidden\sby\sthe\senvironment|저장한\s값\s경고,\s환경\s변수에\s가려짐)/.test(row))
+    throw new Error(`the level's row: ${row}`);
+});
+await sweep('settings-saved-under-check', SET_SIZES, async (page) => {
+  savedUnderView(page);
+  await settingsPage(page);
+  await openArea(page, 'logging', 'details');
+  await page.click('.set-sheet [data-key="remove-saved"]');
+  await page.waitForSelector('.set-sheet .set-changes');
+  const said = await page.evaluate(() => document.querySelector('.set-sheet .set-changes').textContent);
+  if (!/(Saved:\sWarnings|저장한\s값:\s경고)\s→\s(Removed|지움)/.test(said) || !/(At once|바로)/.test(said))
+    throw new Error(`what taking it away does: ${said}`);
+});
+// Settings that go back to their defaults only together (an identity provider's address, its client and who may do
+// what, made up as saved here): one put back alone is refused with the set (the walk's own answer, as jukecord 0.5.0
+// gives it), which the sheet then offers to put back in the same change.
+async function resetAlone(page) {
+  page.expectedErrors = [/status of 400/];
+  editView(page, (view) => {
+    const saved = {
+      JUKECORD_OIDC_ISSUER: 'https://sso.home.example/realms/home',
+      JUKECORD_OIDC_CLIENT_ID: 'jukecord',
+      JUKECORD_OIDC_ADMIN_GROUPS: 'jukecord-admins',
+    };
+    for (const [name, value] of Object.entries(saved))
+      Object.assign(
+        view.settings.find((setting) => setting.name === name),
+        { value, source: 'saved', revision: 1 },
+      );
+  });
+  const set = ['JUKECORD_OIDC_ISSUER', 'JUKECORD_OIDC_CLIENT_ID', 'JUKECORD_OIDC_ADMIN_GROUPS'];
+  page.saveAnswer = async () => ({
+    status: 400,
+    json: {
+      error: {
+        code: 'invalid',
+        message: 'JUKECORD_OIDC_CLIENT_ID is set but JUKECORD_OIDC_ISSUER is not',
+        problems: [
+          {
+            names: ['JUKECORD_OIDC_ISSUER'],
+            message: 'JUKECORD_OIDC_CLIENT_ID is set but JUKECORD_OIDC_ISSUER is not',
+          },
+          { names: set, message: `reset them together: ${set.join(', ')}` },
+        ],
+      },
+    },
+  });
+  await settingsPage(page);
+  await openArea(page, 'logins', 'details');
+  // The issuer's row, its key back to its default, the check, and the save.
+  await page.click('.set-sheet [data-name="JUKECORD_OIDC_ISSUER"]');
+  await page.click('.set-sheet [data-key="use-default"]');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="reset-together"]');
+}
+await sweep('settings-reset-together', SET_SIZES, resetAlone);
+await sweep('settings-reset-together-check', SET_SIZES, async (page) => {
+  await resetAlone(page);
+  await page.click('.set-sheet [data-key="reset-together"]');
+  await page.waitForFunction(() => document.querySelectorAll('.set-sheet .set-changes li').length === 3);
+});
 // Each area's sheet at its first page, or the page of fields it leads to: the longest is the directory's.
 await sweep('settings-sheet-server', SET_TABLET, async (page) => {
   await settingsPage(page);

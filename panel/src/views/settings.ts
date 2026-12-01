@@ -50,6 +50,7 @@ import {
   oneSetting,
   ruleChecks,
   runningWords,
+  savedUnderWords,
   setDraft,
   settingsOfArea,
   summaryOf,
@@ -75,6 +76,9 @@ const LOGIN_TESTS: Readonly<
 // A finding that says jukecord does not trust the authority that signed a certificate: the check then offers a place
 // to give that authority, which the check trusts at once and the save keeps.
 const UNTRUSTED = /to trust the authority that signed it/;
+
+// A refusal of a setting put back alone that names the set it goes back with (`names`: the set, the save's problems).
+const TOGETHER = /^reset them together: /;
 
 // The icons of the areas, for the sheet's head (the tiles take theirs from the summary).
 const AREA_ICON: Readonly<Record<AreaId, IconName>> = {
@@ -469,11 +473,11 @@ export function settingsPage(): HTMLElement {
       );
       if (listed.length > 0) rows.push(rowList(box, area, listed));
     }
-    // Back to every default: the saved settings of the area that can change here, put back in one change.
+    // Back to every default: the saved settings of the area that can change here, and the values saved under the
+    // environment's own (they would come back once it no longer sets them), put back in one change.
     const saved = settings.filter(
       (setting) =>
-        setting.locked === null &&
-        setting.source === 'saved' &&
+        ((setting.locked === null && setting.source === 'saved') || Boolean(setting.savedUnder)) &&
         setting.name !== 'JUKECORD_DATABASE_URL' &&
         setting.name !== 'JUKECORD_CA_FILE',
     );
@@ -552,6 +556,8 @@ export function settingsPage(): HTMLElement {
         setting.name === 'JUKECORD_BUS_URL' || (setting.name === 'JUKECORD_CACHE_URL' && locked)
           ? tryAddress(setting)
           : null,
+        // A value saved here under the environment's: the key that takes it away (what is in use stays).
+        locked && setting.savedUnder ? removeSaved(box, area, setting) : null,
       ),
       h('span', { class: 'set-row-value', title: value, 'data-clip': 'ok' }, value),
     ];
@@ -581,17 +587,54 @@ export function settingsPage(): HTMLElement {
     return row;
   };
 
+  // The key that takes away a value saved under the environment's own: the change of it alone, at its check (what
+  // will happen: the saved value goes, at once; the environment's stays in use).
+  const removeSaved = (box: AreaSheet, area: AreaId, setting: HostSetting): HTMLElement => {
+    const key = h(
+      'button',
+      { class: 'key sm set-try', type: 'button', dataset: { key: 'remove-saved' } },
+      t().setRemoveSaved,
+    );
+    key.onclick = (event) => {
+      event.stopPropagation();
+      run(
+        box,
+        {
+          area,
+          flow: { area, step: null, question: null, choices: [] },
+          from: 'details',
+          chosen: null,
+          at: 0,
+          draft: new Map([[setting.name, null]]),
+          problems: new Map(),
+          more: new Set(),
+          authority: '',
+          lookup: '',
+          saved: null,
+          lines: [],
+          botId: null,
+        },
+        true,
+      );
+    };
+    return h('span', { class: 'set-try-box' }, key);
+  };
+
   // Where a setting's value comes from and when a change applies, in a line: the default or saved here (a locked one
-  // with why), waiting for a restart with the value in use until then, or refused at the start.
+  // with why, and a value saved under it), waiting for a restart with the value in use until then, or refused at the
+  // start.
   const originLine = (setting: HostSetting): HTMLElement => {
     const words = t();
     const lang = state.lang;
     const parts: string[] = [];
     let mark: IconName | null = null;
     let tone = '';
-    // A locked value: why, in words (its lock stands at the row's end, where a row that opens has its chevron).
+    // A locked value: why, in words (its lock stands at the row's end, where a row that opens has its chevron), and a
+    // value saved here that it hides.
     if (setting.locked) parts.push(lockWords(setting, words, view?.edge ?? null));
     else parts.push(setting.source === 'saved' ? words.setSavedHere : words.setDefault);
+    const under = savedUnderWords(setting, words, lang);
+    if (under) parts.push(under);
     // A saved value says what its default is (what going back would give): every kind, and a secret whose default is
     // a value of its own (the shared cache's, in memory), not a secret that is simply not set without one.
     if (!setting.locked && setting.source === 'saved' && (!setting.secret || setting.default !== null))
@@ -1872,6 +1915,18 @@ export function settingsPage(): HTMLElement {
         sayInSheet(box, words.setChangedElsewhere);
         return;
       }
+      // Settings that go back to their defaults together or not at all (an identity provider's address and its
+      // client: one put back alone leaves the other refused at the start): said once on this page, with the key that
+      // puts the whole set back in this change.
+      const together =
+        error instanceof ApiError
+          ? error.problems.find((found) => TOGETHER.test(found.message) && found.names.length > 1)
+          : undefined;
+      if (together) {
+        fill(key, words.save);
+        offerTogether(box, change, together.names);
+        return;
+      }
       if (error instanceof ApiError && error.problems.length > 0) {
         // Each problem at its setting, on the first page of fields that holds one.
         change.problems.clear();
@@ -1903,18 +1958,42 @@ export function settingsPage(): HTMLElement {
     }
   };
 
-  // A problem said at the top of the sheet's page (a toast would stand over the sheet on a phone).
-  const sayInSheet = (box: AreaSheet, text: string): void => {
+  // A problem said at the top of the sheet's page (a toast would stand over the sheet on a phone), with the key that
+  // mends it where there is one.
+  const sayInSheet = (box: AreaSheet, text: string, mend: HTMLElement | null = null): void => {
     box.page.querySelector('.set-sheet-error')?.remove();
     box.page.prepend(
       h(
-        'p',
-        { class: 'set-problem set-sheet-error', role: 'alert' },
-        icon('circle-alert'),
-        h('span', null, wholeEnd(text)),
+        'div',
+        { class: 'set-sheet-error', role: 'alert' },
+        h('p', { class: 'set-problem' }, icon('circle-alert'), h('span', null, wholeEnd(text))),
+        mend,
       ),
     );
     box.page.scrollTop = 0;
+  };
+
+  // Settings the save puts back only together: the set named, and the key that puts every one of it back in this
+  // change (those of them saved here), the check run again over all of them.
+  const offerTogether = (box: AreaSheet, change: Run, names: readonly string[]): void => {
+    const words = t();
+    const settings = names.map((name) => named(name)).filter((setting): setting is HostSetting => Boolean(setting));
+    const all = h(
+      'button',
+      { class: 'key sm', type: 'button', dataset: { key: 'reset-together' } },
+      words.togetherKey(settings.length),
+    );
+    all.onclick = () => {
+      for (const setting of settings) setDraft(change.draft, setting, null);
+      change.problems.clear();
+      change.at = Math.max(
+        0,
+        stepsOf(change).findIndex((step) => step.kind === 'check'),
+      );
+      showStep(box, change);
+    };
+    sayInSheet(box, words.togetherSaid(settings.map((setting) => setting.label[state.lang]).join(', ')), all);
+    all.focus({ preventScroll: true });
   };
 
   // The bot's invitation: the link that adds it to a server (its ID read from its token), and what Discord asks.
@@ -1954,7 +2033,11 @@ export function settingsPage(): HTMLElement {
     const shown = view;
     if (!shown) return;
     const saved = change.saved;
-    const later = (saved?.changed ?? []).filter((each) => each.applies === 'restart').length;
+    // What waits for a restart: a change that applies after one, and which jukecord says waits (one that leaves the
+    // value in use as it was, a value saved under the environment's taken away, waits for nothing).
+    const later = (saved?.changed ?? []).filter(
+      (each) => each.applies === 'restart' && shown.restart.pending.includes(each.name),
+    ).length;
     const waiting = shown.restart.pending.length > 0;
     const progress = h('div', { class: 'set-progress', 'aria-live': 'polite' });
     const done = footKey(words.done, true, 'done');

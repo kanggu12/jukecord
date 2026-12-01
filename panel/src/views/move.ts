@@ -326,12 +326,13 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
         (tested?.password ?? password) || undefined,
       );
     } catch (error) {
+      // Said at the top of the page, as every problem of the sheet is (one at a time: a new one takes the last's place).
+      box.page.querySelector('.set-sheet-error')?.remove();
       box.page.prepend(
         h(
-          'p',
-          { class: 'set-problem set-sheet-error', role: 'alert' },
-          icon('circle-alert'),
-          h('span', null, wholeEnd(messageOf(error))),
+          'div',
+          { class: 'set-sheet-error', role: 'alert' },
+          h('p', { class: 'set-problem' }, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error)))),
         ),
       );
       return;
@@ -361,11 +362,24 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
     const back = backKey(() => enterAddress());
     const stopCopy = async () => {
       stop.disabled = true;
+      let stopped = true;
       try {
-        await api['database-move-cancel']();
+        // `stopped` false: no copy was under way any more (it ended meanwhile); absent before 0.5.0, a stop.
+        stopped = (await api['database-move-cancel']()).stopped !== false;
       } catch (error) {
         stop.disabled = false;
         fill(line, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error))));
+        return;
+      }
+      if (!stopped) {
+        // The copy ended before the stop reached it: its own end is said (copied, or failed), not a stop.
+        try {
+          move = (await api['database-move-status']()).state;
+        } catch {
+          // Not read this once: the page's next reading of it says it.
+        }
+        stop.disabled = false;
+        drawState();
         return;
       }
       // Said on the page itself, plainly, with the key to copy again.

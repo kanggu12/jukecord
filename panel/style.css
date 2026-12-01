@@ -6197,6 +6197,14 @@ button.lyric {
 .set-problem {
   color: var(--bad);
 }
+/* A problem said at the top of the sheet's page, and under its words the key that mends it where there is one (the
+   settings that go back to their defaults together). */
+.set-sheet-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-8);
+}
 .set-problem[hidden] {
   display: none;
 }
@@ -6249,6 +6257,12 @@ button.set-row:last-child {
 button.set-row:only-child {
   border-radius: var(--r);
 }
+/* A row with a key under its words (taking away a value saved under the environment's, trying another address): its
+   value and its end on the name's line, beside what they belong to (centred, they stood beside the second line of
+   where it comes from, or beside the key). */
+.set-row:has(.set-try-box) {
+  align-items: flex-start;
+}
 .set-row-asked {
   background: color-mix(in srgb, var(--pause) var(--soft), transparent);
 }
@@ -6285,8 +6299,13 @@ button.set-row:only-child {
 .set-try-box {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--s-6);
   padding-top: var(--s-4);
+}
+/* Its key as wide as its words (across the row it was a bar); the address tried and its Test, across the row. */
+.set-try-box > .set-inline {
+  align-self: stretch;
 }
 /* The checks: the verdict on its own line, then a line for each, its mark in its tone. */
 .set-verdict {

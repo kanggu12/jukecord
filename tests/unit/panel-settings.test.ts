@@ -19,6 +19,7 @@ import {
   leaveAnswer,
   ruleChecks,
   runningWords,
+  savedUnderWords,
   setDraft,
   submitsOnEnter,
   summaryOf,
@@ -308,6 +309,66 @@ describe('a change that is no change', () => {
       JUKECORD_METRICS_TOKEN: null,
       JUKECORD_DISCORD_TOKEN: 'a-made-up-token',
     });
+  });
+});
+
+describe("a value saved under the environment's", () => {
+  it('says it, takes it away alone at once, and changes nothing the environment sets', () => {
+    const view = freshView();
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    // The log's level set by the environment (debug), with "warn" saved here under it; a secret saved under its own.
+    Object.assign(setting(view, 'JUKECORD_LOG_LEVEL'), {
+      value: 'debug',
+      source: 'environment',
+      variable: 'JUKECORD_LOG_LEVEL',
+      locked: 'environment',
+      editable: false,
+      savedUnder: { value: 'warn' },
+    });
+    Object.assign(setting(view, 'JUKECORD_METRICS_TOKEN'), {
+      set: true,
+      source: 'environment',
+      locked: 'environment',
+      editable: false,
+      savedUnder: { value: null },
+    });
+    const level = setting(view, 'JUKECORD_LOG_LEVEL');
+    assert.equal(plain(savedUnderWords(level, words('en'), 'en')), 'saved Warnings, hidden by the environment');
+    assert.equal(plain(savedUnderWords(level, words('ko'), 'ko')), '저장한 값 경고, 환경 변수에 가려짐');
+    // A secret's saved value is never said.
+    assert.equal(
+      savedUnderWords(setting(view, 'JUKECORD_METRICS_TOKEN'), words('en'), 'en'),
+      words('en').setSavedUnderSecret,
+    );
+    assert.equal(savedUnderWords(setting(view, 'JUKECORD_QUEUE_MAX'), words('en'), 'en'), null);
+    // The environment's value is not changed here: only the value under it is taken away (null).
+    const draft = new Map<string, string | null>();
+    setDraft(draft, level, 'info');
+    assert.equal(draft.size, 0);
+    setDraft(draft, level, null);
+    setDraft(draft, setting(view, 'JUKECORD_METRICS_TOKEN'), null);
+    assert.deepEqual(Object.fromEntries(draft), { JUKECORD_LOG_LEVEL: null, JUKECORD_METRICS_TOKEN: null });
+    // A locked setting with nothing under it has nothing to take away.
+    Object.assign(setting(view, 'JUKECORD_LOG_FORMAT'), { locked: 'environment', source: 'environment' });
+    setDraft(draft, setting(view, 'JUKECORD_LOG_FORMAT'), null);
+    assert.equal(draft.has('JUKECORD_LOG_FORMAT'), false);
+    // What will happen: the saved value goes, at once (nothing waits: the environment's stays in use).
+    const lines = changeLines(view.settings, draft, words('en'), 'en', named);
+    assert.deepEqual(
+      lines.map((line) => [line.name, plain(line.from), plain(line.to), line.when]),
+      [
+        ['JUKECORD_LOG_LEVEL', 'Saved: Warnings', 'Removed', 'now'],
+        ['JUKECORD_METRICS_TOKEN', 'Set', 'Removed', 'now'],
+      ],
+    );
+    const checks = ruleChecks(view.settings, draft, words('en'), 'en', named);
+    assert.deepEqual(
+      checks.map((check) => [check.setting, check.status]),
+      [
+        ['JUKECORD_LOG_LEVEL', 'ok'],
+        ['JUKECORD_METRICS_TOKEN', 'ok'],
+      ],
+    );
   });
 });
 

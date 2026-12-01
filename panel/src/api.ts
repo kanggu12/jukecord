@@ -393,9 +393,15 @@ export interface HostSetting {
   refused: string | null;
   /**
    * Whose value this is in a split: the answering edge's own (a setting each edge reads from its own environment), or
-   * the core's; null in one process. Absent from a jukecord before 0.4.1.
+   * the core's; null in one process. Absent from a jukecord before 0.5.0.
    */
   service?: 'core' | 'edge' | null;
+  /**
+   * A value saved here that the environment's own hides (`source: 'environment'`): it applies again once the
+   * environment no longer sets the setting, and putting the setting back (null) takes it away. Its `value` is null for
+   * a secret; the whole is null where nothing is saved under the environment's value. Absent before 0.5.0.
+   */
+  savedUnder?: { value: string | null } | null;
 }
 /** A service of a split jukecord: the core or an edge. */
 export interface ServiceInfo {
@@ -705,7 +711,8 @@ export const api = {
     request<{ state: MoveState | null; lastFailure: MoveFailure | null }>('GET', '/settings/database-move'),
   'database-move-switch': () =>
     request<{ supervisor: string; restarts: boolean }>('POST', '/settings/database-move/switch'),
-  'database-move-cancel': () => request<unknown>('DELETE', '/settings/database-move'),
+  // `stopped`: whether a move was under way to stop (false: it had ended meanwhile). Absent before 0.5.0.
+  'database-move-cancel': () => request<{ ok: boolean; stopped?: boolean }>('DELETE', '/settings/database-move'),
   restart: () => request<{ supervisor: string; restarts: boolean }>('POST', '/restart'),
   'settings-authorities-import': (pem: string) => request<SettingsChanged>('PUT', '/settings/authorities', { pem }),
   'settings-authorities-remove': () => request<SettingsChanged>('DELETE', '/settings/authorities'),
