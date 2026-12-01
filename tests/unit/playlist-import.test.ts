@@ -16,7 +16,7 @@ import { GuildLanes } from '../../src/core/lanes.ts';
 import { Players } from '../../src/core/players.ts';
 import { QueueService } from '../../src/core/queue.ts';
 import { permanentFailure, plainReason, REASONS } from '../../src/core/reasons.ts';
-import { sayFailure } from '../../src/core/say.ts';
+import { sayError, sayFailure } from '../../src/core/say.ts';
 import { isDescribed, type Track } from '../../src/core/types.ts';
 import { createLogger } from '../../src/log.ts';
 import { AddressError } from '../../src/media/address.ts';
@@ -26,6 +26,7 @@ import type { Ffmpeg } from '../../src/media/ffmpeg.ts';
 import { Media } from '../../src/media/preparer.ts';
 import { Resolver } from '../../src/media/resolver.ts';
 import type { YtDlp } from '../../src/media/ytdlp.ts';
+import { PLAYLIST_MOST } from '../../src/store/store.ts';
 import { API_PREFIX } from '../../src/web/api.ts';
 import { FakeClock, FakeMedia } from '../support/fakes.ts';
 import { addTracks, memoryStore } from '../support/store.ts';
@@ -81,7 +82,7 @@ async function setup(table: Record<string, number> = {}) {
     checkAddress,
     batch: new BatchLookups(3),
   });
-  return { store, actions, tracks, asked, most: () => most };
+  return { store, actions, tracks, asked, most: () => most, queue };
 }
 
 async function refusal(run: () => Promise<unknown> | unknown): Promise<string> {
@@ -197,6 +198,67 @@ describe('importing a playlist', () => {
       await refusal(() => actions.playlistImport({ ...DJ, mayControl: false }, 'Mine', 'song 1')),
       'forbidden: only members with the DJ role can change the music here',
     );
+  });
+});
+
+describe('the most tracks a playlist holds, saved or imported', () => {
+  // A jukecord file of `count` tracks it describes, as an export writes one.
+  const file = (count: number) =>
+    JSON.stringify({
+      kind: 'jukecord playlist',
+      version: 1,
+      name: 'Long',
+      tracks: Array.from({ length: count }, (_, index) => ({
+        url: `https://example.com/long${index}`,
+        title: `Long ${index}`,
+        uploader: null,
+        durationMs: 180_000,
+        thumbnail: null,
+      })),
+    });
+
+  it("keeps a file's first 2000 tracks, and its answer says the cut with the most (it was 500, unsaid)", async () => {
+    const { actions } = await setup();
+    const result = await actions.playlistImport(DJ, 'Long', file(PLAYLIST_MOST + 500));
+    assert.deepEqual(
+      [result.tracks, result.leftOut, result.cut, result.most],
+      [PLAYLIST_MOST, 500, 500, PLAYLIST_MOST],
+    );
+    // The command says it as the guide does.
+    assert.equal(
+      COMMANDS['playlist-import'].show({ ...result, playlist: { name: 'Long' } }),
+      `Imported Long: ${PLAYLIST_MOST} of ${PLAYLIST_MOST + 500} tracks; a playlist holds at most ${PLAYLIST_MOST}`,
+    );
+    // A file within the most comes in whole: a saved queue of a thousand and the one playing, exported and back.
+    const whole = await actions.playlistImport(DJ, 'Whole', file(1001));
+    assert.deepEqual([whole.tracks, whole.leftOut, whole.cut], [1001, 0, 0]);
+  });
+
+  it('refuses to save a queue past the most, naming it, and saves one at it', async () => {
+    const { store, actions, queue } = await setup();
+    const tracks = await addTracks(store, PLAYLIST_MOST + 1, 'm');
+    // Queued past what a person may add (the queue's own limit), as a host raising JUKECORD_QUEUE_MAX allows.
+    await queue.add(
+      GUILD,
+      tracks.map((track) => track.id),
+      'end',
+      null,
+    );
+    assert.equal(
+      await refusal(() => actions.playlistSave(DJ, 'Everything')),
+      `invalid: a playlist holds at most ${PLAYLIST_MOST} tracks; this one would hold ${PLAYLIST_MOST + 1}`,
+    );
+    assert.equal(
+      sayError(`a playlist holds at most ${PLAYLIST_MOST} tracks; this one would hold 2345`, 'ko').replaceAll(
+        String.fromCharCode(0xa0),
+        ' ',
+      ),
+      `플레이리스트에는 ${PLAYLIST_MOST}곡까지 담을 수 있음(이 플레이리스트는 2345곡)`,
+    );
+    // One track fewer is a playlist.
+    const last = (await queue.list(GUILD)).at(-1);
+    await queue.remove(GUILD, last?.id ?? 0);
+    assert.equal((await actions.playlistSave(DJ, 'Everything')).size, PLAYLIST_MOST);
   });
 });
 

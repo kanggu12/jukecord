@@ -1531,7 +1531,16 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       return { body: { name, content: readFilled(file) } };
     },
     show: (answer) => {
-      const result = answer as { playlist: { name: string }; tracks: number; leftOut: number };
+      const result = answer as {
+        playlist: { name: string };
+        tracks: number;
+        leftOut: number;
+        cut?: number;
+        most?: number;
+      };
+      // A file cut at the most a playlist holds says so, with how many it had (it was "500 tracks, 501 left out").
+      if ((result.cut ?? 0) > 0)
+        return `Imported ${result.playlist.name}: ${result.tracks} of ${result.tracks + result.leftOut} tracks; a playlist holds at most ${result.most}`;
       const left = result.leftOut > 0 ? `, ${result.leftOut} left out` : '';
       return `Imported ${result.playlist.name}: ${counted(result.tracks, 'track', 'tracks')}${left}`;
     },

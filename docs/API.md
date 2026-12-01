@@ -217,12 +217,12 @@ again. A few answer only that it was done: `remove`, `move`, `shuffle`, `playlis
 | Operation | Request | Needs | CLI | Discord |
 | :-- | :-- | :-- | :-- | :-- |
 | `playlists` Saved playlists | `GET /api/v1/guilds/{guild}/playlists` | read | `jukecord playlists` | `/playlist list` |
-| `playlist-save` Save the current track and the queue under a name (replacing a list of that name) | `POST /api/v1/guilds/{guild}/playlists` | control | `jukecord playlist save` | `/playlist save` |
+| `playlist-save` Save the current track and the queue under a name (replacing a list of that name); 2000 tracks at most | `POST /api/v1/guilds/{guild}/playlists` | control | `jukecord playlist save` | `/playlist save` |
 | `playlist-load` Add a saved playlist to the queue | `POST /api/v1/guilds/{guild}/playlists/{name}/load` | control | `jukecord playlist load` | `/playlist load` |
 | `playlist-rename` Rename a saved playlist | `PATCH /api/v1/guilds/{guild}/playlists/{name}` | control | `jukecord playlist rename` | `/playlist rename` |
 | `playlist-delete` Delete a saved playlist | `DELETE /api/v1/guilds/{guild}/playlists/{name}` | control | `jukecord playlist delete` | `/playlist delete` |
 | `playlist-export` A saved playlist as a file: addresses (text), M3U, or jukecord's JSON | `GET /api/v1/guilds/{guild}/playlists/{name}/export` | read | `jukecord playlist export` | `/playlist export` |
-| `playlist-import` Make a playlist from a file (addresses, M3U or jukecord JSON) or a pasted list, under a new name | `POST /api/v1/guilds/{guild}/playlists/import` | control | `jukecord playlist import` | `/playlist import` |
+| `playlist-import` Make a playlist from a file (addresses, M3U or jukecord JSON) or a pasted list, under a new name; its first 2000 tracks | `POST /api/v1/guilds/{guild}/playlists/import` | control | `jukecord playlist import` | `/playlist import` |
 
 ### Voice
 
@@ -299,6 +299,11 @@ and why (`skippedTooLong`, `skippedFull`, `skippedLimit`, `skippedNotFound`), an
 began playing at once. That one is the current track then, out of the queue. Each other `position` is the item's place
 once the player has started, which takes the queue's first track off it (the first item added, or the one at the front
 of a queue a stopped player left).
+
+A playlist holds at most 2000 tracks, saved or imported: `playlist-save` of a longer queue is refused (`400`, "a
+playlist holds at most 2000 tracks; this one would hold 2345"), and `playlist-import` keeps a file's first 2000. Its
+answer says how many tracks the playlist holds (`tracks`), how many entries were left out (`leftOut`), and of those how
+many were past that most (`cut`), with the most itself (`most`).
 
 `login-link` takes whom the link logs in as `scope`, in the body (`{"scope": "read"}`) or in the query
 (`?scope=read`): `admin` (the host itself, the default), or a friend who may `read` or `control`. The query's wins when

@@ -632,11 +632,13 @@ export interface PlaylistFile {
   filename: string;
   content: string;
 }
-/** What an import made. */
+/** What an import made; `cut` of those left out were past the most a playlist holds (`most`). */
 export interface Imported {
   playlist: Playlist;
   tracks: number;
   leftOut: number;
+  cut: number;
+  most: number;
 }
 
 const g = (guild: string) => `/guilds/${encodeURIComponent(guild)}`;

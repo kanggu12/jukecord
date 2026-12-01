@@ -46,6 +46,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [/^there is no playlist named "(.+)"$/, '"$1" 플레이리스트 없음'],
   [/^a playlist named "(.+)" exists$/, '"$1" 플레이리스트가 이미 있음'],
   ['a playlist name is 1 to 100 characters', '플레이리스트 이름은 1자부터 100자까지'],
+  // A playlist past the most it holds (src/store/store.ts PLAYLIST_MOST), saved from a long queue.
+  [
+    /^a playlist holds at most (\d+) tracks; this one would hold (\d+)$/,
+    '플레이리스트에는 $1곡까지 담을 수 있음(이 플레이리스트는 $2곡)',
+  ],
   [
     "a playlist name cannot hold line breaks, other control characters or marks that turn the text's direction",
     '플레이리스트 이름에는 줄바꿈 같은 제어 문자나 글의 방향을 바꾸는 문자를 쓸 수 없음',
