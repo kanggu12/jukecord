@@ -4666,9 +4666,9 @@ kbd {
   .listen > .key[data-act="listen"] {
     padding: 0 var(--s-12);
   }
-  /* Listening, the Listen key and the timer's key say theirs in short words with 8 px inside them, and the small disc
-     gives its room to them and the title (with the disc, a Korean title kept 3 px at 360). Before, the two keys were a
-     circle of bars and a moon that said nothing: a set timer's moon looked like one not set. */
+  /* Listening, the Listen key and the timer's key say theirs in short words with 8 px inside them (with the small disc
+     beside them, a Korean title kept 3 px at 360). Before, the two keys were a circle of bars and a moon that said
+     nothing: a set timer's moon looked like one not set. */
   .listen > .key[data-act="listen"][aria-pressed="true"],
   .listen > .key.sleep {
     padding: 0 var(--s-8);
@@ -4678,7 +4678,10 @@ kbd {
   .listen > .key[data-act="listen"][aria-pressed="true"] .eq {
     display: none;
   }
-  .listen.here .disc-box {
+  /* The small disc gives its room to the title on a phone's bar whether this browser listens or not: beside the Listen
+     key and the player's two keys it left the title a few letters ("Paper Boats o..."), and the playing card shows
+     the same disc. */
+  .listen .disc-box {
     display: none;
   }
   .tiles {
