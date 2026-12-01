@@ -1,8 +1,9 @@
 /**
  * jukecord itself (src/main.ts) as it stops while music plays, run as a host runs it: the players halt first, so a
- * database move's last copy holds everything they wrote and the restart ends as a restart (75). Each run is a jukecord
- * of its own on a free port and a throwaway data folder, browser-only (nothing reaches Discord), with yt-dlp's
- * stand-in and the real FFmpeg; skipped without FFmpeg.
+ * database move's last copy holds everything they wrote and the restart ends as a restart (75), and every program
+ * still running (a track's download, a lookup) ends with jukecord, with what it started, rather than going on writing
+ * into the cache of a jukecord that is gone. Each run is a jukecord of its own on a free port and a throwaway data
+ * folder, browser-only (nothing reaches Discord), with yt-dlp's stand-in and the real FFmpeg; skipped without FFmpeg.
  */
 import assert from 'node:assert/strict';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
@@ -11,7 +12,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { after, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { RESTART_EXIT_CODE } from '../../src/settings/restart.ts';
 import { parseDatabaseAddress } from '../../src/store/address.ts';
@@ -38,9 +39,18 @@ function haveFfmpeg(): boolean {
 
 const folders: string[] = [];
 const running = new Set<ChildProcess>();
+// The process groups of the stand-in's hanging runs that a failed test left behind: ended after the tests.
+const groups = new Set<number>();
 after(() => {
-  // Whatever a failed test left running is stopped, by its own process.
+  // Whatever a failed test left running is stopped, by its own process (and the groups it started, by their IDs).
   for (const child of running) child.kill('SIGKILL');
+  for (const group of groups) {
+    try {
+      process.kill(-group, 'SIGKILL');
+    } catch {
+      // Gone already, as it should be.
+    }
+  }
   for (const folder of folders) fs.rmSync(folder, { recursive: true, force: true });
 });
 
@@ -190,6 +200,27 @@ async function heldAt(url: string, dataDir: string) {
   }
 }
 
+// Whether a process group still has a process in it.
+function groupLives(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Whether a group is gone within a while: a process killed with its group is gone at once, but the system takes a moment
+// to clear the entry of one whose parent went first (a busy machine, a longer one).
+async function groupGone(pid: number): Promise<boolean> {
+  const until = Date.now() + 10_000;
+  while (groupLives(pid)) {
+    if (Date.now() > until) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+}
+
 eachDatabase('jukecord moving to another database while music plays', (db) => {
   // Into a server, the copy's writes wait for the network, and the players' timers ran meanwhile: what they wrote into
   // the database being left was never copied.
@@ -235,6 +266,41 @@ eachDatabase('jukecord moving to another database while music plays', (db) => {
       assert.deepEqual(await heldAt(target, dataDir), await heldBy(old.sql));
     } finally {
       await old.close();
+    }
+  });
+});
+
+describe('jukecord stopping while music plays', () => {
+  it('ends the download and the lookup under way, with what they started, rather than leave them running', {
+    timeout: LIMIT,
+    skip:
+      (process.platform === 'win32' && 'Windows has no process groups') ||
+      (!haveFfmpeg() && 'ffmpeg with libopus is not installed'),
+  }, async () => {
+    for (const on of ['download', 'lookup']) {
+      const dataDir = folder();
+      const pids = path.join(dataDir, 'hanging');
+      const run = jukecord(dataDir, await freePort(), {
+        ...media(dataDir, 2),
+        FAKE_YTDLP_HANG: pids,
+        FAKE_YTDLP_HANG_ON: on,
+      });
+      await said(run, 'the panel and the API are up');
+      // An add: its lookup hangs, or it is looked up and its download hangs (the player getting it ready).
+      const adding = api(run, 'POST', '/guilds/local/queue', { input: 'https://media.example/tone' }).catch(() => null);
+      await until(() => fs.existsSync(pids) && fs.readFileSync(pids, 'utf8').trim() !== '', `the hanging ${on}`);
+      const pid = Number(fs.readFileSync(pids, 'utf8').trim().split('\n')[0]);
+      groups.add(pid);
+      assert.equal(groupLives(pid), true);
+      // Stopped as Ctrl+C or a service manager stops it.
+      run.child.kill('SIGTERM');
+      assert.equal(await run.exited, 0, run.output());
+      await adding;
+      // Nothing of it is left: neither the stand-in deaf to SIGTERM nor the child it started.
+      const gone = await groupGone(pid);
+      // Gone: nothing for the end of the tests to stop (its number may belong to another process by then).
+      if (gone) groups.delete(pid);
+      assert.equal(gone, true, `the ${on}'s programs outlived jukecord`);
     }
   });
 });

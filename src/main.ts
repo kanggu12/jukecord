@@ -60,6 +60,7 @@ import { LrclibClient, Lyrics } from './media/lyrics.ts';
 import { outbound } from './media/outbound.ts';
 import { Prefetcher } from './media/prefetch.ts';
 import { Media } from './media/preparer.ts';
+import { endPrograms } from './media/process.ts';
 import { proxyRules } from './media/proxy.ts';
 import { Resolver } from './media/resolver.ts';
 import { Search } from './media/search.ts';
@@ -1007,6 +1008,10 @@ async function main(): Promise<number> {
     autoplay.stop();
     rest.stop();
     prefetcher.stop();
+    // Every program still running ends now with its whole process group (a track's download, a lookup, a search), and
+    // any started from here on at once: each runs in a group of its own, which this process's end does not reach. The
+    // exit below waits for them, so none goes on writing into the cache of a jukecord that is gone.
+    const programs = endPrograms();
     // Covers being fetched stop with jukecord (each would end by its own time limit otherwise).
     covers.stop();
     // Nothing waits for the database to answer any more: what could not be saved is said, and stays unsaved.
@@ -1030,9 +1035,10 @@ async function main(): Promise<number> {
           // The last of a database move, with nothing writing any more (its failure is its own to say).
           .then(() => after.last?.())
           .finally(() => {
-            // Closed once no transaction holds it, with the shared cache. A core gives its lease back last, once it
-            // has left Discord and its database: a core waiting for the lease never meets this one there. Then out.
-            void Promise.allSettled([store.close(), sharedCache.close()])
+            // Closed once no transaction holds it, with the shared cache, and once every program ended above has exited.
+            // A core gives its lease back last, once it has left Discord and its database: a core waiting for the lease
+            // never meets this one there. Then out.
+            void Promise.allSettled([store.close(), sharedCache.close(), programs])
               .then(() => hold.release())
               .then(() => folderHold.release())
               .then(() => beat?.release())
@@ -1056,8 +1062,13 @@ async function main(): Promise<number> {
   // the lease lasts): it stops without writing anything more, and its restart policy starts it again, to wait for the
   // lease.
   lostLease = () => stop('this core no longer holds its lease', 1, { handOver: true });
-  // A crash saves where every server is too, so a restart comes back there (best effort: the crash may be in that).
-  crashCheckpoint = () => players.checkpointAll();
+  // A crash saves where every server is too, so a restart comes back there (best effort: the crash may be in that), and
+  // ends the programs still running, as a stop does.
+  crashCheckpoint = async () => {
+    const programs = endPrograms();
+    await players.checkpointAll();
+    await programs;
+  };
 
   if (web) {
     await web.listen();
