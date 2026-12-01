@@ -37,7 +37,7 @@ import {
   update,
   watch,
 } from './state.ts';
-import { closeSheets, goTo, layerBack, layerOpen, problem, toast } from './ui/layers.ts';
+import { closeSheets, goTo, layerBack, layerOpen, messageOf, problem, toast } from './ui/layers.ts';
 import { guestCard } from './views/guest.ts';
 import { lightField } from './views/light.ts';
 import { listenBar } from './views/listen.ts';
@@ -159,8 +159,17 @@ async function boot(): Promise<void> {
         toLogin();
         return;
       }
-      const starting = error instanceof ApiError && error.status === 503;
-      fill(root, waitingPage(state.status, starting ? t().connectingDiscord : t().offline));
+      // 503: jukecord answers but cannot list them yet. Said as jukecord says why, in the panel's language: still
+      // connecting to Discord (the panel's own words for it), or a split's core starting, restarting or away for a
+      // while ("the core has not answered for 3 minutes; check that it is running"). Every 503 read as "connecting to
+      // Discord", with its spinner, even where there is no Discord at all and the core had stopped.
+      const why =
+        !(error instanceof ApiError) || error.status !== 503
+          ? t().offline
+          : /connecting to Discord/.test(error.message)
+            ? t().connectingDiscord
+            : messageOf(error);
+      fill(root, waitingPage(state.status, why));
       await new Promise((resolve) => window.setTimeout(resolve, wait));
     }
   }

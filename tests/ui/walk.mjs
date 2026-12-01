@@ -122,13 +122,20 @@ async function open({
     const expected = (page.expectedErrors ?? []).some((pattern) => pattern.test(message.text()));
     if (message.type() === 'error' && !message.text().includes('favicon') && !expected) errors.push(message.text());
   });
-  if (login) {
-    const link = await api('POST', '/login-links');
-    await page.goto(link.url.replace(new URL(link.url).origin, BASE));
-    await page.waitForSelector('.app .card', { timeout: 15000 });
-  } else {
-    await page.goto(`${BASE}/login`);
-    await page.waitForSelector('.login .card');
+  try {
+    if (login) {
+      const link = await api('POST', '/login-links');
+      await page.goto(link.url.replace(new URL(link.url).origin, BASE));
+      await page.waitForSelector('.app .card', { timeout: 15000 });
+    } else {
+      await page.goto(`${BASE}/login`);
+      await page.waitForSelector('.login .card');
+    }
+  } catch (error) {
+    // A page that did not come up (a machine under load past the wait): its context goes, and the sweep says so for
+    // this page and goes on with the next.
+    await context.close();
+    throw error;
   }
   return { context, page, errors };
 }
@@ -179,31 +186,45 @@ async function sweep(name, sizes, act, { discord = false, touch, forced = false,
     for (const lang of ['ko', 'en']) {
       for (const [width, height] of sizes) {
         const setting = { theme, lang, width, height };
-        const { context, page, errors } = await open({
-          ...setting,
-          // Logged in as the host, but on the login page's states and where a state logs in its own way (a guest).
-          login: login ?? !name.startsWith('login'),
-          discord,
-          forced,
-          methods,
-          ...(touch === undefined ? {} : { touch }),
-        });
+        // Opened inside the try: a page that does not come up is this page's finding, and the walk goes on (outside
+        // it, one slow page under load ended the whole walk with every state after it unwalked).
+        let opened = null;
         try {
-          if (act) await act(page);
-          await measure(page, name, setting, errors);
+          opened = await open({
+            ...setting,
+            // Logged in as the host, but on the login page's states and where a state logs in its own way (a guest).
+            login: login ?? !name.startsWith('login'),
+            discord,
+            forced,
+            methods,
+            ...(touch === undefined ? {} : { touch }),
+          });
+          if (act) await act(opened.page);
+          await measure(opened.page, name, setting, opened.errors);
         } catch (error) {
           report.push({
             state: name,
             ...setting,
             findings: [{ kind: 'walk', where: name, detail: String(error) }],
-            errors,
+            errors: opened?.errors ?? [],
           });
           process.stdout.write(`  ${name} ${theme} ${lang} ${width}: the walk failed: ${error}\n`);
         } finally {
-          await context.close();
+          await opened?.context.close();
         }
       }
     }
+  }
+}
+
+// A part of the walk outside the sweeps (playing along, the pictures): its failure is its finding, and the walk goes on
+// (one slow page under load had ended the whole walk, with every state after it unwalked).
+async function guarded(name, part) {
+  try {
+    await part();
+  } catch (error) {
+    report.push({ state: name, findings: [{ kind: 'walk', where: name, detail: String(error) }], errors: [] });
+    process.stdout.write(`  ${name}: the walk failed: ${error}\n`);
   }
 }
 
@@ -1120,31 +1141,35 @@ for (const theme of ONLY && !ONLY.has('readme') ? [] : ['light', 'dark']) {
 }
 
 // Playing along: the audio must actually start and keep in time.
-if (!ONLY || ONLY.has('listening')) {
-  const { context, page, errors } = await open({ width: 1440, height: 900, theme: 'dark', lang: 'en', motion: 'on' });
-  await page.click('[data-act="listen"]');
-  let synced = false;
-  for (let i = 0; i < 40 && !synced; i += 1) {
-    await page.waitForTimeout(250);
-    synced = await page.evaluate(() => document.querySelector('.listen .what span')?.textContent?.includes('In sync'));
+await guarded('listening', async () => {
+  if (!ONLY || ONLY.has('listening')) {
+    const { context, page, errors } = await open({ width: 1440, height: 900, theme: 'dark', lang: 'en', motion: 'on' });
+    await page.click('[data-act="listen"]');
+    let synced = false;
+    for (let i = 0; i < 40 && !synced; i += 1) {
+      await page.waitForTimeout(250);
+      synced = await page.evaluate(() =>
+        document.querySelector('.listen .what span')?.textContent?.includes('In sync'),
+      );
+    }
+    const audio = await page.evaluate(() => {
+      const element = document.querySelector('audio') ?? [...document.querySelectorAll('*')].find(() => false);
+      return element ? { paused: element.paused, time: element.currentTime } : null;
+    });
+    report.push({
+      state: 'listening',
+      theme: 'dark',
+      lang: 'en',
+      width: 1440,
+      findings: synced ? [] : [{ kind: 'listen', where: 'listen bar', detail: 'never in sync' }],
+      errors,
+      audio,
+    });
+    process.stdout.write(`listening: ${synced ? 'in sync' : 'NOT in sync'}\n`);
+    await page.screenshot({ path: path.join(OUT, 'listening-dark-en-1440.png') });
+    await context.close();
   }
-  const audio = await page.evaluate(() => {
-    const element = document.querySelector('audio') ?? [...document.querySelectorAll('*')].find(() => false);
-    return element ? { paused: element.paused, time: element.currentTime } : null;
-  });
-  report.push({
-    state: 'listening',
-    theme: 'dark',
-    lang: 'en',
-    width: 1440,
-    findings: synced ? [] : [{ kind: 'listen', where: 'listen bar', detail: 'never in sync' }],
-    errors,
-    audio,
-  });
-  process.stdout.write(`listening: ${synced ? 'in sync' : 'NOT in sync'}\n`);
-  await page.screenshot({ path: path.join(OUT, 'listening-dark-en-1440.png') });
-  await context.close();
-}
+});
 
 await api('POST', '/guilds/local/player/pause');
 await until('paused');
@@ -3324,37 +3349,39 @@ await sweep(
 await sweep('forced-wrapped', FEW, (page) => wrappedAt(page, 'last-12-months'), { forced: true });
 // The pictures themselves, saved at their full size to look at: both shapes, both themes and languages, from the
 // year and from the first month.
-for (const theme of ONLY && !ONLY.has('pictures') ? [] : ['dark', 'light']) {
-  for (const lang of ['ko', 'en']) {
-    for (const [name, period] of [
-      ['year', 'last-12-months'],
-      ['few', firstMonth],
-    ]) {
-      const setting = { theme, lang, width: 1440, height: 900 };
-      const { context, page, errors } = await open({ ...setting, discord: true });
-      const findings = [];
-      try {
-        await wrappedAt(page, period);
-        await page.click('[data-act="picture"]');
-        for (const shape of ['story', 'square']) {
-          if (shape === 'square') await page.click('.picture .seg button:nth-child(2)');
-          await page.waitForSelector('.picture-preview:not([hidden])', { timeout: 30000 });
-          const [download] = await Promise.all([
-            page.waitForEvent('download'),
-            page.click('[data-act="save-picture"]'),
-          ]);
-          await download.saveAs(path.join(OUT, `picture-${name}-${shape}-${theme}-${lang}.png`));
+await guarded('pictures', async () => {
+  for (const theme of ONLY && !ONLY.has('pictures') ? [] : ['dark', 'light']) {
+    for (const lang of ['ko', 'en']) {
+      for (const [name, period] of [
+        ['year', 'last-12-months'],
+        ['few', firstMonth],
+      ]) {
+        const setting = { theme, lang, width: 1440, height: 900 };
+        const { context, page, errors } = await open({ ...setting, discord: true });
+        const findings = [];
+        try {
+          await wrappedAt(page, period);
+          await page.click('[data-act="picture"]');
+          for (const shape of ['story', 'square']) {
+            if (shape === 'square') await page.click('.picture .seg button:nth-child(2)');
+            await page.waitForSelector('.picture-preview:not([hidden])', { timeout: 30000 });
+            const [download] = await Promise.all([
+              page.waitForEvent('download'),
+              page.click('[data-act="save-picture"]'),
+            ]);
+            await download.saveAs(path.join(OUT, `picture-${name}-${shape}-${theme}-${lang}.png`));
+          }
+        } catch (error) {
+          findings.push({ kind: 'walk', where: `pictures ${name}`, detail: String(error) });
+          process.stdout.write(`  pictures ${name} ${theme} ${lang}: ${error}\n`);
+        } finally {
+          report.push({ state: `pictures-${name}`, ...setting, findings, errors });
+          await context.close();
         }
-      } catch (error) {
-        findings.push({ kind: 'walk', where: `pictures ${name}`, detail: String(error) });
-        process.stdout.write(`  pictures ${name} ${theme} ${lang}: ${error}\n`);
-      } finally {
-        report.push({ state: `pictures-${name}`, ...setting, findings, errors });
-        await context.close();
       }
     }
   }
-}
+});
 // ---- added in 0.3 ---------------------------------------------------------------------------------------------------
 // Something to play again for the states below.
 await api('POST', '/guilds/local/playlists/Friday%20night/load', { at: 'end' }).catch(() => {});
@@ -4282,6 +4309,28 @@ await sweep(
   },
   { login: false },
 );
+// A split whose core has been away for a while (stopped): the page waits, saying what jukecord says (the core has not
+// answered for 3 minutes, to check that it runs), not "jukecord has just started and is connecting to Discord" with
+// no Discord at all.
+await sweep('core-away', FEW, async (page) => {
+  await page.route(/\/api\/v1\/guilds$/, (route) =>
+    route.fulfill({
+      status: 503,
+      json: {
+        error: {
+          code: 'unavailable',
+          message: "jukecord's core has not answered for 3 minutes; check that it is running",
+        },
+      },
+    }),
+  );
+  page.expectedErrors = [/503/];
+  await page.reload();
+  await page.waitForSelector('.login .card .notice');
+  const said = ((await page.locator('.login .card .notice').textContent()) ?? '').replaceAll('\u00a0', ' ');
+  if (!/core has not answered for 3 minutes|코어가 3분째 응답하지 않음/.test(said))
+    throw new Error(`the page says: ${said}`);
+});
 // Guests among the people listening, in the made-up Discord: as many faces as the row holds with Invite at its end
 // (five faces and "+1" sent Invite onto a line of its own at 1440 px), the number of the rest beside them.
 await sweep(
@@ -4475,33 +4524,39 @@ await sweep(
 );
 // Playing along as a sound comes and goes: the plain sound (no WebAudio at all), a sound put on while listening (the
 // press of Listen lets WebAudio run without another), and another: each time the audio still keeps in time.
-if (!ONLY || ONLY.has('listening-sound')) {
-  await api('PUT', '/guilds/local/voice/sound', { preset: 'off' });
-  const { context, page, errors } = await open({ width: 1440, height: 900, theme: 'dark', lang: 'en', motion: 'on' });
-  await page.click('[data-act="listen"]');
-  let synced = false;
-  for (let i = 0; i < 40 && !synced; i += 1) {
-    await page.waitForTimeout(250);
-    synced = await page.evaluate(() => document.querySelector('.listen .what span')?.textContent?.includes('In sync'));
+await guarded('listening-sound', async () => {
+  if (!ONLY || ONLY.has('listening-sound')) {
+    await api('PUT', '/guilds/local/voice/sound', { preset: 'off' });
+    const { context, page, errors } = await open({ width: 1440, height: 900, theme: 'dark', lang: 'en', motion: 'on' });
+    await page.click('[data-act="listen"]');
+    let synced = false;
+    for (let i = 0; i < 40 && !synced; i += 1) {
+      await page.waitForTimeout(250);
+      synced = await page.evaluate(() =>
+        document.querySelector('.listen .what span')?.textContent?.includes('In sync'),
+      );
+    }
+    let still = true;
+    for (const preset of ['night', 'bass']) {
+      await api('PUT', '/guilds/local/voice/sound', { preset });
+      await page.waitForTimeout(2500);
+      still &&= await page.evaluate(() =>
+        document.querySelector('.listen .what span')?.textContent?.includes('In sync'),
+      );
+    }
+    report.push({
+      state: 'listening-sound',
+      theme: 'dark',
+      lang: 'en',
+      width: 1440,
+      findings:
+        synced && still ? [] : [{ kind: 'listen', where: 'listen bar', detail: 'not in sync with a sound preset on' }],
+      errors,
+    });
+    process.stdout.write(`listening with a preset: ${synced && still ? 'in sync' : 'NOT in sync'}\n`);
+    await context.close();
   }
-  let still = true;
-  for (const preset of ['night', 'bass']) {
-    await api('PUT', '/guilds/local/voice/sound', { preset });
-    await page.waitForTimeout(2500);
-    still &&= await page.evaluate(() => document.querySelector('.listen .what span')?.textContent?.includes('In sync'));
-  }
-  report.push({
-    state: 'listening-sound',
-    theme: 'dark',
-    lang: 'en',
-    width: 1440,
-    findings:
-      synced && still ? [] : [{ kind: 'listen', where: 'listen bar', detail: 'not in sync with a sound preset on' }],
-    errors,
-  });
-  process.stdout.write(`listening with a preset: ${synced && still ? 'in sync' : 'NOT in sync'}\n`);
-  await context.close();
-}
+});
 await api('PUT', '/guilds/local/voice/sound', { preset: 'off' });
 await api('PUT', '/guilds/local/voice/volume', { percent: 100 });
 

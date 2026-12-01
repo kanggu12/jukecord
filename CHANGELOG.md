@@ -435,6 +435,9 @@ All notable changes to jukecord are documented here. The format is based on
 - The Lyrics key looked held down after a lookup that found none; it is on only while the lyrics are open.
 - On a phone the Invite dialog's Copy stood at the QR code's foot, apart from the words over it.
 - A search result's focus ring ran 9 pixels from the card's edge on a phone; it lines up with the field.
+- A split whose core had stopped showed "jukecord has just started and is connecting to Discord", with its spinner,
+  for as long as the core stayed away, even with no Discord at all: the page says what jukecord says (the core has not
+  answered for 3 minutes; check that it is running).
 - The shortcuts list had the add field's Enter keys among the keys that work anywhere ("Add it to the queue: Enter"):
   they stand under "In the add field".
 - Settings: a change typed and not saved was lost without a word when the host left the page, and its Save was at the
