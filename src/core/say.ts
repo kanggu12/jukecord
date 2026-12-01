@@ -46,6 +46,10 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [/^there is no playlist named "(.+)"$/, '"$1" 플레이리스트 없음'],
   [/^a playlist named "(.+)" exists$/, '"$1" 플레이리스트가 이미 있음'],
   ['a playlist name is 1 to 100 characters', '플레이리스트 이름은 1자부터 100자까지'],
+  [
+    "a playlist name cannot hold line breaks, other control characters or marks that turn the text's direction",
+    '플레이리스트 이름에는 줄바꿈 같은 제어 문자나 글의 방향을 바꾸는 문자를 쓸 수 없음',
+  ],
   ['could not connect to the voice channel in time', '음성 채널에 제때 연결하지 못함'],
   [
     'jukecord is still connecting to Discord; try again in a moment',

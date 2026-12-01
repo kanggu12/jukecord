@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { InjectOptions } from 'fastify';
+import { fileName } from '../../src/app/playlist-files.ts';
 import { sayError } from '../../src/core/say.ts';
 import { MediaCache } from '../../src/media/cache.ts';
 import { API, API_PREFIX, OPERATIONS } from '../../src/web/api.ts';
@@ -273,6 +274,49 @@ describe('the HTTP API', () => {
     // A scope jukecord does not have is refused, in the body as in the query.
     const wrong = await inject({ method: 'POST', url: api('/login-links'), headers: asHost, payload: { scope: 'dj' } });
     assert.deepEqual([wrong.statusCode, wrong.json().error.message], [400, 'scope is read, control or admin']);
+  });
+
+  it("refuses a playlist name with a line break, another control character or a mark that turns the text's direction", async () => {
+    await server.queue.add(GUILD, [(await server.store.tracks.upsert(exampleTrack('marked'))).id], 'end', null);
+    const send = (method: 'POST' | 'PATCH', url: string, payload: Record<string, unknown>) =>
+      inject({ method, url: api(url), headers: asHost, payload });
+    const refused =
+      "a playlist name cannot hold line breaks, other control characters or marks that turn the text's direction";
+    // The marks that turn the text, made from their codes: written as they are, they turn this file's own text.
+    const [RLO, LRI, LRO] = [0x202e, 0x2066, 0x202d].map((code) => String.fromCharCode(code));
+    // A line break broke every list the name is shown in, and a right-to-left override turned what follows it.
+    for (const name of [
+      'line1\nline2',
+      `Friday${RLO}evil`,
+      'tab\there',
+      `an${LRI}isolate`,
+      'del\u007Fete',
+      'c1\u0085',
+    ]) {
+      const saved = await send('POST', `/guilds/${GUILD}/playlists`, { name });
+      assert.deepEqual([saved.statusCode, saved.json().error.message], [400, refused], JSON.stringify(name));
+    }
+    // A name with letters of every kind is kept, spaces at its ends trimmed as before.
+    const kept = await send('POST', `/guilds/${GUILD}/playlists`, { name: '  금요일 밤 ✨ عربي  ' });
+    assert.deepEqual([kept.statusCode, kept.json().name], [200, '금요일 밤 ✨ عربي']);
+    // A rename and an import hold to the same rule.
+    const renamed = await send('PATCH', `/guilds/${GUILD}/playlists/${encodeURIComponent('금요일 밤 ✨ عربي')}`, {
+      name: `a${LRO}b`,
+    });
+    assert.deepEqual([renamed.statusCode, renamed.json().error.message], [400, refused]);
+    const imported = await send('POST', `/guilds/${GUILD}/playlists/import`, {
+      name: 'x\ny',
+      content: 'https://example.com/watch?v=marked',
+    });
+    assert.deepEqual([imported.statusCode, imported.json().error.message], [400, refused]);
+    assert.equal(
+      sayError(refused, 'ko').replaceAll(String.fromCharCode(0xa0), ' '),
+      '플레이리스트 이름에는 줄바꿈 같은 제어 문자나 글의 방향을 바꾸는 문자를 쓸 수 없음',
+    );
+    // A name kept from before such names were refused: its file's name has none of those marks.
+    assert.equal(fileName(`Friday${RLO}evil\nnight`, 'm3u'), 'Friday_evil_night.m3u');
+    await server.queue.clear(GUILD);
+    for (const playlist of await server.store.playlists.list(GUILD)) await server.store.playlists.remove(playlist.id);
   });
 
   it('answers a playlist name that is taken with 409, as the guide’s table of errors says', async () => {

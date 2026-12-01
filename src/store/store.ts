@@ -1439,6 +1439,37 @@ function historyFrom(row: Row): HistoryEntry {
   };
 }
 
+/** What a playlist name that is too short or too long is told. */
+export const PLAYLIST_NAME_LENGTH = 'a playlist name is 1 to 100 characters';
+/** What a playlist name with a character it cannot hold is told (see playlistNameProblem). */
+export const PLAYLIST_NAME_CHARACTERS =
+  "a playlist name cannot hold line breaks, other control characters or marks that turn the text's direction";
+
+// Whether a character is one a name shown in lists cannot hold: a control character (C0, DEL, C1), whose line break
+// broke every list the name was shown in, or a mark that turns the direction of the text after it (the embeddings and
+// overrides U+202A-U+202E, the isolates U+2066-U+2069), which turned the rest of a list, and the export's file name,
+// backwards.
+function unshowable(code: number): boolean {
+  return (
+    code < 0x20 ||
+    (code >= 0x7f && code <= 0x9f) ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069)
+  );
+}
+
+/**
+ * Why a playlist name cannot be kept, or null when it can: 1 to 100 characters once trimmed, none of them a control
+ * character or a mark that turns the text's direction. The one rule of saving, renaming and importing alike.
+ */
+export function playlistNameProblem(name: string): string | null {
+  const clean = name.trim();
+  if (clean.length === 0 || clean.length > 100) return PLAYLIST_NAME_LENGTH;
+  // By code point, so a character beyond the first plane is read whole.
+  for (const char of clean) if (unshowable(char.codePointAt(0) ?? 0)) return PLAYLIST_NAME_CHARACTERS;
+  return null;
+}
+
 /** Saved playlists, unique by name within a server. */
 export class PlaylistRepository {
   private readonly store: Store;
@@ -1461,8 +1492,10 @@ export class PlaylistRepository {
   /** Saves tracks under a name, replacing the list if the name exists (saving twice keeps the latest). */
   async save(guildId: string, name: string, trackIds: readonly number[], createdBy: string | null): Promise<Playlist> {
     const clean = name.trim();
-    // An empty name cannot be shown or typed back; a very long one breaks every list it appears in.
-    if (clean.length === 0 || clean.length > 100) throw new StoreError('a playlist name is 1 to 100 characters');
+    // An empty name cannot be shown or typed back; a very long one, or one with a line break or a mark that turns the
+    // text, breaks every list it appears in.
+    const problem = playlistNameProblem(clean);
+    if (problem) throw new StoreError(problem);
     return this.store.transaction(async () => {
       const now = this.now();
       // The id of the list, new or kept.
@@ -1537,7 +1570,9 @@ export class PlaylistRepository {
   /** Renames a playlist; fails when the server already has one by the new name. */
   async rename(playlistId: number, name: string): Promise<Playlist> {
     const clean = name.trim();
-    if (clean.length === 0 || clean.length > 100) throw new StoreError('a playlist name is 1 to 100 characters');
+    // The same rule as a save's (see playlistNameProblem).
+    const problem = playlistNameProblem(clean);
+    if (problem) throw new StoreError(problem);
     // The rename and the read back in one go.
     return this.store.transaction(async () => {
       try {

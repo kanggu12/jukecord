@@ -44,7 +44,7 @@ import type {
   RepeatMode,
   Store,
 } from '../store/store.ts';
-import { LIKES_MAX, NotInQueue, StoreError } from '../store/store.ts';
+import { LIKES_MAX, NotInQueue, playlistNameProblem, StoreError } from '../store/store.ts';
 import { VERSION } from '../version.ts';
 import type { Autoplay } from './autoplay.ts';
 import {
@@ -1442,8 +1442,9 @@ export class Actions {
     this.control(context);
     const store = this.options.store;
     const clean = name.trim();
-    if (clean.length === 0 || clean.length > 100)
-      throw new ActionError('invalid', 'a playlist name is 1 to 100 characters');
+    // The rule of every playlist name, said before anything is looked up (the store holds to it too).
+    const problem = playlistNameProblem(clean);
+    if (problem) throw new ActionError('invalid', problem);
     if (await store.playlists.find(context.guildId, clean))
       throw new ActionError('conflict', `a playlist named "${clean}" exists`);
     let file: PlaylistFile;
