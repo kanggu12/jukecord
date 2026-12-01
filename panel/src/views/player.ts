@@ -2422,7 +2422,14 @@ export function voiceCard(): HTMLElement {
   const pill = h('span', { class: 'pill tone-idle' });
   const where = h('div', { class: 'where' });
   const leave = h('button', { class: 'key sm', type: 'button' });
-  const top = h('div', { class: 'voice-now' }, icon('radio'), where, leave);
+  // With no bot, the host's way to one: the settings page's bot setup, opened (its words the Discord tile's key's).
+  const setUp = h(
+    'a',
+    { class: 'key sm', href: '/settings?change=discord', 'data-route': 'settings', 'data-act': 'bot-set-up' },
+    icon('bot'),
+    h('span', null),
+  );
+  const top = h('div', { class: 'voice-now' }, icon('radio'), where, leave, setUp);
   const channels = h('ul', { class: 'channels scroll' });
   // A server's many channels fade out at an edge with more beyond it, as every list that scrolls.
   fadeEdges(channels);
@@ -2473,6 +2480,9 @@ export function voiceCard(): HTMLElement {
     // same words twice. Browser-only is said once, in the top bar; here the card explains it.
     pill.hidden = true;
     fill(pill, h('span', { class: 'dot' }), current ? words.inVoice : words.notInVoice);
+    // Setting up a bot is the host's alone (jukecord's own settings).
+    setUp.hidden = !browserOnly || state.me?.kind !== 'host';
+    (setUp.lastElementChild as HTMLElement).textContent = words.keyBotSetUp;
     if (browserOnly) {
       fill(where, h('span', { class: 'muted' }, words.noBot));
       leave.hidden = true;

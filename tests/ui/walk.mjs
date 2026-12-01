@@ -3450,6 +3450,16 @@ await sweep('first-run', SIZES, async (page) => {
   await page.evaluate(() => document.activeElement?.blur());
   await queueAtRest(page);
 });
+// The host's way to a bot from the player, where there is none: the voice card's key opens the settings page's bot
+// setup (the line said only that there is no bot, and the setup was found by looking).
+await sweep('bot-set-up', FEW, async (page) => {
+  const key = page.locator('.card[aria-labelledby="voice-h"] [data-act="bot-set-up"]');
+  await key.waitFor();
+  await key.click();
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"]');
+  if (new URL(page.url()).pathname !== '/settings' || new URL(page.url()).search)
+    throw new Error(`the address after the key: ${page.url()}`);
+});
 // Wrapped: the seed's year of plays, the server's first month (a few plays), and a time with none; the times to
 // choose from, the picture to save, and the page in a contrast theme.
 // Its months as the pages count them, in their time zone.

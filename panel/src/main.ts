@@ -332,7 +332,9 @@ function frame(): void {
     const link = (event.target as Element).closest('a[data-route]') as HTMLAnchorElement | null;
     if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
-    navigate(new URL(link.href).pathname);
+    // With what it asks of the page (/settings?change=discord opens the bot's setup there).
+    const to = new URL(link.href);
+    navigate(`${to.pathname}${to.search}`);
   });
 
   const drawBar = () => {

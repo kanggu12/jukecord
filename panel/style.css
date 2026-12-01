@@ -2624,6 +2624,18 @@ img {
 .voice-now:has(> .key:not([hidden])) {
   align-items: center;
 }
+/* With the host's key that sets a bot up: the words that say there is no bot (two lines in a narrow column) take the
+   line after the icon, their icon on their first line, and the key a line of its own under them, at the right, as
+   Invite does under the people listening (beside them it squeezed the words to three lines, off the icon's centre). */
+.voice-now:has(> [data-act="bot-set-up"]:not([hidden])) {
+  align-items: flex-start;
+}
+.voice-now:has(> [data-act="bot-set-up"]:not([hidden])) > .where {
+  flex-basis: calc(100% - var(--icon) - var(--s-8));
+}
+.voice-now > [data-act="bot-set-up"] {
+  margin-left: auto;
+}
 /* With the other channels under it, it is the first row of their list, as tall as theirs: Leave as far from the first
    Join as the Joins are from each other (16 px under Leave against 12 between the Joins; by touch, 16 against 8). */
 .voice-now:has(> .key:not([hidden])):has(+ .channels:not([hidden])) {

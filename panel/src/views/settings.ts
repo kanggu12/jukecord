@@ -165,6 +165,10 @@ export function settingsPage(): HTMLElement {
   // A setting by its name, as last read.
   const named: Named = (name) => view?.settings.find((setting) => setting.name === name);
 
+  // An area whose change the address asks for (/settings?change=discord, the player's "Set up the bot"): opened once
+  // the settings are first read.
+  let asked = new URLSearchParams(location.search).get('change');
+
   // The settings read again, and the page drawn from them; a failure is said, and the page keeps what it showed.
   const load = async (): Promise<void> => {
     try {
@@ -174,6 +178,16 @@ export function settingsPage(): HTMLElement {
       return;
     }
     draw();
+    if (asked !== null) {
+      const area = areasOf(view).find((each) => each === asked);
+      asked = null;
+      // The page's own address again first, so the sheet's place in the history is its own (Back closes it).
+      history.replaceState(history.state, '', location.pathname);
+      if (area) {
+        const summary = summaryOf(view, area, state.status, t(), state.lang);
+        openArea(area, summary.key?.opens === 'change' ? 'change' : 'details');
+      }
+    }
   };
 
   // The tiles and the restart's line from the settings read.
