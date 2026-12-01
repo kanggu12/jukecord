@@ -494,6 +494,71 @@ describe('the launcher for Linux and macOS', () => {
   });
 });
 
+// .env files both programs read alike: the forms the guide gives, and the ones Compose and Node.js take the same way.
+const fine = [
+  'JUKECORD_PORT=8801\n',
+  'JUKECORD_PORT = 8801\n',
+  'export JUKECORD_PORT=8801\n',
+  '  JUKECORD_PORT=8801\n',
+  'JUKECORD_PORT=8801 # the panel\n',
+  'JUKECORD_PORT=8801\r\nJUKECORD_HOST=0.0.0.0\r\n',
+  "JUKECORD_LDAP_BIND_PASSWORD='pa#ss$word'\n",
+  'JUKECORD_OIDC_LABEL="Team #1 login" # the key\n',
+  'JUKECORD_OIDC_LABEL=Log in with SSO\n',
+  'JUKECORD_DATABASE_URL=postgres://jukecord:pa%23ss@db.example.net:5432/jukecord?sslmode=verify-full&schema=music\n',
+  'JUKECORD_PORT=\nJUKECORD_HOST=\n',
+  "JUKECORD_PORT=''\n",
+  '# a comment\n\nJUKECORD_DATA_DIR=/srv/jukecord\n',
+  '\ufeff# a comment first, which the mark does no harm to\nJUKECORD_PORT=8801\n',
+  'JUKECORD_PORT=1\nJUKECORD_PORT=2\n',
+  'JUKECORD_LDAP_BIND_PASSWORD=pa$word\n',
+  // A Windows folder in double quotes, its last backslash before the closing quote: Node.js reads it as written.
+  'JUKECORD_DATA_DIR="D:\\music\\"\r\nJUKECORD_PORT=8801\r\n',
+  'JUKECORD_DATA_DIR=D:\\music\r\n',
+];
+
+// .env lines Node.js reads otherwise than written, each with what the launcher says of it first.
+const misread: [string | Buffer, RegExp][] = [
+  // The data put under the release's folder in folders named ~ and $HOME.
+  ['JUKECORD_DATA_DIR=~/jukecord\n', /^line 1: ~ is not expanded in JUKECORD_DATA_DIR: write the whole path/],
+  [
+    '# data\nJUKECORD_DATA_DIR=$HOME/jukecord\n',
+    /^line 2: \$ is not expanded in JUKECORD_DATA_DIR: write the whole path/,
+  ],
+  ['JUKECORD_DATA_DIR=/home/$USER/jukecord\n', /^line 1: \$ is not expanded in JUKECORD_DATA_DIR/],
+  ['JUKECORD_DATABASE_URL=sqlite:~/music.db\n', /^line 1: ~ is not expanded in JUKECORD_DATABASE_URL/],
+  // Its first setting hidden by a byte-order mark (an editor's), the rest read.
+  [
+    '\ufeffJUKECORD_DATA_DIR=/srv/jukecord\n',
+    /^line 1: the file starts with a byte-order mark, which hides JUKECORD_DATA_DIR/,
+  ],
+  // As Windows PowerShell 5 writes a file with >.
+  [Buffer.from('\ufeffJUKECORD_PORT=8801\r\n', 'utf16le'), /^line 1: the file is saved as UTF-16: save it as UTF-8$/],
+  // A value cut at a # that was part of it (a secret, a label).
+  ['JUKECORD_OIDC_LABEL=Team#1 login\n', /^line 1: jukecord would end the value of JUKECORD_OIDC_LABEL at the #/],
+  [
+    'JUKECORD_DISCORD_CLIENT_SECRET=ab#cd\r\n',
+    /^line 1: jukecord would end the value of JUKECORD_DISCORD_CLIENT_SECRET/,
+  ],
+  // Spaces alone after the =: Node.js takes the next line for the value, and the next setting is lost.
+  [
+    'JUKECORD_DISCORD_CLIENT_ID= \nJUKECORD_DISCORD_CLIENT_SECRET=\n',
+    /^line 1: JUKECORD_DISCORD_CLIENT_ID= has only spaces after it/,
+  ],
+  [
+    'JUKECORD_PORT: 8801\n',
+    /^line 1: jukecord reads NAME=value only: write JUKECORD_PORT= in place of JUKECORD_PORT:$/,
+  ],
+  ['JUKECORD_PORT 8801\n', /^line 1: it is not NAME=value$/],
+  ['JUKECORD_OIDC_LABEL="Team\n', /^line 1: the quote that opens the value of JUKECORD_OIDC_LABEL is not closed$/],
+  // A quote inside double quotes written as Compose takes it: Node.js ends the value at it.
+  ['JUKECORD_OIDC_LABEL="a \\"b\\" c"\n', /^line 1: jukecord would end the value of JUKECORD_OIDC_LABEL at the \\"/],
+  [
+    'JUKECORD_OIDC_LABEL=`Team`\n',
+    /^line 1: jukecord would read the value of JUKECORD_OIDC_LABEL without its backticks/,
+  ],
+];
+
 // The .env reader both scripts carry (envfile in ./jukecord and deploy/bundle/jukecord): its comment and its function.
 function envfileOf(file: string): string {
   const text = read(file);
@@ -531,25 +596,6 @@ describe('.env as the guide writes it', () => {
   it("reads every line it does not stop on as Node.js's --env-file does", {
     skip: process.platform === 'win32',
   }, () => {
-    // The forms the guide gives, and the ones both programs take alike.
-    const fine = [
-      'JUKECORD_PORT=8801\n',
-      'JUKECORD_PORT = 8801\n',
-      'export JUKECORD_PORT=8801\n',
-      '  JUKECORD_PORT=8801\n',
-      'JUKECORD_PORT=8801 # the panel\n',
-      'JUKECORD_PORT=8801\r\nJUKECORD_HOST=0.0.0.0\r\n',
-      "JUKECORD_LDAP_BIND_PASSWORD='pa#ss$word'\n",
-      'JUKECORD_OIDC_LABEL="Team #1 login" # the key\n',
-      'JUKECORD_OIDC_LABEL=Log in with SSO\n',
-      'JUKECORD_DATABASE_URL=postgres://jukecord:pa%23ss@db.example.net:5432/jukecord?sslmode=verify-full&schema=music\n',
-      'JUKECORD_PORT=\nJUKECORD_HOST=\n',
-      "JUKECORD_PORT=''\n",
-      '# a comment\n\nJUKECORD_DATA_DIR=/srv/jukecord\n',
-      '\ufeff# a comment first, which the mark does no harm to\nJUKECORD_PORT=8801\n',
-      'JUKECORD_PORT=1\nJUKECORD_PORT=2\n',
-      'JUKECORD_LDAP_BIND_PASSWORD=pa$word\n',
-    ];
     for (const text of fine) {
       assert.equal(envfile(text, 'node'), '', `${JSON.stringify(text)} was stopped on`);
       const node = util.parseEnv(text);
@@ -563,43 +609,6 @@ describe('.env as the guide writes it', () => {
     skip: process.platform === 'win32',
   }, () => {
     const said = (text: string | Buffer) => envfile(text, 'node').trim().split('\n');
-    const misread: [string | Buffer, RegExp][] = [
-      // The data put under the release's folder in folders named ~ and $HOME.
-      ['JUKECORD_DATA_DIR=~/jukecord\n', /^line 1: ~ is not expanded in JUKECORD_DATA_DIR: write the whole path/],
-      [
-        '# data\nJUKECORD_DATA_DIR=$HOME/jukecord\n',
-        /^line 2: \$ is not expanded in JUKECORD_DATA_DIR: write the whole path/,
-      ],
-      ['JUKECORD_DATA_DIR=/home/$USER/jukecord\n', /^line 1: \$ is not expanded in JUKECORD_DATA_DIR/],
-      ['JUKECORD_DATABASE_URL=sqlite:~/music.db\n', /^line 1: ~ is not expanded in JUKECORD_DATABASE_URL/],
-      // Its first setting hidden by a byte-order mark (an editor's), the rest read.
-      [
-        '\ufeffJUKECORD_DATA_DIR=/srv/jukecord\n',
-        /^line 1: the file starts with a byte-order mark, which hides JUKECORD_DATA_DIR/,
-      ],
-      // As Windows PowerShell 5 writes a file with >.
-      [
-        Buffer.from('\ufeffJUKECORD_PORT=8801\r\n', 'utf16le'),
-        /^line 1: the file is saved as UTF-16: save it as UTF-8$/,
-      ],
-      // A value cut at a # that was part of it (a secret, a label).
-      ['JUKECORD_OIDC_LABEL=Team#1 login\n', /^line 1: jukecord would end the value of JUKECORD_OIDC_LABEL at the #/],
-      // Spaces alone after the =: Node.js takes the next line for the value, and the next setting is lost.
-      [
-        'JUKECORD_DISCORD_CLIENT_ID= \nJUKECORD_DISCORD_CLIENT_SECRET=\n',
-        /^line 1: JUKECORD_DISCORD_CLIENT_ID= has only spaces after it/,
-      ],
-      [
-        'JUKECORD_PORT: 8801\n',
-        /^line 1: jukecord reads NAME=value only: write JUKECORD_PORT= in place of JUKECORD_PORT:$/,
-      ],
-      ['JUKECORD_PORT 8801\n', /^line 1: it is not NAME=value$/],
-      ['JUKECORD_OIDC_LABEL="Team\n', /^line 1: the quote that opens the value of JUKECORD_OIDC_LABEL is not closed$/],
-      [
-        'JUKECORD_OIDC_LABEL=`Team`\n',
-        /^line 1: jukecord would read the value of JUKECORD_OIDC_LABEL without its backticks/,
-      ],
-    ];
     for (const [text, expected] of misread) assert.match(said(text)[0] ?? '', expected, JSON.stringify(text));
   });
 
@@ -766,6 +775,43 @@ describe('the launcher for Windows', () => {
       // A mark before a comment hides nothing; a file without one is read as it is.
       assert.equal(checked(Buffer.from('\ufeff# settings\r\nJUKECORD_PORT=8801\r\n')).status, 0);
       assert.equal(checked(Buffer.from('JUKECORD_PORT=8801\n')).status, 0);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('stops at every line the launcher for Linux and macOS stops at, in its words, and at no other', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cmd-lines-'));
+    const reader = path.join(folder, 'envfile.sh');
+    fs.writeFileSync(reader, envfileOf('deploy/bundle/jukecord'));
+    // Besides the lists above: values over several lines, closed and never closed, a quoted value with a comment after
+    // it, a line that is no setting, and an empty file.
+    const more = [
+      'JUKECORD_OIDC_LABEL="Team\nlogin"\nJUKECORD_DATA_DIR=~/after\n',
+      'JUKECORD_OIDC_LABEL="Team\nJUKECORD_PORT=8801\n',
+      "JUKECORD_LDAP_BIND_PASSWORD='pa#ss' # the directory's\n",
+      '\ufeffJUKECORD_PORT: 8801\r\n= 8801\r\n',
+      '',
+    ];
+    try {
+      for (const text of [...fine, ...misread.map(([text]) => text), ...more]) {
+        const file = path.join(folder, '.env');
+        fs.writeFileSync(file, text);
+        const sh = spawnSync('sh', ['-c', '. "$0"; envfile node "$1"', reader, file], { encoding: 'utf8' });
+        const lines = sh.stdout.split('\n').filter((line) => line !== '');
+        // The Windows launcher's check, as jukecord.cmd runs it: a # inside a value or a ~ passed it without a word.
+        const windows = spawnSync(process.execPath, ['deploy/bundle/envfile.cjs', file], { encoding: 'utf8' });
+        assert.equal(
+          windows.stderr,
+          lines.length > 0
+            ? `jukecord: some lines of ${file} would not be read as written:\n${lines.map((line) => `- ${line}\n`).join('')}`
+            : '',
+          JSON.stringify(text),
+        );
+        assert.equal(windows.status, lines.length > 0 ? 2 : 0, JSON.stringify(text));
+      }
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });
     }

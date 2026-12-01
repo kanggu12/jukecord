@@ -159,7 +159,10 @@ envfile() {
         }
         value = substr(body, 1, end - 1)
         if (mode == "node") {
-          if (value ~ /\\$/) problem(NR, "jukecord would end the value of " name " at the \\\": put the value in single quotes")
+          # A quote inside the value written \", as Compose takes it, with the closing quote of the value further on:
+          # Node.js ends the value at it. A value that only ends with a backslash ("D:\music\", a Windows folder) is
+          # read as written.
+          if (value ~ /\\$/ && index(substr(body, end + 1), "\"")) problem(NR, "jukecord would end the value of " name " at the \\\": put the value in single quotes")
           unexpanded(name, value)
         } else gsub(/\\"/, "\"", value)
         # \n is a line break in both programs.

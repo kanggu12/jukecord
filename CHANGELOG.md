@@ -265,8 +265,9 @@ All notable changes to jukecord are documented here. The format is based on
   spaces, and the time zone of `.env` reaches the container.
 - On Windows, a `.env` line with spaces around the `=` or an `export` before the name was taken for no value, so the
   launcher's default data folder hid the file's; and a `.env` saved as UTF-16 (PowerShell 5's `>`) or with a byte-order
-  mark before its first setting lost settings without a word. The launcher takes those lines, and says what to change
-  about the file's encoding before anything runs.
+  mark before its first setting lost settings without a word, as did a `#` inside a value (a secret cut short there).
+  The launcher takes those lines, and stops at a line Node.js would read otherwise than written as the launcher for
+  Linux and macOS does, saying its number and what to change before anything runs.
 - The split's guide said `up -d --build`, which with a released image (`JUKECORD_IMAGE`) built the checkout and tagged
   it with the release's name. A released image is now pulled and never built: with `--build`, Compose stops at once
   instead (in the split and in `compose.yaml` alike), and the guide starts a released split with `up -d`. Checked with
