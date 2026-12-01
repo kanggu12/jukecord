@@ -226,7 +226,9 @@ All notable changes to jukecord are documented here. The format is based on
 - A change refused because the environment sets the setting said "JUKECORD_LOG_LEVEL is set by the environment
   (JUKECORD_LOG_LEVEL)", the name twice: it says where it is set and what to do. A reset of a change that waited for a
   restart said "true -> false, after a restart" though nothing waited: the command says it is back to the value in use,
-  with nothing waiting.
+  with nothing waiting, a secret's too (it said "not set, after a restart"). A reset that takes away a value saved
+  under the environment's says so ("the value saved here is removed; debug [environment] stays in use"), where it said
+  only "in use as before", with the name twice.
 - Ending every panel login took one `session end` per login. `DELETE /api/v1/sessions` ends every one but the one
   asking, and `jukecord session end --all`, which asks with a token, every one. A login through SSO or a directory that
   has since been turned off was refused but listed for its eight hours as any other, and its browser's first request

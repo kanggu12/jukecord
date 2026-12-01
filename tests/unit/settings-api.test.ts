@@ -517,7 +517,14 @@ describe('the host’s settings in the jukecord command', () => {
           source: 'saved',
         }),
         setting('JUKECORD_LOG_LEVEL', { kind: 'choice', value: 'info', source: 'default' }),
-        setting('JUKECORD_SPOTIFY_CLIENT_SECRET', { kind: 'secret', secret: true, value: null, source: 'saved' }),
+        // Saved, and waiting for a restart to be used, as a new secret does.
+        setting('JUKECORD_SPOTIFY_CLIENT_SECRET', {
+          kind: 'secret',
+          secret: true,
+          value: null,
+          source: 'saved',
+          pending: true,
+        }),
       ],
       restart: { pending: [], supervisor: 'docker', refusal: null },
     };
@@ -554,6 +561,74 @@ describe('the host’s settings in the jukecord command', () => {
         view,
       }),
       'JUKECORD_BACKUP_AT: 04:30 -> off, applied\nJUKECORD_LYRICS: off -> on, applied',
+    );
+  });
+
+  it('says a reset under the environment’s value as the saved one removed, and a secret with nothing waiting as such', () => {
+    const setting = (name: string, fields: Record<string, unknown>) => ({
+      name,
+      group: 'server',
+      secret: false,
+      set: true,
+      shown: null,
+      variable: null,
+      pending: false,
+      running: null,
+      refused: null,
+      defaultNote: null,
+      off: null,
+      words: null,
+      ...fields,
+    });
+    const view = {
+      groups: [{ id: 'server', label: { en: 'Server' } }],
+      settings: [
+        // The environment's value, in use before the reset and after it; a value saved under it was taken away.
+        setting('JUKECORD_LOG_LEVEL', {
+          kind: 'choice',
+          value: 'debug',
+          source: 'environment',
+          variable: 'JUKECORD_LOG_LEVEL',
+        }),
+        // SSO saved and put back before any restart: nothing of it waits.
+        setting('JUKECORD_OIDC_ISSUER', { kind: 'url', value: null, source: 'default' }),
+        setting('JUKECORD_OIDC_CLIENT_SECRET', {
+          kind: 'secret',
+          secret: true,
+          set: false,
+          value: null,
+          source: 'default',
+        }),
+      ],
+      restart: { pending: [], supervisor: 'docker', refusal: null },
+    };
+    const reset = COMMANDS['host-setting-reset'];
+    const words = { args: ['log-level'], flags: new Map<string, string | true>() };
+    // It said "JUKECORD_LOG_LEVEL: debug [environment (JUKECORD_LOG_LEVEL)]; in use as before": the name twice, and no
+    // word of the saved value it removed.
+    assert.equal(
+      reset.show(
+        { changed: [{ name: 'JUKECORD_LOG_LEVEL', from: 'debug', to: 'debug', applies: 'now' }], view },
+        words,
+      ),
+      'JUKECORD_LOG_LEVEL: the value saved here is removed; debug [environment] stays in use',
+    );
+    // The secret said "not set, after a restart" beside the others' "nothing waits for a restart".
+    assert.equal(
+      reset.show(
+        {
+          changed: [
+            { name: 'JUKECORD_OIDC_ISSUER', from: 'https://idp.example.invalid', to: null, applies: 'restart' },
+            { name: 'JUKECORD_OIDC_CLIENT_SECRET', from: null, to: null, applies: 'restart' },
+          ],
+          view,
+        },
+        { args: ['oidc-issuer', 'oidc-client-secret'], flags: new Map<string, string | true>() },
+      ),
+      [
+        'JUKECORD_OIDC_ISSUER: back to (none), as in use; nothing waits for a restart',
+        'JUKECORD_OIDC_CLIENT_SECRET: not set, as in use; nothing waits for a restart',
+      ].join('\n'),
     );
   });
 
