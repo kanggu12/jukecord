@@ -278,6 +278,16 @@ All notable changes to jukecord are documented here. The format is based on
   output is kept back: minutes without a word. It then named a database it had moved aside
   (`jukecord.db.before-restore-...`) where there had been none. The front door builds or pulls the image first, as `up`
   does, saying so, and names the database before the backup only when there was one.
+- Every checkout built and ran one image, `jukecord:local`, and `./jukecord up` built only when no image of that name
+  was there. A fresh checkout ran an older checkout's image without a word; and a second copy's `./jukecord update`
+  built the image the first copy then ran at its next `up` (its systemd unit's, at boot), its database moved to the
+  newer schema with no backup made. The image a checkout builds is named for its Compose project now
+  (`jukecord-jukecord:local`, a second copy's with its own name in front, the split's `jukecord-split-jukecord:local`)
+  and labelled with the checkout's version and git revision, and `./jukecord up` builds it again, saying why, when the
+  one under that name is from another source. `docker image rm jukecord:local` removes the old one once no copy of
+  0.4.0 or older runs it.
+- After `./jukecord update` with nothing new, `./jukecord status` could show the running image as a sha256 alone
+  (Docker's containerd image store gives the name to the same build made again): it shows the image by its name.
 - The release's programs stopped at "HOME: parameter not set" when started without a HOME (by some service managers,
   or a system unit without `User=`), even with `JUKECORD_DATA_DIR` given. They need no HOME when the data folder is
   given, and say to set `JUKECORD_DATA_DIR` when nothing gives one.
@@ -318,6 +328,9 @@ All notable changes to jukecord are documented here. The format is based on
   checkout with a project name of its own, and gave no way for a jukecord on a database server (moved there from the
   panel, say). The move now goes through a backup, whatever the database and the name. `split.env.example` names
   `COMPOSE_PROJECT_NAME`, which a second split on the same machine needs.
+- A split took UTC for its times and the daily backup's hour unless `TZ` was set in `deploy/split/.env`, which neither
+  the guide's first start nor its move into the split said; both say it now, and `split.env.example` how to find the
+  machine's zone.
 - The split's guide ran Compose from a shell variable (`$split up -d ...`) to move a jukecord in and to put a backup
   back, and zsh, macOS's shell, does not split a variable into words: each line failed with "command not found". The
   move ended with `up -d --build`, which a released image refuses. Each line names Compose whole now, and the split
@@ -382,6 +395,11 @@ All notable changes to jukecord are documented here. The format is based on
   dodge the clash) ran beside it: both drove the same queues, removed each other's cached tracks and made the daily
   backup twice. It is refused now, naming the folder and the one that runs there (its process and address), through a
   lock of `jukecord.lock` in the data folder that the system lets go when jukecord ends, a crash included.
+- With the release's programs on Linux and macOS, a jukecord whose launcher was killed (SIGKILL, the out-of-memory
+  killer), even a moment into its first start, ran on alone, holding its port and its data folder: `./jukecord down`
+  said that none ran, and the next start was refused, naming the one left. jukecord now stops as on SIGTERM once its
+  launcher is gone, and `down` also finds a jukecord of its folder that runs alone. On Windows the launcher is the
+  window's own loop, and Ctrl+C there stops jukecord, as before.
 - To update the release's programs, the guide and their README.txt said to unpack the newer release beside the folder
   and copy `.env` into it, with no word of stopping the jukecord that runs first: a 0.4.0 holds no lock a newer
   jukecord could find, and went on running on a database the newer one had moved to its schema. Both now say to stop

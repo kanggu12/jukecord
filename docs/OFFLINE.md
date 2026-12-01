@@ -39,8 +39,8 @@ The build downloads the Node base image, FFmpeg's source and the libraries it is
 yt-dlp's release. Build on a machine with access, and carry the image over with a copy of this repository:
 
 ```bash
-docker build -f deploy/docker/Dockerfile -t jukecord:local .
-docker save jukecord:local | gzip > jukecord.tar.gz
+docker build -f deploy/docker/Dockerfile -t jukecord-jukecord:local .
+docker save jukecord-jukecord:local | gzip > jukecord.tar.gz
 ```
 
 On the other machine, in the copy of the repository:
@@ -50,7 +50,8 @@ gunzip -c jukecord.tar.gz | docker load
 ./jukecord up
 ```
 
-`compose.yaml` uses `jukecord:local` by default, so `./jukecord up` runs the loaded image without building.
+`compose.yaml` names the image `jukecord-jukecord:local` (a second copy's has its `COMPOSE_PROJECT_NAME` in front),
+so `./jukecord up` runs the loaded image without building it, as long as it is the version of the copy here.
 
 A released image works the same way: `docker pull ghcr.io/kanggu12/jukecord:0.4.0` where there is access, save and
 load it as above, and set `JUKECORD_IMAGE=ghcr.io/kanggu12/jukecord:0.4.0` in `.env`. The image is built for amd64 and

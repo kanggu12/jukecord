@@ -57,8 +57,10 @@ function start(): void {
     main,
     ...args,
   ];
-  // The same terminal and output: jukecord's console is the program's.
-  const started = spawn(process.execPath, node, { stdio: 'inherit' });
+  // The same terminal and output: jukecord's console is the program's. And a channel to it, which closes when this
+  // process ends: killed without a word (SIGKILL hands nothing on), it left jukecord running alone, on its port and its
+  // data folder; jukecord stops when the channel closes (launched.ts).
+  const started = spawn(process.execPath, node, { stdio: ['inherit', 'inherit', 'inherit', 'ipc'] });
   child = started;
   started.on('error', (error) => {
     // A signal for a jukecord that has just ended: its end, which follows, is the answer.

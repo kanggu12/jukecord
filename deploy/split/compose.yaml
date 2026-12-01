@@ -18,10 +18,11 @@
 name: jukecord-split
 
 # What every jukecord service shares: the image, the settings of one process, and the same locks as the checkout's
-# compose.yaml. The image is a local build by default; set JUKECORD_IMAGE to a released image
+# compose.yaml. The image is a local build by default, named for this Compose project (jukecord-split-jukecord:local),
+# so that no other copy's build changes what the split runs; set JUKECORD_IMAGE to a released image
 # (ghcr.io/<owner>/jukecord:<version>) to pull one.
 x-jukecord: &jukecord
-  image: ${JUKECORD_IMAGE:-jukecord:local}
+  image: ${JUKECORD_IMAGE:-${COMPOSE_PROJECT_NAME:-jukecord-split}-jukecord:local}
   build:
     context: ../..
     # A released image is pulled, never built: built here (up --build) it would be this checkout under the release's

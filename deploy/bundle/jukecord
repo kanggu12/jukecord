@@ -304,16 +304,19 @@ run() {
   exec "$node" --disable-warning=ExperimentalWarning "$@"
 }
 
-# The process ids of the jukecords started from this folder: each one's launcher.js, found by its whole path among
-# the processes' command lines, on Linux in /proc (a slim system has no ps), elsewhere through ps. The path reaches grep
-# on its standard input and awk in its environment: on their own command lines, which are listed too, it would match.
+# The process ids of the jukecords started from this folder: each one's launcher.js, and jukecord's own main.js (one
+# whose launcher was killed ran on alone, and down said that none ran), found by their whole paths among the processes'
+# command lines, on Linux in /proc (a slim system has no ps), elsewhere through ps. The paths reach grep on its
+# standard input and awk in its environment: on their own command lines, which are listed too, they would match.
 started_here() {
-  want=$app/src/launcher.js
+  launcher_js=$app/src/launcher.js
+  main_js=$app/src/main.js
   if [ -d /proc/self ]; then
-    printf '%s\n' "$want" | grep -l -F -f /dev/stdin /proc/[0-9]*/cmdline 2>/dev/null |
+    printf '%s\n%s\n' "$launcher_js" "$main_js" | grep -l -F -f /dev/stdin /proc/[0-9]*/cmdline 2>/dev/null |
       sed -n 's#^/proc/\([0-9]*\)/cmdline$#\1#p'
   else
-    ps -A -o pid= -o args= | want=$want awk 'index($0, ENVIRON["want"]) { print $1 }'
+    ps -A -o pid= -o args= |
+      launcher_js=$launcher_js main_js=$main_js awk 'index($0, ENVIRON["launcher_js"]) || index($0, ENVIRON["main_js"]) { print $1 }'
   fi
 }
 
