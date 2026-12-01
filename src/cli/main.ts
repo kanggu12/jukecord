@@ -101,6 +101,8 @@ export const SWITCHES: ReadonlySet<string> = new Set([
   'synced',
   'after-track',
   'replace',
+  // session end --all: every login at once.
+  'all',
 ]);
 
 // What people type from Discord's names, to the command it means here.
@@ -191,8 +193,9 @@ export function groupOf(typed: readonly string[]): OperationName[] {
 
 /** A group's help: how its commands are typed, then each with its arguments and what it does. */
 export function groupHelp(typed: readonly string[], operations: readonly OperationName[]): string {
-  // The words after the group's name, as the choice to make: "playlist <save|load|...> ...".
-  const choices = operations.map((operation) => COMMANDS[operation].name.split(' ')[typed.length]);
+  // The words after the group's name, as the choice to make: "playlist <save|load|...> ...", each once ("ca",
+  // "ca import" and "ca remove" made "ca|ca|ca").
+  const choices = [...new Set(operations.map((operation) => COMMANDS[operation].name.split(' ')[typed.length]))];
   return [`Usage: jukecord ${typed.join(' ')} <${choices.join('|')}> ...`, ...listing(operations)].join('\n');
 }
 
@@ -525,9 +528,12 @@ export async function run(
         },
       };
       const request = await command.request({ args: rest, flags: words.flags }, lookups);
-      checkOptions(operation, request, words.flags);
-      if (needsGuild(operation)) await guildOf();
-      const answer = await client.call(operation, {
+      // The operation the words run: the command's own, or the one a form of it names (settings reset of several
+      // names).
+      const target = command.operation?.({ args: rest, flags: words.flags }) ?? operation;
+      checkOptions(target, request, words.flags);
+      if (needsGuild(target)) await guildOf();
+      const answer = await client.call(target, {
         ...request,
         params: { ...(guild ? { guild } : {}), ...(request.params ?? {}) },
       });

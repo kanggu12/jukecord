@@ -335,6 +335,426 @@ describe('the front door with jukecord not running', () => {
   });
 });
 
+// Every bash the front door may meet here: the one on the PATH, /bin/bash when it is another (macOS's is 3.2), and
+// those JUKECORD_TEST_BASH names (separated like the PATH), such as a bash 3.2 built for this machine.
+function bashes(): string[] {
+  const found = (name: string) =>
+    spawnSync('sh', ['-c', 'command -v "$1"', 'sh', name], { encoding: 'utf8' }).stdout.trim();
+  const listed = [
+    found('bash'),
+    fs.existsSync('/bin/bash') ? '/bin/bash' : '',
+    ...(process.env.JUKECORD_TEST_BASH ?? '').split(path.delimiter),
+  ];
+  // Each program once, by where it really is (/bin/bash is the PATH's own on most Linux systems).
+  const byPlace = new Map<string, string>();
+  for (const file of listed.filter((name) => name !== '')) {
+    const place = fs.existsSync(file) ? fs.realpathSync(file) : file;
+    if (!byPlace.has(place)) byPlace.set(place, file);
+  }
+  return [...byPlace.values()];
+}
+
+// A folder with a docker that answers as given, for the front door: never a real Docker. `compose` is a shell case on
+// what follows "compose" ($1 is its first word), and `other` one on docker's own first word; each comes before the
+// answers every test needs (a Compose of a version that reads the settings, a Docker that answers), so it may replace
+// them. Every call is written down in the folder's file "calls", one a line.
+function stubDocker(compose: string, other = ''): string {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-docker-'));
+  fs.writeFileSync(
+    path.join(bin, 'docker'),
+    [
+      '#!/bin/sh',
+      'printf "%s\\n" "$*" >> "$(dirname "$0")/calls"',
+      'case "$1" in',
+      '  compose)',
+      '    shift',
+      '    case "$1" in',
+      compose,
+      '      version) echo v2.30.0 ;;',
+      '      config) ;;',
+      '    esac ;;',
+      other,
+      '  info) echo 27.0.0 ;;',
+      'esac',
+      'exit 0',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  return bin;
+}
+
+// A checkout's front door in a folder of its own, with what it reads beside it (compose.yaml, .env.example, the
+// command's list), so that what it makes there (.env, backups) is not made in this checkout.
+function checkout(): string {
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-checkout-')));
+  for (const file of ['jukecord', 'compose.yaml', '.env.example']) fs.copyFileSync(file, path.join(folder, file));
+  fs.mkdirSync(path.join(folder, 'src', 'cli'), { recursive: true });
+  fs.copyFileSync('src/cli/commands.ts', path.join(folder, 'src', 'cli', 'commands.ts'));
+  return folder;
+}
+
+// The front door run by a bash, with that docker first on the PATH, in a terminal of its own when asked (script(1)
+// gives one: util-linux's on Linux, the BSD one on macOS), with UTC as the time zone: this checkout's, or the one in
+// the folder given.
+function door(
+  shell: string,
+  bin: string,
+  words: readonly string[],
+  options: { terminal?: boolean; cwd?: string; env?: Record<string, string>; folder?: string } = {},
+) {
+  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, TZ: 'UTC', ...options.env };
+  const command = [shell, path.join(options.folder ?? path.resolve('.'), 'jukecord'), ...words];
+  if (!options.terminal)
+    return spawnSync(command[0] ?? 'bash', command.slice(1), { encoding: 'utf8', env, cwd: options.cwd });
+  const quoted = command.map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(' ');
+  const linux = spawnSync('script', ['--version']).status === 0;
+  const args = linux ? ['-qec', quoted, '/dev/null'] : ['-q', '/dev/null', ...command];
+  return spawnSync('script', args, { encoding: 'utf8', env, cwd: options.cwd });
+}
+
+describe('the guides beside the front door', () => {
+  it("say the first build's time as the front door says it, as measured", () => {
+    // Measured from an empty build cache: 2 min 17 s on a 32-thread desktop, 5 min 44 s on four of its cores. The guide
+    // said "about a minute", the front door "a few minutes".
+    const time = 'about two minutes on a fast desktop, six on four cores, longer on a small machine';
+    assert.ok(read('jukecord').includes(`FFmpeg is compiled for audio: ${time}`));
+    assert.ok(read('docs/INSTALL.md').includes(`compiles FFmpeg: ${time}.`));
+  });
+
+  it("say that the Compose unit's state is not whether jukecord runs", () => {
+    // A oneshot unit that stays active: after ./jukecord down, systemctl status still said "active (exited)".
+    const unit = read('deploy/systemd/jukecord.service');
+    assert.match(unit, /^Type=oneshot$/m);
+    assert.match(unit, /^# .*after \.\/jukecord down it still reads "active \(exited\)"/m);
+    assert.match(
+      read('docs/INSTALL.md'),
+      /after a\n`\.\/jukecord down` it still reads `active \(exited\)`\. `\.\/jukecord status` says whether it runs/,
+    );
+  });
+
+  it("move a jukecord into the split from a backup, whatever its database and its project's name", () => {
+    const guide = read('docs/INSTALL.md');
+    const move = guide.slice(
+      guide.indexOf("A one-process jukecord's data moves in"),
+      guide.indexOf('`exec edge1 jukecord backup`'),
+    );
+    // The volume was named jukecord_jukecord-data, another project's name aside, and a jukecord on a database server
+    // had no way at all.
+    assert.doesNotMatch(move, /jukecord_jukecord-data/);
+    assert.match(move, /^\.\/jukecord backup /m);
+    assert.match(move, /^\$split run --rm --no-deps core jukecord db copy sqlite:\/data\/restore\.db$/m);
+    // A second split on the machine names its own project.
+    assert.match(read('deploy/split/split.env.example'), /^COMPOSE_PROJECT_NAME=$/m);
+  });
+});
+
+describe('the front door under each bash', () => {
+  it('is run by bash when another shell reads it (sh ./jukecord)', { skip: process.platform === 'win32' }, () => {
+    // A Docker that runs nothing, so the help is the front door's own.
+    const bin = stubDocker('      ps) ;;');
+    try {
+      const bash = door('bash', bin, ['help']);
+      // dash, Debian's and Ubuntu's sh, stopped at bash's first words ("set: Illegal option -o pipefail").
+      const sh = door('sh', bin, ['help']);
+      assert.equal(sh.status, 0, sh.stderr);
+      assert.equal(sh.stdout, bash.stdout);
+      assert.match(sh.stdout, /\.\/jukecord up /);
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('runs a db command in a container of its own while jukecord is stopped, with a terminal and without', {
+    skip: process.platform === 'win32',
+  }, () => {
+    // Stopped: nothing runs, and what Compose is asked to run is said.
+    const bin = stubDocker('      ps) ;;\n      run) echo "compose $*" ;;');
+    try {
+      for (const shell of bashes()) {
+        for (const terminal of [true, false]) {
+          const ran = door(shell, bin, ['db', 'status'], { terminal });
+          const said = `${ran.stdout}${ran.stderr}`.replaceAll('\r', '');
+          // bash before 4.4 stopped here with "tty[@]: unbound variable", in a terminal, before Docker was asked.
+          assert.doesNotMatch(said, /unbound variable/, `${shell}${terminal ? ' in a terminal' : ''}: ${said}`);
+          assert.match(
+            said,
+            terminal
+              ? /^compose run --rm --no-deps -e TZ=UTC jukecord jukecord db status$/m
+              : /^compose run --rm --no-deps -T -e TZ=UTC jukecord jukecord db status$/m,
+            `${shell}${terminal ? ' in a terminal' : ''}: ${said}`,
+          );
+        }
+      }
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the front door and Docker', () => {
+  it('tells a socket this user may not use from a Docker that is not running', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const user = os.userInfo().username;
+    const denied = stubDocker(
+      '      ps) ;;',
+      '  info) echo "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock" >&2; exit 1 ;;',
+    );
+    const stopped = stubDocker(
+      '      ps) ;;',
+      '  info) echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; exit 1 ;;',
+    );
+    try {
+      const up = door('bash', denied, ['up']);
+      assert.equal(up.status, 1);
+      // Docker's own line, then what to do: "Docker is not answering; start it" sent people to start a running Docker.
+      assert.equal(
+        up.stderr,
+        'permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n' +
+          `jukecord: this user may not use Docker: add it to the docker group (sudo usermod -aG docker ${user}), then log in again\n`,
+      );
+      assert.match(
+        door('bash', denied, ['doctor']).stdout,
+        new RegExp(
+          `^docker: this user may not use it: permission denied .*; add it to the docker group \\(sudo usermod -aG docker ${user}\\), then log in again$`,
+          'm',
+        ),
+      );
+      // Not running at all: start it, as before.
+      assert.match(door('bash', stopped, ['up']).stderr, /^jukecord: Docker is not answering; start it/m);
+      assert.match(
+        door('bash', stopped, ['doctor']).stdout,
+        /^docker: not answering: Cannot connect to the Docker daemon/m,
+      );
+    } finally {
+      fs.rmSync(denied, { recursive: true, force: true });
+      fs.rmSync(stopped, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the front door beside another checkout', () => {
+  it("stops before it acts on another checkout's container, and goes on once that checkout is gone", {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-first-')));
+    // The project's container is there, made from the folder that OWNER names (Compose's labels say so).
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && echo ghcr.io/example/jukecord:9.9.9 ;;',
+        '      ps) echo 0123456789ab ;;',
+        '      up | exec | port) echo "compose $1" ;;',
+      ].join('\n'),
+      '  inspect) case "$3" in *working_dir*) echo "$OWNER" ;; *project*) echo jukecord ;; *) echo "running 0" ;; esac ;;',
+    );
+    try {
+      for (const words of [['up'], ['status'], ['down']]) {
+        const ran = door('bash', bin, words, { folder, env: { OWNER: other } });
+        assert.equal(ran.status, 1, words.join(' '));
+        assert.equal(
+          ran.stderr,
+          `jukecord: the Compose project "jukecord" belongs to the checkout in ${other}: what is done here would be done to that copy and its data\n` +
+            'jukecord: for a second copy, set COMPOSE_PROJECT_NAME and JUKECORD_PORT of its own in this .env; to move jukecord here instead, run ./jukecord down there first\n',
+        );
+        // Nothing was asked of Compose: up took over the container and its volume.
+        assert.doesNotMatch(fs.readFileSync(path.join(bin, 'calls'), 'utf8'), /^compose (up|down|exec)/m);
+      }
+      // This checkout's own container, by another path to it (a link), and one whose checkout is gone: on with it.
+      const link = `${folder}-link`;
+      fs.symlinkSync(folder, link);
+      try {
+        assert.equal(door('bash', bin, ['up'], { folder, env: { OWNER: link } }).status, 0);
+      } finally {
+        fs.unlinkSync(link);
+      }
+      fs.rmSync(other, { recursive: true });
+      const gone = door('bash', bin, ['up'], { folder, env: { OWNER: other } });
+      assert.equal(gone.status, 0, gone.stderr);
+      assert.match(gone.stdout, /^compose up$/m);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(other, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the front door waiting for jukecord to answer', () => {
+  // A started container whose readiness check (exec) fails the first FAILS times, and whose console and state are as
+  // given: the console in the file "console" of the stub's folder, the state as STATE ("status restarts").
+  function starting(console: string) {
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && echo ghcr.io/example/jukecord:9.9.9 ;;',
+        '      ps) echo 0123456789ab ;;',
+        '      up | port) ;;',
+        '      exec) n=$(cat "$(dirname "$0")/tries" 2>/dev/null || echo 0); echo $((n + 1)) > "$(dirname "$0")/tries"; [ "$n" -ge "$FAILS" ]; exit ;;',
+      ].join('\n'),
+      [
+        '  logs) cat "$(dirname "$0")/console" ;;',
+        '  inspect) case "$3" in *working_dir*) ;; *State.Status*) echo "$STATE" ;; *RestartCount*) echo 0 ;; esac ;;',
+      ].join('\n'),
+    );
+    fs.writeFileSync(path.join(bin, 'console'), console);
+    return bin;
+  }
+  const tries = (bin: string) => Number(fs.readFileSync(path.join(bin, 'tries'), 'utf8'));
+
+  it('stops waiting when jukecord ends at its start, and says why in its words', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    const bin = starting(
+      [
+        'jukecord cannot start with these settings:',
+        '- JUKECORD_CA_FILE: /data/ca.pem cannot be read',
+        '2026-11-26T19:00:01.100Z error jukecord: jukecord cannot use its database reason=the database already has tables jukecord did not make (tracks, users); give jukecord an empty database',
+        'jukecord cannot start with these settings:',
+        '- JUKECORD_CA_FILE: /data/ca.pem cannot be read',
+        '',
+      ].join('\n'),
+    );
+    try {
+      // Docker started it again once already, and waits before the next start.
+      const up = door('bash', bin, ['up'], { folder, env: { FAILS: '100', STATE: 'restarting 1' } });
+      assert.equal(up.status, 1);
+      assert.equal(
+        up.stderr,
+        [
+          "jukecord: made .env from .env.example; put the bot's token in it to use Discord (browser-only until then)",
+          'jukecord: jukecord stopped at its start:',
+          '  jukecord cannot start with these settings:',
+          '  - JUKECORD_CA_FILE: /data/ca.pem cannot be read',
+          '  jukecord cannot use its database reason=the database already has tables jukecord did not make (tracks, users); give jukecord an empty database',
+          'jukecord: Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console',
+          '',
+        ].join('\n'),
+      );
+      // Asked once, not for a minute.
+      assert.equal(tries(bin), 1);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('says each warning of a start that waits once, then that it is up', { skip: process.platform === 'win32' }, () => {
+    const folder = checkout();
+    const waiting = (seconds: string) =>
+      `2026-11-26T19:00:0${seconds}.000Z warn  database: the database does not answer yet; trying again database=PostgreSQL (database:5432, database jukecord, without TLS) reason=database:5432 refused the connection inSeconds=${seconds}`;
+    const bin = starting(
+      ['2026-11-26T19:00:00.000Z info  jukecord: starting jukecord 9.9.9', waiting('1'), waiting('2'), ''].join('\n'),
+    );
+    try {
+      const up = door('bash', bin, ['up'], { folder, env: { FAILS: '2', STATE: 'running 0' } });
+      assert.equal(up.status, 0, up.stderr);
+      assert.match(up.stdout, /^jukecord is up: http:\/\/localhost:8795$/m);
+      assert.equal(
+        up.stderr,
+        "jukecord: made .env from .env.example; put the bot's token in it to use Discord (browser-only until then)\n" +
+          'jukecord: the database does not answer yet; trying again database=PostgreSQL (database:5432, database jukecord, without TLS) reason=database:5432 refused the connection\n',
+      );
+      assert.equal(tries(bin), 3);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the front door when its port is taken', () => {
+  it('says which port and what to change, and leaves no container behind', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // Docker's two ways of saying it: another container publishes the port, or another program listens on it.
+    for (const error of [
+      'Bind for 127.0.0.1:8795 failed: port is already allocated',
+      'failed to bind host port 127.0.0.1:8795/tcp: address already in use',
+    ]) {
+      // The container is made, its start fails, and Docker leaves it Created with the reason.
+      const bin = stubDocker(
+        [
+          '      config) [ "$2" = --images ] && echo ghcr.io/example/jukecord:9.9.9 ;;',
+          `      up) echo "Error response from daemon: failed to set up container networking: ${error}" >&2; exit 1 ;;`,
+          '      ps) [ "$2" = -a ] && echo 0123456789ab ;;',
+        ].join('\n'),
+        `  inspect) echo "created failed to set up container networking: driver failed programming external connectivity on endpoint x: ${error}" ;;`,
+      );
+      try {
+        const up = door('bash', bin, ['up'], { folder });
+        assert.equal(up.status, 1);
+        assert.match(
+          up.stderr,
+          /\njukecord: 127\.0\.0\.1:8795 is in use already \(by another program, or another copy of jukecord\): set JUKECORD_PORT in \.env to a free port \(JUKECORD_PORT=8796, say\), then run \.\/jukecord up again\n$/,
+        );
+        // The container that could not start was removed.
+        assert.match(fs.readFileSync(path.join(bin, 'calls'), 'utf8'), /^compose rm -f jukecord$/m);
+      } finally {
+        fs.rmSync(bin, { recursive: true, force: true });
+      }
+    }
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+});
+
+describe('the front door and the image', () => {
+  it("builds the checkout's image before the first start and at an update, with a database beside jukecord too", {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // No image yet. Compose lists the project's images by their services' names: the database's (compose.override.yaml,
+    // as the guide sets it) comes first. What is built, started or pulled is said.
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && printf "postgres:18-alpine\\njukecord:local\\n" ;;',
+        '      build | up | pull) echo "compose $*" ;;',
+        '      ps) echo 0123456789ab ;;',
+        '      exec | port) ;;',
+      ].join('\n'),
+      '  image) exit 1 ;;',
+    );
+    try {
+      const up = door('bash', bin, ['up'], { folder });
+      assert.equal(up.status, 0, up.stderr);
+      // The database's image was taken for jukecord's, and Compose went to pull jukecord:local, which no registry has.
+      assert.match(up.stdout, /^compose build\ncompose up -d$/m);
+      const update = door('bash', bin, ['update'], { folder });
+      assert.equal(update.status, 0, update.stderr);
+      assert.match(update.stdout, /^compose build --pull\ncompose up -d$/m);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the front door with BusyBox', () => {
+  it('knows a command of the first line of the list, with a sed that writes a line at a time', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const bin = stubDocker('      ps) ;;');
+    try {
+      // BusyBox's sed writes each line as it finds it, so a reader that stops early leaves it writing into a closed
+      // pipe: here the first line comes, then a pause, then the rest, as when the reader has already gone.
+      const sed = spawnSync('sh', ['-c', 'command -v sed'], { encoding: 'utf8' }).stdout.trim();
+      fs.writeFileSync(
+        path.join(bin, 'sed'),
+        `#!/bin/sh\n"${sed}" "$@" | { IFS= read -r line && printf '%s\\n' "$line" && sleep 1; cat; }\n`,
+        { mode: 0o755 },
+      );
+      // np is the first command of src/cli/commands.ts: the whole list was taken for not having it.
+      const ran = door('bash', bin, ['np']);
+      assert.equal(ran.stderr, 'jukecord: jukecord is not running here (./jukecord up)\n');
+      assert.equal(ran.status, 1);
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door starting jukecord beside a database', () => {
   it('reads the images Compose names whole, so a second one does not end `up` silently', () => {
     // A Docker that starts things, and whose Compose names two images (jukecord's and a database's beside it), the
@@ -483,6 +903,57 @@ describe('the front door with jukecord running', () => {
         fs.rmSync(typed, { recursive: true, force: true });
       }
     } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('passes the words after status and version on, and leaves the container out of an answer in JSON', {
+    skip: process.platform === 'win32',
+  }, () => {
+    // Running: ps names the container, and the command inside says what it was asked (exec -T -e TZ=... jukecord
+    // jukecord WORDS).
+    const bin = stubDocker('      ps) echo 0123456789ab ;;\n      exec) shift 6; echo "inside: $*" ;;');
+    try {
+      assert.equal(door('bash', bin, ['status']).stdout, '0123456789ab\ninside: status\n');
+      // --json was left out, and the container's line came before the JSON.
+      assert.equal(door('bash', bin, ['status', '--json']).stdout, 'inside: status --json\n');
+      assert.equal(door('bash', bin, ['version', '--json']).stdout, 'inside: status --json\n');
+      assert.equal(
+        door('bash', bin, ['status', '--guild', '1234']).stdout,
+        '0123456789ab\ninside: status --guild 1234\n',
+      );
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('reads .env as Compose does: spaces around the =, a quoted value, a comment', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // Running: the command inside says the time zone it was given (exec -T -e TZ=... jukecord jukecord WORDS), and
+    // makes its login link from the public address its environment has (Compose gave it the one in .env).
+    const bin = stubDocker(
+      [
+        '      ps) echo 0123456789ab ;;',
+        '      exec) zone=$4; shift 6; case "$1" in link) echo "https://music.example.com/auth/link/abc" ;; *) echo "$zone" ;; esac ;;',
+        '      port) echo 127.0.0.1:8795 ;;',
+      ].join('\n'),
+    );
+    try {
+      fs.writeFileSync(
+        path.join(folder, '.env'),
+        'TZ = Pacific/Chatham\nexport JUKECORD_PUBLIC_URL="https://music.example.com" # the proxy\n',
+      );
+      // The public address read: the container's link is kept, not made again on this machine's address.
+      assert.equal(door('bash', bin, ['open'], { folder }).stdout, 'https://music.example.com/auth/link/abc\n');
+      // The time zone of .env, with none in the shell (this machine's took its place).
+      assert.equal(
+        door('bash', bin, ['status'], { folder, env: { TZ: '' } }).stdout,
+        '0123456789ab\nTZ=Pacific/Chatham\n',
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
       fs.rmSync(bin, { recursive: true, force: true });
     }
   });
@@ -665,10 +1136,155 @@ describe('the front door checks a backup before a restore', () => {
   });
 });
 
+// The front door's question of which database jukecord uses, as bash hands it to node in a container of the image: the
+// `which_database='...'` assignment of ./jukecord, evaluated by bash itself (its quoting included).
+function whichDatabase(): string {
+  const text = read('jukecord');
+  const start = text.indexOf("which_database='");
+  const end = text.indexOf('");\'\n', start) + 4;
+  assert.ok(start >= 0 && end > start + 4, 'the question is not in ./jukecord');
+  return execFileSync('bash', ['-c', `${text.slice(start, end)}\nprintf '%s' "$which_database"`], { encoding: 'utf8' });
+}
+
+describe('the front door restores into the database jukecord uses', () => {
+  it('asks a container, given the environment Compose gives jukecord, and the data folder', () => {
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-data-'));
+    const ask = (env: Record<string, string>) =>
+      execFileSync(process.execPath, ['-e', whichDatabase(), data], { encoding: 'utf8', env: { PATH: '', ...env } });
+    try {
+      assert.equal(ask({}), 'volume\n');
+      // Spaces alone are no value, as for jukecord.
+      assert.equal(ask({ JUKECORD_DATABASE_URL: '  ' }), 'volume\n');
+      assert.equal(ask({ JUKECORD_DATABASE_URL: 'postgres://jukecord:pw@database:5432/jukecord' }), 'configured\n');
+      assert.equal(ask({ JUKECORD_DATABASE_URL_FILE: '/run/secrets/database-url' }), 'configured\n');
+      // Moved to from the panel: saved in the data folder.
+      fs.writeFileSync(
+        path.join(data, 'settings.json'),
+        JSON.stringify({ settings: { JUKECORD_DATABASE_URL: { value: 'mysql://jukecord@database/jukecord' } } }),
+      );
+      assert.equal(ask({}), 'configured\n');
+    } finally {
+      fs.rmSync(data, { recursive: true, force: true });
+    }
+  });
+
+  it('copies a backup into a database that .env names with spaces around the =, as Compose reads it', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // .env as Compose reads it, and as the front door once did not: it gave the container this address, and the
+    // restore swapped the volume's file, which jukecord does not use, said "restored" and ended with 0.
+    fs.writeFileSync(
+      path.join(folder, '.env'),
+      'JUKECORD_DATABASE_URL = postgres://jukecord:pw@database:5432/jukecord\n',
+    );
+    const backup = path.join(folder, 'jukecord-2026-11-13T04-31-39-453Z.db');
+    fs.writeFileSync(backup, Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(100)]));
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-data-'));
+    // A container run: the backup's check passes; a node script (the question) runs here with the environment Compose
+    // would give jukecord; the steps that take a file on their standard input read it; each run is written down.
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && echo ghcr.io/example/jukecord:9.9.9 ;;',
+        '      ps) echo 0123456789ab ;;',
+        '      run)',
+        '        case " $* " in',
+        '          *" --input-type=module "*) cat >/dev/null ;;',
+        '          *" --entrypoint node "*)',
+        '            while [ "$1" != jukecord ]; do shift; done',
+        '            JUKECORD_DATABASE_URL=$GIVEN "$NODE" -e "$3" "$DATA"',
+        '            exit ;;',
+        '          *" --entrypoint sh "*) cat >/dev/null ;;',
+        '        esac ;;',
+        '      stop | up | exec | port) ;;',
+      ].join('\n'),
+    );
+    try {
+      const restored = door('bash', bin, ['restore', backup], {
+        folder,
+        env: { GIVEN: 'postgres://jukecord:pw@database:5432/jukecord', NODE: process.execPath, DATA: data },
+      });
+      assert.equal(restored.status, 0, restored.stderr);
+      assert.match(restored.stdout, /^restored .*jukecord-2026-11-13T04-31-39-453Z\.db into the database/m);
+      const calls = fs.readFileSync(path.join(bin, 'calls'), 'utf8');
+      assert.match(
+        calls,
+        /^compose run --rm --no-deps -T jukecord jukecord db copy sqlite:\/data\/restore-\S+\.db --replace$/m,
+      );
+      // The volume's file was left alone.
+      assert.doesNotMatch(calls, /-e STAMP=/);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(data, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the Helm chart', () => {
   it('has a schema that refuses unknown values', () => {
     const schema = JSON.parse(read('deploy/helm/jukecord/values.schema.json')) as { additionalProperties: boolean };
     assert.equal(schema.additionalProperties, false);
+  });
+
+  it('says after an install where the login link goes behind an Ingress without a host, and what a database elsewhere needs', {
+    skip: !have('helm') && 'helm is not installed',
+  }, () => {
+    // The notes as an install prints them: helm template leaves NOTES.txt out, so a copy of the chart names it as any
+    // other template, and --debug prints it (it is no YAML, which helm template then says).
+    const chart = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-notes-'));
+    try {
+      fs.cpSync('deploy/helm/jukecord', path.join(chart, 'jukecord'), { recursive: true });
+      fs.renameSync(
+        path.join(chart, 'jukecord', 'templates', 'NOTES.txt'),
+        path.join(chart, 'jukecord', 'templates', 'notes.txt'),
+      );
+      const notes = (...values: string[]) => {
+        const ran = spawnSync(
+          'helm',
+          [
+            'template',
+            't',
+            path.join(chart, 'jukecord'),
+            '--show-only',
+            'templates/notes.txt',
+            '--debug',
+            ...values.flatMap((value) => ['--set', value]),
+          ],
+          { encoding: 'utf8' },
+        );
+        const text = `${ran.stdout}${ran.stderr}`;
+        return text.slice(
+          text.indexOf('# Source: jukecord/templates/notes.txt'),
+          text.indexOf('\nError: YAML parse error'),
+        );
+      };
+      // k3s's Traefik, say: no host and no public address. The port-forward lines are out, and the link names
+      // localhost, which said nothing of where its path goes.
+      assert.match(
+        notes('ingress.enabled=true'),
+        /The link starts with http:\/\/localhost:8795, which nothing serves from here: open the rest of it \(\/auth\/link\/\.\.\.\)\n {2}at the address the Ingress answers on\./,
+      );
+      assert.doesNotMatch(notes('ingress.enabled=true', 'ingress.host=music.example.com'), /The link starts with/);
+      // A database with no egress rule: only the release's namespace is in reach, and the pod went into CrashLoopBackOff
+      // without a word on why.
+      const elsewhere = notes('database.url=postgres://jukecord:pw@postgres.databases:5432/jukecord');
+      assert.match(
+        elsewhere,
+        /The NetworkPolicy lets jukecord reach its database in default only \(any pod there, on 5432 and 3306\)\./,
+      );
+      assert.match(elsewhere, /needs a rule of its own in\nnetworkPolicy\.egressTo/);
+      assert.doesNotMatch(
+        notes(
+          'database.url=postgres://jukecord:pw@postgres.databases:5432/jukecord',
+          'networkPolicy.egressTo[0].ports[0].port=5432',
+        ),
+        /The NetworkPolicy lets/,
+      );
+      assert.doesNotMatch(notes(), /The NetworkPolicy lets/);
+    } finally {
+      fs.rmSync(chart, { recursive: true, force: true });
+    }
   });
 
   it('works out the panel address in one place, for the pod and for the notes after an install', () => {

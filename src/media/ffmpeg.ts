@@ -75,6 +75,54 @@ export function measuredLoudness(stderr: string): number | null {
   }
 }
 
+/** What a file says of itself in its tags, and its length, as FFmpeg reads them; null for what it does not say. */
+export interface FileTags {
+  readonly title: string | null;
+  readonly artist: string | null;
+  readonly album: string | null;
+  readonly durationMs: number | null;
+}
+
+/** A file that says nothing of itself. */
+export const NO_TAGS: FileTags = { title: null, artist: null, album: null, durationMs: null };
+
+/**
+ * Reads what FFmpeg printed of its input (`-i`): the tags of the file and of its first stream, the file's first (an
+ * MP3's ID3 tags are the file's, an Ogg file's Vorbis comments its stream's), and the length ("Duration:", which is
+ * N/A for a stream of no known end). Only the input's part: what comes after the stream mapping is the output's, which
+ * repeats the tags. Keys are read in any case (Ogg's are often TITLE, ARTIST).
+ */
+export function readTags(stderr: string): FileTags {
+  const start = stderr.indexOf('Input #0');
+  if (start < 0) return NO_TAGS;
+  const rest = stderr.slice(start);
+  // The input's lines end where the mapping or the output begins.
+  const end = rest.search(/^(Stream mapping:|Output #0)/m);
+  const input = end < 0 ? rest : rest.slice(0, end);
+  const tags = new Map<string, string>();
+  for (const line of input.split(/\r?\n/)) {
+    // "      title           : Quiet Tone": a tag is indented under a "Metadata:" line (four spaces or more); a line
+    // that goes on a value before it starts with its colon, and is no tag of its own.
+    const tag = /^\s{4,}([A-Za-z][\w-]*)\s*: ?(.*)$/.exec(line);
+    if (!tag?.[1]) continue;
+    const key = tag[1].toLowerCase();
+    const value = (tag[2] ?? '').trim();
+    // The first of each, the file's before its stream's; an empty one says nothing.
+    if (value !== '' && !tags.has(key)) tags.set(key, value);
+  }
+  // "Duration: 00:03:07.92": hours, minutes and seconds with their hundredths.
+  const length = /^\s*Duration: (\d+):(\d{2}):(\d{2}(?:\.\d+)?)/m.exec(input);
+  const ms = length ? Math.round(((Number(length[1]) * 60 + Number(length[2])) * 60 + Number(length[3])) * 1000) : 0;
+  return {
+    title: tags.get('title') ?? null,
+    // The performer, or the album's when only that is said.
+    artist: tags.get('artist') ?? tags.get('album_artist') ?? null,
+    album: tags.get('album') ?? null,
+    // Nothing is no length: a stream FFmpeg cannot measure says 00:00:00.00 or N/A.
+    durationMs: ms > 0 ? ms : null,
+  };
+}
+
 export class Ffmpeg {
   private readonly binary: string;
   // Counts the runs (the metrics, and whether ffmpeg is there at all); none in tests that do not look.
@@ -170,6 +218,49 @@ export class Ffmpeg {
       );
     }
     return { loudness: measuredLoudness(encoded.value.stderr) };
+  }
+
+  /**
+   * The tags and the length of the file at an address, read by FFmpeg from the file's start (and its end, which it
+   * reaches with a Range request, for an Ogg file's length), through `proxy` (the address guard, egress.ts) when there
+   * is one: a direct link's title and artist are the file's own, not its name. NO_TAGS when the file says nothing or
+   * cannot be read; a cancel or the time limit rejects.
+   */
+  async tags(
+    url: string,
+    options: { proxy: string | null; signal?: AbortSignal; timeoutMs: number },
+  ): Promise<FileTags> {
+    const result = await run(
+      this.binary,
+      [
+        '-hide_banner',
+        '-nostdin',
+        // Every connection through the guard, as yt-dlp's: it connects to public addresses only. HTTPS goes through it
+        // as CONNECT. (FFmpeg checks no certificate by default: what it reads here is the tags people see, no more.)
+        ...(options.proxy ? ['-http_proxy', options.proxy] : []),
+        // A server that stops sending is given up after 15 s, in microseconds.
+        '-rw_timeout',
+        '15000000',
+        '-i',
+        url,
+        // Its first audio, decoded for no time at all: the input is read and said, and nothing is written.
+        '-map',
+        '0:a:0',
+        '-t',
+        '0',
+        '-f',
+        'null',
+        '-',
+      ],
+      { ...this.runOptions('probe', options.timeoutMs, options.signal), maxStdout: 1024 },
+    ).catch((error: unknown) => {
+      // Stopped by its caller: passed on (the lookup it is part of stops too). Anything else (not audio, a server that
+      // refuses or is slow past the limit, FFmpeg missing) is a file that says nothing of itself here: the lookup goes
+      // on with what yt-dlp said.
+      if (options.signal?.aborted) throw error;
+      return null;
+    });
+    return result ? readTags(result.stderr) : NO_TAGS;
   }
 
   /** Encodes a local file the same way (used by tests and by imports of files people already have). */

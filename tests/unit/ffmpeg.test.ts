@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Ffmpeg, measuredLoudness, soundFilters } from '../../src/media/ffmpeg.ts';
+import { Ffmpeg, measuredLoudness, NO_TAGS, readTags, soundFilters } from '../../src/media/ffmpeg.ts';
 
 describe('measuredLoudness', () => {
   it("reads the input loudness from loudnorm's report at the end of the log", () => {
@@ -57,5 +57,61 @@ describe('the voice sound as ffmpeg filters', () => {
     const fromStart = ffmpeg.soundArgs('/cache/a.opus', 0, { volume: 100, preset: 'bass' }, false);
     assert.equal(fromStart.includes('-ss'), false);
     assert.equal(fromStart[fromStart.indexOf('-af') + 1], 'volume=-4dB,lowshelf=f=100:g=5:t=s:w=1');
+  });
+});
+
+describe("a file's own tags, as FFmpeg says them", () => {
+  // What FFmpeg 7.1 (the image's) prints for an Ogg file read for no time: the tags are the stream's, and the output's
+  // part repeats them (made-up names).
+  const OGG_7 = [
+    "Input #0, ogg, from 'https://files.example.com/tone.ogg':",
+    '  Duration: 00:02:16.60, start: 0.000000, bitrate: 79 kb/s',
+    '  Stream #0:0: Audio: opus, 48000 Hz, stereo, fltp',
+    '      Metadata:',
+    '        encoder         : Lavc61.19.101 libopus',
+    '        TITLE           : Quiet Tone',
+    '        ARTIST          : Pale Orchard',
+    'Stream mapping:',
+    '  Stream #0:0 -> #0:0 (opus (native) -> pcm_s16le (native))',
+    "Output #0, null, to 'pipe:':",
+    '  Metadata:',
+    '    title           : Something else',
+    '',
+  ].join('\n');
+  // FFmpeg 4.4's MP3: the tags are the file's, before its length, and a comment goes on over two lines.
+  const MP3_4 = [
+    "Input #0, mp3, from 'http://files.example.com/brass.mp3':",
+    '  Metadata:',
+    '    title           : Brass Line',
+    '    album_artist    : Example Band',
+    '    album           : Made Up',
+    '    comment         : first line',
+    '                    : second line',
+    '  Duration: 00:00:07.44, start: 0.025057, bitrate: 64 kb/s',
+    '  Stream #0:0: Audio: mp3, 44100 Hz, mono, fltp, 64 kb/s',
+    'Stream mapping:',
+  ].join('\n');
+
+  it('reads the title, the artist, the album and the length of the input alone, in any case', () => {
+    assert.deepEqual(readTags(OGG_7), {
+      title: 'Quiet Tone',
+      artist: 'Pale Orchard',
+      album: null,
+      durationMs: 136_600,
+    });
+    // The album's artist when no other is said.
+    assert.deepEqual(readTags(MP3_4), {
+      title: 'Brass Line',
+      artist: 'Example Band',
+      album: 'Made Up',
+      durationMs: 7440,
+    });
+  });
+
+  it('says nothing for a stream of no known length, a file with no tags, or no input at all', () => {
+    const stream =
+      "Input #0, ogg, from 'https://radio.example.com/live':\n  Duration: N/A, start: 0.000000, bitrate: N/A\n";
+    assert.deepEqual(readTags(stream), NO_TAGS);
+    assert.deepEqual(readTags('https://files.example.com/gone.ogg: Server returned 404 Not Found\n'), NO_TAGS);
   });
 });

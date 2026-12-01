@@ -78,7 +78,8 @@ describe('sayError', () => {
       'jukecord has as many live connections as it allows',
       'too many live connections for this login; close a tab or two',
       'too many live connections from this address; close a tab or two',
-      'too many failed logins; wait ten minutes',
+      'too many failed logins from this address; try again in 10 minutes',
+      'too many failed logins from this address; try again in 1 minute',
     ]) {
       assert.notEqual(sayError(reason, 'ko'), sayError(reason, 'en'), `no Korean for "${reason}"`);
     }
@@ -138,6 +139,23 @@ describe('sayError', () => {
       kept('친구 로그인으로는 서버 설정이나 토큰을 바꿀⍽수⍽없음'),
     );
     assert.equal(sayError('no such address: GET /api/v1/nothing', 'ko'), '없는 주소: GET /api/v1/nothing');
+    // Where a setting the environment sets is set, and the way out of a reset refused alone.
+    assert.equal(
+      sayError(
+        'JUKECORD_DISCORD_TOKEN is set by JUKECORD_DISCORD_TOKEN_FILE in the environment jukecord starts with; change it there, then start jukecord again',
+        'ko',
+      ),
+      'JUKECORD_DISCORD_TOKEN: jukecord를 시작하는 환경 변수 JUKECORD_DISCORD_TOKEN_FILE로 정해짐. 거기서 바꾸고 jukecord를 다시 시작하세요',
+    );
+    assert.equal(
+      sayError('reset them together: JUKECORD_OIDC_ISSUER, JUKECORD_OIDC_CLIENT_ID', 'ko'),
+      '함께 기본값으로 되돌리세요: JUKECORD_OIDC_ISSUER, JUKECORD_OIDC_CLIENT_ID',
+    );
+    // A limit of one track per person, in the singular, and in Korean as the plural is.
+    assert.equal(
+      sayError('each person may have 1 track in the queue here', 'ko'),
+      kept('이 서버에서는 한 사람이 대기열에 1곡까지 추가할⍽수⍽있음'),
+    );
     // jukecord's name keeps its small letter at the start of a sentence, as everywhere else.
     assert.equal(
       sayError('jukecord runs without a Discord bot here, so there are no roles', 'en'),

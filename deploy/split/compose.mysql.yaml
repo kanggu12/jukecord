@@ -2,6 +2,8 @@
 #
 #   docker compose -f deploy/split/compose.yaml -f deploy/split/compose.mysql.yaml up -d --build
 #
+# (without --build for a released image, as in compose.yaml)
+#
 # Only the database and its address change; everything else is deploy/split/compose.yaml.
 x-database-url: &database-url mysql://jukecord:${JUKECORD_DB_PASSWORD:?set JUKECORD_DB_PASSWORD in deploy/split/.env}@database:3306/jukecord
 

@@ -15,6 +15,7 @@ import {
   CommandClient,
   type CommandHandler,
   CommandServer,
+  coreAwayWords,
   serviceId,
 } from '../../src/bus/commands.ts';
 import type { MemoryTransport } from '../../src/bus/memory.ts';
@@ -28,9 +29,31 @@ import { eventually, memoryBus, settle, testBuses, testLog } from '../support/bu
 
 describe("an edge's refusals", () => {
   it('are said in Korean too, as the panel shows them', () => {
-    for (const message of [CORE_AWAY, CORE_LATE]) {
+    for (const message of [CORE_AWAY, CORE_LATE, coreAwayWords(5 * 60_000), coreAwayWords(3 * 3_600_000)]) {
       assert.notEqual(sayError(message, 'ko'), sayError(message, 'en'), `no Korean for "${message}"`);
     }
+  });
+
+  it('say how long the core has been away once that is no restart, and what to check', () => {
+    // A core heard lately, or away for under a minute: it starts, or restarts.
+    assert.equal(coreAwayWords(null), CORE_AWAY);
+    assert.equal(coreAwayWords(59_000), CORE_AWAY);
+    // Away for longer ("starting or restarting" was said for hours): how long, and to see whether it runs.
+    assert.equal(coreAwayWords(60_000), "jukecord's core has not answered for 1 minute; check that it is running");
+    assert.equal(
+      coreAwayWords(47 * 60_000),
+      "jukecord's core has not answered for 47 minutes; check that it is running",
+    );
+    assert.equal(
+      coreAwayWords(3 * 3_600_000),
+      "jukecord's core has not answered for 3 hours; check that it is running",
+    );
+    // Korean keeps 중 with the word before it on a line (core/say.ts together()): a no-break space there.
+    const nbsp = String.fromCharCode(0xa0);
+    assert.equal(
+      sayError(coreAwayWords(5 * 60_000), 'ko'),
+      `jukecord 코어가 5분째 응답하지 않음: 코어가 실행${nbsp}중인지 확인하세요`,
+    );
   });
 });
 
@@ -176,6 +199,23 @@ for (const { name, make } of testBuses()) {
         return true;
       });
       assert.ok(Date.now() - started < 1000, 'refused without waiting for the time limit');
+      await lonely.close();
+    });
+
+    it("refuses with the edge's words of a core away for a while", async () => {
+      const words = coreAwayWords(12 * 60_000);
+      const lonely = await CommandClient.start({
+        transport: await bus.connect('alone-long'),
+        names: { ...bus.names, commands: `${bus.prefix}:nobody-here-long` },
+        caller: serviceId('edge'),
+        log: testLog().log,
+        away: () => words,
+      });
+      await assert.rejects(lonely.call('anything', []), (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        assert.deepEqual([error.code, error.message], ['unavailable', words]);
+        return true;
+      });
       await lonely.close();
     });
 

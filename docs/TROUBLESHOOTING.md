@@ -87,7 +87,8 @@ answer, `the proxy ... answered 403 Forbidden for <site>`: its rules leave that 
 
 ## jukecord does not start
 
-It prints every settings problem at once and exits with code 2. "the database is at schema N, newer than this jukecord
+It prints every settings problem at once and exits with code 2; `./jukecord up` shows those lines as soon as the
+container ends, and Docker goes on starting it again until `./jukecord down`. "the database is at schema N, newer than this jukecord
 knows" means a newer jukecord wrote it: run the newer version, or restore a backup
 ([below](#the-database-is-at-schema-n)). "settings.json is not JSON" (or "cannot be read") names the data folder's
 file of saved settings: put back the one jukecord wrote, or remove it to start on the environment and the defaults
@@ -115,8 +116,8 @@ The other failures of a start say what happened and what to do, in one line:
 ## "jukecord cannot reach its database"
 
 At its start jukecord waits up to a minute for a database server, saying each try and why in the log
-(`./jukecord logs -f`), then logs this line with the reason and exits 1; Docker's restart policy or Kubernetes starts it
-again. The reason names the database without its user or password:
+(`./jukecord logs -f`; `./jukecord up` shows the first, and this line when it ends), then logs this line with the
+reason and exits 1; Docker's restart policy or Kubernetes starts it again. The reason names the database without its user or password:
 
 - **nothing answers at** the host and port: the server is down, or that is not its port. A database beside jukecord in
   `compose.override.yaml` starts with `./jukecord up`.
@@ -184,7 +185,8 @@ In a split an edge has nothing to serve while it hears no core, and says so on `
 
 - **core** is down: the core is not running, is restarting, or listens on another bus. Its log says why
   (`docker compose -f deploy/split/compose.yaml logs core`). A second core waits while one runs ("another core runs on
-  this bus"); it takes over when the first stops.
+  this bus"); it takes over when the first stops. For its first minute away the edges say jukecord starts or restarts;
+  after that, "jukecord's core has not answered for N minutes": it has stopped, and its log says why.
 - **bus** is down: the service cannot reach Redis or Valkey at `JUKECORD_BUS_URL`.
 - "the core refuses this edge: JUKECORD_INTERNAL_SECRET is not the same on both": the audio and the covers stay away
   until the core and every edge are given the same secret.

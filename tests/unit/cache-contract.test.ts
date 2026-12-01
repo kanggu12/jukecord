@@ -86,6 +86,24 @@ for (const { name, make } of adapters) {
       assert.equal(await c.increment('fail', 1000), 1);
     });
 
+    it("says how long a counter's window has left, and nothing for no counter", async () => {
+      const c = await cache();
+      assert.equal(await c.left('none'), 0);
+      await c.increment('window', 60_000);
+      // Within the minute it was given (the server's clock and this one's may round apart by a millisecond).
+      const left = await c.left('window');
+      assert.ok(left > 50_000 && left <= 60_000, `${left} ms left`);
+      // A later count does not move its end, so the time left only falls.
+      await settle(50);
+      await c.increment('window', 60_000);
+      assert.ok((await c.left('window')) <= left);
+      // A value has its age too; a closed window has nothing left.
+      await c.set('short', 'x', 600);
+      assert.ok((await c.left('short')) > 0);
+      await settle(700);
+      assert.equal(await c.left('short'), 0);
+    });
+
     it('takes back from a counter, and never makes one by taking back', async () => {
       const c = await cache();
       // Nothing to take back from: no counter is made (one at -1 would give a window of more tries than its limit).

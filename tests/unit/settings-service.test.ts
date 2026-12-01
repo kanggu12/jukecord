@@ -199,6 +199,88 @@ describe('the settings service', () => {
     assert.equal(fs.existsSync(path.join(dataDir, SETTINGS_FILE)), false);
   });
 
+  it('takes "off" for a duration that is shown as off, as it takes 0', async () => {
+    const { settings } = await setup();
+    // `jukecord settings set voice-idle off`: the page and the command show 0 as "off", and "off" was refused.
+    const { changed } = await settings.change({ JUKECORD_VOICE_IDLE: 'off', JUKECORD_REST_AFTER: 'off' });
+    assert.deepEqual(
+      changed.map((entry) => [entry.name, entry.to]),
+      [
+        ['JUKECORD_VOICE_IDLE', '0'],
+        ['JUKECORD_REST_AFTER', '0'],
+      ],
+    );
+  });
+
+  it("puts back a value saved under the environment's, and shows it until then", async () => {
+    const metrics = 'made-up-metrics-token-0123456789';
+    const { settings, store, file } = await setup({
+      env: { JUKECORD_LOG_LEVEL: 'debug', JUKECORD_METRICS_TOKEN: `${metrics}-env` },
+    });
+    // Saved before the environment set them (a database value, and a secret in settings.json).
+    await store.hostSettings.write([{ name: 'JUKECORD_LOG_LEVEL', value: 'warn' }]);
+    await file.write([{ name: 'JUKECORD_METRICS_TOKEN', value: metrics }]);
+    const find = async (name: string) => (await settings.view()).settings.find((s) => s.name === name);
+    // The environment's is in use; the saved one is said to be there under it (it came back unseen once .env lost it).
+    assert.deepEqual(
+      [(await find('JUKECORD_LOG_LEVEL'))?.source, (await find('JUKECORD_LOG_LEVEL'))?.value],
+      ['environment', 'debug'],
+    );
+    assert.deepEqual((await find('JUKECORD_LOG_LEVEL'))?.savedUnder, { value: 'warn' });
+    // A secret under it: that there is one, never its value.
+    assert.deepEqual((await find('JUKECORD_METRICS_TOKEN'))?.savedUnder, { value: null });
+    // Nothing under a setting the environment does not set.
+    assert.equal((await find('JUKECORD_QUEUE_MAX'))?.savedUnder, null);
+    // A reset takes it away, where it was refused as "set by the environment" (409).
+    const { changed } = await settings.reset(['JUKECORD_LOG_LEVEL']);
+    assert.deepEqual(changed, [{ name: 'JUKECORD_LOG_LEVEL', from: 'debug', to: 'debug', applies: 'now' }]);
+    // Nothing saved any more (a reset keeps its row, with no value, for the revisions).
+    assert.deepEqual(
+      (await store.hostSettings.all()).map((row) => [row.name, row.value]),
+      [['JUKECORD_LOG_LEVEL', null]],
+    );
+    assert.equal((await find('JUKECORD_LOG_LEVEL'))?.savedUnder, null);
+    // A change, as before, is refused: it is set where jukecord starts, said once with what to do.
+    const set = await refusal(settings.change({ JUKECORD_LOG_LEVEL: 'info' }));
+    assert.deepEqual(
+      [set.code, set.message],
+      [
+        'conflict',
+        'JUKECORD_LOG_LEVEL is set in the environment jukecord starts with; change it there, then start jukecord again',
+      ],
+    );
+    // A reset with nothing saved under it changes nothing.
+    assert.deepEqual((await settings.reset(['JUKECORD_LOG_LEVEL'])).changed, []);
+  });
+
+  it('puts several settings back at once, and names the ones to put back with a reset refused alone', async () => {
+    const { settings } = await setup();
+    await settings.change({
+      JUKECORD_OIDC_ISSUER: 'https://sso.example.com/realms/home',
+      JUKECORD_OIDC_CLIENT_ID: 'jukecord',
+      JUKECORD_OIDC_CLIENT_SECRET: 'made-up-client-secret-0123',
+      JUKECORD_OIDC_ADMIN_GROUPS: 'admins',
+    });
+    const sso = [
+      'JUKECORD_OIDC_ISSUER',
+      'JUKECORD_OIDC_CLIENT_ID',
+      'JUKECORD_OIDC_CLIENT_SECRET',
+      'JUKECORD_OIDC_ADMIN_GROUPS',
+    ];
+    // Each alone is refused by the others' rules (the issuer, the client, who may log in): the refusal ends with the
+    // way out, every one of them put back together.
+    for (const name of ['JUKECORD_OIDC_ISSUER', 'JUKECORD_OIDC_CLIENT_ID', 'JUKECORD_OIDC_ADMIN_GROUPS']) {
+      const alone = await refusal(settings.reset([name]));
+      assert.ok(alone instanceof SettingsRefused, name);
+      const out = alone.problems?.at(-1);
+      assert.deepEqual([...(out?.names ?? [])].sort(), [...sso].sort(), name);
+      assert.match(out?.message ?? '', /^reset them together: JUKECORD_OIDC_/, name);
+    }
+    // Together they go, and SSO is off.
+    const { changed } = await settings.reset(sso);
+    assert.deepEqual(changed.map((entry) => entry.name).sort(), [...sso].sort());
+  });
+
   it('checks settings together: one half of a pair is refused, both at once are taken', async () => {
     const { settings } = await setup();
     const half = await refusal(settings.change({ JUKECORD_SPOTIFY_CLIENT_ID: SPOTIFY_ID }));
@@ -219,7 +301,11 @@ describe('the settings service', () => {
     const locked = await refusal(settings.change({ JUKECORD_CACHE_MAX: '3GiB' }));
     assert.deepEqual(
       [locked.code, locked.message],
-      ['conflict', 'JUKECORD_CACHE_MAX is set by the environment (JUKECORD_CACHE_MAX)'],
+      // Where it is set and what to do, the variable said once (it was "set by the environment (JUKECORD_CACHE_MAX)").
+      [
+        'conflict',
+        'JUKECORD_CACHE_MAX is set in the environment jukecord starts with; change it there, then start jukecord again',
+      ],
     );
     assert.equal((await refusal(settings.change({ JUKECORD_DATA_DIR: '/x' }))).code, 'conflict');
     assert.equal((await refusal(settings.change({ JUKECORD_SUPERVISOR: 'docker' }))).code, 'invalid');

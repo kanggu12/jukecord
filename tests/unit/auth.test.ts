@@ -315,6 +315,23 @@ describe('LoginLimiter', () => {
     assert.equal(await limiter.blocked([here]), false);
   });
 
+  it('says how long a blocked address waits: ten minutes from its first failure, not from its last', async () => {
+    let now = 0;
+    const limiter = new LoginLimiter(new MemoryCache({ now: () => now }));
+    const here = addressFailures('10.0.0.1');
+    // Not blocked: no wait.
+    assert.equal(await limiter.wait([here]), 0);
+    await limiter.fail([here]);
+    // The other nineteen four minutes later.
+    now = 4 * 60_000;
+    for (let i = 0; i < 19; i += 1) await limiter.fail([here]);
+    assert.equal(await limiter.blocked([here]), true);
+    // Six minutes left of the ten that began at the first ("wait ten minutes" said ten).
+    assert.equal(await limiter.wait([here]), 6 * 60_000);
+    // Of several keys, the longest wait of the ones blocked; one not blocked waits for nothing.
+    assert.equal(await limiter.wait([addressFailures('10.0.0.2'), here]), 6 * 60_000);
+  });
+
   it('counts a try before it is made: of tries at once at the limit, only the limit go through', async () => {
     const limiter = new LoginLimiter(new MemoryCache(), { limit: 20 });
     const keys = [addressFailures('10.0.0.1'), nameFailures('ldap', 'dave')];

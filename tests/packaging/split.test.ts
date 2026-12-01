@@ -131,6 +131,54 @@ describe('the Compose split', () => {
   });
 });
 
+describe('a released image', () => {
+  // The Dockerfile Compose would build each jukecord service from, as it reads a file with this JUKECORD_IMAGE.
+  const dockerfiles = (file: string, image: string): string[] => {
+    const env = {
+      ...process.env,
+      JUKECORD_DB_PASSWORD: 'x',
+      JUKECORD_INTERNAL_SECRET: 'y'.repeat(40),
+      JUKECORD_IMAGE: image,
+    };
+    const config = execFileSync('docker', ['compose', '-f', file, 'config', '--format', 'json'], {
+      encoding: 'utf8',
+      env,
+      stdio: 'pipe',
+    });
+    const services = (JSON.parse(config) as { services: Record<string, { build?: { dockerfile?: string } }> }).services;
+    return Object.values(services).flatMap((service) => (service.build ? [service.build.dockerfile ?? ''] : []));
+  };
+
+  it('is pulled and never built over, in the split and in one process', () => {
+    // up --build built the checkout and tagged it with the release's name, which then ran as if it were the release.
+    for (const file of ['deploy/split/compose.yaml', 'compose.yaml']) {
+      assert.match(
+        read(file),
+        /^ +dockerfile: \$\{JUKECORD_IMAGE:\+JUKECORD_IMAGE-is-a-released-image-pulled-not-built\/\}deploy\/docker\/Dockerfile$/m,
+        file,
+      );
+    }
+  });
+
+  it('leaves the Dockerfile where it is for a local build, and names a folder that is not there for a released image', {
+    skip: !have('docker', ['compose', 'version']) && 'no Compose',
+  }, () => {
+    for (const file of ['deploy/split/compose.yaml', 'compose.yaml']) {
+      const local = dockerfiles(file, '');
+      assert.ok(local.length > 0, file);
+      for (const dockerfile of local) assert.equal(dockerfile, 'deploy/docker/Dockerfile', file);
+      for (const dockerfile of dockerfiles(file, 'ghcr.io/example/jukecord:9.9.9')) {
+        assert.equal(dockerfile, 'JUKECORD_IMAGE-is-a-released-image-pulled-not-built/deploy/docker/Dockerfile', file);
+        assert.ok(
+          !fs.existsSync(
+            path.join(path.dirname(file), '..', '..', 'JUKECORD_IMAGE-is-a-released-image-pulled-not-built'),
+          ),
+        );
+      }
+    }
+  });
+});
+
 describe("the chart's split mode", { skip: !have('helm') && 'helm is not installed' }, () => {
   it('lints in both modes', () => {
     execFileSync('helm', ['lint', 'deploy/helm/jukecord', '--strict'], { stdio: 'pipe' });

@@ -154,6 +154,43 @@ for (const { name, make } of testBuses()) {
       await Promise.all([core.stop(), elsewhere.stop()]);
     });
 
+    it('says how long the core has been away: since it was lost, or since the edge began without one', async () => {
+      const where = names();
+      let now = 1_000_000;
+      const watch = await CoreWatch.start({
+        transport: await bus.connect('edge-away'),
+        names: where,
+        version: '0.4.0',
+        changed: () => {},
+        log: testLog().log,
+        lostAfterMs: 400,
+        now: () => now,
+      });
+      // No core heard yet: away since the edge began.
+      now += 90_000;
+      assert.equal(watch.awayFor(), 90_000);
+      const beat = await CoreBeat.start({
+        transport: await bus.connect('core-away'),
+        names: where,
+        instance: serviceId('core'),
+        version: '0.4.0',
+        facts: () => FACTS,
+        log: testLog().log,
+        lost: () => {},
+        everyMs: 50,
+      });
+      beat.announce();
+      await eventually(() => watch.seen, 'the core heard');
+      // Heard: not away.
+      assert.equal(watch.awayFor(), null);
+      // Gone (its goodbye): away from then on.
+      await beat.stop();
+      await eventually(() => !watch.seen, 'the core gone');
+      now += 30_000;
+      assert.equal(watch.awayFor(), 30_000);
+      await watch.stop();
+    });
+
     it('takes one core at a time, and an edge tells the core found, lost, and back when the next one beats', async () => {
       const where = names();
       const changes: CoreChange[] = [];

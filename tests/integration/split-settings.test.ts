@@ -149,7 +149,7 @@ for (const { name, make } of testBuses()) {
       assert.equal(refused.status, 409);
       assert.equal(
         (refused.body.error as { message: string }).message,
-        "JUKECORD_PUBLISHED_PORT is set by this edge's environment (JUKECORD_PUBLISHED_PORT)",
+        "JUKECORD_PUBLISHED_PORT is set in this edge's environment; change it there, then start this edge again",
       );
       await three.stop();
     });

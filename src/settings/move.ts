@@ -332,14 +332,20 @@ export class DatabaseMove {
     return this.state;
   }
 
-  /** Stops a copy under way (the target keeps what it held) and forgets the move. */
-  async cancel(): Promise<void> {
+  /**
+   * Stops a copy under way (the target keeps what it held) and forgets the move; true when there was one to stop, so
+   * a cancel of none is not said as a move stopped.
+   */
+  async cancel(): Promise<boolean> {
     if (this.state?.phase === 'switching')
       throw new ActionError('conflict', 'the switch is under way; it cannot be stopped');
+    // Whether a move was there before this cancel: copying, copied or failed.
+    const there = this.state !== null;
     this.abort?.abort();
     await this.copying;
     this.state = null;
     this.target = null;
+    return there;
   }
 
   /**

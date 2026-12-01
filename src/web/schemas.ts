@@ -17,6 +17,7 @@ export interface FieldSchema {
   readonly type?: string;
   readonly minimum?: number;
   readonly maximum?: number;
+  readonly minLength?: number;
   readonly maxLength?: number;
   readonly anyOf?: readonly { readonly const?: unknown }[];
   readonly description?: string;
@@ -47,6 +48,10 @@ export function misfit(schema: FieldSchema | undefined, value: unknown): string 
   }
   if (schema.maxLength !== undefined && String(value).length > schema.maxLength)
     return `is at most ${schema.maxLength} characters`;
+  // Too short: an empty text where some is needed says so (it fell through to the field's description, "the file's
+  // text (up to 1 MiB)", which read as a file too large).
+  if (schema.minLength !== undefined && String(value).length < schema.minLength)
+    return String(value).length === 0 ? 'is empty' : `is at least ${schema.minLength} characters`;
   return null;
 }
 
@@ -145,6 +150,10 @@ export const AddResultSchema = Type.Object(
     skippedLimit: Type.Integer({ description: "Left out: over the server's limit of tracks per person" }),
     skippedNotFound: Type.Integer({
       description: 'Tracks of a Deezer, Spotify or Apple Music link not found on YouTube',
+    }),
+    started: Type.Boolean({
+      description:
+        'Whether the first item began playing at once: it is the current track, out of the queue, and the others stand one place nearer the front than their positions',
     }),
   },
   { title: 'AddResult' },
@@ -405,6 +414,10 @@ export const SessionSchema = Type.Object(
     seenAt: Type.Integer(),
     expiresAt: Type.Integer(),
     current: Type.Boolean({ description: 'Whether it is the login that asks' }),
+    wayOff: Type.Boolean({
+      description:
+        'Whether its way of logging in (SSO, the directory) is no longer set up here: it logs nobody in while so, and lets in again once the way is back',
+    }),
   },
   { title: 'Session' },
 );
@@ -553,6 +566,9 @@ export const OkSchema = Type.Object({ ok: Type.Literal(true) }, { title: 'Ok' })
 
 /** How many things a change removed. */
 export const RemovedSchema = Type.Object({ removed: Type.Integer() }, { title: 'Removed' });
+
+/** How many logins an end of them ended. */
+export const EndedSchema = Type.Object({ ended: Type.Integer() }, { title: 'Ended' });
 
 /** The lyrics of the track playing. */
 export const LyricsSchema = Type.Object(
@@ -752,6 +768,17 @@ export const MoveStateSchema = Type.Object(
     ),
   },
   { title: 'DatabaseMoveState' },
+);
+
+/** A database move's cancel: done, and whether there was a move to stop (a cancel of none changes nothing). */
+export const MoveCancelledSchema = Type.Object(
+  {
+    ok: Type.Literal(true),
+    stopped: Type.Boolean({
+      description: 'Whether a move was under way (copying, copied or failed) and is now stopped',
+    }),
+  },
+  { title: 'DatabaseMoveCancelled' },
 );
 
 /** Every host setting, the restart that waits, and the database move. */

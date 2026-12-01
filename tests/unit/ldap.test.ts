@@ -465,6 +465,9 @@ describe('logging in with a directory account through the server', () => {
     const blocked = await form('Carol', 'guess', '10.3.1.1');
     assert.equal(blocked.statusCode, 429);
     assert.equal(blocked.json().error.code, 'too-many');
+    // When the name's ten minutes end, and the words for a name rather than an address.
+    assert.ok(Number(blocked.headers['retry-after']) > 0, 'Retry-After');
+    assert.match(blocked.json().error.message, /^too many failed logins for this name; try again in \d+ minutes?$/);
     // The directory was not asked for the refused try.
     const asked = fake.log.filter((line) => line.includes('(uid=Carol)')).length;
     assert.equal(asked, 0);

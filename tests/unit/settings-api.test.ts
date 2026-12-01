@@ -206,7 +206,7 @@ describe('the host’s settings in the API', () => {
       assert.equal(refused.status, 409);
       assert.equal(
         (refused.json.error as { message: string }).message,
-        'JUKECORD_LOG_LEVEL is set by the environment (JUKECORD_LOG_LEVEL)',
+        'JUKECORD_LOG_LEVEL is set in the environment jukecord starts with; change it there, then start jukecord again',
       );
     } finally {
       await server.close();
@@ -363,6 +363,31 @@ describe('the host’s settings in the API', () => {
     }
   });
 
+  it('says whether a cancel stopped a move, and the command line says which', async () => {
+    const server = await testServer({ hostSettings: { supervisor: 'docker', restart: () => {} } });
+    try {
+      // Nothing under way: nothing stopped, which the answer says (the command line said "was stopped" all the same).
+      const none = await asked(server, { method: 'DELETE', url: api('/settings/database-move') });
+      assert.deepEqual([none.status, none.json], [200, { ok: true, stopped: false }]);
+      assert.equal(COMMANDS['database-move-cancel'].show(none.json), 'There was no database move to stop');
+      // A move into a file of the data folder, then stopped.
+      const started = await asked(server, {
+        method: 'POST',
+        url: api('/settings/database-move'),
+        payload: { url: 'sqlite:moved.db' },
+      });
+      assert.equal(started.status, 200);
+      const stopped = await asked(server, { method: 'DELETE', url: api('/settings/database-move') });
+      assert.deepEqual([stopped.status, stopped.json], [200, { ok: true, stopped: true }]);
+      assert.equal(COMMANDS['database-move-cancel'].show(stopped.json), 'The database move was stopped');
+      // The log says a move was cancelled for the one that was, not for the cancel of none.
+      const said = server.logs.records.filter((record) => record.msg === 'the database move was cancelled');
+      assert.equal(said.length, 1);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('refuses the settings where jukecord keeps none (a server made without them)', async () => {
     const server = await testServer();
     try {
@@ -434,11 +459,134 @@ describe('the host’s settings in the jukecord command', () => {
         'Waiting for a restart: JUKECORD_FETCH_TIMEOUT (jukecord restart)',
       ].join('\n'),
     );
-    assert.deepEqual(COMMANDS['host-settings'].show(view).split('\n').slice(1, 4), [
+    // Under the title and its group's name.
+    assert.deepEqual(COMMANDS['host-settings'].show(view).split('\n').slice(3, 6), [
       '  JUKECORD_CACHE_MAX      3 GiB  [saved]',
       '  JUKECORD_VOICE_IDLE     off  [saved]',
       '  JUKECORD_FETCH_TIMEOUT  5 min  [saved, after a restart (now 1 min)]',
     ]);
+  });
+
+  it('says a change that leaves the value in use as it was so, and a yes or no in its own words', () => {
+    // A setting as the view after the change has it: its kind, its words and where its value is from now.
+    const setting = (name: string, fields: Record<string, unknown>) => ({
+      name,
+      group: 'media',
+      secret: false,
+      set: true,
+      shown: null,
+      variable: null,
+      pending: false,
+      running: null,
+      refused: null,
+      defaultNote: null,
+      off: null,
+      words: null,
+      ...fields,
+    });
+    const view = {
+      groups: [{ id: 'media', label: { en: 'Playback' } }],
+      settings: [
+        setting('JUKECORD_LYRICS', { kind: 'boolean', words: ['on', 'off'], value: 'on', source: 'saved' }),
+        setting('JUKECORD_BACKUP_AT', { kind: 'time', off: 'off', value: 'off', source: 'saved' }),
+        setting('JUKECORD_ALLOW_PRIVATE_ADDRESSES', {
+          kind: 'boolean',
+          words: ['true', 'false'],
+          value: 'true',
+          source: 'saved',
+        }),
+        setting('JUKECORD_LOG_LEVEL', { kind: 'choice', value: 'info', source: 'default' }),
+        setting('JUKECORD_SPOTIFY_CLIENT_SECRET', { kind: 'secret', secret: true, value: null, source: 'saved' }),
+      ],
+      restart: { pending: [], supervisor: 'docker', refusal: null },
+    };
+    assert.equal(
+      COMMANDS['host-settings-change'].show({
+        changed: [
+          // Saved as it already was in use: "false -> false, applied" and "JUKECORD_BACKUP_AT, applied" said a change.
+          { name: 'JUKECORD_LYRICS', from: 'true', to: 'true', applies: 'now' },
+          { name: 'JUKECORD_BACKUP_AT', from: null, to: null, applies: 'now' },
+          // A change of a yes or no, in the setting's own words.
+          { name: 'JUKECORD_ALLOW_PRIVATE_ADDRESSES', from: 'false', to: 'true', applies: 'now' },
+          // Put back to a default the same as the value saved.
+          { name: 'JUKECORD_LOG_LEVEL', from: 'info', to: 'info', applies: 'now' },
+          // A secret: whether it is set, never its value.
+          { name: 'JUKECORD_SPOTIFY_CLIENT_SECRET', from: null, to: null, applies: 'restart' },
+        ],
+        view,
+      }),
+      [
+        'JUKECORD_LYRICS: on [saved]; in use as before',
+        'JUKECORD_BACKUP_AT: off [saved]; in use as before',
+        'JUKECORD_ALLOW_PRIVATE_ADDRESSES: false -> true, applied',
+        'JUKECORD_LOG_LEVEL: info [default]; in use as before',
+        'JUKECORD_SPOTIFY_CLIENT_SECRET: set, after a restart',
+      ].join('\n'),
+    );
+    // A time turned off: "off", not "(none)"; lyrics turned on in their words, not "false -> true".
+    assert.equal(
+      COMMANDS['host-settings-change'].show({
+        changed: [
+          { name: 'JUKECORD_BACKUP_AT', from: '04:30', to: null, applies: 'now' },
+          { name: 'JUKECORD_LYRICS', from: 'false', to: 'true', applies: 'now' },
+        ],
+        view,
+      }),
+      'JUKECORD_BACKUP_AT: 04:30 -> off, applied\nJUKECORD_LYRICS: off -> on, applied',
+    );
+  });
+
+  it('puts several settings back in one go, checked together, and one alone as before', async () => {
+    const words = (args: string[]) => ({ args, flags: new Map<string, string | true>() });
+    const reset = COMMANDS['host-setting-reset'];
+    // One: its own operation, as before.
+    assert.equal(reset.operation?.(words(['log-level'])) ?? 'host-setting-reset', 'host-setting-reset');
+    assert.deepEqual(await reset.request(words(['log-level']), {} as never), {
+      params: { name: 'JUKECORD_LOG_LEVEL' },
+    });
+    // Several (SSO taken off): one change of them all to their defaults, which their rules check together. Each alone
+    // was refused by the others', and the names after the first were left out unsaid.
+    assert.equal(reset.operation?.(words(['oidc-issuer', 'oidc-client-id'])), 'host-settings-change');
+    assert.deepEqual(await reset.request(words(['oidc-issuer', 'oidc-client-id']), {} as never), {
+      body: { values: { JUKECORD_OIDC_ISSUER: null, JUKECORD_OIDC_CLIENT_ID: null } },
+    });
+    assert.match(reset.usage, /<name> \[<name> \.\.\.\]/);
+  });
+
+  it('says a change that waited for a restart, put back, waits no more', () => {
+    const view = {
+      groups: [{ id: 'server', label: { en: 'Server and network' } }],
+      settings: [
+        {
+          name: 'JUKECORD_PORT',
+          group: 'server',
+          kind: 'integer',
+          value: '8795',
+          secret: false,
+          set: true,
+          shown: null,
+          source: 'default',
+          variable: null,
+          applies: 'restart',
+          // Nothing waits any more: the value saved for the next start is gone.
+          pending: false,
+          running: null,
+          refused: null,
+          defaultNote: null,
+          off: null,
+          words: null,
+        },
+      ],
+      restart: { pending: [], supervisor: 'docker', refusal: null },
+    };
+    // "8796 -> 8795, after a restart" said something waited.
+    assert.equal(
+      COMMANDS['host-setting-reset'].show({
+        changed: [{ name: 'JUKECORD_PORT', from: '8796', to: '8795', applies: 'restart' }],
+        view,
+      }),
+      'JUKECORD_PORT: back to 8795, as in use; nothing waits for a restart',
+    );
   });
 
   it('lists the settings by group, a secret as set, what waits for a restart at the end', () => {
@@ -480,6 +628,8 @@ describe('the host’s settings in the jukecord command', () => {
     assert.equal(
       shown,
       [
+        "jukecord's own settings",
+        '',
         'Server and network',
         '  JUKECORD_PORT           8796  [saved, after a restart (now 8795)]',
         '',
@@ -518,6 +668,8 @@ describe('the host’s settings in the jukecord command', () => {
     assert.equal(
       shown,
       [
+        "jukecord's own settings",
+        '',
         'Server and network',
         "  JUKECORD_PUBLISHED_PORT  28797  [this edge's environment (JUKECORD_PUBLISHED_PORT)]",
         "  JUKECORD_HOST            127.0.0.1  [default (this edge's own)]",

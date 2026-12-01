@@ -153,6 +153,7 @@ export function interaction(
     options: {
       getString: (key: string) => (values[key] as string | undefined) ?? null,
       getInteger: (key: string) => (values[key] as number | undefined) ?? null,
+      getBoolean: (key: string) => (values[key] as boolean | undefined) ?? null,
       getSubcommand: () => (values.sub as string | undefined) ?? null,
       getChannel: (key: string) => (values[key] ? { id: values[key] } : null),
       getRole: (key: string) => ({ id: values[key] }),

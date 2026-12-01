@@ -127,7 +127,8 @@ describe('the jukecord command', () => {
 
   it('adds, shows, moves and removes by the numbers people see', async () => {
     const extra = { JUKECORD_GUILD: GUILD };
-    assert.equal((await cli('add three', extra)).out, 'Added 3 tracks');
+    // Nothing played: the first plays at once, and the other two are 1 and 2 in the queue.
+    assert.equal((await cli('add three', extra)).out, 'Added 3 tracks; the first is playing now');
     assert.equal((await cli('queue', extra)).out, '1. Track b · 3:00\n2. Track c · 3:00');
     assert.equal((await cli('move 2 1', extra)).code, 0);
     assert.equal((await cli('queue', extra)).out, '1. Track c · 3:00\n2. Track b · 3:00');
@@ -156,6 +157,20 @@ describe('the jukecord command', () => {
     const wrong = await cli('whoami', { JUKECORD_TOKEN: 'jkc_wrong' });
     assert.equal(wrong.code, 1);
     assert.match(wrong.out, /token was refused/);
+  });
+
+  it('exits 4 for an address held back after too many failed logins, as for every "try again later"', async () => {
+    const held = await testServer({ listen: true });
+    try {
+      const wrong = { JUKECORD_URL: held.url, JUKECORD_TOKEN: 'jkc_wrong' };
+      for (let i = 0; i < 20; i += 1) assert.equal(await run(['whoami'], wrong, () => {}), 1);
+      const out: string[] = [];
+      // It said "wait ten minutes" with no Retry-After, and exited 1 as for a refusal.
+      assert.equal(await run(['whoami'], wrong, (text) => out.push(text)), 4);
+      assert.match(out.join(''), /too many failed logins from this address; try again in 10 minutes/);
+    } finally {
+      await held.close();
+    }
   });
 
   it('makes a token that then works on its own', async () => {

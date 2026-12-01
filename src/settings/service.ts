@@ -76,6 +76,18 @@ export class SettingsRefused extends ActionError {
   }
 }
 
+/**
+ * What a change of a setting the environment sets is told: where it is set (its own variable, or the variable that
+ * sets it, a secret's _FILE), and what to do. It said "set by the environment (JUKECORD_LOG_LEVEL)", the name twice.
+ * `edge`: the environment of the edge that answers, in a split.
+ */
+export function setInEnvironment(name: string, variable: string, edge = false): string {
+  const by = variable === name ? '' : ` by ${variable}`;
+  return edge
+    ? `${name} is set${by} in this edge's environment; change it there, then start this edge again`
+    : `${name} is set${by} in the environment jukecord starts with; change it there, then start jukecord again`;
+}
+
 /** Why a setting cannot be changed here: set by the environment, read from it alone in a split, or the data folder. */
 export type LockReason = 'environment' | 'split' | 'start';
 
@@ -120,6 +132,12 @@ export interface SettingState {
   readonly running: string | null;
   /** A saved value of it that was refused when jukecord started, why (the default or the environment's is in use). */
   readonly refused: string | null;
+  /**
+   * A value saved under the environment's, which the environment hides and which applies again once it no longer sets
+   * the setting (a reset takes it away); `value` null for a secret, which is never shown. Null when nothing is saved
+   * under it, and for a setting the environment does not set.
+   */
+  readonly savedUnder: { readonly value: string | null } | null;
   /**
    * Whose value this is in a split jukecord: the answering edge's own ('edge': a setting the edges read from their own
    * environment, which the edge fills in, see edgeView), or the core's ('core': its environment, or the value every
@@ -393,6 +411,8 @@ export class HostSettings {
       pending: false,
       running: null,
       refused: null,
+      // Its environment's alone: nothing of the database's is under it here.
+      savedUnder: null,
       service: 'edge',
     };
   }
@@ -482,6 +502,9 @@ export class HostSettings {
         running: pending && !secret ? shownValue(started, setting.name) : null,
         refused:
           refused && (saved?.revision ?? 0) === refused.revision && source.kind !== 'environment' ? refused.why : null,
+        // Saved, and hidden by the environment's value (it came back unseen once the environment no longer set it).
+        savedUnder:
+          source.kind === 'environment' && saved?.value != null ? { value: secret ? null : saved.value } : null,
         // One process has one value of each; a split's core says its own (an edge puts in its own, see edgeView).
         service: this.options.role === 'core' ? 'core' : this.options.role === 'edge' ? 'edge' : null,
       };
@@ -585,8 +608,8 @@ export class HostSettings {
   ): Promise<ChangedSetting[]> {
     const entries = Object.entries(values);
     if (entries.length === 0) throw new ActionError('invalid', 'say which settings to change');
-    // Each name a setting this page can change.
-    for (const [name] of entries) this.changeable(name);
+    // Each name a setting this page can change; a reset of one the environment sets takes away what is saved under it.
+    for (const [name, value] of entries) this.changeable(name, value === null);
     // The database's address is changed by moving the database (its rows copied there first, then the switch): a new
     // address saved alone started jukecord on a database without them at the next restart. The page offers only the
     // move; the command and the API are told where it is.
@@ -620,7 +643,7 @@ export class HostSettings {
     // A saved secret is never sent to a place the change moves its way to (another directory, another provider, the
     // same directory unencrypted): the host types it again for the new place, or puts it away.
     const moved = secretsMoved(layers, changes);
-    if (moved.length > 0) throw new SettingsRefused(moved);
+    if (moved.length > 0) throw this.refusedWithWayOut(layers, changes, moved);
     // Authorities named by hand (a path typed, not a PEM given to the page) are held to what an import is: an
     // authority's certificate at least, never a key, nothing else in the file.
     const authorities = changes.find((change) => change.name === CA_FILE && change.value !== null);
@@ -634,7 +657,7 @@ export class HostSettings {
     const before = new Set(this.read(layers).problems);
     const after = this.read(candidate);
     const brought = problemsOf(after.problems.filter((problem) => !before.has(problem)));
-    if (brought.length > 0) throw new SettingsRefused(brought);
+    if (brought.length > 0) throw this.refusedWithWayOut(layers, changes, brought);
     // What the next start connects to with the change, tried now as the page's tests try it: refused, nothing saved,
     // when it cannot be reached (see unreachable).
     if (after.config) {
@@ -676,6 +699,82 @@ export class HostSettings {
       to: shown(after.config, change.name),
       applies: findDefinition(change.name)?.applies ?? 'restart',
     }));
+  }
+
+  // The problems a change would bring, by the start's rules (a saved secret sent elsewhere first), none when it goes.
+  private problemsWith(layers: SavedLayers, changes: readonly SettingWrite[]): SettingProblem[] {
+    const moved = secretsMoved(layers, changes);
+    if (moved.length > 0) return moved;
+    const file = changes.filter((change) => storedIn(findDefinition(change.name) as SettingDefinition) === 'file');
+    const candidate = withChanges(
+      layers,
+      file,
+      changes.filter((change) => !file.includes(change)),
+    );
+    const before = new Set(this.read(layers).problems);
+    return problemsOf(this.read(candidate).problems.filter((problem) => !before.has(problem)));
+  }
+
+  /**
+   * A change refused for its problems, and when it only puts settings back, the way out: the settings to put back with
+   * them, so the reset goes through (SSO taken off: its issuer, client and groups, each refused alone by the others'
+   * rules). Found from the settings the problems name that are saved, added until the reset goes, or else every saved
+   * setting of the same part (a way of logging in off whole). Said as one more problem, naming them all.
+   */
+  private refusedWithWayOut(
+    layers: SavedLayers,
+    changes: readonly SettingWrite[],
+    problems: readonly SettingProblem[],
+  ): SettingsRefused {
+    if (!changes.every((change) => change.value === null)) return new SettingsRefused(problems);
+    const asked = new Set(changes.map((change) => change.name));
+    // A setting worth putting back: saved, and not set by the environment (whose value stays whatever is saved).
+    const putBack = (name: string): boolean => {
+      const setting = findDefinition(name);
+      return (
+        setting != null &&
+        savedOf(setting, layers)?.value != null &&
+        environmentVariable(setting, this.options.env) === null
+      );
+    };
+    const goes = (names: ReadonlySet<string>): boolean =>
+      this.problemsWith(
+        layers,
+        [...names].map((name) => ({ name, value: null })),
+      ).length === 0;
+    let found: Set<string> | null = null;
+    // The saved settings the refusals name, round after round (each set may bring the next rule's).
+    const named = new Set(asked);
+    let refused: readonly SettingProblem[] = problems;
+    for (let round = 0; round < 5 && found === null; round += 1) {
+      const more = refused.flatMap((problem) => problem.names).filter((name) => !named.has(name) && putBack(name));
+      if (more.length === 0) break;
+      for (const name of more) named.add(name);
+      refused = this.problemsWith(
+        layers,
+        [...named].map((name) => ({ name, value: null })),
+      );
+      if (refused.length === 0) found = named;
+    }
+    // Every saved setting of the parts asked about.
+    if (found === null) {
+      const parts = new Set([...asked].map((name) => findDefinition(name)?.part).filter((part) => part !== undefined));
+      const whole = new Set([
+        ...asked,
+        ...SETTINGS.filter(
+          (setting) => setting.part !== undefined && parts.has(setting.part) && putBack(setting.name),
+        ).map((setting) => setting.name),
+      ]);
+      if (whole.size > asked.size && goes(whole)) found = whole;
+    }
+    if (found === null) return new SettingsRefused(problems);
+    // In the table's order, as the page and the guide list them.
+    const together = SETTINGS.map((setting) => setting.name).filter((name) => found?.has(name));
+    // Names alone, with commas: a list both languages read (an "and" would stay English in Korean).
+    return new SettingsRefused([
+      ...problems,
+      { names: together, message: `reset them together: ${together.join(', ')}` },
+    ]);
   }
 
   // What the next start would connect to with a change and could not, each in the words of the page's own test: a
@@ -852,10 +951,15 @@ export class HostSettings {
     return { state: move.current, lastFailure: move.lastFailure() };
   }
 
-  /** Stops a move's copy under way (the target keeps what it held) and forgets the move. */
-  async cancelMove(): Promise<void> {
-    await this.mover().cancel();
-    this.options.log.info('the database move was cancelled');
+  /**
+   * Stops a move's copy under way (the target keeps what it held) and forgets the move; `stopped` says whether there
+   * was one, which the command line and the page say (a cancel of none was said as a move stopped).
+   */
+  async cancelMove(): Promise<{ readonly stopped: boolean }> {
+    const stopped = await this.mover().cancel();
+    // Said in the log only for a move there was.
+    if (stopped) this.options.log.info('the database move was cancelled');
+    return { stopped };
   }
 
   /**
@@ -918,14 +1022,16 @@ export class HostSettings {
   }
 
   // Refuses a setting this page cannot change here (the environment's, the data folder, a split's), saying why.
-  private changeable(name: string): void {
+  // Refuses a name this page cannot change. `resetting`: a reset, which may take away a value saved under the
+  // environment's (it was refused, and the saved value came back unseen once the environment no longer set it).
+  private changeable(name: string, resetting = false): void {
     const { env, rules } = this.options;
     const setting = findDefinition(name);
     if (!setting || setting.panel === false) throw new ActionError('invalid', `${name} is not a jukecord setting`);
     if (setting.layer === 'environment')
       throw new ActionError('conflict', `${name} is set where jukecord starts, not here`);
     const variable = environmentVariable(setting, env);
-    if (variable !== null) throw new ActionError('conflict', `${name} is set by the environment (${variable})`);
+    if (variable !== null && !resetting) throw new ActionError('conflict', setInEnvironment(name, variable));
     if (rules.environmentOnly(setting))
       throw new ActionError('conflict', `${name} comes from each service's environment in a split jukecord`);
   }

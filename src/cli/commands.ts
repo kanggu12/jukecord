@@ -12,6 +12,7 @@ import { type Length, withLongest } from '../core/lengths.ts';
 import { sayFailure, sayNotice } from '../core/say.ts';
 import type { SettingDefinition } from '../settings/definitions.ts';
 import { inUseWords, writtenWords } from '../settings/words.ts';
+import { counted } from '../util/count.ts';
 import { formatDuration, parseTimestamp } from '../util/time.ts';
 import { API, type OperationName } from '../web/api.ts';
 import { Snowflake } from '../web/schemas.ts';
@@ -50,6 +51,12 @@ export interface Command {
   /** The answer for people, as the options typed ask for it (none given: as plain as it comes); --json prints the JSON
    * as it came instead. */
   show(answer: unknown, words?: Words): string;
+  /**
+   * The operation these words run, when it is another than the command's own: a form of the command another operation
+   * answers (`settings reset` of several names is one change of them all; `session end --all` ends every login). The
+   * command builds the request for it and shows its answer. None, or null: the command's own.
+   */
+  operation?(words: Words): OperationName | null;
 }
 
 /** A mistake in what was typed; the CLI prints it with the command's usage and exits with 2. */
@@ -78,6 +85,17 @@ export function readImport(file: string, input: () => Buffer = () => fs.readFile
   }
   if (bytes.length > IMPORT_MAX) throw new UsageError(`${what} is larger than 1 MiB`);
   return bytes.toString('utf8');
+}
+
+/**
+ * A file that must hold something (a playlist, certificate authorities), read as readImport reads it: an empty one is
+ * said to be empty here. jukecord's answer named the field's size ("up to 1 MiB"), and a test's --ca went on as if none
+ * were given.
+ */
+export function readFilled(file: string, input?: () => Buffer): string {
+  const text = readImport(file, input);
+  if (text.trim() === '') throw new UsageError(`${file === '-' ? 'the standard input' : file} is empty`);
+  return text;
 }
 
 // Answers as the CLI reads them (the API's shapes, only the fields the text uses).
@@ -111,6 +129,8 @@ interface AddJson {
   skippedFull: number;
   skippedLimit?: number;
   skippedNotFound?: number;
+  // Whether the first item began playing at once (absent from a jukecord before 0.5).
+  started?: boolean;
 }
 
 // A test's checks, one a line, as the doctor shows its own.
@@ -177,6 +197,20 @@ function hoursMinutes(ms: number): string {
   return hours > 0 ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 }
 
+/**
+ * A moment as the command prints every one: "2026-11-26 17:41:43", in the time zone of the machine it runs on. The
+ * log said UTC as ISO and the history the machine's own format ("11/26/2026, 5:41:43 PM"); one form, sortable, in one
+ * zone now. `at` is milliseconds since the epoch, or an ISO time as the log has it.
+ */
+export function localTime(at: number | string): string {
+  const date = new Date(at);
+  // A time that cannot be read stays as it came (a log line from another program, say).
+  if (Number.isNaN(date.getTime())) return String(at);
+  const two = (value: number) => String(value).padStart(2, '0');
+  const day = `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+  return `${day} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
+}
+
 function showPlayer(answer: unknown): string {
   const player = answer as PlayerJson;
   const repeat =
@@ -193,7 +227,13 @@ function showPlayer(answer: unknown): string {
   // Where it is now: the snapshot's position plus the time since it was taken, while playing.
   const position =
     player.status === 'playing' ? player.positionMs + Math.max(0, Date.now() - player.at) : player.positionMs;
-  const where = player.durationMs ? ` ${formatDuration(position)} / ${formatDuration(player.durationMs)}` : '';
+  // Where it is of how long; with no length known (a file from a site that does not say), where it is alone while it
+  // plays, and nothing while it gets ready: "Getting ready:" stood with nothing after it.
+  const where = player.durationMs
+    ? ` ${formatDuration(position)} / ${formatDuration(player.durationMs)}`
+    : player.status === 'loading'
+      ? ''
+      : ` ${formatDuration(position)}`;
   const state =
     player.status === 'loading'
       ? player.waiting
@@ -202,15 +242,22 @@ function showPlayer(answer: unknown): string {
       : player.status === 'paused'
         ? 'Paused'
         : 'Playing';
-  return `${state}:${where}\n${trackLine(player.track, player.addedByName)}${repeat}${notice}`;
+  // The colon only before what follows it.
+  return `${state}${where ? `:${where}` : ''}\n${trackLine(player.track, player.addedByName)}${repeat}${notice}`;
 }
 
 function showAdded(answer: unknown): string {
   const added = answer as AddJson;
+  const first = added.items[0];
+  // A track that plays at once is playing, in no queue: "Added at 1" named a place it was no longer in.
   const lines =
-    added.items.length === 1 && added.items[0]
-      ? [`Added at ${added.items[0].position + 1}: ${trackLine(added.items[0].track, null)}`]
-      : [`Added ${added.items.length} tracks`];
+    added.items.length === 1 && first
+      ? [
+          added.started
+            ? `Playing now: ${trackLine(first.track, null)}`
+            : `Added at ${first.position + 1}: ${trackLine(first.track, null)}`,
+        ]
+      : [`Added ${added.items.length} tracks${added.started ? '; the first is playing now' : ''}`];
   if (added.skippedTooLong > 0) lines.push(`${added.skippedTooLong} left out: longer than the limit`);
   if (added.skippedFull > 0) lines.push(`${added.skippedFull} left out: the queue is full`);
   if ((added.skippedLimit ?? 0) > 0) lines.push(`${added.skippedLimit} left out: your limit of tracks in the queue`);
@@ -219,6 +266,12 @@ function showAdded(answer: unknown): string {
 }
 
 const showOk = () => 'Done';
+
+// How many logins an end of every login ended.
+function showEnded(answer: unknown): string {
+  const ended = (answer as { ended: number }).ended;
+  return ended === 0 ? 'There was no other login to end' : `Ended ${counted(ended, 'login', 'logins')}`;
+}
 const showRemoved = (answer: unknown) => `Removed ${(answer as { removed: number }).removed}`;
 
 function showVoice(answer: unknown): string {
@@ -232,9 +285,10 @@ function showVoice(answer: unknown): string {
   return lines.join('\n');
 }
 
-// The sound presets as the CLI names them.
+// The sound presets as the CLI names them. The plain sound is the track as it is: "original", as the panel says it
+// ("off" read as the sound turned off).
 const PRESET_NAMES: Readonly<Record<string, string>> = {
-  off: 'off',
+  off: 'original',
   bass: 'more bass',
   voices: 'clearer voices',
   bright: 'brighter',
@@ -263,6 +317,8 @@ function showSettings(answer: unknown): string {
   const role = settings.roles.find((entry) => entry.id === settings.djRoleId);
   const onOff = (on: boolean) => (on ? 'on' : 'off');
   const lines = [
+    // Whose settings these are: the server's own, apart from jukecord's (`settings list`), whose command reads alike.
+    "This server's settings",
     settings.djRoleId === null
       ? 'DJ role: none (everyone may change the music)'
       : `DJ role: ${role?.name ?? settings.djRoleId}`,
@@ -287,7 +343,7 @@ function showSettings(answer: unknown): string {
 
 function showPlaylist(answer: unknown): string {
   const playlist = answer as { name: string; size: number };
-  return `${playlist.name} (${playlist.size} tracks)`;
+  return `${playlist.name} (${counted(playlist.size, 'track', 'tracks')})`;
 }
 
 // What a server's time in music has, as the CLI reads it (the API's Wrapped, the fields the text uses).
@@ -352,17 +408,15 @@ function showWrapped(answer: unknown): string {
   // The feature's name after the time, as the command and the panel's page name it ("2026, wrapped").
   const lines = [`${time.charAt(0).toUpperCase()}${time.slice(1)}, wrapped (${period.from} to ${period.to})`];
   if (wrapped.plays === 0) return [...lines, 'Nothing was played in this period'].join('\n');
-  // Each count with its word in the singular or the plural, as it reads.
-  const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
   // The time listened and the longest day rounded together, so that they agree as the panel shows them.
   const { total, longest } = withLongest(wrapped.playedMs, wrapped.longestDay?.playedMs ?? 0, wrapped.days);
   lines.push(
     [
-      many(wrapped.plays, 'play', 'plays'),
+      counted(wrapped.plays, 'play', 'plays'),
       listened(total),
-      many(wrapped.tracks, 'track', 'tracks'),
-      many(wrapped.people, 'person', 'people'),
-      `music on ${many(wrapped.days, 'day', 'days')}`,
+      counted(wrapped.tracks, 'track', 'tracks'),
+      counted(wrapped.people, 'person', 'people'),
+      `music on ${counted(wrapped.days, 'day', 'days')}`,
     ].join(' · '),
   );
   // A song of the time only when one played more than once (core/facts.ts): among tracks played once each, it was only
@@ -376,7 +430,7 @@ function showWrapped(answer: unknown): string {
     );
   }
   // The counts with their word: they are plays, of a track or of what a person added (not tracks added).
-  const plays = (count: number) => many(count, 'play', 'plays').padStart(10);
+  const plays = (count: number) => counted(count, 'play', 'plays').padStart(10);
   lines.push('Most played:');
   for (const entry of wrapped.topTracks) lines.push(`  ${plays(entry.plays)}  ${entry.track.title}`);
   lines.push('Whose picks played most:');
@@ -391,12 +445,12 @@ function showWrapped(answer: unknown): string {
   if (busiest.some(Boolean)) lines.push(`Busiest: ${busiest.filter(Boolean).join(', ')}`);
   if (wrapped.longestDay) {
     const day = wrapped.longestDay;
-    lines.push(`Longest day: ${day.day}, ${listened(longest)} (${many(day.plays, 'play', 'plays')})`);
+    lines.push(`Longest day: ${day.day}, ${listened(longest)} (${counted(day.plays, 'play', 'plays')})`);
   }
   if (wrapped.firstTrack) {
     const first = wrapped.firstTrack;
     const by = first.addedByName ? `, added by ${first.addedByName}` : '';
-    lines.push(`First track: ${new Date(first.playedAt).toLocaleString()}, ${first.track.title}${by}`);
+    lines.push(`First track: ${localTime(first.playedAt)}, ${first.track.title}${by}`);
   }
   // The history no longer reaches the time's start: from when it does.
   if (wrapped.keptFrom) lines.push(`The history goes back to ${wrapped.keptFrom}`);
@@ -423,6 +477,8 @@ interface SettingJson {
   defaultNote: { en: string } | null;
   kind: SettingDefinition['kind'];
   off: string | null;
+  // A yes or no's two words as it writes them, yes first ("on", "off"); null for every other kind.
+  words?: readonly string[] | null;
   // In a split: the answering edge's own value, or the core's (absent from an older jukecord's answer).
   service?: 'core' | 'edge' | null;
 }
@@ -478,11 +534,12 @@ function settingSource(setting: SettingJson): string {
 function showHostSettings(answer: unknown): string {
   const view = answer as SettingsJson;
   const width = Math.min(40, Math.max(...view.settings.map((setting) => setting.name.length)));
-  const lines: string[] = [];
+  // Whose settings these are: jukecord's own (the host's), apart from a server's (`jukecord settings`).
+  const lines: string[] = ["jukecord's own settings"];
   for (const group of view.groups) {
     const settings = view.settings.filter((setting) => setting.group === group.id);
     if (settings.length === 0) continue;
-    if (lines.length > 0) lines.push('');
+    lines.push('');
     lines.push(group.label.en);
     for (const setting of settings) {
       lines.push(`  ${setting.name.padEnd(width)}  ${settingValue(setting)}  [${settingSource(setting)}]`);
@@ -517,6 +574,15 @@ function showHostSetting(answer: unknown): string {
   ].join('\n');
 }
 
+// A value in use in words: a yes or no in the setting's own two words ("on", where the API carries true), nothing as
+// off for a setting that can be off (a backup time turned off), or as none; durations and sizes in their units.
+function inUse(setting: SettingJson | undefined, raw: string | null): string {
+  if (raw === null) return setting?.off != null ? 'off' : '(none)';
+  if (setting?.kind === 'boolean' && setting.words && (raw === 'true' || raw === 'false'))
+    return (raw === 'true' ? setting.words[0] : setting.words[1]) ?? raw;
+  return (setting ? inUseWords(setting, raw) : raw) ?? raw;
+}
+
 // What a change did: each setting it touched, and what waits for a restart.
 function showChanged(answer: unknown): string {
   const result = answer as {
@@ -525,11 +591,20 @@ function showChanged(answer: unknown): string {
   };
   if (result.changed.length === 0) return 'Nothing changed: the settings already were so';
   const lines = result.changed.map((entry) => {
-    // In the setting's unit, as the values in use come (milliseconds, bytes).
     const setting = result.view.settings.find((each) => each.name === entry.name);
-    const words = (raw: string | null) => (setting ? inUseWords(setting, raw) : raw) ?? '(none)';
-    const values = entry.from === null && entry.to === null ? '' : `: ${words(entry.from)} -> ${words(entry.to)}`;
-    return `${entry.name}${values}${entry.applies === 'now' ? ', applied' : ', after a restart'}`;
+    const when = entry.applies === 'now' ? ', applied' : ', after a restart';
+    // A secret is never shown, either side: whether it is set now (it read as the setting's name alone).
+    if (setting?.secret) return `${entry.name}: ${setting.set ? 'set' : 'not set'}${when}`;
+    // The value in use is what it was (the same value saved, a default put back that equals it, a setting of a part
+    // that is off): saved all the same, and said as such, where "false -> false, applied" read as a change.
+    if (entry.from === entry.to && setting)
+      return `${entry.name}: ${settingValue(setting)} [${settingSource(setting)}]; in use as before`;
+    // A change that waited for a restart, undone: what is in use stays, and nothing waits ("true -> false, after a
+    // restart" said something did).
+    if (entry.applies === 'restart' && setting && !setting.pending && !setting.secret)
+      return `${entry.name}: back to ${inUse(setting, entry.to)}, as in use; nothing waits for a restart`;
+    // In the setting's unit, as the values in use come (milliseconds, bytes), and a yes or no in its words.
+    return `${entry.name}: ${inUse(setting, entry.from)} -> ${inUse(setting, entry.to)}${when}`;
   });
   lines.push(...restartLines(result.view));
   return lines.join('\n');
@@ -549,7 +624,8 @@ function authoritiesOf(words: Words): { ca?: string } {
   const file = words.flags.get('ca');
   if (file === undefined) return {};
   if (file === true) throw new UsageError('--ca takes a PEM file of certificate authorities');
-  return { ca: readImport(file) };
+  // An empty file is a mistake to say, not a test with no authorities added.
+  return { ca: readFilled(file) };
 }
 
 /** The certificate authorities: where they come from, each one, and whether a restart applies them. */
@@ -611,9 +687,9 @@ function showMove(answer: unknown): string {
   if (!move) return 'No database move';
   const phase =
     move.phase === 'copying'
-      ? `copying, ${move.rows} of ${move.total} rows`
+      ? `copying, ${move.rows} of ${counted(move.total, 'row', 'rows')}`
       : move.phase === 'copied'
-        ? `copied ${move.rows} rows in ${((move.ms ?? 0) / 1000).toFixed(1)} s (switch with: jukecord settings move-switch)`
+        ? `copied ${counted(move.rows, 'row', 'rows')} in ${((move.ms ?? 0) / 1000).toFixed(1)} s (switch with: jukecord settings move-switch)`
         : move.phase === 'failed'
           ? `failed: ${move.error}`
           : 'switching';
@@ -759,7 +835,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       const entries = answer as { track: TrackJson; addedByName: string | null; playedAt: number }[];
       if (entries.length === 0) return 'Nothing has been played yet';
       return entries
-        .map((entry) => `${new Date(entry.playedAt).toLocaleString()}  ${trackLine(entry.track, entry.addedByName)}`)
+        .map((entry) => `${localTime(entry.playedAt)}  ${trackLine(entry.track, entry.addedByName)}`)
         .join('\n');
     },
   },
@@ -779,10 +855,10 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
         topPeople: { name: string | null; plays: number }[];
       };
       const lines = [
-        `The last ${stats.span} days: ${stats.plays} plays, ${hoursMinutes(stats.playedMs)}, ${stats.tracks} tracks`,
+        `The last ${stats.span} days: ${counted(stats.plays, 'play', 'plays')}, ${hoursMinutes(stats.playedMs)}, ${counted(stats.tracks, 'track', 'tracks')}`,
       ];
       // The counts with their word: they are plays, of a track or of what a person added (not tracks added).
-      const plays = (count: number) => `${count} ${count === 1 ? 'play' : 'plays'}`.padStart(10);
+      const plays = (count: number) => counted(count, 'play', 'plays').padStart(10);
       if (stats.topTracks.length > 0) lines.push('Most played:');
       for (const entry of stats.topTracks.slice(0, 10)) lines.push(`  ${plays(entry.plays)}  ${entry.track.title}`);
       if (stats.topPeople.length > 0) lines.push('Whose picks played most:');
@@ -870,7 +946,8 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   settings: {
     name: 'settings',
     usage: '',
-    summary: "The server's DJ role, roles and settings",
+    // Named apart from jukecord's own settings (settings list, get, set ...), which read alike in the help.
+    summary: "This server's settings: the DJ role, votes, turns, the voice channel's sound, alerts",
     request: () => ({}),
     show: showSettings,
   },
@@ -945,7 +1022,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       return tokens
         .map(
           (token) =>
-            `${token.id}  ${token.name} (${token.scope}), ${token.usedAt ? `used ${new Date(token.usedAt).toLocaleString()}` : 'never used'}`,
+            `${token.id}  ${token.name} (${token.scope}), ${token.usedAt ? `used ${localTime(token.usedAt)}` : 'never used'}`,
         )
         .join('\n');
     },
@@ -987,6 +1064,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
         seenAt: number;
         expiresAt: number;
         current: boolean;
+        wayOff?: boolean;
       }[];
       if (sessions.length === 0) return 'No logins';
       const whose = (session: (typeof sessions)[number]) =>
@@ -994,21 +1072,35 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       return sessions
         .map(
           (session) =>
-            `${session.id}  ${whose(session)} (${session.way}, ${session.scope}), seen ${new Date(session.seenAt).toLocaleString()}, ends ${new Date(session.expiresAt).toLocaleString()}${session.current ? ' (this one)' : ''}`,
+            `${session.id}  ${whose(session)} (${session.way}, ${session.scope}), seen ${localTime(session.seenAt)}, ends ${localTime(session.expiresAt)}${session.current ? ' (this one)' : ''}${session.wayOff ? ' (its way of logging in is off: it logs nobody in)' : ''}`,
         )
         .join('\n');
     },
   },
   'session-end': {
     name: 'session end',
-    usage: '<login ID>',
-    summary: 'End a panel login (its browser is logged out)',
+    usage: '<login ID | --all>',
+    summary: 'End a panel login (its browser is logged out); --all: every one but this',
+    // --all: every login at once (one by one, each said "Done", was the way).
+    operation: (words) => (words.flags.has('all') ? 'sessions-end' : null),
     request: (words) => {
+      if (words.flags.has('all')) {
+        if (words.args.length > 0) throw new UsageError('say a login ID or --all, not both');
+        return {};
+      }
       const id = words.args[0] ?? '';
       if (!/^[0-9a-f]{16}$/.test(id)) throw new UsageError('say the login ID, from jukecord session list');
       return { params: { id } };
     },
-    show: showOk,
+    show: (answer, words) => (words?.flags.has('all') ? showEnded(answer) : showOk()),
+  },
+  // Also typed "jukecord session end --all", which the command above runs.
+  'sessions-end': {
+    name: 'session end --all',
+    usage: '',
+    summary: 'End every panel login but this one (their browsers are logged out)',
+    request: () => ({}),
+    show: (answer) => showEnded(answer),
   },
   logs: {
     name: 'logs',
@@ -1040,15 +1132,16 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
           const fields = Object.entries(record.fields)
             .map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
             .join(' ');
-          return `${record.time} ${record.level.padEnd(5)} ${record.component}: ${record.msg}${fields ? ` ${fields}` : ''}`;
+          return `${localTime(record.time)} ${record.level.padEnd(5)} ${record.component}: ${record.msg}${fields ? ` ${fields}` : ''}`;
         })
         .join('\n');
     },
   },
   'login-link': {
     name: 'link',
-    usage: '[--scope read|control]',
-    summary: 'A one-time login link (10 minutes): the host, or a friend who may view or control',
+    // Every scope the refusal of a wrong one names: admin (the host, as without --scope) was missing here.
+    usage: '[--scope read|control|admin]',
+    summary: 'A one-time login link (10 minutes): the host (admin), or a friend who may view (read) or control',
     request: (words) => {
       const scope = words.flags.get('scope');
       if (scope === undefined) return {};
@@ -1225,7 +1318,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       return links
         .map(
           (link) =>
-            `${link.id}  until ${new Date(link.expiresAt).toLocaleString()}, ${link.guests} of ${link.maxGuests} guests, made by ${link.createdBy ? (link.createdByName ?? link.createdBy) : 'the host'}`,
+            `${link.id}  until ${localTime(link.expiresAt)}, ${link.guests} of ${counted(link.maxGuests, 'guest', 'guests')}, made by ${link.createdBy ? (link.createdByName ?? link.createdBy) : 'the host'}`,
         )
         .join('\n');
     },
@@ -1241,7 +1334,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     },
     show: (answer) => {
       const created = answer as { url: string; link: { id: number; expiresAt: number; maxGuests: number } };
-      return `${created.url}\n(link ${created.link.id}, until ${new Date(created.link.expiresAt).toLocaleString()}, up to ${created.link.maxGuests} guests; it is not shown again)`;
+      return `${created.url}\n(link ${created.link.id}, until ${localTime(created.link.expiresAt)}, up to ${counted(created.link.maxGuests, 'guest', 'guests')}; it is not shown again)`;
     },
   },
   'listen-link-revoke': {
@@ -1291,7 +1384,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       const moved = (answer as { moved: number }).moved;
       return moved === 0
         ? 'The queue already takes turns'
-        : `Moved ${moved} ${moved === 1 ? 'track' : 'tracks'} so people take turns`;
+        : `Moved ${counted(moved, 'track', 'tracks')} so people take turns`;
     },
   },
   'person-limit': {
@@ -1307,7 +1400,9 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     },
     show: (answer) => {
       const limit = (answer as { personLimit: number }).personLimit;
-      return limit === 0 ? 'No limit of tracks per person' : `Each person may have ${limit} tracks in the queue`;
+      return limit === 0
+        ? 'No limit of tracks per person'
+        : `Each person may have ${counted(limit, 'track', 'tracks')} in the queue`;
     },
   },
   volume: {
@@ -1323,12 +1418,13 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   },
   sound: {
     name: 'sound',
-    usage: '<off|bass|voices|bright|night>',
+    usage: '<original|bass|voices|bright|night>',
     summary: "The voice channel's sound, in browsers too",
     request: (words) => {
-      const preset = words.args[0];
-      if (!preset || !(preset in PRESET_NAMES)) throw new UsageError('sound off, bass, voices, bright or night');
-      return { body: { preset } };
+      // "original" is how the plain sound is shown, and the API's "off" is still taken.
+      const typed = words.args[0] === 'original' ? 'off' : words.args[0];
+      if (!typed || !(typed in PRESET_NAMES)) throw new UsageError('sound original, bass, voices, bright or night');
+      return { body: { preset: typed } };
     },
     show: showSound,
   },
@@ -1401,12 +1497,12 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     request: (words) => {
       const [name, file] = words.args;
       if (!name || !file) throw new UsageError('say the new playlist name and the file');
-      return { body: { name, content: readImport(file) } };
+      return { body: { name, content: readFilled(file) } };
     },
     show: (answer) => {
       const result = answer as { playlist: { name: string }; tracks: number; leftOut: number };
       const left = result.leftOut > 0 ? `, ${result.leftOut} left out` : '';
-      return `Imported ${result.playlist.name}: ${result.tracks} tracks${left}`;
+      return `Imported ${result.playlist.name}: ${counted(result.tracks, 'track', 'tracks')}${left}`;
     },
   },
 
@@ -1414,7 +1510,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'host-settings': {
     name: 'settings list',
     usage: '',
-    summary: 'Every jukecord setting by group, its value and where it is from',
+    summary: "jukecord's own settings (the host's), by group: each value and where it is from",
     request: () => ({}),
     show: showHostSettings,
   },
@@ -1432,6 +1528,11 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     request: (words) => {
       if (words.args.length === 0 || words.args.length % 2 !== 0)
         throw new UsageError('say each setting and its value');
+      // The standard input is read once, whole: a second "-" was saved as an empty value (the setting's default), with
+      // nothing said. Refused before anything is read.
+      const fromInput = words.args.filter((word, index) => index % 2 === 1 && word === '-').length;
+      if (fromInput > 1)
+        throw new UsageError('only one value can come from the standard input (-); set the others one at a time');
       const values: Record<string, string> = {};
       for (let index = 0; index < words.args.length; index += 2) {
         const value = words.args[index + 1] ?? '';
@@ -1444,9 +1545,15 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   },
   'host-setting-reset': {
     name: 'settings reset',
-    usage: '<name>',
-    summary: 'Put a jukecord setting back to its default',
-    request: (words) => ({ params: { name: settingName(words.args[0]) } }),
+    usage: '<name> [<name> ...]',
+    summary: 'Put jukecord settings back to their defaults, several checked together',
+    // Several names: one change of them all to their defaults, checked together (the names after the first were left
+    // out, and SSO could not be taken off: each of its settings alone was refused by the others' rules).
+    operation: (words) => (words.args.length > 1 ? 'host-settings-change' : null),
+    request: (words) => {
+      if (words.args.length <= 1) return { params: { name: settingName(words.args[0]) } };
+      return { body: { values: Object.fromEntries(words.args.map((word) => [settingName(word), null])) } };
+    },
     show: showChanged,
   },
   'settings-test-database': {
@@ -1478,7 +1585,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
             test.server,
             test.roundTripMs === null ? null : `${test.roundTripMs} ms there and back`,
             test.schema === null ? null : test.schema === 0 ? 'no jukecord data' : `schema ${test.schema}`,
-            test.rows === null || test.schema === 0 ? null : `${test.rows} rows`,
+            test.rows === null || test.schema === 0 ? null : counted(test.rows, 'row', 'rows'),
           ]
             .filter(Boolean)
             .join(', ');
@@ -1517,7 +1624,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     name: 'settings ca import',
     usage: '<file>',
     summary: 'Save certificate authorities from a PEM file (- reads the standard input); a restart applies them',
-    request: (words) => ({ body: { pem: readImport(rest(words, 'a PEM file of certificate authorities')) } }),
+    request: (words) => ({ body: { pem: readFilled(rest(words, 'a PEM file of certificate authorities')) } }),
     show: showChanged,
   },
   'settings-authorities-remove': {
@@ -1568,7 +1675,11 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     usage: '',
     summary: 'Stop the database move (the target keeps what it held)',
     request: () => ({}),
-    show: () => 'The database move was stopped',
+    // A cancel with no move under way stops nothing, and says so (a jukecord before 0.5 does not say: as stopped).
+    show: (answer) =>
+      (answer as { stopped?: boolean }).stopped === false
+        ? 'There was no database move to stop'
+        : 'The database move was stopped',
   },
   restart: {
     name: 'restart',

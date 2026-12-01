@@ -388,6 +388,11 @@ export interface AddResult {
   readonly skippedLimit: number;
   /** Tracks of a link from another service (Deezer, Spotify, Apple Music) not found on YouTube. */
   readonly skippedNotFound: number;
+  /**
+   * Whether the first of the items began playing at once (nothing was playing, or it was played now): it is the
+   * current track, out of the queue, and the others stand one place nearer the front than their positions say.
+   */
+  readonly started: boolean;
 }
 
 /**
@@ -399,6 +404,11 @@ export interface AddResult {
 export function djRoleNow(chosen: string | null, roles: readonly RoleInfo[] | null): string | null {
   if (chosen === null || roles === null) return chosen;
   return roles.some((role) => role.id === chosen) ? chosen : null;
+}
+
+/** The refusal of a track over a server's limit per person: one track in the singular ("1 tracks" before). */
+function overLimit(limit: number): string {
+  return `each person may have ${limit} ${limit === 1 ? 'track' : 'tracks'} in the queue here`;
 }
 
 /** The highest limit of tracks per person a server may set. */
@@ -515,9 +525,23 @@ export class Actions {
     // Looked up outside the server's turn; queued and started in one.
     return this.change(context.guildId, async () => {
       const result = await this.enqueue(context, tracks, at);
-      await this.options.players.get(context.guildId).play();
-      return result;
+      return this.startIfIdle(context.guildId, result);
     });
+  }
+
+  // Starts the player when nothing plays, and says whether that started the first of the items added: the queue's
+  // first is played, which is theirs only when they went in at its front.
+  private async startIfIdle(guildId: string, result: AddResult): Promise<AddResult> {
+    const player = this.options.players.get(guildId);
+    const started = await player.play();
+    return { ...result, started: started && this.playsFirst(guildId, result.items) };
+  }
+
+  // Whether the first of the items added plays now: it went in at the front, and its track is the current one.
+  private playsFirst(guildId: string, items: readonly QueueItem[]): boolean {
+    const first = items[0];
+    if (first?.position !== 0) return false;
+    return this.options.players.get(guildId).snapshot().track?.id === first.track.id;
   }
 
   // Queues what fits: tracks over the length limit are left out, the rest up to the queue limit, and then up to the
@@ -545,7 +569,7 @@ export class Actions {
     if (fitting.length === 0) {
       if (skippedFull > 0 && roomy.length === 0)
         throw new ActionError('conflict', `the queue is full (${queueMax} tracks)`);
-      if (skippedLimit > 0) throw new ActionError('conflict', `each person may have ${limit} tracks in the queue here`);
+      if (skippedLimit > 0) throw new ActionError('conflict', overLimit(limit));
       throw new ActionError('invalid', tooLongWords(tracks, trackMax));
     }
     const ids = fitting.map((track) => track.id);
@@ -566,7 +590,8 @@ export class Actions {
       const place = at === 'end' ? ((await this.options.store.queue.autoplayTail(context.guildId)) ?? 'end') : at;
       items = await this.options.queue.add(context.guildId, ids, place, context.userId);
     }
-    return { items, skippedTooLong, skippedFull, skippedLimit, skippedNotFound: 0 };
+    // Not started yet: the caller starts the player, and says whether that played the first of them.
+    return { items, skippedTooLong, skippedFull, skippedLimit, skippedNotFound: 0, started: false };
   }
 
   // A link of Deezer, Spotify or Apple Music: its tracks, found on YouTube, go into the queue as they are found and in
@@ -589,6 +614,8 @@ export class Actions {
     // Held to the server's limit of tracks per person as any add is (see enqueue).
     let skippedLimit = 0;
     let started = false;
+    // Whether the link's first track found began playing at once (see AddResult.started).
+    let playing = false;
     const take = async (tracks: Track[]): Promise<void> => {
       // After this link's last track still waiting, so the link's order holds whatever else changes meanwhile (one
       // that started playing leaves the next place to the rest); "at the end" stays at the end.
@@ -620,8 +647,9 @@ export class Actions {
         // The first track found plays now (the current one skipped), or starts the player if nothing played.
         if (now) {
           if (!(await player.play())) await player.skip();
+          playing = this.playsFirst(context.guildId, part.items);
         } else {
-          await player.play();
+          playing = (await player.play()) && this.playsFirst(context.guildId, part.items);
         }
       }
     };
@@ -651,12 +679,12 @@ export class Actions {
       if (skippedFull > 0) throw new ActionError('conflict', `the queue is full (${this.queueMax} tracks)`);
       if (skippedLimit > 0) {
         const limit = (await this.options.store.settings.community(context.guildId)).personLimit;
-        throw new ActionError('conflict', `each person may have ${limit} tracks in the queue here`);
+        throw new ActionError('conflict', overLimit(limit));
       }
       if (skippedTooLong > 0) throw new ActionError('invalid', tooLongWords(skippedTooLong, this.trackMaxMs));
       throw new ActionError('not-found', 'none of its tracks was found on YouTube');
     }
-    return { items, skippedTooLong, skippedFull, skippedLimit, skippedNotFound: notFound };
+    return { items, skippedTooLong, skippedFull, skippedLimit, skippedNotFound: notFound, started: playing };
   }
 
   /** Puts what an input finds first and plays it now; the current track is skipped. */
@@ -669,7 +697,7 @@ export class Actions {
       const player = this.options.players.get(context.guildId);
       // Idle: play starts the first of the new items. Otherwise skipping moves on to it.
       if (!(await player.play())) await player.skip();
-      return result;
+      return { ...result, started: this.playsFirst(context.guildId, result.items) };
     });
   }
 
@@ -889,8 +917,7 @@ export class Actions {
       const playlist = await this.options.store.playlists.find(context.guildId, name);
       if (!playlist) throw new ActionError('not-found', `there is no playlist named "${name.trim()}"`);
       const result = await this.enqueue(context, await this.options.store.playlists.tracks(playlist.id), at);
-      await this.options.players.get(context.guildId).play();
-      return result;
+      return this.startIfIdle(context.guildId, result);
     });
   }
 
@@ -1325,8 +1352,7 @@ export class Actions {
         liked.map((entry) => entry.track),
         at,
       );
-      await this.options.players.get(context.guildId).play();
-      return result;
+      return this.startIfIdle(context.guildId, result);
     });
   }
 

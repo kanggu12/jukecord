@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import type { InjectOptions } from 'fastify';
 import { MediaCache } from '../../src/media/cache.ts';
 import { API, API_PREFIX, OPERATIONS } from '../../src/web/api.ts';
@@ -52,6 +53,43 @@ describe('the HTTP API', () => {
     const me = await inject({ method: 'GET', url: api('/me') });
     assert.equal(me.statusCode, 401);
     assert.deepEqual(me.json(), { error: { code: 'unauthorized', message: 'log in first' } });
+  });
+
+  it('says a token that does not work is not valid, and a login that ended has ended, not "log in first"', async () => {
+    const wrong = await inject({ method: 'GET', url: api('/me'), headers: { authorization: 'Bearer jkc_wrong' } });
+    assert.deepEqual(
+      [wrong.statusCode, wrong.json().error],
+      [401, { code: 'unauthorized', message: 'that token is not valid (revoked, or made for another jukecord)' }],
+    );
+    // A browser's login that was ended (logged out elsewhere, or timed out): its cookie names nothing now.
+    const ended = await inject({ method: 'GET', url: api('/me'), headers: { cookie: `${SESSION_COOKIE}=gone` } });
+    assert.deepEqual(
+      [ended.statusCode, ended.json().error],
+      [401, { code: 'unauthorized', message: 'the login has ended; log in again' }],
+    );
+    // The same words for the audio and the covers, which check the login themselves.
+    const cover = await inject({
+      method: 'GET',
+      url: api(`/guilds/${GUILD}/tracks/1/cover`),
+      headers: { authorization: 'Bearer jkc_wrong' },
+    });
+    assert.equal(cover.json().error.message, 'that token is not valid (revoked, or made for another jukecord)');
+  });
+
+  it("says what a host's token of a smaller scope lacks, where /me says it is the host's", async () => {
+    const made = await inject({
+      method: 'POST',
+      url: api('/tokens'),
+      headers: asHost,
+      payload: { name: 'script', scope: 'control' },
+    });
+    const headers = { authorization: `Bearer ${made.json().token}` };
+    const me = await inject({ method: 'GET', url: api('/me'), headers });
+    assert.deepEqual([me.json().kind, me.json().scope], ['host', 'control']);
+    // The host's log: what is missing is the admin scope, not being the host ("this needs the host" said the opposite
+    // of /me).
+    const logs = await inject({ method: 'GET', url: api('/logs'), headers });
+    assert.deepEqual([logs.statusCode, logs.json().error.message], [403, 'this needs an admin token']);
   });
 
   it('adds, lists and plays with the host token, naming who added what', async () => {
@@ -132,6 +170,46 @@ describe('the HTTP API', () => {
     assert.equal(await said('/guilds/123/player'), 'guild is a Discord server ID, or "local"');
     assert.equal(await said(`/guilds/${GUILD}/player/repeat`, { mode: 'sometimes' }), 'mode is off, track or queue');
     assert.equal(await said(`/guilds/${GUILD}/player/repeat`, { other: 1 }), 'mode is missing');
+    // An empty text where some is needed is said to be empty: an empty file imported read "content is the file's text
+    // (up to 1 MiB)", as if it were too large.
+    const empty = await inject({
+      method: 'POST',
+      url: api(`/guilds/${GUILD}/playlists/import`),
+      headers: asHost,
+      payload: { name: 'Mix', content: '' },
+    });
+    assert.deepEqual([empty.statusCode, empty.json().error.message], [400, 'content is empty']);
+  });
+
+  it('answers a playlist name that is taken with 409, as the guide’s table of errors says', async () => {
+    // Two lists: the second renamed to the first's name.
+    await server.queue.add(GUILD, [(await server.store.tracks.upsert(exampleTrack('named'))).id], 'end', null);
+    for (const name of ['Morning', 'Evening']) {
+      const saved = await inject({
+        method: 'POST',
+        url: api(`/guilds/${GUILD}/playlists`),
+        headers: asHost,
+        payload: { name },
+      });
+      assert.equal(saved.statusCode, 200, name);
+    }
+    const taken = await inject({
+      method: 'PATCH',
+      url: api(`/guilds/${GUILD}/playlists/Evening`),
+      headers: asHost,
+      payload: { name: 'Morning' },
+    });
+    assert.deepEqual([taken.statusCode, taken.json().error.code], [409, 'conflict']);
+    // The guide put the taken name under 400 (invalid); it is a conflict with a list there is.
+    const guide = fs.readFileSync(fileURLToPath(new URL('../../docs/API.md', import.meta.url)), 'utf8');
+    // The rows of "## Errors" by their status and code (the directory form's table has a 409 of its own).
+    const row = (status: number, code: string) =>
+      guide.split('\n').find((line) => new RegExp(`^\\|\\s+${status} \\| \`${code}\``).test(line));
+    assert.match(row(409, 'conflict') ?? '', /a playlist name that is taken/);
+    assert.doesNotMatch(row(400, 'invalid') ?? '', /taken/);
+    // Each kept for the next tests as it was: the queue empty, no lists.
+    await server.queue.clear(GUILD);
+    for (const playlist of await server.store.playlists.list(GUILD)) await server.store.playlists.remove(playlist.id);
   });
 
   it('keeps a read token to looking', async () => {
@@ -281,6 +359,11 @@ describe('the HTTP API', () => {
     const refused = await from('10.0.0.7', { authorization: 'Bearer jkc_wrong-again' });
     assert.equal(refused.statusCode, 429);
     assert.equal(refused.json().error.code, 'too-many');
+    // When to ask again: the end of the ten minutes that began at the first failure (it said "wait ten minutes" with no
+    // Retry-After, so the command line exited 1, not 4 as for every "try again later").
+    const after = Number(refused.headers['retry-after']);
+    assert.ok(after > 590 && after <= 600, `Retry-After ${after}`);
+    assert.equal(refused.json().error.message, 'too many failed logins from this address; try again in 10 minutes');
     assert.equal((await from('10.0.0.7', { cookie: `${SESSION_COOKIE}=stale` })).statusCode, 429);
     // A credential that works still gets in from that address: one stale browser does not lock out the household.
     assert.equal((await from('10.0.0.7', asHost)).statusCode, 200);
@@ -295,7 +378,8 @@ describe('the HTTP API', () => {
     assert.equal(used.headers.location, '/');
     assert.match(String(used.headers['set-cookie']), new RegExp(`${SESSION_COOKIE}=`));
     const again = await inject({ method: 'GET', url: `/auth/link/${link.code}`, remoteAddress: '10.0.0.7' });
-    assert.equal(again.headers.location, '/login?error=too-many');
+    // The login page is told how long, in seconds, for its words.
+    assert.match(String(again.headers.location), /^\/login\?error=too-many&retry=(59\d|600)$/);
     // Other addresses are not affected.
     assert.equal((await from('10.0.0.8', { authorization: 'Bearer jkc_wrong' })).statusCode, 401);
   });
@@ -496,7 +580,10 @@ describe('failed logins with Discord', () => {
       );
       assert.equal(trades, 20);
       assert.equal(answers.filter((answer) => answer.headers.location === '/login?error=failed').length, 20);
-      assert.equal(answers.filter((answer) => answer.headers.location === '/login?error=too-many').length, 10);
+      assert.equal(
+        answers.filter((answer) => /^\/login\?error=too-many&retry=\d+$/.test(String(answer.headers.location))).length,
+        10,
+      );
     } finally {
       await server.close();
     }

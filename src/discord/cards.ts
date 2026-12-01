@@ -83,7 +83,8 @@ const TEXT = {
   noLyrics: { en: 'No lyrics found for this track', ko: '이 곡의 가사를 찾지 못함' },
   instrumental: { en: 'Instrumental: no words', ko: '연주곡: 가사 없음' },
   lyricsFrom: { en: 'Lyrics from LRCLIB', ko: '가사 출처: LRCLIB' },
-  stopsAfter: { en: 'Stops after this track', ko: '이 곡이 끝나면 멈춤' },
+  // The panel's words: 정지 for the player's stop, 정지됨 for the state.
+  stopsAfter: { en: 'Stops after this track', ko: '이 곡이 끝나면 정지됨' },
   listenLink: { en: 'A link to listen along', ko: '같이 듣는 링크' },
   listenLinkHint: {
     en: 'Anyone with it listens along in a browser without a Discord account and changes nothing. It is shown once.',
@@ -101,12 +102,12 @@ const TEXT = {
   noLimit: { en: 'no limit', ko: '제한 없음' },
   stay: { en: 'Stay in voice', ko: '음성 채널에 머물기' },
   volume: { en: 'Voice volume', ko: '음성 채널 음량' },
-  // The panel's words: the presets are effects on the sound, and the plain one is the track as it is ("off" read as
-  // the sound being off).
-  sound: { en: 'Sound', ko: '음향 효과' },
+  // The panel's words: the sound, and the plain one is the track as it is ("off" read as the sound being off; Korean
+  // 원음, where 효과 없음 read as a lack).
+  sound: { en: 'Sound', ko: '음향' },
   presets: {
     en: { off: 'original', bass: 'more bass', voices: 'clearer voices', bright: 'brighter', night: 'night mode' },
-    ko: { off: '효과 없음', bass: '저음 강조', voices: '목소리 또렷하게', bright: '밝게', night: '밤 모드' },
+    ko: { off: '원음', bass: '저음 강조', voices: '목소리 또렷하게', bright: '밝게', night: '밤 모드' },
   },
   // The Skip button while a vote is under way: what the count is of, as a count ("1/2표" read as a half).
   skipVotes: {
@@ -196,25 +197,28 @@ function fit(lines: readonly string[], lang: Lang, max = CARD_TEXT_MAX): string 
   return text;
 }
 
-/** What was added, and where it landed in the queue; `playingNow` for /play, which plays it at once. */
-export function addedCard(result: AddResult, lang: Lang, playingNow = false): EmbedBuilder {
+/**
+ * What was added, and where it landed in the queue. A first track that plays at once (nothing was playing, or /play) is
+ * said to be playing, with no place: it is in no queue, and the others stand one place nearer the front.
+ */
+export function addedCard(result: AddResult, lang: Lang): EmbedBuilder {
   const items = result.items;
   const first = items[0];
+  const started = result.started;
   const embed = new EmbedBuilder()
     .setColor(COLOUR.added)
-    .setTitle(playingNow ? TEXT.playingNow[lang] : TEXT.added[lang](items.length));
+    .setTitle(started && items.length === 1 ? TEXT.playingNow[lang] : TEXT.added[lang](items.length));
   if (items.length === 1 && first) {
-    embed.setDescription(
-      `${first.position + 1}. ${line(first.track.title, first.track.url, first.track.durationMs, first.addedBy, lang)}`,
-    );
+    const shown = line(first.track.title, first.track.url, first.track.durationMs, first.addedBy, lang);
+    embed.setDescription(started ? shown : `${first.position + 1}. ${shown}`);
     if (first.track.thumbnail) embed.setThumbnail(first.track.thumbnail);
   } else {
-    // A playlist: the first five, then how many more.
-    const shown = items
-      .slice(0, 5)
-      .map(
-        (item) => `${item.position + 1}. ${line(item.track.title, item.track.url, item.track.durationMs, null, lang)}`,
-      );
+    // A playlist: the first five, then how many more; the one playing first, the rest by their places now.
+    const shown = items.slice(0, 5).map((item, index) => {
+      const text = line(item.track.title, item.track.url, item.track.durationMs, null, lang);
+      if (started && index === 0) return `${TEXT.playingNow[lang]}: ${text}`;
+      return `${item.position + (started ? 0 : 1)}. ${text}`;
+    });
     if (items.length > 5) shown.push(`+${items.length - 5}`);
     embed.setDescription(shown.join('\n'));
   }
@@ -248,9 +252,10 @@ export function addedCard(result: AddResult, lang: Lang, playingNow = false): Em
   return embed;
 }
 
-// A text progress bar for the card: 20 cells, the played part filled.
-function bar(position: number, duration: number | null): string {
-  if (!duration) return '';
+// A text progress bar for the card: 20 cells, the played part filled. With no length known (a file from a site that
+// does not say), where it is alone while it plays, and nothing while it gets ready (an empty line stood there).
+function bar(position: number, duration: number | null, loading: boolean): string {
+  if (!duration) return loading ? '' : formatDuration(position);
   const cells = 20;
   const filled = Math.min(cells, Math.round((position / duration) * cells));
   return `\`${'━'.repeat(filled)}${'─'.repeat(cells - filled)}\` ${formatDuration(position)} / ${formatDuration(duration)}`;
@@ -284,11 +289,14 @@ export function nowCard(
           : TEXT.loading[lang];
   const colour =
     snapshot.status === 'playing' ? COLOUR.playing : snapshot.status === 'paused' ? COLOUR.paused : COLOUR.neutral;
+  // How far it is, or where it is alone (see bar).
+  const progress = bar(snapshot.positionMs, snapshot.durationMs, snapshot.status === 'loading');
   const embed = new EmbedBuilder()
     .setColor(colour)
     .setAuthor({ name: state })
     .setDescription(
-      `${line(snapshot.track.title, snapshot.track.url, null, snapshot.addedBy, lang)}\n${bar(snapshot.positionMs, snapshot.durationMs)}${notice}`,
+      // The bar on a line of its own under the title, when there is one to draw.
+      `${line(snapshot.track.title, snapshot.track.url, null, snapshot.addedBy, lang)}${progress ? `\n${progress}` : ''}${notice}`,
     );
   if (snapshot.track.thumbnail) embed.setThumbnail(snapshot.track.thumbnail);
   // The repeat mode, when one is on, autoplay, when on, a stop asked for after this track, and a vote to skip under
@@ -431,7 +439,7 @@ export function statsCard(stats: StatsView, lang: Lang): EmbedBuilder {
   const totals =
     lang === 'ko'
       ? `재생 **${stats.plays}**회 · 들은 시간 **${hoursMinutes(stats.playedMs, lang)}** · **${stats.tracks}**곡`
-      : `**${stats.plays}** ${TEXT.plays[lang]} · ${TEXT.listened[lang]} **${hoursMinutes(stats.playedMs, lang)}** · **${stats.tracks}** ${TEXT.distinct[lang]}`;
+      : `**${stats.plays}** ${stats.plays === 1 ? 'play' : TEXT.plays[lang]} · ${TEXT.listened[lang]} **${hoursMinutes(stats.playedMs, lang)}** · **${stats.tracks}** ${stats.tracks === 1 ? 'track' : TEXT.distinct[lang]}`;
   const lines = [
     totals,
     // The last 30 days at most: a card is narrow, and longer spans are what the panel's chart is for.
@@ -461,7 +469,7 @@ export function soundCard(sound: Sound, lang: Lang): EmbedBuilder {
   return note(
     lang,
     `Voice volume ${sound.volume}%, sound: ${TEXT.presets.en[sound.preset]}`,
-    `음성 채널 음량 ${sound.volume}%, 음향 효과: ${TEXT.presets.ko[sound.preset]}`,
+    `음성 채널 음량 ${sound.volume}%, ${TEXT.sound.ko}: ${TEXT.presets.ko[sound.preset]}`,
   );
 }
 

@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import type { SettingsView } from '../../src/app/actions.ts';
 import type { PlayerSnapshot } from '../../src/core/player.ts';
 import type { Playlist, QueueItem } from '../../src/core/types.ts';
-import { djCard, nowCard, playlistsCard, queueCard } from '../../src/discord/cards.ts';
+import { addedCard, djCard, nowCard, playlistsCard, queueCard, soundCard, statsCard } from '../../src/discord/cards.ts';
 import { COMMUNITY_DEFAULTS } from '../../src/store/store.ts';
 
 // A track playing, as the player says it.
@@ -63,6 +63,20 @@ describe('the playing card', () => {
     assert.deepEqual(ids, ['jukecord:pause:en', 'jukecord:skip:en:1']);
     assert.equal(plain.embeds[0]?.toJSON().footer, undefined);
   });
+
+  it('shows the place alone for a track whose length is not known, and no empty line while it gets ready', () => {
+    const unknown = {
+      ...playing,
+      durationMs: null,
+      track: playing.track ? { ...playing.track, durationMs: null } : null,
+    };
+    // Playing: where it is, with no bar to fill (an empty line stood under the title).
+    const description = nowCard(unknown, 'en', null).embeds[0]?.toJSON().description ?? '';
+    assert.equal(description.split('\n').at(-1), '1:00');
+    // Getting ready: the title alone.
+    const loading = nowCard({ ...unknown, status: 'loading', positionMs: 0 }, 'en', null);
+    assert.doesNotMatch(loading.embeds[0]?.toJSON().description ?? '', /\n/);
+  });
 });
 
 describe('the DJ card', () => {
@@ -84,7 +98,14 @@ describe('the DJ card', () => {
     assert.match(text, /Voice volume: 80%\nSound: night mode$/);
     const korean = djCard({ ...settings, personLimit: 0 }, 'ko').toJSON().description ?? '';
     assert.match(korean, /한 사람당 곡 수: 제한 없음/);
-    assert.match(korean, /음향 효과: 밤 모드$/);
+    // The panel's words: 음향, and 원음 for the track as it is (음향 효과 and 효과 없음 before).
+    assert.match(korean, /음향: 밤 모드$/);
+    const original = djCard({ ...settings, sound: 'off' }, 'ko').toJSON().description ?? '';
+    assert.match(original, /음향: 원음$/);
+    assert.equal(
+      soundCard({ volume: 100, preset: 'off' }, 'ko').toJSON().description,
+      '음성 채널 음량 100%, 음향: 원음',
+    );
   });
 });
 
@@ -130,5 +151,56 @@ describe('the cards with lists', () => {
     // A name with Discord's marks in it reads as written, not as bold or struck through.
     const marked = playlistsCard([{ id: 1, name: 'Mix **2** ~~old~~', size: 3 }] as unknown as Playlist[], 'en');
     assert.equal(marked.toJSON().description, '**Mix \\*\\*2\\*\\* \\~\\~old\\~\\~** · 3');
+  });
+});
+
+describe('the statistics card', () => {
+  it('says one play and one track in the singular', () => {
+    const stats = {
+      span: 30,
+      from: '2026-11-01',
+      plays: 1,
+      playedMs: 180_000,
+      tracks: 1,
+      days: [{ day: '2026-11-30', plays: 1, playedMs: 180_000 }],
+      topTracks: [],
+      topPeople: [],
+    } as unknown as Parameters<typeof statsCard>[0];
+    // "**1** plays · listened **3 min** · **1** tracks" was the plural of every count.
+    const totals = statsCard(stats, 'en').toJSON().description?.split('\n')[0];
+    assert.equal(totals, '**1** play · listened **3 min** · **1** track');
+  });
+});
+
+describe('the card of what was added', () => {
+  // A queue item as an add answers it.
+  const item = (id: number, position: number): QueueItem => ({
+    id,
+    guildId: '100000000000000001',
+    position,
+    track: { ...(playing.track as NonNullable<PlayerSnapshot['track']>), id, title: `Track ${id}` },
+    addedBy: null,
+    addedAt: 0,
+  });
+  const none = { skippedTooLong: 0, skippedFull: 0, skippedLimit: 0, skippedNotFound: 0 };
+
+  it('says a track that plays at once is playing, without a place in the queue it is not in', () => {
+    const card = addedCard({ items: [item(1, 0)], started: true, ...none }, 'en').toJSON();
+    // "Added" with "1. Track 1" was a track already playing, in no queue.
+    assert.equal(card.title, 'Playing now');
+    assert.doesNotMatch(card.description ?? '', /^1\. /);
+    // Added behind what plays: its place, as before.
+    const waiting = addedCard({ items: [item(1, 2)], started: false, ...none }, 'en').toJSON();
+    assert.equal(waiting.title, 'Added');
+    assert.match(waiting.description ?? '', /^3\. \[Track 1\]/);
+  });
+
+  it('numbers the rest of a list by their places once the first plays', () => {
+    const card = addedCard({ items: [item(1, 0), item(2, 1), item(3, 2)], started: true, ...none }, 'en').toJSON();
+    const lines = (card.description ?? '').split('\n');
+    // The first is playing; the others are 1 and 2 in the queue now, not 2 and 3.
+    assert.match(lines[0] ?? '', /^Playing now: \[Track 1\]/);
+    assert.match(lines[1] ?? '', /^1\. \[Track 2\]/);
+    assert.match(lines[2] ?? '', /^2\. \[Track 3\]/);
   });
 });

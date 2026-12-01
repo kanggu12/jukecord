@@ -6,10 +6,22 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- The release's programs take the front door's words for the same things: `./jukecord up` starts jukecord as `start`
+  does, `./jukecord down` stops the jukecord started from that folder from another terminal, as Ctrl+C does (it was no
+  command; `stop` stops the music, as before), and `./jukecord version` is its status. The install guide's everyday
+  table has a column for the programs. On Windows `.\jukecord up` and `version` do the same, and `down` says that
+  Ctrl+C in jukecord's window stops it.
+
 ### Changed
 
 - The database moves to schema 11 at the first start (SQLite's queue table is made again; nothing changes on PostgreSQL
   and MySQL but the version): 0.4.0 refuses it afterwards, so back up before updating, as for any update.
+- Lengths and places in a track are shown in whole seconds rounded to the nearest, by the command line and the bot, as
+  the sites round their lengths (they were cut down to the second). Once jukecord has made a track's file, or finds it
+  in its cache, the file's own length is the track's: the lists, the player and the command line show one length, where
+  the player's and the list's were a second apart.
 
 ### Fixed
 
@@ -81,6 +93,147 @@ All notable changes to jukecord are documented here. The format is based on
 - A directory account in more than a thousand groups (Active Directory's limit for an answer that is not paged) was
   refused as in none: the group search failed past its limit and no group was taken. Groups are read a page at a time,
   up to 10,000; past that the login is refused with why and what to narrow.
+- `jukecord link` names every scope it takes in its usage line, `admin` (the host) among them; the refusal of a wrong
+  one named it, the usage did not.
+- `jukecord settings set a - b -` read the standard input for the first value and saved the second as empty, the
+  setting's default, with nothing said. A second `-` is refused (exit 2) before anything is read.
+- `jukecord settings move-cancel` said "The database move was stopped" when no move was under way, and the log said a
+  move was cancelled. `DELETE /api/v1/settings/database-move` answers whether it stopped one (`stopped`), and the
+  command says "There was no database move to stop".
+- `jukecord settings set voice-idle off` was refused, though the page and the command show the setting turned off as
+  "off": `JUKECORD_VOICE_IDLE` takes `off` as it takes `0`, as `JUKECORD_REST_AFTER` does.
+- A change of settings that left a value in use as it was said "false -> false, applied", and a backup time saved as off
+  "JUKECORD_BACKUP_AT, applied". `jukecord settings set` says such a value with where it is from now and "in use as
+  before", a yes or no in its own words ("off -> on", not "false -> true"), nothing as "off" where the setting can be
+  off, and a secret as set or not set.
+- An empty file given to `jukecord playlist import` was refused with "content is the file's text (up to 1 MiB)", as if
+  it were too large; to `settings ca import`, with "pem is the certificates in PEM"; and as a test's `--ca`, it went on
+  as if none were given. The command says the file is empty (exit 2), and the API says an empty text is empty ("content
+  is empty").
+- The API's guide gave 400 for a playlist name that is taken; the API answers 409 (`conflict`), as for any change that
+  clashes with what is there, and the guide now says so.
+- One of a thing was said in the plural: "1 tracks", "1 plays", "1 rows", "up to 1 guests", in the command line
+  (playlists, statistics, imports, the limit per person, a database move and test, listening links, `jukecord db status`
+  and `db copy`), the bot (the limit per person, an import, the statistics card) and the API's refusal over a limit of
+  one track per person ("each person may have 1 track in the queue here").
+- For a track whose length is not known (a file from a site that does not say), `jukecord np`, `jump` and the other
+  player commands printed "Getting ready:" with nothing after it, and the bot's now-playing card had an empty line under
+  the title. Both show where the track is while it plays, and the state alone while it gets ready.
+- A track added while nothing played was said to be "Added at 1" by the command line and numbered 1 on the bot's card,
+  though it played at once and was in no queue; the rest of a list added so were numbered one place too far. An add's
+  answer says `started` (the first item began playing at once): the command says "Playing now", the card "Playing now"
+  with no number, and the other tracks by their places in the queue.
+- `/playlist load` had no choice of where, and always added at the end; it takes `where` (at the end, or next), as
+  `/add` and `/likes add` do and as the panel, the API and the command line can.
+- `/move` to a number past the end of the queue moved the track to the end and said so with the end's number. It is
+  refused, as the command line and the API refuse it, with how many tracks the queue has.
+- The card `/stop after-track` answers with was not kept current: paused or skipped elsewhere, it still showed the track
+  playing, with a key that did nothing. It is kept current as every now-playing card is.
+- A token that does not work was told "log in first", as a request with no login is. The API says the token is not valid
+  (revoked, or made for another jukecord), a browser whose login ended that it has ended, and a guest whose listening
+  link ended that it has; only a request with no login at all is told to log in.
+- A control token the host made is the host's (`GET /api/v1/me` says `kind: "host"`), and the host's operations refused
+  it with "this needs the host". They say what it lacks: "this needs an admin token".
+- The command line said "Sound: off" for the track as it is, which the panel calls Original: it says "original", and
+  `jukecord sound original` takes the word (`off` still works). The bot says the panel's Korean words now: 음향, 원음 for
+  the track as it is, and 정지 and 정지됨 for the player's stop (멈춤 before); the names people type in Discord stay as they
+  were.
+- `jukecord settings` (a server's settings) and `jukecord settings list` (jukecord's own) read alike in the help and in
+  what they print. Each says whose settings it shows, in its line of the help and at the top of its output. A group's
+  help named a choice once for each of its commands ("ca|ca|ca"): once now.
+- A direct link to a file was named by the file's name ("tone"), with no length, so `jump` printed "Getting ready:" with
+  nothing after it. When it is looked up, the file is asked its own title, artist (shown as its channel) and length, by
+  FFmpeg through the same address guard as yt-dlp; a file that says nothing keeps what yt-dlp said.
+- `jukecord logs` printed its times in UTC as ISO ("2026-11-26T08:41:43.120Z") and `jukecord history` in the machine's
+  own form ("11/26/2026, 5:41:43 PM"). Every time the command prints (the log, the history, tokens, logins, listening
+  links, Wrapped's first track) is one form now, in the time zone of the machine it runs on: "2026-11-26 17:41:43".
+- An address held back after twenty failed logins was answered 429 "wait ten minutes", with no `Retry-After`, so the
+  command line exited 1 and not 4 as for every "try again later", and the ten minutes were said whatever was left of the
+  ten that began at the first failure. The answer carries `Retry-After` (the seconds left) and says the minutes left,
+  from this address or for this name; a live connection's refusal says them too, and a browser held back on its way in
+  is sent to `/login?error=too-many&retry=<seconds>`.
+- An edge whose core stayed away said "jukecord is starting or restarting; try again in a moment" for as long as it
+  stayed away, hours on end. After its first minute away the edge says for how long the core has not answered, and to
+  check that it is running. An edge also refused a server's playlists, which only read the database every service
+  shares: it answers them itself, without the core, to the logins whose rights are not Discord's word (the host,
+  friends, members).
+- A value saved under the environment's could not be put back: `settings reset` was refused ("set by the environment")
+  and the value came back unseen once the environment no longer set it. A reset takes it away, and the API shows it
+  while it is there (`savedUnder`: the saved value, or that a secret is saved).
+- SSO (or a directory) could not be taken off with `settings reset`: each of its settings alone was refused by the
+  others' rules, and the names after the first were left out unsaid. `jukecord settings reset` takes several names and
+  checks them together (one change of them all to their defaults, as `PATCH /api/v1/settings` with nulls), and a reset
+  refused alone ends with the settings to put back with it.
+- A change refused because the environment sets the setting said "JUKECORD_LOG_LEVEL is set by the environment
+  (JUKECORD_LOG_LEVEL)", the name twice: it says where it is set and what to do. A reset of a change that waited for a
+  restart said "true -> false, after a restart" though nothing waited: the command says it is back to the value in use,
+  with nothing waiting.
+- Ending every panel login took one `session end` per login. `jukecord session end --all` (and `DELETE
+  /api/v1/sessions`) ends every one but the host's own. A login through SSO or a directory that has since been turned
+  off was refused but listed for its eight hours as any other: `session list` says it logs nobody in (`wayOff`), and it
+  lets in again once its way is back.
+- `./jukecord db status` and `db copy` in a terminal stopped at "tty[@]: unbound variable" under macOS's bash 3.2
+  while jukecord was stopped. `sh ./jukecord` stopped at bash's first line on Debian and Ubuntu, whose sh is dash: the
+  front door now runs itself with bash, or says that bash is missing.
+- With BusyBox's tools (an Alpine machine with bash), `./jukecord np` while jukecord was stopped said there is no
+  command "np": the list of commands was read through a pipe that stopped at the first match, and the writer's error
+  on the closed pipe counted as no match. Every command now says that jukecord is not running.
+- `./jukecord status --json` (and `version --json`) left `--json` out and printed the table. The words after `status`
+  are the command's, and an answer in JSON comes without the container's line before it.
+- A user whom Docker's socket refuses (not in the docker group, as right after installing Docker on Linux) was told
+  that Docker is not answering and to start it. The front door and `./jukecord doctor` now say that this user may not
+  use Docker, and how to add it to the group.
+- With a database beside jukecord in `compose.override.yaml`, as the guide sets it, the front door took the database's
+  image for jukecord's: the first `./jukecord up` left the build to Compose, which first printed that `jukecord:local`
+  cannot be pulled, and `./jukecord update` stopped on that refusal and never built the newer image.
+- A port in use already (by another program, or another copy of jukecord) ended `./jukecord up` with Docker's error
+  alone and left a container behind that never started. The front door now says which address is taken and to set
+  `JUKECORD_PORT` in `.env`, and removes that container; `update` and `restore` do the same.
+- A second checkout without a project name of its own took over the first copy's container and data with `./jukecord
+  up`, without a word, and its other commands worked on that copy. The front door now stops, names the first copy's
+  folder, and says to give the second its own `COMPOSE_PROJECT_NAME` and `JUKECORD_PORT`, or to bring the first down
+  to move jukecord. A checkout that was moved or removed leaves its container to the new one.
+- `./jukecord up` waited a full minute on a start that could never succeed (a setting refused, a database that refuses
+  jukecord) and then said only to read the log. It now stops as soon as the container ends, with jukecord's own reason,
+  and while it waits it shows each warning once, such as a database that does not answer yet.
+- With `JUKECORD_DATABASE_URL = postgres://...` in `.env` (spaces around the `=`, which Compose reads), `./jukecord
+  restore` swapped the volume's unused SQLite file, said "restored" and ended with 0: nothing was restored. The restore
+  now asks a container of the image which database jukecord uses, with the settings Compose gives it, and stops when it
+  cannot tell.
+- The release's programs stopped at "HOME: parameter not set" when started without a HOME (by some service managers,
+  or a system unit without `User=`), even with `JUKECORD_DATA_DIR` given. They need no HOME when the data folder is
+  given, and say to set `JUKECORD_DATA_DIR` when nothing gives one.
+- On Alpine and other Linux systems built on musl, the release's programs failed with "node: not found" next to a
+  Node.js that is there. They now say that they need a Linux with glibc, and that jukecord runs there with Docker or
+  from source; the install guide says so too.
+- Four forms of a `.env` line put the release's programs' data somewhere other than the line said, or lost a setting,
+  without a word: spaces around the `=` (the launcher set its own data folder over the file's), a byte-order mark
+  before the first line, `~` or `$HOME` in a path (a folder of that name under the release's folder), and a `#` inside
+  a value (Node.js ends the value there). The guide and `.env.example` now say how a line is written, and the launcher
+  stops at a line Node.js would read otherwise than written, saying its number and what to change. The front door
+  reads `.env` as Compose does (spaces, `export`, quotes, comments), so `open` keeps a public address written with
+  spaces, and the time zone of `.env` reaches the container.
+- On Windows, a `.env` line with spaces around the `=` or an `export` before the name was taken for no value, so the
+  launcher's default data folder hid the file's; and a `.env` saved as UTF-16 (PowerShell 5's `>`) or with a byte-order
+  mark before its first setting lost settings without a word. The launcher takes those lines, and says what to change
+  about the file's encoding before anything runs.
+- The split's guide said `up -d --build`, which with a released image (`JUKECORD_IMAGE`) built the checkout and tagged
+  it with the release's name. A released image is now pulled and never built: with `--build`, Compose stops at once
+  instead (in the split and in `compose.yaml` alike), and the guide starts a released split with `up -d`. Checked with
+  Compose 2.24, the oldest the guides name.
+- The guide and the front door gave the first build's time differently ("about a minute", "a few minutes"). Measured
+  from an empty build cache, both now say about two minutes on a fast desktop, six on four cores.
+- The guide's move of a one-process jukecord into the split named the volume `jukecord_jukecord-data`, wrong for a
+  checkout with a project name of its own, and gave no way for a jukecord on a database server (moved there from the
+  panel, say). The move now goes through a backup, whatever the database and the name. `split.env.example` names
+  `COMPOSE_PROJECT_NAME`, which a second split on the same machine needs.
+- The chart's notes after an install, behind an Ingress without a host or a public address (k3s's Traefik, say), left
+  out the port-forward lines and said nothing of where the login link goes: they now say that its path goes after the
+  Ingress's address. With a database and no `networkPolicy.egressTo`, they say that only a database in the release's
+  namespace is in reach, which a pod waiting for one elsewhere never said.
+- After `./jukecord down`, the guide's systemd unit for Compose still reads `active (exited)`, as a unit that runs one
+  command and stays active does. The unit and the guide now say that its state is what it did at the start, that
+  `./jukecord status` says whether jukecord runs, and that `systemctl restart jukecord` starts it again.
 - From source, a Node.js older than 24.11 (Node 22 runs the source too) started without a word and failed later in ways
   nobody could tell from a bug. jukecord and its command now stop at once on one, saying what they need and what they
   found.

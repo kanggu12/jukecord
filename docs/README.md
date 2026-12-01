@@ -195,7 +195,7 @@ and encodes it again
 | `/shuffle` `/dedupe` `/clear`                | the whole queue                                                           |
 | `/autoplay`                                  | when the queue runs out: off, past plays, related tracks                  |
 | `/history`                                   | recently played                                                           |
-| `/playlist save, load, list, rename, delete` | saved playlists                                                           |
+| `/playlist save, load, list, rename, delete` | saved playlists; load puts one at the end or next                         |
 | `/playlist export, import`                   | a saved playlist as a file, and a playlist from an attached file          |
 | `/like`, `/likes show, add, remove`          | like the track playing; your likes: the list, all into the queue, one off |
 | `/lyrics`                                    | the lyrics of the track playing, a page at a time                         |
@@ -280,9 +280,9 @@ the host's own sign-in and directory without logging anyone in
 ./jukecord auth test-ldap mina                # also looks a person up: their groups and level, no password
 ```
 
-`jukecord session list` shows every panel login that has not ended, and `jukecord session end <login ID>` logs one out;
-`jukecord settings list` and the commands after it show and change jukecord's own settings
-([the command](#the-command)).
+`jukecord session list` shows every panel login that has not ended, `jukecord session end <login ID>` logs one out and
+`jukecord session end --all` every one but the host's own (`DELETE /api/v1/sessions`); `jukecord settings list` and the
+commands after it show and change jukecord's own settings ([the command](#the-command)).
 
 ## Health and metrics
 
@@ -360,8 +360,8 @@ alone stays the server's own settings: [above](#the-servers-settings)). A name i
 ```bash
 ./jukecord settings list                              # every setting by group, its value and where it is from
 ./jukecord settings get queue-max
-./jukecord settings set queue-max 2000 log-level debug   # all or nothing; - reads a value from the standard input
-./jukecord settings reset log-level
+./jukecord settings set queue-max 2000 log-level debug   # all or nothing; - reads one value from the standard input
+./jukecord settings reset log-level                   # several names: put back together (oidc-issuer oidc-client-id ...)
 ./jukecord settings test-database postgres://jukecord:...@db.example.internal/jukecord   # also test-cache, test-bus
 ./jukecord settings ca                                # the certificate authorities; ca import <file>, ca remove
 ./jukecord settings move-database postgres://jukecord:...@db.example.internal/jukecord

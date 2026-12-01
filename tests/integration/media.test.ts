@@ -184,6 +184,23 @@ describe('media, end to end', { skip: !haveFfmpeg() && 'ffmpeg with libopus and 
     }
   });
 
+  it('keeps the length of the file it made on the track, where the site said another', async () => {
+    const { media, store } = await build();
+    // The site's figure, a little off the five seconds the file holds.
+    const track = await store.tracks.upsert({
+      source: 'https://example.com/measured',
+      url: 'https://example.com/measured',
+      title: 'Measured',
+      uploader: null,
+      durationMs: 4321,
+      thumbnail: null,
+    });
+    const prepared = await media.prepare(track, new AbortController().signal);
+    assert.notEqual(prepared.durationMs, 4321);
+    // The lists, the player and the command line show one length from now on: the file's.
+    assert.equal((await store.tracks.get(track.id))?.durationMs, prepared.durationMs);
+  });
+
   it('answers a known address from the database without asking the site', async () => {
     const { resolver } = await build();
     await resolver.resolve('https://example.com/tone');

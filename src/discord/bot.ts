@@ -53,6 +53,7 @@ import {
   type UserRepository,
   type VoiceChannelRepository,
 } from '../store/store.ts';
+import { counted } from '../util/count.ts';
 import { parseTimestamp } from '../util/time.ts';
 import {
   addedCard,
@@ -525,7 +526,7 @@ export class Bot implements Directory, AlertSink {
         }
         case 'play': {
           const result = await actions.playNow(context, options.getString('input', true));
-          await interaction.editReply({ embeds: [addedCard(result, lang, true)] });
+          await interaction.editReply({ embeds: [addedCard(result, lang)] });
           await this.autoJoin(interaction, context, lang);
           return;
         }
@@ -561,12 +562,14 @@ export class Bot implements Directory, AlertSink {
           // With after-track: when this track ends (True), or not after all (False); the card says which.
           const after = options.getBoolean('after-track');
           if (after !== null) {
-            await interaction.editReply(await this.card(await actions.stopAfter(context, after), lang));
+            // A now-playing card like any other, kept current as the player changes (it stayed as it was drawn).
+            await this.replyCard(interaction, await actions.stopAfter(context, after), lang);
             return;
           }
           await actions.stop(context);
           await interaction.editReply({
-            embeds: [note(lang, 'Stopped (the queue stays)', '재생 멈춤(대기열은 그대로)')],
+            // Stopped as the panel says it, 정지됨.
+            embeds: [note(lang, 'Stopped (the queue stays)', '정지됨(대기열은 그대로)')],
           });
           return;
         }
@@ -591,7 +594,10 @@ export class Bot implements Directory, AlertSink {
           const items = (await actions.queue(context)).items;
           const item = items[options.getInteger('from', true) - 1];
           if (!item) throw new ActionError('not-found', 'there is no track with that number in the queue');
-          const to = Math.min(options.getInteger('to', true), items.length);
+          // A place past the end is said, as the command line and the API say it: it was moved to the end unsaid.
+          const to = options.getInteger('to', true);
+          if (to > items.length)
+            throw new ActionError('invalid', `there is no number ${to} in the queue (it has ${items.length})`);
           await actions.move(context, item.id, to - 1);
           const title = item.track.title;
           await interaction.editReply({
@@ -762,7 +768,7 @@ export class Bot implements Directory, AlertSink {
                   ? note(lang, 'The queue already takes turns', '대기열이 이미 번갈아 놓여 있음')
                   : note(
                       lang,
-                      `Moved ${moved === 1 ? '1 track' : `${moved} tracks`} so people take turns`,
+                      `Moved ${counted(moved, 'track', 'tracks')} so people take turns`,
                       `사람마다 번갈아 오도록 ${moved}곡 옮김`,
                     ),
               ],
@@ -791,7 +797,7 @@ export class Bot implements Directory, AlertSink {
                 ? note(lang, 'No limit of tracks per person', '한 사람당 곡 수 제한 없음')
                 : note(
                     lang,
-                    `Each person may have ${settings.personLimit} tracks in the queue`,
+                    `Each person may have ${counted(settings.personLimit, 'track', 'tracks')} in the queue`,
                     `한 사람이 대기열에 ${settings.personLimit}곡까지 추가할 수 있음`,
                   ),
             ],
@@ -859,7 +865,9 @@ export class Bot implements Directory, AlertSink {
         return;
       }
       case 'load': {
-        const result = await actions.playlistLoad(context, options.getString('name', true));
+        // At the end unless next is chosen, as /add and /likes add take it.
+        const at = options.getString('where') === 'next' ? 'next' : 'end';
+        const result = await actions.playlistLoad(context, options.getString('name', true), at);
         await interaction.editReply({ embeds: [addedCard(result, lang)] });
         await this.autoJoin(interaction, context, lang);
         return;
@@ -908,7 +916,7 @@ export class Bot implements Directory, AlertSink {
           embeds: [
             note(
               lang,
-              `Imported "${name}": ${result.tracks} tracks${left > 0 ? `, ${left} left out` : ''}`,
+              `Imported "${name}": ${counted(result.tracks, 'track', 'tracks')}${left > 0 ? `, ${left} left out` : ''}`,
               `"${name}" 가져옴: ${result.tracks}곡${left > 0 ? `, ${left}곡 빠짐` : ''}`,
             ),
           ],

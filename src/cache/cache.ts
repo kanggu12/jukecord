@@ -41,6 +41,11 @@ export interface Cache {
    */
   increment(key: string, ttlMs: number, by?: number): Promise<number>;
   /**
+   * How many milliseconds the key's counter (or value) has left before it expires: when a window of counting closes
+   * (a login held back is told when it may try again). 0 when the key holds nothing.
+   */
+  left(key: string): Promise<number>;
+  /**
    * Takes one token from each bucket named, all or none: 0 when taken, otherwise how many milliseconds until every one
    * of them has a token again (nothing is taken then). A bucket not seen before is full.
    */

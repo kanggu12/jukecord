@@ -16,7 +16,14 @@ import type { Logger } from '../log.ts';
 import type { DiscordLoginTest } from './discord.ts';
 import type { DatabaseTest, MoveFailure, MoveState } from './move.ts';
 import type { ServerTest, ServerUse } from './servers.ts';
-import type { AuthoritiesView, ChangedSetting, HostSettings, HostSettingsPort, HostSettingsView } from './service.ts';
+import {
+  type AuthoritiesView,
+  type ChangedSetting,
+  type HostSettings,
+  type HostSettingsPort,
+  type HostSettingsView,
+  setInEnvironment,
+} from './service.ts';
 
 /** The commands an edge sends the core for the page's calls (each answered by the core's settings service). */
 export const SETTINGS_COMMANDS = [
@@ -141,7 +148,8 @@ export function remoteSettings(client: CommandClient): HostSettingsPort {
       client.call<MoveState>('settings.move-start', [url, replace, password ?? null]),
     moveState: () =>
       client.call<{ state: MoveState | null; lastFailure: MoveFailure | null }>('settings.move-state', []),
-    cancelMove: () => client.call<undefined>('settings.move-cancel', []),
+    // Whether there was a move to stop, as the core's service says.
+    cancelMove: () => client.call<{ stopped: boolean }>('settings.move-cancel', []),
     switchMove: () =>
       client.call<{ where: string; restarts: boolean; supervisor: Supervisor }>('settings.move-switch', []),
   };
@@ -167,8 +175,7 @@ export function edgeSettings(core: HostSettingsPort, own: HostSettings, edge: st
   const refuse = (names: readonly string[]): void => {
     for (const name of names) {
       const variable = own.setsHere(name);
-      if (variable !== null)
-        throw new ActionError('conflict', `${name} is set by this edge's environment (${variable})`);
+      if (variable !== null) throw new ActionError('conflict', setInEnvironment(name, variable, true));
     }
   };
   return {

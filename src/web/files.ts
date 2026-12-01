@@ -227,6 +227,8 @@ export interface RemoteFilesOptions {
   readonly log: Logger;
   /** How long the core may take to start its answer (default 15 s: an MP3 copy waits five at most). */
   readonly answerMs?: number;
+  /** What a browser is told when the core cannot be reached (the edge says how long it has been away). */
+  readonly away?: () => string;
 }
 
 /** An edge's files: streamed from the core's internal port (roles/internal.ts), which answers them from its cache. */
@@ -327,7 +329,7 @@ export class RemoteFiles implements Files {
         if (answer.statusCode === 401) {
           answer.resume();
           this.failed(new Error('the core refuses this edge: JUKECORD_INTERNAL_SECRET is not the same on both'));
-          done(later(reply, 'unavailable', CORE_AWAY, 2000));
+          done(later(reply, 'unavailable', this.options.away?.() ?? CORE_AWAY, 2000));
           return;
         }
         for (const name of ANSWERED) {
@@ -355,7 +357,7 @@ export class RemoteFiles implements Files {
           return;
         }
         this.failed(error);
-        done(later(reply, 'unavailable', CORE_AWAY, 2000));
+        done(later(reply, 'unavailable', this.options.away?.() ?? CORE_AWAY, 2000));
       });
       // The browser went away (before the answer, or during it): nothing more is asked of the core, and what it
       // still sends is dropped with the connection to it. The answer's end is no going away.

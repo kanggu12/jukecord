@@ -138,3 +138,86 @@ describe('the logins the host sees and ends', () => {
     assert.equal(COMMANDS.sessions.show([]), 'No logins');
   });
 });
+
+describe('ending every login, and the logins of a way no longer set up', () => {
+  it('ends every login but the one asking, in the API and with session end --all', async () => {
+    const server = await testServer({ logins: true });
+    try {
+      const inject = (options: InjectOptions) => server.web.app.inject(options);
+      const cookieOf = async (principal: Parameters<TestServer['auth']['startSession']>[0]) =>
+        (await server.auth.startSession(principal)).split(';')[0] ?? '';
+      const others = [
+        await cookieOf({ kind: 'member', memberId: CAROL, provider: 'ldap', level: 'control' }),
+        await cookieOf({ kind: 'user', userId: ALICE }),
+        await cookieOf({ kind: 'friend', scope: 'read' }),
+      ];
+      // The host's own browser asks: it stays logged in.
+      const own = await cookieOf({ kind: 'host' });
+      const caller = await server.auth.identify({ cookie: own });
+      const headers = { cookie: own, [CSRF_HEADER]: caller?.csrf ?? '' };
+      const ended = await inject({ method: 'DELETE', url: api('/sessions'), headers });
+      // One by one, each with "Done", was the only way.
+      assert.deepEqual([ended.statusCode, ended.json()], [200, { ended: 3 }]);
+      for (const cookie of others)
+        assert.equal((await inject({ method: 'GET', url: api('/me'), headers: { cookie } })).statusCode, 401);
+      const left = (await inject({ method: 'GET', url: api('/sessions'), headers })).json() as { current: boolean }[];
+      assert.deepEqual(
+        left.map((entry) => entry.current),
+        [true],
+      );
+      // Asked with the host's token (no login of its own): every login ends.
+      assert.deepEqual((await inject({ method: 'DELETE', url: api('/sessions'), headers: asHost })).json(), {
+        ended: 1,
+      });
+      // The command line: session end --all, said in words.
+      const all = { args: [], flags: new Map<string, string | true>([['all', true]]) };
+      const end = COMMANDS['session-end'];
+      assert.equal(end.operation?.(all), 'sessions-end');
+      assert.deepEqual(await end.request(all as never, {} as never), {});
+      assert.equal(end.show({ ended: 3 }, all), 'Ended 3 logins');
+      assert.equal(end.show({ ended: 1 }, all), 'Ended 1 login');
+      assert.equal(end.show({ ended: 0 }, all), 'There was no other login to end');
+      assert.throws(
+        () => end.request({ args: ['0123456789abcdef'], flags: all.flags } as never, {} as never),
+        /a login ID or --all/,
+      );
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('lists a login through a way that is no longer set up as one that logs nobody in', async () => {
+    // No identity provider and no directory: the way an SSO login came in by is off now.
+    const server = await testServer();
+    try {
+      const cookie = (
+        await server.auth.startSession({
+          kind: 'member',
+          memberId: memberKey('oidc', 'sub-1', 'https://sso.example.test/realms/home'),
+          provider: 'oidc',
+          level: 'read',
+        })
+      ).split(';')[0];
+      assert.equal(
+        (await server.web.app.inject({ method: 'GET', url: api('/me'), headers: { cookie: cookie ?? '' } })).statusCode,
+        401,
+      );
+      // It stayed in the list for its eight hours as if it were there, answered 401 all along: said so now (it is kept,
+      // and lets in again once its way is back).
+      const listed = (
+        await server.web.app.inject({ method: 'GET', url: api('/sessions'), headers: asHost })
+      ).json() as {
+        way: string;
+        wayOff: boolean;
+      }[];
+      assert.deepEqual(
+        listed.map((entry) => [entry.way, entry.wayOff]),
+        [['oidc', true]],
+      );
+      const line = COMMANDS.sessions.show(listed);
+      assert.match(line, /\(its way of logging in is off: it logs nobody in\)$/);
+    } finally {
+      await server.close();
+    }
+  });
+});

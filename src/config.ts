@@ -462,16 +462,16 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
     });
   };
 
-  // How long the bot waits alone in a voice channel; "0" turns leaving by itself off.
-  const voice = { idleMs: offOr('JUKECORD_VOICE_IDLE', (text) => text.trim() === '0', 'never leave') };
+  // "0" or "off", in any case: the page and the command show a duration turned off as "off" (settings/words.ts), so
+  // what they show is what they take (`settings set voice-idle off` was refused).
+  const turnedOff = (text: string) => text.trim() === '0' || text.trim().toLowerCase() === 'off';
+
+  // How long the bot waits alone in a voice channel; "0" or "off" turns leaving by itself off.
+  const voice = { idleMs: offOr('JUKECORD_VOICE_IDLE', turnedOff, 'never leave') };
 
   // How long a playing server that nobody hears (the bot out of voice, no browser playing along) waits before it
   // pauses; "0" or "off" lets it play on to nobody, as before.
-  const restAfterMs = offOr(
-    'JUKECORD_REST_AFTER',
-    (text) => text === '0' || text.toLowerCase() === 'off',
-    'never pause',
-  );
+  const restAfterMs = offOr('JUKECORD_REST_AFTER', turnedOff, 'never pause');
 
   // A backup every day at a time of day ("04:30", in the time zone jukecord runs in), or none ("off", the default), and
   // how many stay: each is a whole copy of the database.
