@@ -11,6 +11,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { folderClosed } from '../start-failure.ts';
 import type { SavedSetting, SettingWrite } from '../store/store.ts';
 import { RevisionConflict } from '../store/store.ts';
 import { Lock } from '../util/lock.ts';
@@ -38,6 +39,10 @@ export function readSettingsFile(dataDir: string): FileSettings {
   } catch (error) {
     // No file: nothing was ever saved there, the usual case.
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
+    // The folder itself closed to this user (another user's volume): said as the data folder, with what to do, in
+    // every role and in the command, where it was said as this file that cannot be read.
+    const closed = folderClosed(dataDir);
+    if (closed) throw new SettingsFileError(closed);
     throw new SettingsFileError(`${file} cannot be read (${(error as Error).message})`);
   }
   let parsed: unknown;
