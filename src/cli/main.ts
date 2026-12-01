@@ -403,6 +403,25 @@ export interface Known {
   readonly saved?: FileSettings;
 }
 
+/** An address, or a port, the command is given that it cannot connect to; said as a typing mistake, naming it. */
+export class SettingMistake extends Error {
+  override name = 'SettingMistake';
+}
+
+// Why an address the command is named cannot be connected to (fetch said "Invalid URL" of it, or failed on it with no
+// word of why), or null when it can: an http:// or https:// address, as the panel's is.
+function urlProblem(text: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return `"${text}" is not an address (http://127.0.0.1:8795, say)`;
+  }
+  return url.protocol === 'http:' || url.protocol === 'https:'
+    ? null
+    : `"${text}" is not an http:// or https:// address`;
+}
+
 // The port as jukecord's start takes it (config.ts reads JUKECORD_PORT by the same rule): a whole number within the
 // settings table's limits; why not, in the words the start says it with, or null when it is one.
 function portProblem(text: string): string | null {
@@ -437,21 +456,26 @@ export function listening(env: NodeJS.ProcessEnv, known: Known = {}): Listening 
   // Where the jukecord that holds the data folder listens, from its hold's row (a restore's listens nowhere).
   const held = known.holder?.what === 'jukecord' && known.holder.listen ? heldAt(known.holder.listen) : null;
   const saved: string[] = [];
-  // One setting's text: the environment's, else the running jukecord's, else the saved one where jukecord's start
-  // would take it (a value saved by hand that its rules refuse, it leaves out), else none.
-  const text = (name: string, running: string | null, takes: (value: string) => boolean): string | null => {
+  // One setting's text: the environment's, else the running jukecord's, else the saved one, else none. A value its
+  // rules refuse (`problem`) is the environment's mistake, said as such (it was "Invalid URL", naming nothing), and
+  // a saved one jukecord's start leaves out (written by hand), as the start does.
+  const text = (name: string, running: string | null, problem: (value: string) => string | null): string | null => {
     const fromEnvironment = set(env, name);
-    if (fromEnvironment !== null) return fromEnvironment;
+    if (fromEnvironment !== null) {
+      const wrong = problem(fromEnvironment);
+      if (wrong !== null) throw new SettingMistake(`${name}: ${wrong}`);
+      return fromEnvironment;
+    }
     if (running !== null) return running;
     const setting = definition(name);
     if (sourceOf(setting, env, layers, rules).kind !== 'saved') return null;
     const value = savedOf(setting, layers)?.value?.trim() ?? '';
-    if (value === '' || !takes(value)) return null;
+    if (value === '' || problem(value) !== null) return null;
     saved.push(name);
     return value;
   };
-  const host = text('JUKECORD_HOST', held?.host ?? null, () => true) ?? definition('JUKECORD_HOST').default;
-  const port = text('JUKECORD_PORT', held?.port ?? null, (value) => portProblem(value) === null);
+  const host = text('JUKECORD_HOST', held?.host ?? null, () => null) ?? definition('JUKECORD_HOST').default;
+  const port = text('JUKECORD_PORT', held?.port ?? null, portProblem);
   return { host: host ?? '127.0.0.1', port: port ?? definition('JUKECORD_PORT').default ?? '8795', saved };
 }
 
@@ -462,10 +486,18 @@ function reachable(host: string): string {
   return net.isIPv6(host) ? `[${host}]` : host;
 }
 
-/** Where the CLI connects: the option, JUKECORD_URL, or else where jukecord listens on this machine (see listening). */
+/**
+ * Where the CLI connects: the option, JUKECORD_URL, or else where jukecord listens on this machine (see listening).
+ * One it cannot connect to throws SettingMistake, naming what gave it.
+ */
 export function address(flags: ReadonlyMap<string, string | true>, env: NodeJS.ProcessEnv, known: Known = {}): string {
-  const named = given(flags, 'url') ?? set(env, 'JUKECORD_URL');
-  if (named !== null) return named;
+  const option = given(flags, 'url');
+  const named = option ?? set(env, 'JUKECORD_URL');
+  if (named !== null) {
+    const problem = urlProblem(named);
+    if (problem !== null) throw new SettingMistake(`${option !== null ? '--url' : 'JUKECORD_URL'}: ${problem}`);
+    return named;
+  }
   const found = listening(env, known);
   return `http://${reachable(found.host)}:${found.port}`;
 }
@@ -660,6 +692,15 @@ export async function run(
     return mistake(`there is no command "${words.args.join(' ')}" (see ${helpCommand(env)})`);
   }
   const { operation, command, rest } = found;
+  // An address or a port the command is given that it cannot connect to is said as the mistake it is, naming the
+  // option or the setting, before anything is asked (a letter O in JUKECORD_PORT was "Invalid URL" from the
+  // connection).
+  try {
+    address(words.flags, env);
+  } catch (error) {
+    if (error instanceof SettingMistake) return mistake(error.message);
+    throw error;
+  }
   // Who holds the data folder (folder-hold.ts) and what settings.json saved (settings/file.ts), loaded only here: both
   // reach node:sqlite, and Node's notice about that experimental feature is left out (quiet.ts) only for what loads
   // after the command's own modules.

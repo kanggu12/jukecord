@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { address, connection, destination, type Here, listening } from '../../src/cli/main.ts';
+import { address, connection, destination, type Here, listening, run } from '../../src/cli/main.ts';
 import type { Holder } from '../../src/folder-hold.ts';
 
 describe('the command line’s connection', () => {
@@ -48,6 +48,46 @@ describe('the command line’s connection', () => {
     });
     // A token given: no data folder looked in for the host's.
     assert.deepEqual(got, { url: 'http://127.0.0.1:7000', token: 'from-the-option', folder: null, withheld: null });
+  });
+});
+
+describe('a port or an address the command cannot connect to', () => {
+  it('is said as the setting’s or the option’s mistake, before anything is asked', async () => {
+    // As jukecord's start says them: a letter O for a zero, a port past the last.
+    assert.throws(() => address(new Map(), { JUKECORD_PORT: '88O3' }), {
+      name: 'SettingMistake',
+      message: 'JUKECORD_PORT: "88O3" is not a whole number',
+    });
+    assert.throws(() => address(new Map(), { JUKECORD_PORT: '70000' }), {
+      message: 'JUKECORD_PORT: 70000 is outside 1-65535',
+    });
+    // An address without its http://, and one that is none, by what gave it.
+    assert.throws(() => address(new Map(), { JUKECORD_URL: 'localhost:8795' }), {
+      message: 'JUKECORD_URL: "localhost:8795" is not an http:// or https:// address',
+    });
+    assert.throws(() => address(new Map([['url', 'http://[x']]), {}), {
+      message: '--url: "http://[x" is not an address (http://127.0.0.1:8795, say)',
+    });
+    // The command says it as a typing mistake (exit 2), in its words alone: it was "Invalid URL", exit 3.
+    for (const json of [false, true]) {
+      const said: string[] = [];
+      const code = await run(['status', ...(json ? ['--json'] : [])], { JUKECORD_PORT: '88O3' }, (text) =>
+        said.push(text),
+      );
+      assert.equal(code, 2);
+      assert.deepEqual(
+        said,
+        json
+          ? [
+              JSON.stringify(
+                { error: { code: 'usage', message: 'JUKECORD_PORT: "88O3" is not a whole number' } },
+                null,
+                2,
+              ),
+            ]
+          : ['jukecord: JUKECORD_PORT: "88O3" is not a whole number'],
+      );
+    }
   });
 });
 
