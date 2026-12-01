@@ -303,6 +303,25 @@ export async function holdActing(
 }
 
 /**
+ * Whether another jukecord acts on a database now (it holds the acting hold), asked without waiting and without
+ * changing anything there: the hold is tried and given back at once. A SQLite file with no lock file beside it has none
+ * acting on it (one that runs makes it), and nothing is made beside it. A database that does not answer it says no.
+ */
+export async function actedOn(address: DatabaseAddress): Promise<boolean> {
+  if (address.kind === 'sqlite' && !fs.existsSync(lockFileOf(address.file))) return false;
+  try {
+    // Heard of no loss: the hold is given back as soon as it is had.
+    const taken = await kindOf(address).act(() => {});
+    if (!taken) return true;
+    await taken.release();
+    return false;
+  } catch {
+    // Not asked: a failure of the database's own, which the test of an address says otherwise.
+    return false;
+  }
+}
+
+/**
  * Takes a database alone, for a copy into it (`jukecord db copy`), until release: refused, with the database named,
  * while a running jukecord holds it or acts on it.
  */

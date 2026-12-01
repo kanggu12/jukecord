@@ -10,8 +10,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, it } from 'node:test';
+import { translate } from '../../src/core/say.ts';
+import { createLogger } from '../../src/log.ts';
 import { DatabaseMove, type MoveState } from '../../src/settings/move.ts';
 import { defaultSqliteFile, parseDatabaseAddress } from '../../src/store/address.ts';
+import { holdActing } from '../../src/store/hold.ts';
 import { openExecutor } from '../../src/store/open.ts';
 import { Store } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
@@ -149,6 +152,33 @@ eachDatabase('moving to another database', (db) => {
       ['kept'],
     );
     await sql.close();
+    await store.close();
+  });
+
+  it('refuses a database another jukecord acts on, saying so in both languages, and moves there once it stopped', async () => {
+    const { dataDir, store } = await source();
+    const move = new DatabaseMove({ dataDir, current: { kind: 'sqlite', file: defaultSqliteFile(dataDir) }, pool: 2 });
+    // Another jukecord plays on the test's database (its schema made, its acting hold taken as a start takes it).
+    await db.open();
+    const url = await db.url();
+    const other = await holdActing(await db.address(), createLogger({ level: 'error', sinks: [] }), { wait: false });
+    const refusal = 'another jukecord acts on it; stop that one first, or move to another database';
+    try {
+      const tested = await move.test(url);
+      assert.deepEqual([tested.ok, tested.inUse, tested.problem], [false, false, refusal]);
+      // The page shows it in Korean too.
+      assert.equal(
+        translate(refusal, 'ko'),
+        '다른 jukecord가 쓰고 있는 데이터베이스: 그 jukecord를 먼저 멈추거나 다른 데이터베이스로 옮기세요',
+      );
+      // Nothing is copied over the data it plays from.
+      await assert.rejects(move.start(url, true), new RegExp(refusal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    } finally {
+      await other.release();
+    }
+    // It stopped: the database can be moved to.
+    const free = await move.test(url);
+    assert.deepEqual([free.ok, free.problem], [true, null]);
     await store.close();
   });
 

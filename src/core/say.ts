@@ -412,6 +412,10 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ],
   ['the move was cancelled', '옮기기를 멈춤'],
   ['it is the database jukecord uses now', 'jukecord가 지금 쓰는 데이터베이스'],
+  [
+    'another jukecord acts on it; stop that one first, or move to another database',
+    '다른 jukecord가 쓰고 있는 데이터베이스: 그 jukecord를 먼저 멈추거나 다른 데이터베이스로 옮기세요',
+  ],
   [/^it holds tables that are not jukecord’s: (.+)$/, 'jukecord가 만들지 않은 테이블이 있음: $1'],
   [
     'jukecord is restarting; switch to the database once it is back',
