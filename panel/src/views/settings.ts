@@ -41,6 +41,7 @@ import {
   defaultWords,
   draftText,
   type FieldsPage,
+  fieldsTitle,
   flowOf,
   holdsValue,
   inviteAddress,
@@ -50,6 +51,7 @@ import {
   nowWords,
   oneSetting,
   partsLine,
+  placeholderOf,
   requiredChecks,
   ruleChecks,
   runningWords,
@@ -970,12 +972,14 @@ export function settingsPage(): HTMLElement {
     if (!shown) return;
     const settingsOn = (names: readonly string[]) =>
       names.map((name) => named(name)).filter((setting): setting is HostSetting => Boolean(setting));
-    const main = settingsOn(fieldsOf.fields).map((setting) => field(change, setting));
+    const mainSettings = settingsOn(fieldsOf.fields);
+    const main = mainSettings.map((setting) => field(change, setting));
     const extra = settingsOn(fieldsOf.more);
     const content: (Node | null)[] = [];
-    // The choice made, as the page's title (what these fields are for).
-    if (change.chosen && change.flow.step !== null)
-      content.push(h('h3', { class: 'set-question' }, change.chosen.name));
+    // The choice made, as the page's title (what these fields are for), unless its first field has its name ("Public
+    // address" over a field "Public address" said it twice in a row).
+    const title = fieldsTitle(change.chosen, change.flow.step, mainSettings[0], state.lang);
+    if (title !== null) content.push(h('h3', { class: 'set-question' }, title));
     content.push(h('div', { class: 'set-fields' }, ...main));
     if (extra.length > 0) {
       const opened = change.more.has(fieldsOf.step) || extra.some((setting) => change.problems.has(setting.name));
@@ -1187,7 +1191,9 @@ export function settingsPage(): HTMLElement {
   ): Control => {
     const words = t();
     const now = draftText(setting, change.draft) ?? '';
-    const placeholder = setting.default === null ? defaultWords(setting, words, state.lang, named) : '';
+    // An empty field's default in words where it is made from something else, else an example of its form (never
+    // "None", which read as a value typed).
+    const placeholder = placeholderOf(setting, words, state.lang, named);
     // Emptied: back to the default; anything else is the value typed.
     const typed = (text: string) => changed(text.trim() === '' ? null : text.trim());
     // An address in a field whose words wrap (an identity provider's can be long), read whole at every width.
