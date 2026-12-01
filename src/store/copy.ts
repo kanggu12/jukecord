@@ -122,6 +122,14 @@ async function clear(to: Store, replace: boolean): Promise<void> {
       `the target already holds jukecord's data (${held.join(', ')}); give --replace to empty it first`,
     );
   }
+  // PostgreSQL empties them all in one statement, which the references among them allow, as part of the transaction.
+  // Deleted row by row, every row of a table others refer to was checked against each of them, which took longer than
+  // a statement may for a large library (300,000 tracks: over 30 s on PostgreSQL 14), and a database move's last copy,
+  // which always replaces, failed on it. The counters stay as they are (set past the copy's ids after it).
+  if (to.sql.dialect === 'postgres') {
+    await to.sql.run(`TRUNCATE ${TABLES.map((table) => table.name).join(', ')}`);
+    return;
+  }
   for (const table of [...TABLES].reverse()) await to.sql.run(`DELETE FROM ${table.name}`);
 }
 

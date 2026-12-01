@@ -257,9 +257,10 @@ eachDatabase('jukecord moving to another database while music plays', (db) => {
       return state.phase === 'copied';
     }, 'the copy');
     assert.equal((await api(run, 'POST', '/settings/database-move/switch')).status, 200);
-    // A restart, not a failure: no track ended on a database closed under it.
+    // A restart, not a failure: no track ended on a database closed under it; and the move finished.
     assert.equal(await run.exited, RESTART_EXIT_CODE, run.output());
     assert.doesNotMatch(run.output(), /did not expect/);
+    assert.match(run.output(), /moved to another database; jukecord starts again on it/, run.output());
     // Everything the players wrote is in the new database: nothing was written into the old one after the last copy.
     const old = await Store.open(file, { migrate: false });
     try {
