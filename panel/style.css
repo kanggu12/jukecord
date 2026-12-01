@@ -42,7 +42,10 @@
   /* A pane's edge: a 1px line of light, and a brighter one along its top inside edge, where glass catches the light. */
   --edge: rgba(255, 255, 255, 0.11);
   --glass-top: rgba(255, 255, 255, 0.13);
-  --glass: blur(24px);
+  /* The bars' frosted glass: thick enough, blurred and saturated, that what passes under a bar shows as the colour of
+     a haze, never as letters among its words. */
+  --bar-glass: rgba(28, 28, 30, 0.62);
+  --glass: blur(24px) saturate(1.8);
   /* One deep, soft shadow under what floats over the field: a card, a sheet, a dialog. */
   --shadow: 0 8px 40px rgba(0, 0, 0, 0.45);
   /* A key's face and the face under the pointer (or chosen); a field's face, darker than the glass it is in. */
@@ -107,6 +110,7 @@
   --panel-opaque: #ffffff;
   --edge: rgba(255, 255, 255, 0.8);
   --glass-top: rgba(255, 255, 255, 0.95);
+  --bar-glass: rgba(250, 250, 251, 0.66);
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.09);
   --raised: rgba(255, 255, 255, 0.7);
   --raised-2: rgba(255, 255, 255, 0.95);
@@ -150,6 +154,7 @@
     --panel-opaque: #ffffff;
     --edge: rgba(255, 255, 255, 0.8);
     --glass-top: rgba(255, 255, 255, 0.95);
+    --bar-glass: rgba(250, 250, 251, 0.66);
     --shadow: 0 8px 32px rgba(0, 0, 0, 0.09);
     --raised: rgba(255, 255, 255, 0.7);
     --raised-2: rgba(255, 255, 255, 0.95);
@@ -536,8 +541,10 @@ img {
      screen the logo and the account stood 420 px outside the cards on each side. */
   padding: var(--safe-top) var(--page-side-right) 0 var(--page-side-left);
   height: var(--bar-h);
-  /* Mostly solid: the bar carries words, and through thinner glass the words passing under it showed among them. */
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  /* Frosted glass across the window's top: the field and the cover's colour show through it, blurred and richer (the
+     blur on the layer below), and the page passing under it on a phone shows as a haze, never as words among the
+     bar's own. A hairline along its foot and a soft shadow under it. */
+  background: var(--bar-glass);
   border-bottom: 1px solid var(--line);
   box-shadow: 0 6px 24px -18px rgba(0, 0, 0, 0.6);
 }
@@ -2689,8 +2696,8 @@ img {
   /* Its parts above the home bar and clear of the corners, and in the page's column as the top bar's are; its glass
      reaches the edges. */
   padding: 0 var(--page-side-right) var(--safe-bottom) var(--page-side-left);
-  /* Mostly solid: the bar carries words, and through thinner glass the words passing under it showed among them. */
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  /* The top bar's frosted glass across the window's foot, the page passing under it as a haze. */
+  background: var(--bar-glass);
   backdrop-filter: var(--glass);
   -webkit-backdrop-filter: var(--glass);
   border-top: 1px solid var(--line);
