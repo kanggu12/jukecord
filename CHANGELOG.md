@@ -311,6 +311,10 @@ All notable changes to jukecord are documented here. The format is based on
   dodge the clash) ran beside it: both drove the same queues, removed each other's cached tracks and made the daily
   backup twice. It is refused now, naming the folder and the one that runs there (its process and address), through a
   lock of `jukecord.lock` in the data folder that the system lets go when jukecord ends, a crash included.
+- To update the release's programs, the guide and their README.txt said to unpack the newer release beside the folder
+  and copy `.env` into it, with no word of stopping the jukecord that runs first: a 0.4.0 holds no lock a newer
+  jukecord could find, and went on running on a database the newer one had moved to its schema. Both now say to stop
+  it first (Ctrl+C where it runs, or `systemctl --user stop jukecord` for the guide's service).
 - The release's programs had no way to put a backup back. `./jukecord restore <file>` (`node src/cli/main.ts restore`
   from source) does it as the front door's does with Compose: the file is checked whole first, a running jukecord
   refuses it, the database it replaces is kept beside it, and a jukecord started meanwhile waits for it to end.

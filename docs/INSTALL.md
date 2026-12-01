@@ -225,8 +225,10 @@ way: `./jukecord np`, `./jukecord add <address or words>`.
   `JUKECORD_DATA_DIR` puts them elsewhere, and `JUKECORD_DATABASE_URL` puts the database on a server
   ([the database](#the-database)). One jukecord runs on one data folder: a second copy on the same machine needs a
   `JUKECORD_DATA_DIR` and a `JUKECORD_PORT` of its own, or it is refused, naming the one that runs there.
-- **Updating**: unpack the newer release beside the folder and copy `.env` into it. It finds the same data, and the
-  database moves to the newer schema on the first start, as with Compose.
+- **Updating**: first stop the jukecord that runs: Ctrl+C where it runs, `systemctl --user stop jukecord` for
+  [the service](#starting-with-the-machine-on-linux), or on Linux and macOS `./jukecord down` in its folder (0.4.0 has
+  none). Then unpack the newer release beside the folder, copy `.env` into it and start it there. It finds the same
+  data, and the database moves to the newer schema on the first start, as with Compose.
 - **Downloaded with a browser**, macOS keeps the programs in the folder from starting until they are let through:
   `xattr -dr com.apple.quarantine jukecord-0.4.0-macos-arm64`. curl, as above, leaves no such mark.
 
@@ -983,18 +985,18 @@ PrometheusRule for the Prometheus Operator:
 
 ## Everyday use
 
-| To                   | With Docker Compose                                                        | With the release's programs                                   |
-| :------------------- | :------------------------------------------------------------------------- | :------------------------------------------------------------ |
-| Start                | `./jukecord up`                                                            | `./jukecord start` (or `up`), in a terminal of its own        |
-| Open the panel       | `./jukecord open`                                                          | the same                                                      |
-| See how it runs      | `./jukecord status`, and `./jukecord doctor` to check every part           | the same                                                      |
-| Read the log         | `./jukecord logs`, or the **Log** page in the panel                        | the same; the console is in the terminal it runs in           |
-| Change a setting     | the panel's **Settings** page, or `./jukecord settings set <name> <value>` | the same, or `.env` and a restart                             |
-| Back up the database | `./jukecord backup`, into `./backups`                                      | `./jukecord backup`, into the data folder's `backups`         |
-| Put a backup back    | `./jukecord restore <file>`                                                | `./jukecord restore <file>`, once jukecord is stopped         |
-| Update               | `./jukecord backup && git pull && ./jukecord update`                       | a newer release unpacked beside it ([above](#without-docker)) |
-| Stop                 | `./jukecord down`; the data stays                                          | `./jukecord down`, or Ctrl+C where it runs; the data stays    |
-| Start over           | `./jukecord down -v`: the data volume goes too; the next `up` starts empty | stop it, and move the data folder away                        |
+| To                   | With Docker Compose                                                        | With the release's programs                                                 |
+| :------------------- | :------------------------------------------------------------------------- | :-------------------------------------------------------------------------- |
+| Start                | `./jukecord up`                                                            | `./jukecord start` (or `up`), in a terminal of its own                      |
+| Open the panel       | `./jukecord open`                                                          | the same                                                                    |
+| See how it runs      | `./jukecord status`, and `./jukecord doctor` to check every part           | the same                                                                    |
+| Read the log         | `./jukecord logs`, or the **Log** page in the panel                        | the same; the console is in the terminal it runs in                         |
+| Change a setting     | the panel's **Settings** page, or `./jukecord settings set <name> <value>` | the same, or `.env` and a restart                                           |
+| Back up the database | `./jukecord backup`, into `./backups`                                      | `./jukecord backup`, into the data folder's `backups`                       |
+| Put a backup back    | `./jukecord restore <file>`                                                | `./jukecord restore <file>`, once jukecord is stopped                       |
+| Update               | `./jukecord backup && git pull && ./jukecord update`                       | stop it, then a newer release unpacked beside it ([above](#without-docker)) |
+| Stop                 | `./jukecord down`; the data stays                                          | `./jukecord down`, or Ctrl+C where it runs; the data stays                  |
+| Start over           | `./jukecord down -v`: the data volume goes too; the next `up` starts empty | stop it, and move the data folder away                                      |
 
 Any other word goes to the `jukecord` command: `./jukecord np`, `./jukecord add <address or words>`
 ([the jukecord command](README.md#the-jukecord-command)); `stop` among them stops the music. On Kubernetes it runs
