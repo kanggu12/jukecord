@@ -2419,6 +2419,14 @@ async function resetAlone(page) {
   }));
   if (look.main !== 'reset-together' || !look.verdict)
     throw new Error(`the refusal beside the main key ${look.main} and a verdict ${look.verdict ? 'red' : 'not red'}`);
+  // Its failed check named after the set (it was "Save"), and what will happen as its key leaves the change: the whole
+  // set back to its defaults (it listed the issuer alone beside "Put all 3 back").
+  const whole = await page.evaluate(() => ({
+    name: document.querySelector('.set-sheet .set-checks li.tone-bad .set-check-name')?.textContent ?? '',
+    happens: [...document.querySelectorAll('.set-sheet .set-changes li')].map((line) => line.dataset.name),
+  }));
+  if (!/^SSO ?\(OIDC\)$/.test(whole.name) || whole.happens.length !== set.length)
+    throw new Error(`the set's check "${whole.name}", and what will happen: ${whole.happens.join(', ')}`);
 }
 await sweep('settings-reset-together', SET_SIZES, resetAlone);
 await sweep('settings-reset-together-check', SET_SIZES, async (page) => {

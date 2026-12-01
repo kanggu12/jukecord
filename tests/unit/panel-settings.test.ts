@@ -26,6 +26,7 @@ import {
   runningWords,
   savedUnderWords,
   setDraft,
+  setNameOf,
   staleConflict,
   submitsOnEnter,
   summaryOf,
@@ -450,6 +451,21 @@ describe("a save's conflict", () => {
       'jukecord is switching to another database; it starts again on it',
     ])
       assert.equal(staleConflict(reason), false, reason);
+  });
+});
+
+describe('a set put back together', () => {
+  it('names its check after the part or the area the set is of, not after the save that found it', () => {
+    const view = freshView();
+    const sso = ['JUKECORD_OIDC_ISSUER', 'JUKECORD_OIDC_CLIENT_ID', 'JUKECORD_OIDC_ADMIN_GROUPS'];
+    assert.equal(setNameOf(view, sso, 'en'), 'SSO (OIDC)');
+    assert.equal(setNameOf(view, sso, 'ko'), 'SSO(OIDC)');
+    // One area's settings of no one part: the area's name.
+    assert.equal(setNameOf(view, ['JUKECORD_QUEUE_MAX', 'JUKECORD_TRACK_MAX'], 'en'), 'Media and limits');
+    assert.equal(setNameOf(view, ['JUKECORD_OIDC_ISSUER', 'JUKECORD_LDAP_URL'], 'en'), 'Logins');
+    // Of several areas, or of none: no name (the check keeps the save's).
+    assert.equal(setNameOf(view, ['JUKECORD_QUEUE_MAX', 'JUKECORD_LDAP_URL'], 'en'), null);
+    assert.equal(setNameOf(view, [], 'en'), null);
   });
 });
 

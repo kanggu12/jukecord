@@ -60,6 +60,7 @@ import {
   runningWords,
   savedUnderWords,
   setDraft,
+  setNameOf,
   settingsOfArea,
   staleConflict,
   summaryOf,
@@ -144,10 +145,20 @@ interface Run {
   refusal?: Refusal | null;
 }
 
-/** A save jukecord refused, as the check's page says it: its words, and the key that mends it when there is one. */
+/**
+ * A save jukecord refused, as the check's page says it: its words, the name of its check (what it is about; "Save"
+ * when none is given), and the key that mends it when there is one, with the changes that key leaves (what will
+ * happen is said of them: it listed one setting beside a key that put three back).
+ */
 interface Refusal {
   readonly text: string;
-  readonly mend?: { readonly words: string; readonly key: string; readonly run: () => void };
+  readonly name?: string;
+  readonly mend?: {
+    readonly words: string;
+    readonly key: string;
+    readonly run: () => void;
+    readonly draft?: ReadonlyMap<string, string | null>;
+  };
 }
 
 /** The host's settings page. */
@@ -1716,7 +1727,7 @@ export function settingsPage(): HTMLElement {
       const refused = change.refusal ?? null;
       const all = [
         ...rules,
-        ...(refused ? [{ name: words.save, status: 'fail' as const, detail: refused.text }] : []),
+        ...(refused ? [{ name: refused.name ?? words.save, status: 'fail' as const, detail: refused.text }] : []),
         ...tested,
       ];
       // What keeps Save off: a rule the start would refuse, the save's own refusal, and a token Discord did not take
@@ -1757,8 +1768,9 @@ export function settingsPage(): HTMLElement {
       );
       fill(list, ...all.map((check) => checkLine(box, change, check)));
       list.hidden = all.length === 0;
-      // What will happen: each change in words, and when it applies.
-      const lines = changeLines(settings, change.draft, words, lang, named);
+      // What will happen: each change in words, and when it applies; while a refusal's key mends the change, the
+      // changes as that key leaves them (every one of a set that goes back together, as its key says).
+      const lines = changeLines(settings, refused?.mend?.draft ?? change.draft, words, lang, named);
       fill(
         happens,
         lines.length > 0 ? h('h3', { class: 'set-subtitle' }, words.flowHappens) : null,
@@ -2194,11 +2206,18 @@ export function settingsPage(): HTMLElement {
   ): void => {
     const words = t();
     const settings = names.map((name) => named(name)).filter((setting): setting is HostSetting => Boolean(setting));
+    // The change as the key leaves it: every one of the set back to its default, as its run below puts them.
+    const after = new Map(change.draft);
+    for (const setting of settings) setDraft(after, setting, null);
+    // Its check named after the set (its part, "SSO (OIDC)"), not after the save that found it.
+    const name = view ? setNameOf(view, names, state.lang) : null;
     refuse({
       text: words.togetherSaid(settings.map((setting) => setting.label[state.lang]).join(', ')),
+      ...(name ? { name } : {}),
       mend: {
         words: words.togetherKey(settings.length),
         key: 'reset-together',
+        draft: after,
         run: () => {
           for (const setting of settings) setDraft(change.draft, setting, null);
           change.problems.clear();
