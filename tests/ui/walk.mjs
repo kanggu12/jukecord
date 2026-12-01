@@ -1407,17 +1407,22 @@ await sweep('logs', FEW, async (page) => {
   await edgesFade(page);
 });
 
-// The host's settings page: every group as a section, values the environment sets locked (the walk's server has its
-// public address and its rest from its environment, its data folder from where it starts), the restart's bar and its
-// question, a save's summary and a refused one, a failed test of an address, a login's test, a split's services, and
-// the database move's four pages. Nothing is restarted, moved or sent anywhere: the tests, the move and the split are
-// the walk's own answers, made up as the server would give them.
+// The host's settings page: a tile for each area, and a sheet at the window's edge to look at an area's every setting
+// or change it in steps. Walked: the tiles (one process, a new jukecord's, a split's), each area's sheet, the details
+// with values the environment sets (the walk's server has its public address and its rest from its environment, its
+// data folder from where it starts), the bot's setup from its token to its restart, the summary before a save and the
+// save, a refusal, the restart, the tests of an address and of a login, the authorities, the database's move and the
+// question before leaving changes behind. Nothing is restarted, moved or sent anywhere, and no token reaches the
+// server: the tests, the bot's save, the restart, the move and the split are the walk's own answers, made up as the
+// server would give them.
 async function settingsPage(page) {
   // The settings' answers as the state makes them up (editView), over the server's own: its public address always
   // a made-up one (the walk's is a local test address no host has).
   await page.route(/\/api\/v1\/settings$/, async (route) => {
     const method = route.request().method();
     if (method !== 'GET' && method !== 'PATCH') return route.continue();
+    // A state may answer a save itself (the bot's token never reaches the server).
+    if (method === 'PATCH' && page.saveAnswer) return route.fulfill(await page.saveAnswer(route.request()));
     const response = await route.fetch();
     const answer = await response.json();
     const view = method === 'GET' ? answer : answer.view;
@@ -1429,14 +1434,12 @@ async function settingsPage(page) {
     return route.fulfill({ response, json: answer });
   });
   await page.goto(`${BASE}/settings`);
-  await page.waitForSelector('.settings-card .setting');
+  await page.waitForSelector('.set-area .set-key');
 }
 // A change the state makes to the settings' answer (see settingsPage), before the page opens.
 function editView(page, edit) {
   page.viewEdits = [...(page.viewEdits ?? []), edit];
 }
-// A row's control, by its setting's name.
-const settingRow = (name) => `.setting[data-name="${name}"]`;
 // The walk's server runs with nothing to start it again (no restart policy), so it refuses a restart: the page as one
 // under Docker's restart policy shows it, made up over its answer (the walk never restarts it).
 async function underDocker(page) {
@@ -1444,68 +1447,361 @@ async function underDocker(page) {
     view.restart = { ...view.restart, supervisor: 'docker', refusal: null };
   });
 }
-// The page on every size the walk has, 2560 among them (where a stretched card would show most).
+// A new jukecord: nothing set by the environment but where it starts (the walk's server has its address and its rest
+// from it), nothing saved, no bot, SQLite in the data folder, login links alone.
+function freshInstall(page) {
+  editView(page, (view) => {
+    for (const setting of view.settings) {
+      if (setting.locked !== 'environment') continue;
+      Object.assign(setting, {
+        locked: null,
+        editable: true,
+        source: 'default',
+        variable: null,
+        value: setting.secret ? null : setting.default,
+        set: false,
+        pending: false,
+        running: null,
+      });
+    }
+  });
+}
+// The sizes of the settings' states: a phone, a laptop and a 2560 px screen; a tablet's two columns of tiles where the
+// sheet stands over the second.
+const SET_SIZES = [
+  [390, 844],
+  [1440, 900],
+  [2560, 1400],
+];
+const SET_TABLET = [[1024, 768], ...SET_SIZES];
+// An area's sheet opened by its tile's key (or its Details).
+async function openArea(page, area, key = 'open') {
+  await page.click(`[data-key="${key}-${area}"]`);
+  await page.waitForSelector('.set-sheet .set-sheet-foot .key');
+}
+// The sheet's main key (Next, Save, Done ...), pressed.
+async function sheetNext(page) {
+  await page.click('.set-sheet .set-sheet-foot .key.primary');
+}
+// A choice of the sheet's first page, by its id.
+async function choose(page, id) {
+  await page.click(`.set-sheet .set-choice[data-choice="${id}"]`);
+}
+// The sheet stands over whole tiles, its edge crossing none, and its middle is the sheet (what the audit's crossing and
+// covered findings say too); its foot's keys are in sight, Cancel or Back at the left and the main key at the right.
+async function sheetInPlace(page) {
+  const look = await page.evaluate(() => {
+    const sheet = document.querySelector('.set-sheet');
+    const box = sheet.getBoundingClientRect();
+    const cut = [...document.querySelectorAll('.set-area')].filter((tile) => {
+      const r = tile.getBoundingClientRect();
+      const across = r.left < box.left - 0.5 && r.right > box.left + 0.5;
+      return across && r.bottom > box.top && r.top < box.bottom;
+    }).length;
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    const foot = sheet.querySelector('.set-sheet-foot').getBoundingClientRect();
+    const keys = [...sheet.querySelectorAll('.set-sheet-foot > .key')].map((key) => key.getBoundingClientRect());
+    return {
+      cut,
+      inside: sheet.contains(hit),
+      foot: foot.bottom <= innerHeight + 0.5 && foot.top >= 0,
+      right:
+        keys.length === 0 ||
+        Math.abs(
+          keys.at(-1).right -
+            (foot.right - Number.parseFloat(getComputedStyle(sheet.querySelector('.set-sheet-foot')).paddingRight)),
+        ) < 1,
+    };
+  });
+  const problems = [];
+  if (look.cut > 0) problems.push(`the sheet's edge cuts across ${look.cut} tiles`);
+  if (!look.inside) problems.push("the sheet's middle is not the sheet");
+  if (!look.foot) problems.push("the sheet's foot is out of sight");
+  if (!look.right) problems.push("the sheet's main key is not at the foot's right");
+  if (problems.length > 0) throw new Error(problems.join('; '));
+}
+// A made-up bot's token: three parts, the first the made-up bot's ID (100000000000000009) in base 64. Never saved:
+// the bot's states answer the save themselves.
+const WALK_TOKEN = ['MTAwMDAwMDAwMDAwMDAwMDA5', 'Gm4dE2', 'aWYteW91LXJlYWQtdGhpcy1pdC1pcy1tYWRlLXVw'].join('.');
+// The page on every size the walk has, 2560 among them (where a stretched tile would show most).
 await sweep('settings', SIZES, async (page) => {
   await settingsPage(page);
-  // Every group of one process has its card (Services only in a split), and the page offers no move of a database
-  // the environment does not set.
+  // Every area of one process has its tile (Services only in a split), each with its sentence and its key; the
+  // title stands where the other pages' do (the page's own gutter).
   const look = await page.evaluate(() => ({
-    cards: document.querySelectorAll('.settings-card').length,
-    locked: document.querySelectorAll('.setting .setting-state .icon').length,
-    move: Boolean(document.querySelector('[data-key="move"]:not([hidden])')),
-    // The cards' widths: never squeezed (a page's padding of the window's width once left them a letter wide at
-    // 2560 px, which no other measure caught), and on a wide screen no wider than a reading width.
-    widths: [...document.querySelectorAll('.settings-card')].map((card) => card.getBoundingClientRect().width),
-    window: innerWidth,
+    tiles: document.querySelectorAll('.set-area').length,
+    empty: [...document.querySelectorAll('.set-area')].filter(
+      (tile) => !tile.querySelector('.set-sentence')?.textContent.trim() || !tile.querySelector('.set-key'),
+    ).length,
+    title: document.querySelector('.settings-page h1').getBoundingClientRect().left,
+    grid: document.querySelector('.set-areas').getBoundingClientRect().left,
+    fields: document.querySelectorAll('.settings-page input, .settings-page textarea').length,
   }));
-  if (look.cards !== 9) throw new Error(`${look.cards} sections, not 9`);
-  const narrowest = Math.min(...look.widths);
-  const widest = Math.max(...look.widths);
-  if (narrowest < Math.min(320, look.window - 40)) throw new Error(`a section ${Math.round(narrowest)} px wide`);
-  if (widest > 882) throw new Error(`a section ${Math.round(widest)} px wide, past the reading width`);
-  if (look.locked < 3) throw new Error(`${look.locked} locked values, not 3 or more`);
-  if (!look.move) throw new Error('no key to move the database');
+  if (look.tiles !== 9) throw new Error(`${look.tiles} tiles, not 9`);
+  if (look.empty > 0) throw new Error(`${look.empty} tiles without a sentence or a key`);
+  if (Math.abs(look.title - look.grid) > 0.5) throw new Error(`the title at ${look.title}, the tiles at ${look.grid}`);
+  if (look.fields > 0) throw new Error(`${look.fields} fields on the first view`);
 });
-await sweep('settings-save', FEW, async (page) => {
+// A new jukecord's page: every tile says what is in use, and the bot's key is the page's main one, its tile's icon in
+// the brand's blue with it (the next thing to set up).
+await sweep('settings-fresh', SET_SIZES, async (page) => {
+  freshInstall(page);
   await settingsPage(page);
-  // A change typed: its row marked, its section's count and keys on; Save asks with a summary.
-  await page.fill(`${settingRow('JUKECORD_QUEUE_MAX')} input`, '250');
-  await page.click('[data-key="save-media"]');
-  await page.waitForSelector('.dialog .change-list');
+  const look = await page.evaluate(() => ({
+    primary: [...document.querySelectorAll('.set-area .key.primary')].map((key) => key.dataset.key),
+    next: [...document.querySelectorAll('.set-area[data-tone="next"]')].map((tile) => tile.dataset.area),
+  }));
+  if (look.primary.join() !== 'open-discord')
+    throw new Error(`the main keys of a new jukecord: ${look.primary.join() || 'none'}`);
+  if (look.next.join() !== 'discord')
+    throw new Error(`the tiles marked as the next step: ${look.next.join() || 'none'}`);
 });
-// A save taken: its toast in the bar (the setting put back to its default first, so every round saves a change).
-await sweep('settings-saved', FEW, async (page) => {
-  await api('PATCH', '/settings', { values: { JUKECORD_QUEUE_MAX: null } });
+// The bot's setup on a new jukecord, step by step: its token (typed, and Enter to go on), the check that runs by
+// itself, the link that adds it to a server, the restart, and the bot connected after it.
+async function discordPage(page, step) {
+  freshInstall(page);
+  await underDocker(page);
+  // The save answered here: the token saved (as a secret, only set), waiting for a restart. It never reaches the server.
+  page.saveAnswer = async () => {
+    const view = await api('GET', '/settings');
+    for (const edit of page.viewEdits ?? []) edit(view);
+    const token = view.settings.find((setting) => setting.name === 'JUKECORD_DISCORD_TOKEN');
+    Object.assign(token, { set: true, source: 'saved', pending: true, revision: 1 });
+    view.restart = { ...view.restart, pending: ['JUKECORD_DISCORD_TOKEN'] };
+    return { json: { changed: [{ name: 'JUKECORD_DISCORD_TOKEN', from: null, to: null, applies: 'restart' }], view } };
+  };
+  // The restart answered here, and the server as it answers after one: just started, the bot connected.
+  let restarted = false;
+  await page.route(/\/api\/v1\/restart$/, (route) => {
+    restarted = true;
+    return route.fulfill({ json: { supervisor: 'docker', restarts: true } });
+  });
+  await page.route(/\/api\/v1\/status$/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    return route.fulfill({ response, json: restarted ? { ...json, uptimeMs: 400, discord: true } : json });
+  });
   await settingsPage(page);
-  await page.fill(`${settingRow('JUKECORD_QUEUE_MAX')} input`, '250');
-  await page.click('[data-key="save-media"]');
-  await page.click('.dialog .key.primary');
-  await page.waitForSelector('.toasts .toast');
+  await openArea(page, 'discord');
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input[type="password"]');
+  if (step === 'token') return;
+  // Enter in the field goes on, as the main key does.
+  await page.fill('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input', WALK_TOKEN);
+  await page.press('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input', 'Enter');
+  await page.waitForSelector('.set-sheet .set-checks');
+  const checked = await page.evaluate(() => document.querySelector('.set-sheet .set-checks').textContent);
+  if (!checked.includes('100000000000000009')) throw new Error(`the check did not read the bot's ID: ${checked}`);
+  if (step === 'check') return;
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-invite');
+  const link = await page.getAttribute('.set-sheet .set-invite', 'href');
+  if (!/client_id=100000000000000009/.test(link) || !/permissions=3146752/.test(link))
+    throw new Error(`the invitation's link: ${link}`);
+  if (step === 'invite') return;
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="restart-now"]');
+  if (step === 'restart') return;
+  await page.click('.set-sheet [data-key="restart-now"]');
+  await page.waitForSelector('.set-sheet [data-key="done"]', { timeout: 20000 });
+}
+// Each step a state of its own, named in full (the walk's groups find a state by the name written in its sweep).
+async function discordState(page, step) {
+  await discordPage(page, step);
+  await sheetInPlace(page);
+}
+await sweep('settings-discord-token', SET_SIZES, (page) => discordState(page, 'token'));
+await sweep('settings-discord-check', SET_SIZES, (page) => discordState(page, 'check'));
+await sweep('settings-discord-invite', SET_SIZES, (page) => discordState(page, 'invite'));
+await sweep('settings-discord-restart', SET_SIZES, (page) => discordState(page, 'restart'));
+await sweep('settings-discord-done', SET_SIZES, (page) => discordState(page, 'done'));
+// An area's details: every setting, its value in words, where it comes from (locked with the variable's name where
+// the environment sets it), and the change of one setting alone a row opens.
+await sweep('settings-details', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'server', 'details');
+  const locked = await page.evaluate(
+    () => document.querySelector('.set-sheet [data-name="JUKECORD_PUBLIC_URL"]')?.textContent ?? '',
+  );
+  if (!locked.includes('JUKECORD_PUBLIC_URL')) throw new Error(`the public address's row: ${locked}`);
+  await sheetInPlace(page);
 });
-if (!ONLY || ONLY.has('settings-saved')) await api('PATCH', '/settings', { values: { JUKECORD_QUEUE_MAX: null } });
-await sweep('settings-refused', FEW, async (page) => {
+// Starting again: a value saved here shows as saved, with its default; Back to every default lists each one going back.
+// Every kind of setting goes back, as the API's DELETE takes it back: a number, a switch, a guarded switch (kept in
+// settings.json alone) and a list of a few words (0.4.0's page took back text and numbers only).
+const SAVED_AWAY = {
+  JUKECORD_QUEUE_MAX: '250',
+  JUKECORD_LYRICS: 'off',
+  JUKECORD_ALLOW_PRIVATE_ADDRESSES: 'true',
+  JUKECORD_LINK_SERVICES: 'deezer',
+  JUKECORD_BACKUP_KEEP: '14',
+};
+if (!ONLY || ONLY.has('settings-defaults') || ONLY.has('settings-defaults-check')) {
+  await api('PATCH', '/settings', { values: SAVED_AWAY });
+  await sweep('settings-defaults', SET_SIZES, async (page) => {
+    await settingsPage(page);
+    await openArea(page, 'media', 'details');
+    await page.waitForSelector('.set-sheet [data-key="all-defaults"]');
+    // Each saved row says what its default is (what going back gives), switches as On and Off.
+    const lines = await page.evaluate(() =>
+      [...document.querySelectorAll('.set-sheet .set-row .set-origin.saved')].map((line) => line.textContent),
+    );
+    const said = lines.filter((line) => /default |기본값 /.test(line));
+    if (lines.length !== 4 || said.length !== 4) throw new Error(`the saved rows' defaults: ${lines.join(' | ')}`);
+  });
+  await sweep('settings-defaults-check', SET_SIZES, async (page) => {
+    await settingsPage(page);
+    await openArea(page, 'media', 'details');
+    await page.click('.set-sheet [data-key="all-defaults"]');
+    await page.waitForSelector('.set-sheet .set-changes');
+    const said = await page.evaluate(() => document.querySelector('.set-sheet .set-changes').textContent);
+    const back = ['250 → 1000', /(Off|꺼짐) → (On|켜짐)/, /(On|켜짐) → (Off|꺼짐)/, /Deezer → Deezer, Spotify/];
+    const missing = back.filter((each) => !(typeof each === 'string' ? said.includes(each) : each.test(said)));
+    if (missing.length > 0) throw new Error(`the way back to the default: ${said}`);
+  });
+  await api('PATCH', '/settings', {
+    values: Object.fromEntries(Object.keys(SAVED_AWAY).map((name) => [name, null])),
+  });
+}
+// Each area's sheet at its first page, or the page of fields it leads to: the longest is the directory's.
+await sweep('settings-sheet-server', SET_TABLET, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'server');
+  await sheetInPlace(page);
+});
+await sweep('settings-sheet-address', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'server');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-fields');
+});
+await sweep('settings-sheet-logins', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'logins');
+  await choose(page, 'directory');
+  await sheetNext(page);
+  await page.click('.set-sheet .set-toggle');
+  await page.waitForSelector('.set-sheet .set-fields-more:not([hidden])');
+  // A page of fields stays short: no more than ten fields in sight at once.
+  const fields = await page.evaluate(
+    () =>
+      document.querySelectorAll('.set-sheet .set-field:not(.locked) :is(input, textarea, .seg, .switch, .set-secret)')
+        .length,
+  );
+  if (fields > 10) throw new Error(`${fields} fields on one page`);
+});
+await sweep('settings-sheet-cache', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'cache');
+});
+await sweep('settings-sheet-media', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'media');
+  await choose(page, 'limits');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-fields');
+});
+await sweep('settings-sheet-backups', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'backups');
+  await choose(page, 'daily');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_BACKUP_AT"] input');
+});
+await sweep('settings-sheet-logging', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'logging');
+});
+// The summary before a save: each change in words and units, and when it applies (Enter in a field goes on).
+await sweep('settings-save', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'media');
+  await choose(page, 'limits');
+  await sheetNext(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_CACHE_MAX"] input', '512');
+  await page.click('.set-sheet [data-name="JUKECORD_CACHE_MAX"] [data-unit="MiB"]');
+  await page.fill('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input', '250');
+  await page.press('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input', 'Enter');
+  await page.waitForSelector('.set-sheet .set-changes');
+  const said = await page.evaluate(() => document.querySelector('.set-sheet .set-changes').textContent);
+  if (!/1000 → 250/.test(said) || !/2\s?GiB → 512\s?MiB/.test(said) || /true|false|\d{6,}/.test(said))
+    throw new Error(`the summary: ${said}`);
+});
+// A save taken: its end page, each change and when it applies; a switch said as On and Off (put back after).
+await sweep('settings-saved', SET_SIZES, async (page) => {
+  await api('PATCH', '/settings', { values: { JUKECORD_LYRICS: null } });
+  await settingsPage(page);
+  await openArea(page, 'media');
+  await choose(page, 'sources');
+  await sheetNext(page);
+  await page.click('.set-sheet [data-name="JUKECORD_LYRICS"] .switch');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-changes');
+  const said = await page.evaluate(() => document.querySelector('.set-sheet .set-changes').textContent);
+  if (!/(On|켜짐) → (Off|꺼짐)/.test(said) || /true|false/.test(said)) throw new Error(`the summary: ${said}`);
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="done"]');
+});
+if (!ONLY || ONLY.has('settings-saved')) await api('PATCH', '/settings', { values: { JUKECORD_LYRICS: null } });
+// A value the rules refuse: the check says why at once, and its key goes back to the field, the reason under it.
+await sweep('settings-check-failed', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'media');
+  await choose(page, 'limits');
+  await sheetNext(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input', '5');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-checks .tone-bad');
+  if (await page.isEnabled('.set-sheet [data-key="save"]')) throw new Error('Save is on with a value refused');
+  await page.click('.set-sheet .set-fix');
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] .set-problem:not([hidden])');
+});
+// A value jukecord refuses when it is saved (the walk's own answer): the reason at its field, in the page's language.
+await sweep('settings-refused', SET_SIZES, async (page) => {
   page.expectedErrors = [/status of 400/];
+  page.saveAnswer = async () => ({
+    status: 400,
+    json: {
+      error: {
+        code: 'invalid',
+        message: 'JUKECORD_QUEUE_MAX: 250 is outside 10-200',
+        problems: [{ names: ['JUKECORD_QUEUE_MAX'], message: 'JUKECORD_QUEUE_MAX: 250 is outside 10-200' }],
+      },
+    },
+  });
   await settingsPage(page);
-  // A value past the setting's limit: refused, the problem at its row in the page's language.
-  await page.fill(`${settingRow('JUKECORD_QUEUE_MAX')} input`, '5');
-  await page.click('[data-key="save-media"]');
-  await page.click('.dialog .key.primary');
-  await page.waitForSelector(`${settingRow('JUKECORD_QUEUE_MAX')} .setting-problem:not([hidden])`);
+  await openArea(page, 'media');
+  await choose(page, 'limits');
+  await sheetNext(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input', '250');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] .set-problem:not([hidden])');
 });
-await sweep('settings-test', FEW, async (page) => {
-  // The cache's address tried: a server that is not there, said in the client's words.
+// The tests run by themselves: a cache whose certificate's authority is not trusted (the place for it opens), and a
+// login's provider, check by check.
+await sweep('settings-test', SET_SIZES, async (page) => {
   await page.route(/\/api\/v1\/settings\/test-cache$/, (route) =>
     route.fulfill({
       json: {
         ok: false,
-        where: 'redis://cache.home.example:6379',
+        where: 'rediss://cache.home.example:6380',
         server: null,
         roundTripMs: null,
-        problem: 'redis://cache.home.example:6379: getaddrinfo ENOTFOUND cache.home.example',
+        problem:
+          'rediss://cache.home.example:6380: self-signed certificate in certificate chain; to trust the authority that signed it, name its certificate in JUKECORD_CA_FILE',
       },
     }),
   );
-  // A login's test: what the provider answered, check by check.
+  await settingsPage(page);
+  await openArea(page, 'cache');
+  await choose(page, 'server');
+  await sheetNext(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_CACHE_URL"] textarea', 'rediss://cache.home.example:6380');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet #set-trust');
+});
+await sweep('settings-test-sso', SET_SIZES, async (page) => {
   await page.route(/\/api\/v1\/auth\/test-oidc$/, (route) =>
     route.fulfill({
       json: {
@@ -1532,34 +1828,135 @@ await sweep('settings-test', FEW, async (page) => {
     }),
   );
   await settingsPage(page);
-  await page.click(`${settingRow('JUKECORD_CACHE_URL')} .key`);
-  await page.fill(`${settingRow('JUKECORD_CACHE_URL')} input`, 'redis://cache.home.example:6379');
-  await page.click(`${settingRow('JUKECORD_CACHE_URL')} .key >> text=/^(Test|확인)$/`);
-  await page.waitForSelector(`${settingRow('JUKECORD_CACHE_URL')} .setting-found:not([hidden])`);
-  // The provider tested is the one the form holds: its issuer and client, typed first.
-  await page.fill(`${settingRow('JUKECORD_OIDC_ISSUER')} input`, 'https://sso.home.example/realms/home');
-  await page.fill(`${settingRow('JUKECORD_OIDC_CLIENT_ID')} input`, 'jukecord');
-  await page.click('[data-key="test-sso"]');
-  await page.waitForSelector('#settings-sso .test-found:not([hidden]) .checks');
+  await openArea(page, 'logins');
+  await choose(page, 'sso');
+  await sheetNext(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_OIDC_ISSUER"] textarea', 'https://sso.home.example/realms/home');
+  await page.fill('.set-sheet [data-name="JUKECORD_OIDC_CLIENT_ID"] input', 'jukecord');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-checks .tone-bad');
 });
-// A split jukecord's page, made up over the walk's own answer: the core answers, what settings.json holds comes from
-// each service's environment, and the services are a core and two edges.
-await sweep('settings-split', FEW, async (page) => {
+// The changes that wait for a restart: the line under the title with its key, and the question the key asks (never
+// answered: the walk's server keeps running). The pool goes back to its default after.
+if (!ONLY || ONLY.has('settings-restart')) {
+  await api('PATCH', '/settings', { values: { JUKECORD_DATABASE_POOL: '4' } });
+  await sweep('settings-restart', SET_SIZES, async (page) => {
+    await underDocker(page);
+    await settingsPage(page);
+    await page.waitForSelector('.set-restart:not([hidden])');
+    // Restart is the page's one main key while it waits (the bot's key, the main one of a jukecord without a bot,
+    // is not then).
+    const main = await page.evaluate(() =>
+      [...document.querySelectorAll('.settings-page .key.primary')].map((key) => key.dataset.key),
+    );
+    if (main.join() !== 'restart') throw new Error(`the page's main keys while a restart waits: ${main.join()}`);
+    await page.click('[data-key="restart"]');
+    await page.waitForSelector('.dialog');
+  });
+  await api('PATCH', '/settings', { values: { JUKECORD_DATABASE_POOL: null } });
+}
+// Leaving with changes not saved: the sheet's close key, Escape and a page of the bar each ask first, in the sheet's
+// foot; Keep editing keeps them, and the page stays.
+await sweep('settings-leave', SET_TABLET, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'media');
+  await choose(page, 'limits');
+  await sheetNext(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input', '250');
+  const asks = async (how) => {
+    await page.waitForSelector('.set-sheet .set-ask', { timeout: 3000 }).catch(() => {
+      throw new Error(`${how} left without asking`);
+    });
+  };
+  await page.click('.set-sheet .sheet-close');
+  await asks('the close key');
+  await page.click('.set-sheet [data-key="keep-editing"]');
+  await page.waitForSelector('.set-sheet .set-ask', { state: 'detached' });
+  await page.keyboard.press('Escape');
+  await asks('Escape');
+  await page.click('.set-sheet [data-key="keep-editing"]');
+  // A page of the bar (the bar's link on a wide window, the menu's key on a narrow one).
+  const wide = await page.evaluate(() => getComputedStyle(document.querySelector('.bar .nav')).display !== 'none');
+  await page.click(wide ? '.bar .nav a[data-route="stats"]' : '.bar .account');
+  await asks('the bar');
+  if (new URL(page.url()).pathname !== '/settings') throw new Error(`the page left for ${page.url()}`);
+  if ((await page.inputValue('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input')) !== '250')
+    throw new Error('what was typed is gone');
+});
+// A split jukecord's page, made up over the walk's own answer as an edge gives it (a browser reaches an edge): what
+// settings.json would hold comes from each service's environment, and what an edge reads from its own (its port, its
+// published port, its core's address) is the answering edge's, locked; the services are a core and two edges.
+function splitView(page) {
   editView(page, (view) => {
     const now = Date.now();
-    view.role = 'core';
-    for (const setting of view.settings)
-      if (setting.bootstrap || setting.secret) Object.assign(setting, { locked: 'split', editable: false });
+    view.role = 'edge';
+    view.edge = 'edge-2b8e44d0';
+    for (const setting of view.settings) {
+      const edgeOwn =
+        setting.roles.includes('edge') && (setting.bootstrap || setting.secret || setting.locked === 'start');
+      if (edgeOwn)
+        Object.assign(setting, {
+          locked: 'split',
+          editable: false,
+          service: 'edge',
+          source: 'default',
+          value: setting.secret ? null : setting.default,
+        });
+      else if (setting.bootstrap || setting.secret)
+        Object.assign(setting, { locked: 'split', editable: false, service: 'core' });
+      else setting.service = 'core';
+    }
+    // What the edge's own environment sets, as the Compose split's edges have it.
+    const own = {
+      JUKECORD_HOST: '0.0.0.0',
+      JUKECORD_PUBLISHED_PORT: '28797',
+      JUKECORD_ROLE: 'edge',
+      JUKECORD_CORE_URL: 'http://core:8796',
+    };
+    for (const [name, value] of Object.entries(own)) {
+      const setting = view.settings.find((entry) => entry.name === name);
+      Object.assign(setting, {
+        locked: 'environment',
+        variable: name,
+        source: 'environment',
+        value,
+        editable: false,
+        service: 'edge',
+      });
+    }
     view.services = [
-      { role: 'core', name: 'core-7f3a91c2', version: '0.4.0', startedAt: now - 5_400_000, ready: true, seenAt: now },
-      { role: 'edge', name: 'edge-2b8e44d0', version: '0.4.0', startedAt: now - 5_340_000, ready: true, seenAt: now },
-      { role: 'edge', name: 'edge-c91f07a5', version: '0.4.0', startedAt: now - 120_000, ready: false, seenAt: now },
+      { role: 'core', name: 'core-7f3a91c2', version: '0.4.1', startedAt: now - 5_400_000, ready: true, seenAt: now },
+      { role: 'edge', name: 'edge-2b8e44d0', version: '0.4.1', startedAt: now - 5_340_000, ready: true, seenAt: now },
+      { role: 'edge', name: 'edge-c91f07a5', version: '0.4.1', startedAt: now - 120_000, ready: false, seenAt: now },
     ];
   });
+}
+await sweep('settings-split', SET_SIZES, async (page) => {
+  splitView(page);
   await settingsPage(page);
-  await page.waitForSelector('#settings-services .service');
+  await page.waitForSelector('.set-area[data-area="services"] .set-service');
 });
-// The database move, page by page: the kind, the address tried, the copy under way, and the switch.
+// The edge's own values in the details, locked: the port links use is the edge's (the core's said its default and
+// took a change), and the core's address is the one the edge uses (the core's said none).
+await sweep('settings-split-details', SET_SIZES, async (page) => {
+  splitView(page);
+  await settingsPage(page);
+  await openArea(page, 'server', 'details');
+  const row = await page.evaluate(
+    () => document.querySelector('.set-sheet [data-name="JUKECORD_PUBLISHED_PORT"]')?.textContent ?? '',
+  );
+  if (!row.includes('28797') || !row.includes('edge-2b8e44d0')) throw new Error(`the edge's published port: ${row}`);
+});
+await sweep('settings-split-services', SET_SIZES, async (page) => {
+  splitView(page);
+  await settingsPage(page);
+  await openArea(page, 'services');
+  const row = await page.evaluate(
+    () => document.querySelector('.set-sheet [data-name="JUKECORD_CORE_URL"]')?.textContent ?? '',
+  );
+  if (!row.includes('http://core:8796')) throw new Error(`the core's address as the edge has it: ${row}`);
+});
+// The database move, page by page, in the sheet: the kind, the address tried, the copy under way, and the switch.
 async function movePage(page, step) {
   let phase = 'copying';
   const state = () => ({
@@ -1571,7 +1968,7 @@ async function movePage(page, step) {
     finishedAt: phase === 'copied' ? Date.now() : null,
     rows: phase === 'copied' ? 6120 : 1840,
     total: 6120,
-    table: phase === 'copied' ? null : 'plays',
+    table: phase === 'copied' ? null : 'history',
     ms: phase === 'copied' ? 5200 : null,
     error: null,
   });
@@ -1597,46 +1994,52 @@ async function movePage(page, step) {
   );
   await underDocker(page);
   await settingsPage(page);
-  await page.click('[data-key="move"]');
-  await page.waitForSelector('.dialog .wizard-steps');
+  await openArea(page, 'database');
+  await page.waitForSelector('.set-sheet .set-choice');
   // PostgreSQL chosen: the pick shows on the first page too.
-  await page.click('.dialog .choice >> nth=1');
+  await page.click('.set-sheet .set-choice >> nth=1');
   if (step === 1) return;
-  await page.click('.dialog .dialog-keys .key.primary');
+  await sheetNext(page);
   // The address without its password, the password in its own field (made up).
-  await page.fill('.dialog .wizard input[type="text"]', 'postgres://jukecord@database:5432/jukecord');
-  await page.fill('.dialog .wizard input[type="password"]', 'made-up-password');
-  await page.click('.dialog .wizard-fields .key');
-  await page.waitForSelector('.dialog .wizard-found .test-verdict');
+  await page.fill('#move-address', 'postgres://jukecord@database.home.example:5432/jukecord');
+  await page.fill('#move-password', 'made-up-password');
+  await page.click('.set-sheet [data-key="move-test"]');
+  await page.waitForSelector('.set-sheet .set-move-found .set-verdict');
+  // The address whole in its field at every width (a narrow field cut it: "postgres://jukecord@jukecord-t"): its words
+  // wrap, and the field grows with them.
+  const whole = await page.evaluate(() => {
+    const input = document.getElementById('move-address');
+    return input.scrollWidth <= input.clientWidth + 1 && input.scrollHeight <= input.clientHeight + 1;
+  });
+  if (!whole) throw new Error("the move's address is cut in its field");
   if (step === 2) return;
-  await page.click('.dialog .dialog-keys .key.primary');
-  await page.waitForSelector('.dialog .copy-meter');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .copy-meter');
   if (step === 3) return;
   phase = 'copied';
-  await page.waitForSelector('.dialog .dialog-keys .key.primary:not(:disabled)');
+  await page.waitForSelector('.set-sheet [data-key="next"]:not(:disabled)');
   if (step === 3.5) return;
-  await page.click('.dialog .dialog-keys .key.primary');
-  await page.waitForSelector('.dialog .wizard-text');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-route');
 }
-for (const [step, name] of [
-  [1, 'kind'],
-  [2, 'address'],
-  [3, 'copy'],
-  [3.5, 'copied'],
-  [4, 'switch'],
-])
-  await sweep(`settings-move-${name}`, FEW, (page) => movePage(page, step));
+// Each page a state of its own, named in full (the walk's groups find a state by the name written in its sweep: a
+// name made in a loop was never walked in groups).
+await sweep('settings-move-kind', SET_SIZES, (page) => movePage(page, 1));
+await sweep('settings-move-address', SET_SIZES, (page) => movePage(page, 2));
+await sweep('settings-move-copy', SET_SIZES, (page) => movePage(page, 3));
+await sweep('settings-move-copied', SET_SIZES, (page) => movePage(page, 3.5));
+await sweep('settings-move-switch', SET_SIZES, (page) => movePage(page, 4));
 // The copy stopped: said plainly on the copy's page, with the key to copy again.
-await sweep('settings-move-stopped', FEW, async (page) => {
+await sweep('settings-move-stopped', SET_SIZES, async (page) => {
   await movePage(page, 3);
   // While the copy runs its key is the only one; stopped, Copy again is the page's own key.
-  await page.locator('.dialog .dialog-keys .key', { hasText: /Stop copying|복사 멈추기/ }).click();
-  await page.locator('.dialog .dialog-keys .key.primary', { hasText: /Copy again|다시 복사/ }).waitFor();
+  await page.locator('.set-sheet .set-sheet-foot .key', { hasText: /Stop copying|복사 멈추기/ }).click();
+  await page.locator('.set-sheet [data-key="copy-again"]').waitFor();
 });
 // The host's certificate authorities: none yet (the place to add them), saved from the page, set by the environment
-// (made up over the walk's answer) and a paste refused for the key in it. The two certificates were made for the walk
-// with made-up names, a root and an issuing authority it signed, their keys thrown away at once; they are public by
-// nature, and trust nothing real.
+// (made up over the walk's answer) and a paste with a private key in it, which the check refuses. The two
+// certificates were made for the walk with made-up names, a root and an issuing authority it signed, their keys thrown
+// away at once; they are public by nature, and trust nothing real.
 const WALK_AUTHORITIES = `-----BEGIN CERTIFICATE-----
 MIIB0TCCAXegAwIBAgIURX9j7BTn+b0J5Tq/7whquInvPQUwCgYIKoZIzj0EAwIw
 NjEVMBMGA1UECgwMRXhhbXBsZSBIb21lMR0wGwYDVQQDDBRFeGFtcGxlIEhvbWUg
@@ -1662,21 +2065,26 @@ xUFaOFYwCgYIKoZIzj0EAwIDRwAwRAIgATlBG8zPdiJEc0G3VObaE2HWq1Lv4ozJ
 MQeU20tUejICIGP4gbNKRXQEoMGD0u6mgwmBkNvjdxEqrmdcB+BKVKsc
 -----END CERTIFICATE-----
 `;
-// The page, the authorities' section in sight.
-async function authoritiesPage(page) {
+await sweep('settings-ca-none', SET_SIZES, async (page) => {
   await settingsPage(page);
-  await page.locator('#settings-authorities').scrollIntoViewIfNeeded();
-}
-await sweep('settings-ca-none', FEW, authoritiesPage);
+  await openArea(page, 'authorities');
+  await page.waitForSelector('.set-sheet #ca-paste');
+});
 if (!ONLY || ONLY.has('settings-ca-saved')) {
   await api('PUT', '/settings/authorities', { pem: WALK_AUTHORITIES });
-  await sweep('settings-ca-saved', FEW, async (page) => {
-    await authoritiesPage(page);
-    await page.waitForSelector('#settings-authorities .cert');
+  await sweep('settings-ca-saved', SET_SIZES, async (page) => {
+    await settingsPage(page);
+    await openArea(page, 'authorities', 'details');
+    await page.waitForSelector('.set-sheet .set-cert');
+    // One name for the row whatever its state, and no file name the page made up (a hash means nothing to a host).
+    const row = await page.evaluate(
+      () => document.querySelector('.set-sheet [data-name="JUKECORD_CA_FILE"]')?.textContent ?? '',
+    );
+    if (/authorities-[0-9a-f]/.test(row)) throw new Error(`the row names the page's own file: ${row}`);
   });
   await api('DELETE', '/settings/authorities');
 }
-await sweep('settings-ca-environment', FEW, async (page) => {
+await sweep('settings-ca-environment', SET_SIZES, async (page) => {
   editView(page, (view) => {
     const file = '/run/jukecord-ca/ca.crt';
     const setting = view.settings.find((entry) => entry.name === 'JUKECORD_CA_FILE');
@@ -1700,7 +2108,7 @@ await sweep('settings-ca-environment', FEW, async (page) => {
             '00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF',
         },
         {
-          subject: 'CN=Example Cluster Services CA, O=Example Cluster',
+          subject: 'CN=Example Cluster Internal Services Issuing CA, O=Example Cluster',
           issuer: 'CN=Example Cluster Root CA, O=Example Cluster',
           validFrom: `${year - 1}-03-01T00:00:00.000Z`,
           validTo: `${year + 4}-03-01T00:00:00.000Z`,
@@ -1715,36 +2123,36 @@ await sweep('settings-ca-environment', FEW, async (page) => {
       revision: 0,
     };
   });
-  await authoritiesPage(page);
-  await page.waitForSelector('#settings-authorities .cert');
+  await settingsPage(page);
+  await openArea(page, 'authorities');
+  await page.waitForSelector('.set-sheet .set-cert');
+  // Each certificate's name whole (it wraps, never cut short), and both laid out alike.
+  const look = await page.evaluate(() => {
+    const names = [...document.querySelectorAll('.set-sheet .set-cert-name')];
+    const lines = [...document.querySelectorAll('.set-sheet .set-cert')].map(
+      (cert) => cert.querySelectorAll('.set-cert-line').length,
+    );
+    return {
+      cut: names.filter((name) => name.scrollWidth > name.clientWidth + 1).length,
+      lines: [...new Set(lines)],
+    };
+  });
+  if (look.cut > 0) throw new Error(`${look.cut} certificates' names cut short`);
+  if (look.lines.length !== 1) throw new Error(`the certificates' lines differ: ${look.lines.join(', ')}`);
 });
-await sweep('settings-ca-refused', FEW, async (page) => {
-  page.expectedErrors = [/status of 400/];
-  await authoritiesPage(page);
-  // A private key pasted with the certificates (made up: lines that look like one and are none): refused, said under
-  // the place it came from.
+await sweep('settings-ca-refused', SET_SIZES, async (page) => {
+  await settingsPage(page);
+  await openArea(page, 'authorities');
+  // A private key pasted with the certificates (made up: lines that look like one and are none): refused by the check.
   const key = [
     'MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgW2Fsa2luZy1vbi1z',
     'dW5zaGluZS1tYWRlLXVwLWtleaFEA0IABGFyZS15b3UtcmVhZGluZy10aGlzLWtl',
     'eS1pdC1pcy1ub25lLWF0LWFsbC1vbmx5LWEtd2Fsay1zdGFuZC1pbi1mb3ItYS1r',
   ].join('\n');
   await page.fill('#ca-paste', `${WALK_AUTHORITIES}-----BEGIN PRIVATE KEY-----\n${key}\n-----END PRIVATE KEY-----\n`);
-  await page.click('[data-key="ca-save"]');
-  await page.waitForSelector('.ca-add .setting-problem:not([hidden])');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-checks .tone-bad');
 });
-// A change that waits for a restart: the bar at the top with its key, and the question the key asks (never answered:
-// the walk's server keeps running). The pool goes back to its default after.
-if (!ONLY || ONLY.has('settings-restart')) {
-  await api('PATCH', '/settings', { values: { JUKECORD_DATABASE_POOL: '4' } });
-  await sweep('settings-restart', FEW, async (page) => {
-    await underDocker(page);
-    await settingsPage(page);
-    await page.waitForSelector('.restart-bar:not([hidden])');
-    await page.click('[data-key="restart"]');
-    await page.waitForSelector('.dialog');
-  });
-  await api('PATCH', '/settings', { values: { JUKECORD_DATABASE_POOL: null } });
-}
 // While the track gets ready there is nothing to press: the main key's place (and on a phone the listening bar's pause
 // key) says the state, the loader turning, in words on the card ("Getting ready"), with no key's fill and not dimmed (a
 // dim slab of the brand's blue saying "Pause" was the loudest thing on the card, and named what was not happening).

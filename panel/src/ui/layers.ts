@@ -251,8 +251,17 @@ function refocus(previous: HTMLElement | null): void {
 // The one open sheet, closed when another opens.
 let closeSheet: (() => void) | null = null;
 
-/** Opens a sheet from under the bar; returns its body to fill and a way to close it. */
-export function sheet(options: { side?: 'left' | 'right'; label: string; onClose?: () => void }): {
+/**
+ * Opens a sheet from under the bar; returns its body to fill and a way to close it. `leave`, when given, is asked before
+ * the person closes it (its close key, the scrim, Escape, Back): false keeps it open, and a promise is waited for (the
+ * settings page's sheet asks whether to drop changes it has not saved). The close returned here never asks.
+ */
+export function sheet(options: {
+  side?: 'left' | 'right';
+  label: string;
+  onClose?: () => void;
+  leave?: () => boolean | Promise<boolean>;
+}): {
   body: HTMLElement;
   close: () => void;
 } {
@@ -284,9 +293,16 @@ export function sheet(options: { side?: 'left' | 'right'; label: string; onClose
     options.onClose?.();
     refocus(previous);
   };
-  const off = push(panel, close);
-  shut.onclick = close;
-  scrim.onclick = close;
+  // The person's ways out ask the sheet first, when it has a question: yes at once closes it here and now (Back's turn
+  // takes its history entry away with it), a promise closes it when it says yes.
+  const leave = () => {
+    const answer = options.leave?.() ?? true;
+    if (answer === true) close();
+    else if (answer !== false) void answer.then((yes) => yes && close());
+  };
+  const off = push(panel, leave);
+  shut.onclick = leave;
+  scrim.onclick = leave;
   document.body.append(scrim, panel);
   closeSheet = close;
   // The first thing to press that is shown gets the focus (the close key comes last), so the keyboard continues

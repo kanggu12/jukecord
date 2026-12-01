@@ -305,38 +305,53 @@ than a line: [the database](INSTALL.md#the-database),
 
 ### The settings page
 
-**Settings**, a page of the host itself (a login link from `jukecord open`, or the host's token), shows every setting
-of jukecord, one section to a group: Server and network, Discord, Logins, Database, Cache and bus, Certificate
-authorities, Media and limits, Backups, and Logging and monitoring. A member at the admin level does not see it. The
-index beside the sections marks the one being read; on a narrow window, keys under the title go to each section.
+**Settings**, a page of the host itself (a login link from `jukecord open`, or the host's token), opens on a tile for
+each area of jukecord's settings: Server and network, Discord, Logins, Database, Cache and bus, Certificate
+authorities, Media and limits, Backups, and Logging and monitoring (in a split, Services first). A member at the admin
+level does not see it.
 
-- **Each row** is a setting: its name, what it does, and a line that says where its value comes from (the default, a
-  saved value, or the environment, with the variable's name), its limits in its unit, and whether a change applies at
-  once or after a restart; a saved change that waits for one says so, with the value in use until then. A value the
-  environment sets is locked, with its variable; so are the data folder and the **Services** group's settings, which
-  only the start can set.
-- **Secrets** show as set or not set, never as their value, with **Change** and **Remove**.
-- **Saving**: a section shows **Undo** and **Save** while it holds a change. **Save** lists what changes and when each
-  applies, then saves that section alone, all of it or none. A value the start would refuse is refused at its row,
-  by the setting's name, with the reason, and the first such row comes into sight; a setting someone changed
-  meanwhile is refused too, and the page shows the new values.
-- **Logins** has three parts, Discord login, SSO (OIDC) and Directory (LDAP, Active Directory), each with **Test**,
-  which logs nobody in. **Cache and bus** tries an address before it is saved.
-- **The restart bar**: while a saved change waits for a restart, a bar under the title says how many do and what starts
-  jukecord again (Docker, Kubernetes, systemd or the program's launcher), with **Restart**, and a key to each row that
-  waits. jukecord stops as it does on SIGTERM, the music stops for a few seconds, and the page waits for jukecord and
-  comes back with it. Where nothing would start jukecord again, the bar says so and offers no restart.
-- **The database**: its row names the database in use, and **Move to another database** opens a dialog of four
-  steps. **Kind**: SQLite, PostgreSQL, or MySQL and MariaDB (the kind in use marked). **Address**: a server's
-  password in a field of its own, tested before going on; a database that already holds jukecord's data is emptied
-  first only when asked, and one holding another program's tables is refused. **Copy**: every row, while jukecord
-  plays on, with the copy's progress, which can be stopped and started again. **Switch**: jukecord stops, copies
-  what changed since, saves the new address and starts again on it, the music pausing meanwhile; the old database
-  stays as it was.
-- **Certificate authorities**: the file every TLS connection trusts besides the built-in ones, where it comes from, and
-  each certificate in it (who it is, who signed it, until when). A PEM pasted or picked there is checked, kept as a file
-  of the data folder (0600) and applied at the next restart; **Remove** puts it away. The page's tests trust what is
-  pasted before it is saved.
+- **Each tile** says what is in use in a sentence, with two or three facts, a lamp where the area has a state (the bot
+  connected, the database in use, a change waiting for a restart), and one key that says what it does: **Set up the
+  bot**, **Change the address**, **Move to another database** and so on. Where there is no bot yet, **Set up the bot**
+  is the page's main key and its tile is marked as the next thing to set up (while a change waits for a restart,
+  **Restart** is the main key).
+- **Details** lists every setting of an area: its value in words and units, where it comes from (its default, saved
+  here with what its default is, or the environment with the variable's name, locked), and whether a change applies at
+  once or after a restart; a saved change that waits for one says so, with the value in use until then. A row opens the
+  change of that setting alone, and **Back to every default** puts back every value saved in the area in one change.
+- **A change** happens in a sheet at the window's edge (rising from the bottom on a phone), in steps: a big choice
+  first where there is one (how people open the panel, where the music plays, which way of logging in, where the cache
+  is kept), then a few fields with what holds now filled in, the rest behind **More settings** and each saved value
+  with a key back to its default. **Check** runs by itself: the rules jukecord holds each value to, and the real test
+  where there is one (the shared cache's address, a way of logging in, the bot's token read for the bot it names).
+  Under it, what will happen: each change from what it was to what it becomes, in words and units, and whether it
+  applies at once or after a restart. **Save** saves it all or none; a value jukecord refuses is said at its field,
+  and a setting someone changed meanwhile is refused too, the page reading the new values. Enter in a field goes on to
+  the next step. Leaving with changes not saved (the sheet's close key, Escape, Back, a page of the bar) asks first
+  whether to keep editing or discard them.
+- **The bot**: **Set up the bot** takes the bot's token, checks it, gives the link that adds the bot to a server with
+  the permissions it needs (View Channels, Connect and Speak), and restarts jukecord, waiting until the bot is
+  connected.
+- **Secrets** show as set or not set, never as their value, with **Set** (**Change** once set) and **Remove**.
+- **Logins** has three ways, Discord, an identity provider (SSO through OpenID Connect) and a directory (LDAP, Active
+  Directory), each tested before it is saved, logging nobody in. A test that finds a certificate signed by an authority
+  jukecord does not trust offers a place for that authority's certificate, which the test trusts at once and the save
+  keeps.
+- **The restart**: while a saved change waits for a restart, a line under the title says how many do, with a key to
+  each and **Restart**, and the last step of a change offers the restart too. jukecord stops as it does on SIGTERM, the
+  music stops for a few seconds, and the page waits for jukecord and comes back with it. Where nothing would start
+  jukecord again (Docker, Kubernetes, systemd or the program's launcher), the page says so and offers no restart.
+- **The database**: its tile names the database in use, and **Move to another database** takes four steps in the
+  sheet. **Kind**: SQLite, PostgreSQL, or MySQL and MariaDB (the kind in use marked). **Address**: the address and a
+  server's password, each a field with its name, tested before going on; a database that already holds jukecord's
+  data is emptied first only when asked, and one holding another program's tables is refused. **Copy**: every row,
+  while jukecord plays on, with the copy's progress, which can be stopped and started again; closing the sheet leaves
+  the copy going, and **Continue the move** comes back to it. **Switch**: jukecord stops, copies what changed since,
+  saves the new address and starts again on it, the music pausing meanwhile; the old database stays as it was.
+- **Certificate authorities**: where the ones jukecord trusts besides the built-in ones come from (built in only, saved
+  here, or the environment's file) and each certificate (whom it names, who signed it, until when). A PEM pasted or
+  picked is checked (it holds certificates and no private key), kept as a file of the data folder (0600) and applied
+  at the next restart; **Remove them** puts it away.
 - **Services**, in a split only: the core and each edge, with its version, how long it has run and whether it is
   ready. What each service reads from its own environment (the addresses, the port, the secrets) is locked there.
 

@@ -5301,132 +5301,991 @@ button.lyric {
 }
 
 /* ---- the host's settings -------------------------------------------------------------------------------------- */
-/* The page: the bar of a restart that changes wait for under the title, then the sections' index beside their cards
-   on a wide window (one column of cards on a narrow one, where the index would take the cards' room). */
-.settings-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--gap);
-  align-items: start;
+/* The page: under its title, what waits for a restart, then a tile for each area of the settings. A change happens in a
+   sheet at the window's edge (views/settings-sheet.ts). The rule for these parts is depth: what is pressed
+   stands up from the glass a little, what is typed into and what holds an icon is sunk into it, and the choice made
+   wears the brand's blue edge and its check. Soft, in each theme's own light and shadow. */
+:root {
+  /* A key that stands up: a hairline of light along its top, a close shadow under it and a soft one further out. */
+  --set-lift:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.5), 0 6px 14px -8px rgba(0, 0, 0, 0.75);
+  /* A well in the glass: shade along its top inside, a hairline of light round it. */
+  --set-well: inset 0 2px 5px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  /* A field sunk into the glass: a shade along its top inside. */
+  --set-sunk: inset 0 2px 3px rgba(0, 0, 0, 0.35);
 }
-.settings-index {
+:root[data-theme="light"] {
+  --set-lift:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 2px rgba(20, 25, 45, 0.14), 0 6px 14px -8px rgba(30, 35, 60, 0.32);
+  --set-well: inset 0 2px 4px rgba(20, 25, 45, 0.13), inset 0 0 0 1px rgba(20, 25, 45, 0.06);
+  --set-sunk: inset 0 2px 3px rgba(20, 25, 45, 0.1);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --set-lift:
+      inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 2px rgba(20, 25, 45, 0.14), 0 6px 14px -8px rgba(30, 35, 60, 0.32);
+    --set-well: inset 0 2px 4px rgba(20, 25, 45, 0.13), inset 0 0 0 1px rgba(20, 25, 45, 0.06);
+    --set-sunk: inset 0 2px 3px rgba(20, 25, 45, 0.1);
+  }
+}
+/* What waits for a restart: a line of its own under the title, at the tiles' edge: its icon in the pause colour, its
+   words and Restart on one line as tall as a key (each centred on it), the keys to what waits under the words. Not a
+   box: the sheet would stand across a box as wide as the page. */
+.set-restart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(var(--control), auto) auto;
+  align-items: center;
+  gap: var(--s-6) var(--s-12);
+}
+.set-restart[hidden] {
   display: none;
 }
-@media (min-width: 1100px) {
-  .settings-layout {
-    grid-template-columns: 200px minmax(0, 1fr);
-  }
-  /* The index stays in sight while the cards scroll by, under the bar. */
-  .settings-index {
-    position: sticky;
-    top: calc(var(--bar-h) + var(--gap));
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-2);
-    padding-inline: var(--s-8);
-  }
+.set-restart-mark {
+  color: var(--pause);
 }
-/* An entry of the index: a choice's pane, its words at the column's edge. */
-.settings-index .index-link {
-  min-height: var(--control);
-  color: var(--ink-2);
-  font-weight: 500;
+.set-restart-title {
+  min-width: 0;
 }
-/* The section in sight, as the index says it: its entry on the selected pane, with no line round it. */
-.settings-index .index-link[aria-current] {
-  background: var(--accent-soft);
-  color: var(--ink);
-  font-weight: 600;
+.set-restart-why,
+.set-restart-keys {
+  grid-column: 2 / -1;
 }
-/* The sections as keys under the title where the index has no room: wrapped, and scrolling with the page; each row's
-   keys share its whole width, so every row ends where the cards do. */
-.settings-jump {
+.set-restart-why {
+  margin: 0;
+}
+.set-restart-keys {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-6);
 }
-.settings-jump .jump-key {
-  flex: 1 1 auto;
-}
-@media (min-width: 1100px) {
-  .settings-jump {
-    display: none;
-  }
-}
-/* On a wide screen the cards stop at a reading width: the title, the bar and the index with the cards one column of
-   that width in the middle of the page's own (the page keeps its padding, which is of the window's width). */
-.settings-page > :is(.page-head, .settings-jump, .restart-bar, .settings-layout) {
-  width: 100%;
-  max-width: calc(200px + var(--gap) + 880px);
-  margin-inline: auto;
-}
-@media (max-width: 1099px) {
-  .settings-page > :is(.page-head, .settings-jump, .restart-bar, .settings-layout) {
-    max-width: 880px;
-  }
-}
-.settings-cards {
-  display: flex;
-  flex-direction: column;
+/* The tiles: one column on a phone, two from a tablet, three on a laptop. A split's services, first, take two columns
+   where there are three (its row and the last then hold two tiles each, never one alone). */
+.set-areas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
+  align-items: stretch;
+}
+@media (min-width: 720px) {
+  .set-areas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1200px) {
+  .set-areas {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .set-area.wide {
+    grid-column: span 2;
+  }
+}
+/* A tile: the area's head (its icon in a well, its name, its lamp), what is in use in a sentence, its facts, and its
+   keys along its foot, so the keys of tiles side by side stand on one line. */
+.set-area {
+  padding: var(--pad);
+  gap: var(--s-12);
+}
+.set-area-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
   min-width: 0;
 }
-/* Scrolled to from the index: its head clear of the bar above it. */
-.settings-card {
-  scroll-margin-top: calc(var(--bar-h) + var(--gap));
+/* The icon's well: round, sunk into the glass, the icon in the second ink in its middle. */
+.set-well {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--sunk);
+  box-shadow: var(--set-well);
+  color: var(--ink-2);
 }
-/* The restart's bar: what waits, in words, and the key that restarts, on one line at the cards' inset. */
-.restart-bar {
-  flex-direction: row;
-  /* The key on the line of what waits (its words' first line is as tall as the key), the names under them. */
-  align-items: flex-start;
-  gap: var(--s-12);
-  padding: var(--s-12) var(--pad);
+.set-well-icon {
+  width: 20px;
+  height: 20px;
 }
-/* What waits, its icon on the line of its words; the changes' names under the words, where they start (the icon's
-   column beside both). */
-.restart-words {
+/* An area in a state: its icon in the state's colour, its well a soft tint of it (in use or on, waiting for a restart
+   or moving, a problem); an area with nothing going on keeps the neutral well. */
+.set-area[data-tone="play"] .set-well {
+  color: var(--play);
+  background: color-mix(in srgb, var(--play) var(--soft), var(--sunk));
+}
+.set-area[data-tone="pause"] .set-well {
+  color: var(--pause);
+  background: color-mix(in srgb, var(--pause) var(--soft), var(--sunk));
+}
+.set-area[data-tone="bad"] .set-well {
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) var(--soft), var(--sunk));
+}
+/* The area whose key is the page's main one (a new jukecord's bot, the next thing to set up): its well in the brand's
+   blue, the colour of what is acted on, as its key is. */
+.set-area[data-tone="next"] .set-well {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) var(--soft), var(--sunk));
+}
+/* The area's name: the size of a title over a layer, the first thing read. */
+.set-area-name {
   flex: 1;
   min-width: 0;
+  margin: 0;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+  font-weight: 650;
+}
+/* What is in use, in the words' ink and size: the tile's sentence. */
+.set-sentence {
+  margin: 0;
+  color: var(--ink);
+}
+/* The facts: each name in the faint ink, its value beside it in the second ink, values in a column of their own and
+   cut short when long (whole in their title). */
+.set-facts {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: minmax(var(--control), auto) auto;
-  align-items: center;
-  column-gap: var(--s-6);
-}
-.restart-mark {
-  color: var(--pause);
-}
-.restart-names {
-  grid-column: 2;
+  gap: var(--s-4) var(--s-16);
   margin: 0;
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
 }
-/* The restart bar's waiting settings: small keys under its words, each bringing its row into sight. */
-.restart-keys {
+.set-facts dt {
+  color: var(--ink-3);
+}
+.set-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+/* The keys: the one that says what it does, raised; Details quiet at the end. Pushed to the tile's foot. */
+.set-area-keys {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  margin-top: auto;
+  padding-top: var(--s-4);
+}
+.set-area-keys .set-more {
+  margin-left: auto;
+}
+.set-more-icon {
+  margin-right: calc(-1 * var(--s-4));
+}
+.settings-page .key:not(.primary, .quiet),
+.set-sheet .set-sheet-foot .key:not(.primary, .danger),
+.set-sheet .set-sheet-page .key:not(.primary, .quiet, .danger) {
+  box-shadow: var(--set-lift);
+}
+.settings-page .key.primary,
+.set-sheet .key.primary,
+.set-sheet .key.danger {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 8px 16px -10px color-mix(in srgb, var(--key) 70%, transparent);
+}
+/* A split's services in their tile: one line each, its lamp first, its name in the code face, cut short when long. */
+.set-services {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-8);
+}
+.set-service {
+  display: flex;
+  /* The words on one baseline: the name is in the code face, whose letters sit lower on a centred line. */
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s-4) var(--s-12);
+  min-width: 0;
+}
+/* The lamp in the middle of the line, as beside any words. */
+.set-service > .dot {
+  align-self: center;
+}
+.set-service-name {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The sheet: as tall as between the bars, its edge where the page puts it (--set-sheet-w: over whole tiles, or in the
+   page's side), glass nearly opaque for reading; its head, its page that scrolls, and its foot. */
+.sheet.set-sheet {
+  width: var(--set-sheet-w, min(520px, 100vw));
+  background: var(--panel-opaque);
+  --pad: 20px;
+}
+.set-flow {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.set-sheet .sheet-body {
+  padding: 0;
+  overflow: hidden;
+}
+.set-sheet .sheet-body > .set-flow {
+  padding-right: 0;
+}
+/* The head: the area's icon and name on the close key's line (as tall as that key with 12 px above and below it), the
+   steps under them. */
+.set-sheet-head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-12);
+  padding: 0 var(--pad) var(--s-16);
+  border-bottom: 1px solid var(--line);
+}
+.set-sheet-name {
+  min-height: calc(2 * var(--s-12) + var(--control-sm));
+  padding-right: calc(var(--s-12) + var(--control-sm));
+  gap: var(--s-12);
+}
+.set-sheet-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--sunk);
+  box-shadow: var(--set-well);
+  color: var(--ink-2);
+}
+.set-sheet-title {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+  font-weight: 650;
+}
+/* The steps: a numbered mark and a name each, along one line; done ones a check in the play colour, the one shown in
+   the brand's blue, those to come quiet. */
+.set-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-6);
-  margin-top: var(--s-4);
+  gap: var(--s-8) var(--s-16);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-3);
 }
-/* A key of words in a line (under a test's finding, to the authorities' place). */
-.text-key {
+.set-steps[hidden] {
+  display: none;
+}
+.set-steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-6);
+}
+.set-step-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.set-step-icon {
+  width: 12px;
+  height: 12px;
+}
+.set-steps li.done {
+  color: var(--ink-2);
+}
+.set-steps li.done .set-step-mark {
+  box-shadow: none;
+  background: color-mix(in srgb, var(--play) var(--soft), transparent);
+  color: var(--play);
+}
+.set-steps li[aria-current="step"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.set-steps li[aria-current="step"] .set-step-mark {
+  box-shadow: none;
+  background: var(--key);
+  color: var(--key-ink);
+}
+/* The page: what it holds stacked at the sheet's inset, scrolling between the head and the foot. */
+.set-sheet-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-16);
+  padding: var(--s-20) var(--pad);
+}
+/* The foot: always in sight, the left key at the left, the main key at the right; the question before leaving in
+   their place, in the pause tone. */
+.set-sheet-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: var(--s-12) var(--pad);
+  padding-bottom: max(var(--s-12), var(--safe-bottom));
+  border-top: 1px solid var(--line);
+}
+.set-foot-gap {
+  flex: 1;
+}
+.set-sheet-foot.asking {
+  flex-wrap: wrap;
+  background: color-mix(in srgb, var(--pause) var(--soft), transparent);
+}
+.set-ask {
+  flex: 1 1 220px;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-6);
+  margin: 0;
+  font-weight: 600;
+}
+.set-ask-icon {
+  color: var(--pause);
+}
+.set-ask-keys {
+  display: flex;
+  gap: var(--s-8);
+  margin-left: auto;
+}
+/* A question or a title on a page: the size of the panel's words, heavier. A small heading over a part of a page. */
+.set-question {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  font-weight: 650;
+}
+.set-subtitle {
+  margin: 0 0 calc(-1 * var(--s-8));
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+/* A line of words on a page, in the second ink. */
+.set-note {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-6);
+  color: var(--ink-2);
+}
+.set-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-6);
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .set-link:hover {
+    text-decoration: underline;
+  }
+}
+/* The big choices: cards that stand up from the glass, the name and what it is in each; the one chosen with the
+   brand's blue edge and its check in a blue circle. */
+.set-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-8);
+}
+.set-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-12);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--s-12) var(--s-16);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: var(--raised);
+  box-shadow: var(--set-lift);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.18s ease,
+    background 0.18s ease;
+}
+@media (hover: hover) {
+  .set-choice:hover:not(:disabled) {
+    background: var(--raised-2);
+  }
+}
+.set-choice[aria-checked="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.set-choice:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.set-choice-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.set-choice-name {
+  font-weight: 600;
+}
+.set-choice-hint {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-2);
+}
+.set-choice-state {
+  flex: none;
+  min-height: var(--lh-md);
+}
+/* The check: a ring until the card is chosen, then a blue circle with the check in it. */
+.set-choice-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--line-2);
+  color: transparent;
+}
+.set-check-icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.6;
+}
+.set-choice[aria-checked="true"] .set-choice-check {
+  box-shadow: none;
+  background: var(--key);
+  color: var(--key-ink);
+}
+@media (forced-colors: active) {
+  .set-choice[aria-checked="true"] {
+    border: 2px solid Highlight;
+  }
+  .set-choice[aria-checked="true"] .set-choice-check {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+/* The fields: each its name, its control, what it is, and its state with the key back to its default, one under
+   another; a field changed here has its name in the brand's blue. */
+.set-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-20);
+}
+.set-fields[hidden] {
+  display: none;
+}
+.set-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-6);
+  min-width: 0;
+}
+.set-field-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+  min-width: 0;
+}
+.set-field-line.inline {
+  justify-content: space-between;
+}
+.set-field-name {
+  font-weight: 600;
+  min-width: 0;
+}
+.set-field[data-changed] .set-field-name {
+  color: var(--accent);
+}
+.set-field-help {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-3);
+}
+.set-field-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-4) var(--s-8);
+  min-height: var(--control-sm);
+}
+.set-field-foot .set-back {
+  margin-left: auto;
+}
+.set-field-foot[hidden] {
+  display: none;
+}
+.set-field.locked {
+  gap: var(--s-4);
+}
+.set-locked-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+/* A field sunk into the glass, its line a step stronger in the brand's blue when it holds a change. */
+.set-sheet .field.set-input {
+  height: var(--control);
+  flex: none;
+  width: 100%;
+  box-shadow: var(--set-sunk);
+}
+.set-sheet .field.set-input:focus-within {
+  box-shadow:
+    var(--set-sunk),
+    0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
+}
+.set-sheet .field.set-input[hidden] {
+  display: none;
+}
+/* An address's field: as tall as a field for one line (its words in its middle), a line taller for each line its words
+   wrap to, so a long address is read whole (views/settings-sheet.ts, addressField, fits the text area's height). */
+.set-sheet .field.set-input.grows {
+  height: auto;
+  min-height: var(--control);
+  padding-block: var(--s-4);
+}
+.field.grows textarea {
+  flex: 1;
+  width: 0;
+  min-width: 0;
   padding: 0;
   border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  resize: none;
+  overflow: hidden;
+  /* An address has no spaces: it breaks where the line ends, each line filled. */
+  word-break: break-all;
+  text-wrap: wrap;
+}
+.field.grows textarea::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+@media (max-width: 900px) {
+  /* 16 px on a phone, as every field's words: smaller makes Safari zoom the page. */
+  .field.grows textarea {
+    font-size: var(--fs-input);
+    line-height: var(--lh-input);
+  }
+}
+.set-sheet .paste {
+  box-shadow: var(--set-sunk);
+}
+.set-sheet .set-seg {
+  box-shadow:
+    var(--set-sunk),
+    inset 0 0 0 1px var(--line);
+  align-self: flex-start;
+  max-width: 100%;
+  flex-wrap: wrap;
+  height: auto;
+  min-height: var(--control);
+}
+.set-sheet .seg.chips.set-seg {
+  box-shadow: none;
+}
+/* Each choice as tall as the row's inside: the row's own padding (2 px) off the control's height under a mouse. The
+   row may wrap, so its height is its lines', and a choice's 100 % would be its words' height alone. */
+.set-sheet .set-seg button {
+  min-height: calc(var(--control) - 2 * var(--s-2));
+}
+@media (pointer: coarse) {
+  /* On a touch screen the row has no padding (the shared .seg's): each choice takes the control's whole 44 px to the
+     finger, its tile drawn 2 px inside by its clear border, as every row of choices has it. */
+  .set-sheet .set-seg button {
+    min-height: var(--control);
+  }
+}
+/* A number and its unit on one line; the proxies' kind and its field one under the other. */
+.set-amount {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-8);
+}
+.set-amount .field.set-input.amount {
+  width: 112px;
+}
+.set-proxy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-8);
+}
+/* A secret: its state, and its keys beside it. */
+.set-secret {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-8);
+  min-width: 0;
+}
+.set-secret .field.set-input {
+  flex: 1 1 200px;
+  width: auto;
+}
+.set-secret-state {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+/* A field and its key on one line (a name to look up and Check again), or keys at the line's end. */
+.set-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  min-width: 0;
+}
+.set-inline .field.set-input {
+  flex: 1;
+  width: auto;
+}
+.set-inline.end {
+  justify-content: flex-end;
+}
+/* A field with a problem: its line and face in the problem's colour. */
+.set-sheet .set-field[data-problem] .field.set-input {
+  border-color: var(--bad);
+  background: color-mix(in srgb, var(--bad) var(--soft), var(--sunk));
+}
+/* More settings: a quiet key with its chevron, turned while they are open. */
+.set-toggle {
+  align-self: flex-start;
+  margin-left: calc(-1 * var(--s-8));
+}
+.set-toggle[aria-expanded="true"] .set-toggle-icon {
+  rotate: 180deg;
+}
+.set-turn-row {
+  display: flex;
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--line);
+}
+/* Where a value comes from, and a problem: small lines, a mark on the line of their words, in their tone. */
+.set-origin,
+.set-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-6);
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--tone, var(--ink-3));
+  min-width: 0;
+}
+.set-origin.saved,
+.set-origin.changed {
+  color: var(--tone, var(--ink));
+  font-weight: 500;
+}
+.set-origin.mono {
+  font-family: var(--mono);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-problem {
+  color: var(--bad);
+}
+.set-problem[hidden] {
+  display: none;
+}
+/* The details: rows of a setting each, its name and where it comes from beside its value, a chevron on the ones that
+   open; the rows of a part under its heading. */
+.set-part {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.set-rows {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.set-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--s-8) var(--s-12);
+  border: 0;
+  border-top: 1px solid var(--line);
   background: none;
   color: inherit;
   font: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--line-2);
-  text-underline-offset: 3px;
+  text-align: left;
+}
+.set-row:first-child {
+  border-top: 0;
+}
+button.set-row {
   cursor: pointer;
 }
 @media (hover: hover) {
-  .text-key:hover {
-    color: var(--ink);
-    text-decoration-color: currentColor;
+  button.set-row:hover {
+    background: var(--hover-tint);
   }
+}
+button.set-row:first-child {
+  border-radius: var(--r) var(--r) 0 0;
+}
+button.set-row:last-child {
+  border-radius: 0 0 var(--r) var(--r);
+}
+button.set-row:only-child {
+  border-radius: var(--r);
+}
+.set-row-asked {
+  background: color-mix(in srgb, var(--pause) var(--soft), transparent);
+}
+.set-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.set-row-name {
+  font-weight: 500;
+}
+.set-row-value {
+  flex: 0 1 auto;
+  max-width: 45%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  text-align: right;
+}
+/* The row's end: its chevron when it opens, its lock when its value is set elsewhere, or a blank as wide, so the values
+   of every row end on one line. */
+.set-row-go {
+  flex: none;
+  width: var(--icon);
+  color: var(--ink-3);
+}
+.set-defaults-row {
+  display: flex;
+}
+.set-try-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-6);
+  padding-top: var(--s-4);
+}
+/* The checks: the verdict on its own line, then a line for each, its mark in its tone. */
+.set-verdict {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-6);
+  margin: 0;
+  color: var(--tone, var(--ink));
+}
+.set-checks {
+  list-style: none;
+  margin: 0;
+  padding: var(--s-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-8);
+  border-radius: var(--r);
+  background: var(--sunk);
+  box-shadow: var(--set-sunk);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+.set-checks[hidden] {
+  display: none;
+}
+.set-checks li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-6);
+  color: var(--ink-2);
+}
+.set-check-mark {
+  color: var(--tone, var(--ink-3));
+}
+.set-fix {
+  margin-left: var(--s-6);
+}
+.set-check-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+.set-test,
+.set-happens,
+.set-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-12);
+}
+.set-test:empty,
+.set-happens:empty,
+.set-progress:empty {
+  display: none;
+}
+/* What will happen: each change, its name over what it was and becomes, and when it applies at its end (after a
+   restart in the pause colour, at once in the play colour). */
+.set-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-12);
+}
+.set-changes li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-12);
+  min-width: 0;
+}
+.set-change-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.set-change-to {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.set-when {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-6);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+  color: var(--tone);
+}
+/* The bot's invitation: its key, alone on its line. */
+.set-invite-row {
+  display: flex;
+}
+/* The authorities' certificates: each its shield, its name whole (it wraps), then who signed it and until when, a line
+   each, the same for every certificate. */
+.set-certs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-12);
+}
+.set-cert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-8);
+  min-width: 0;
+}
+.set-cert-mark {
+  color: var(--ink-3);
+}
+.set-cert-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.set-cert-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.set-cert-line {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-2);
+}
+/* The move's pages: the found address, the copy's progress, and the switch's route. */
+.set-move-found {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-12);
+}
+.set-progress-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-6);
+  margin: 0;
+  color: var(--tone, var(--ink-2));
+}
+.set-route {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.set-route-way {
+  overflow-wrap: anywhere;
+}
+/* The copy's progress: a sunk track, filled in the charts' ink as rows arrive. */
+.copy-meter {
+  height: 8px;
+  border-radius: var(--r-round);
+  background: var(--sunk);
+  box-shadow:
+    var(--set-sunk),
+    inset 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+.copy-meter-fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--series);
+  transition: width 400ms ease;
+}
+.dialog-keys .key[hidden] {
+  display: none;
 }
 /* The link services: chips, each on or off by its fill alone: on in the brand's soft blue and a choice's weight, off
    with no fill in quiet ink, a neutral line round it to show it is a key (no coloured line round either). */
@@ -5447,432 +6306,26 @@ button.lyric {
   color: var(--ink);
   font-weight: 600;
 }
-/* The reverse proxy: its choice, and the field for a number or addresses under it. */
-.control-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--s-8);
-  min-width: 0;
-  flex: 1;
-}
-.control-stack > .field {
-  align-self: stretch;
-}
-.control-stack > .field[hidden] {
-  display: none;
-}
-/* A setting: what it is beside its control, a rule between it and the next. Its name stands on the control's line,
-   centred on it; what it is and its state under the name, small. */
-.setting {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
-  align-items: start;
-  gap: var(--s-8) var(--s-24);
-  padding: var(--s-12) var(--pad);
-  border-top: 1px solid var(--line);
-}
-.setting-list > .setting:first-child {
-  border-top: 0;
-}
-.setting-text {
-  min-width: 0;
-}
-.setting-name {
-  display: flex;
-  align-items: center;
-  min-height: var(--control);
-  font-weight: 500;
-}
-.setting-help,
-.setting-state,
-.setting-problem,
-.setting-found {
-  margin: var(--s-2) 0 0;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-}
-.setting-help {
-  color: var(--ink-2);
-}
-/* Where its value comes from and when a change applies; a state that needs a look in its tone, with its icon. */
-.setting-state,
-.setting-problem,
-.setting-found {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-6);
-  color: var(--tone, var(--ink-3));
-}
-.setting-problem {
-  color: var(--bad);
-}
-.setting-problem[hidden] {
-  display: none;
-}
-.setting-found {
-  color: var(--tone, var(--ink-2));
-}
-.setting-found[hidden] {
-  display: none;
-}
-/* Every row says where its value comes from: a row at its default in the quietest ink a line may have, a saved one a
-   step louder, a row changed here in words of the ink of what it is; a row with a problem has its field's face in
-   the problem's soft tone (no coloured edge). */
-.setting[data-look="saved"] .setting-state {
-  color: var(--ink-2);
-}
-.setting[data-look="changed"] .setting-state {
-  color: var(--ink);
-  font-weight: 500;
-}
-/* A control and the keys beside it (a field and its Test, a secret's state and Change), at the row's end. */
-.control-row {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--s-8);
-  min-width: 0;
-}
-/* The control, at the row's end, on the name's line. */
-.setting-control {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--s-8);
-  min-height: var(--control);
-  min-width: 0;
-}
-.setting-control > .field,
-.setting-control > .control-row {
-  flex: 1;
-}
-.control-row > .field {
-  flex: 1 1 0;
-}
-/* A number beside its unit, and a time of day: as wide as what they hold. */
-.control-row > .field.amount {
-  flex: 0 0 96px;
-}
-.control-row > .field.time {
-  flex: 0 0 88px;
-}
-/* A switch beside a field (a time that can be off) takes the field's height, its track drawn in the middle as ever, so
-   the row's controls stand one height. */
-.control-row > .switch {
-  height: var(--control);
-}
 /* The seconds' word in Korean, 초, stands its ink a pixel high in a row of choices (its strokes end above the foot the
    other syllables reach): lowered by that pixel, on a mouse's row and a finger's alike. */
 :root:lang(ko) .unit-seg button[data-unit="s"] {
   padding-top: var(--s-2);
 }
-/* A value that cannot be changed here, or a secret's state: words, cut short when long (whole in their title). */
-.setting-value {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink-2);
-}
-/* A narrow card: the control under what the setting is, across the row; the name no longer stands on the control's
-   line, so it takes only its own height. */
-@container card (max-width: 620px) {
-  .setting {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .setting-name {
-    min-height: 0;
-  }
-  .setting-control {
-    justify-content: flex-start;
-    min-height: 0;
-  }
-  .control-row {
-    justify-content: flex-start;
-  }
-  .control-stack {
-    align-items: flex-start;
+/* On a window of 900 px or less the sheet rises from the bottom, as wide as the window, its top corners round. */
+@media (max-width: 900px) {
+  .sheet.set-sheet {
+    width: 100vw;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    border-top: 1px solid var(--edge);
+    /* Its shadow over the page above it, as a sheet risen from the bottom casts one. */
+    box-shadow: 0 -24px 48px -24px rgba(0, 0, 0, 0.65);
+    animation-name: set-sheet-up;
+    --pad: 16px;
   }
 }
-/* A section's foot: how many changes it holds, and its keys at the end. */
-.settings-foot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--s-8);
-  padding: var(--s-12) var(--pad);
-  border-top: 1px solid var(--line);
-}
-.settings-foot > .faint {
-  margin-right: auto;
-}
-.settings-foot[hidden] {
-  display: none;
-}
-/* A part of the logins: its title and its test on one line at the card's inset, a rule above every part but the
-   first. */
-.setting-part + .setting-part {
-  border-top: 1px solid var(--line);
-}
-.part-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--s-8) var(--s-12);
-  padding: var(--s-12) var(--pad) 0;
-}
-.part-head h3 {
-  margin: 0;
-  flex: 1;
-  font-size: var(--fs-md);
-  line-height: var(--lh-md);
-  font-weight: 650;
-}
-.part-tools {
-  display: flex;
-  align-items: center;
-  gap: var(--s-8);
-}
-.part-tools > .field {
-  width: 200px;
-  flex: none;
-}
-/* A row with a problem: its field's own box (the input is see-through inside it) in the problem's soft tone, whole. */
-.setting[data-problem] .setting-control .field {
-  background: color-mix(in srgb, var(--bad) var(--soft), var(--sunk));
-}
-/* What a test found: its verdict, then a line per check, at the card's inset. */
-.test-found {
-  padding: var(--s-12) var(--pad) 0;
-}
-.test-found[hidden] {
-  display: none;
-}
-.test-verdict {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-6);
-  margin: 0;
-  color: var(--tone, var(--ink));
-}
-.checks {
-  list-style: none;
-  margin: var(--s-8) 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-4);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-}
-.checks li {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-6);
-  color: var(--tone, var(--ink-2));
-}
-/* The services of a split jukecord: one line each, its lamp first. */
-.service-list {
-  list-style: none;
-  margin: 0;
-  padding: var(--s-12) var(--pad);
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-8);
-  border-bottom: 1px solid var(--line);
-}
-.service {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--s-4) var(--s-12);
-  min-width: 0;
-}
-.service-name {
-  font-family: var(--mono);
-  font-size: var(--fs-sm);
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* The summary before a save: each setting's name on its line, what it was and becomes and when under it, close. */
-.change-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-12);
-}
-.change-list li {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2);
-  min-width: 0;
-}
-.change-name {
-  font-weight: 600;
-}
-.change-to {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-}
-/* The move's dialog of pages: where it stands (the four steps, the one shown marked), then the page's own parts. */
-.wizard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-12);
-}
-.wizard-steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--s-4);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-  color: var(--ink-3);
-}
-/* Each step a line over its name: the steps done and the one shown in ink, the one shown in the brand's blue. */
-.wizard-steps li {
-  padding-top: var(--s-6);
-  border-top: 2px solid var(--line-2);
-}
-.wizard-steps li.done {
-  color: var(--ink-2);
-  border-top-color: var(--ink-3);
-}
-.wizard-steps li[aria-current="step"] {
-  color: var(--ink);
-  font-weight: 600;
-  border-top-color: var(--accent);
-}
-/* A kind the move cannot go to (the data folder's SQLite file, in use): there, said so, and plainly not to choose,
-   as a key that is off. */
-.wizard .choice:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.wizard-note {
-  margin: 0;
-  /* Lines of a sentence broken where they read well, no word alone on the last one. */
-  text-wrap: pretty;
-}
-/* Where a database is, and what the switch does: a few lines of one width (their last words never alone under a long
-   line, which a sentence's own breaks left at a phone's width). */
-.wizard-note:is(.wizard-where, .wizard-from, .wizard-text) {
-  text-wrap: balance;
-}
-/* The address and the password, each a field, and the key that tries them; on a narrow dialog one under another. */
-.wizard-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
-  gap: var(--s-8);
-  align-items: center;
-}
-.wizard-fields:not(:has(input[type="password"])) {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-@media (max-width: 560px) {
-  .wizard-fields {
-    grid-template-columns: minmax(0, 1fr) auto;
+@keyframes set-sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
   }
-  .wizard-fields > .field:first-child {
-    grid-column: 1 / -1;
-  }
-}
-/* The switch's route: from where to where in the ink of words, how much the copy holds under it. */
-.wizard-route {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2);
-}
-.wizard-route .route {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.wizard-found {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-8);
-  min-height: var(--lh-md);
-}
-/* The copy's progress: a track of the field's face, filled in the charts' ink as rows arrive. */
-.copy-meter {
-  height: 8px;
-  border-radius: var(--r-round);
-  background: var(--sunk);
-  box-shadow: inset 0 0 0 1px var(--line);
-  overflow: hidden;
-}
-.copy-meter-fill {
-  height: 100%;
-  width: 0;
-  border-radius: inherit;
-  background: var(--series);
-  transition: width 400ms ease;
-}
-.wizard-progress {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-6);
-  color: var(--tone, var(--ink-2));
-}
-.wizard-tools {
-  display: flex;
-  justify-content: flex-start;
-}
-.wizard-tools .key[hidden] {
-  display: none;
-}
-.dialog-keys .key[hidden] {
-  display: none;
-}
-/* The authorities' certificates, under the file's row: each one's name on a line, who signed it and until when under
-   it. */
-.cert-list {
-  list-style: none;
-  margin: 0;
-  padding: 0 var(--pad) var(--s-12);
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-8);
-}
-.cert {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s-2) var(--s-12);
-  min-width: 0;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-}
-.cert-name {
-  flex: 1 1 100%;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-md);
-  line-height: var(--lh-md);
-  font-weight: 500;
-}
-/* Adding authorities: the PEM's place across the card, under a rule, its keys at the end under it. */
-.ca-add {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-8);
-  padding: var(--s-12) var(--pad) var(--pad);
-  border-top: 1px solid var(--line);
-}
-.ca-keys {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--s-8);
 }

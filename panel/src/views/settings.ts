@@ -1,51 +1,68 @@
 /**
- * The host's settings page: every jukecord setting, group by group as jukecord's table orders them, each with what it
- * is, its value in a control of its kind, where the value comes from (its default, saved here, or the environment,
- * which wins and locks it) and when a change applies. Each section saves on its own, after a summary of what it
- * changes; a restart that changes wait for has its bar and key at the top. The addresses of the shared cache and the
- * bus and each way of logging in can be tried before saving; the database moves through a dialog of pages
- * (views/move.ts). The host's alone: the API refuses everyone else, and the panel offers the page to the host only.
+ * The host's settings page. Its first view is a tile for each area of jukecord's settings (the server and its
+ * address, the bot, the logins, the database, the cache and the bus, the certificate authorities, the media and its
+ * limits, the backups, the log; a split's services first): the area's icon, its lamp where it has a state, one
+ * sentence of what is in use, two or three facts, and one key that says what it does. Where each value comes from,
+ * and every setting, is behind Details.
  *
- * The page is drawn whole when the settings are read (at the start, after a save, a restart, a language change); a
- * control keeps its own state while it is used, so typing never redraws what is typed into.
+ * A change is a few steps in a sheet at the window's edge (views/settings-sheet.ts): a big choice first where there
+ * is one, a few fields with what holds now filled in (more behind "More settings"), the checks, which run by
+ * themselves (the rules jukecord holds values to, and the real tests of an address or a way of logging in), what will
+ * happen, and the save with its progress. The database moves through its own four steps (views/move.ts). A restart
+ * that changes wait for is said under the title, with its key. The host's alone: the API refuses everyone else.
  */
 import { sayError, translate } from '../../../src/core/say.ts';
-import { inUseWords, writtenWords } from '../../../src/settings/words.ts';
 import {
   ApiError,
   api,
-  type BothWords,
   type HostSetting,
   type HostSettingsView,
   type LoginTest,
   type ServerTest,
-  type ServiceInfo,
+  type SettingsChanged,
 } from '../api.ts';
 import { fill, h, icon } from '../dom.ts';
 import type { IconName } from '../icons.ts';
 import { state, t, watch } from '../state.ts';
 import { lengthText, rounded } from '../time.ts';
 import { confirmDialog, foundText, messageOf, problem, toast } from '../ui/layers.ts';
-import { moveWizard, waitForRestart } from './move.ts';
+import { moveFlow, waitForRestart } from './move.ts';
+import {
+  type AreaId,
+  areasOf,
+  areaTitle,
+  botIdOf,
+  type ChangeFlow,
+  type Check,
+  type Choice,
+  changeLines,
+  commonName,
+  defaultWords,
+  draftText,
+  type FieldsPage,
+  flowOf,
+  inviteAddress,
+  itemsOf,
+  lockWords,
+  type Named,
+  nowWords,
+  oneSetting,
+  ruleChecks,
+  runningWords,
+  setDraft,
+  settingsOfArea,
+  summaryOf,
+  valueWords,
+} from './settings-model.ts';
+import { type AreaSheet, addressField, areaSheet, footKey } from './settings-sheet.ts';
 
-// A setting's words in the language in use.
-const say = (words: BothWords): string => words[state.lang];
-
-// The secrets whose way somewhere other settings say: a change of any of these without the secret typed again is
-// refused (a saved secret is never sent to a new place), so the page asks for the secret as soon as one changes.
-const SECRET_WAYS: readonly { secret: string; to: readonly string[] }[] = [
-  {
-    secret: 'JUKECORD_LDAP_BIND_PASSWORD',
-    to: ['JUKECORD_LDAP_URL', 'JUKECORD_LDAP_STARTTLS', 'JUKECORD_LDAP_CA_FILE', 'JUKECORD_LDAP_BIND_DN'],
-  },
-  { secret: 'JUKECORD_OIDC_CLIENT_SECRET', to: ['JUKECORD_OIDC_ISSUER', 'JUKECORD_OIDC_CLIENT_ID'] },
-];
-
-// The settings outside the Discord login's own part that its test takes from the page (its return address).
-const DISCORD_LOGIN_TOO = ['JUKECORD_PUBLIC_URL', 'JUKECORD_PUBLISHED_PORT'];
-
-// Each way of logging in's test, by its part of the Logins group.
-// (The provider's and the directory's take the authorities the page has not saved yet; Discord's are the world's.)
+// The settings each way of logging in tests with the page's values (the Discord login's return address is made of
+// the server's), and each test.
+const LOGIN_VALUES: Readonly<Record<string, readonly string[]>> = {
+  'discord-login': ['JUKECORD_PUBLIC_URL', 'JUKECORD_PUBLISHED_PORT'],
+  sso: [],
+  directory: [],
+};
 const LOGIN_TESTS: Readonly<
   Record<string, (values: Record<string, string>, name: string, ca: string | undefined) => Promise<LoginTest>>
 > = {
@@ -54,79 +71,74 @@ const LOGIN_TESTS: Readonly<
   directory: (values, name, ca) => api['auth-test-ldap'](values, name || undefined, ca),
 };
 
-// The addresses that can be tried before they are saved, and the test of each.
-const SERVER_TESTS: Readonly<Record<string, (url: string, ca: string | undefined) => Promise<ServerTest>>> = {
-  JUKECORD_CACHE_URL: (url, ca) => api['settings-test-cache'](url, ca),
-  JUKECORD_BUS_URL: (url, ca) => api['settings-test-bus'](url, ca),
+// A finding that says jukecord does not trust the authority that signed a certificate: the check then offers a place
+// to give that authority, which the check trusts at once and the save keeps.
+const UNTRUSTED = /to trust the authority that signed it/;
+
+// The icons of the areas, for the sheet's head (the tiles take theirs from the summary).
+const AREA_ICON: Readonly<Record<AreaId, IconName>> = {
+  services: 'network',
+  server: 'globe',
+  discord: 'bot',
+  logins: 'log-in',
+  database: 'database',
+  cache: 'layers',
+  authorities: 'shield-check',
+  media: 'sliders-horizontal',
+  backups: 'archive',
+  logging: 'activity',
 };
 
-/** A control of one setting: its element, and what it holds now (undefined: what is saved, untouched). */
-interface Control {
-  readonly element: HTMLElement;
-  /** Puts the control back to the setting as it is (Undo). */
-  reset(): void;
+/** One step of a change, as the sheet shows it. */
+type Step =
+  | { readonly kind: 'choose' }
+  | { readonly kind: 'fields'; readonly page: FieldsPage }
+  | { readonly kind: 'check' }
+  | { readonly kind: 'invite' }
+  | { readonly kind: 'finish' };
+
+/** A change under way in the sheet: what was chosen, where it stands, and what is typed. */
+interface Run {
+  readonly area: AreaId;
+  readonly flow: ChangeFlow;
+  /** Where it was opened from: a tile (its first page cancels) or the details (its first page goes back to them). */
+  readonly from: 'tile' | 'details';
+  chosen: Choice | null;
+  at: number;
+  /** The changes typed: a setting's name and its new text (null: back to the default). */
+  readonly draft: Map<string, string | null>;
+  /** Each setting's problem from the save that refused it, said at its field. */
+  readonly problems: Map<string, string>;
+  /** The pages whose More settings are open. */
+  readonly more: Set<string>;
+  /** The authority given to a check (a certificate the test trusts, saved with the change). */
+  authority: string;
+  /** The name the directory's test looks up. */
+  lookup: string;
+  /** The save's answer, once saved. */
+  saved: SettingsChanged | null;
+  /** What was saved, in words, as the summary said it before the save. */
+  lines: ReturnType<typeof changeLines>;
+  /** The bot's ID, read from a token typed before it was saved (a saved secret never comes back). */
+  botId: string | null;
 }
 
 /** The host's settings page. */
 export function settingsPage(): HTMLElement {
-  // The settings as last read, the changes typed and not saved yet (null: back to the default), and each setting's
-  // problem from the last save that refused it.
+  // The settings as last read, a restart asked for and not answered yet, and the sheet open now.
   let view: HostSettingsView | null = null;
-  const edits = new Map<string, string | null>();
-  const problems = new Map<string, string>();
-  // The rows and controls as drawn, by setting, and each section's foot (its count and keys), by section.
-  const rows = new Map<string, { row: HTMLElement; state: HTMLElement; problem: HTMLElement; control: Control }>();
-  const foots = new Map<string, () => void>();
-  // A restart asked for and not answered yet: the bar says so instead of offering it again.
   let restarting = false;
-  // The certificates pasted in the authorities' section and not saved yet: every test of the page trusts them too.
-  let caText = '';
-  const pendingCa = (): string | undefined => (caText.trim() === '' ? undefined : caText);
+  let open: { sheet: AreaSheet; area: AreaId } | null = null;
 
   const title = h('h1');
-  const bar = h('section', { class: 'card restart-bar', hidden: true, role: 'status' });
-  // The sections: an index beside the cards on a wide window, a row of keys under the title on a narrow one.
-  const index = h('nav', { class: 'settings-index' });
-  const jump = h('nav', { class: 'settings-jump' });
-  const cards = h('div', { class: 'settings-cards' });
-  const page = h(
-    'main',
-    { class: 'page settings-page' },
-    h('div', { class: 'page-head' }, title),
-    jump,
-    bar,
-    h('div', { class: 'settings-layout' }, index, cards),
-  );
-  // The section being read: the index marks it as the place the page is at. It is the card across the middle of the
-  // window (what the eye is on: a row brought into sight stands there), or the last card once the page has scrolled
-  // to its end. Read again once a frame while the page scrolls (any box that scrolls it).
-  let marking = 0;
-  const markSection = (): void => {
-    marking = 0;
-    // The page left: nothing more to mark.
-    if (!page.isConnected) {
-      document.removeEventListener('scroll', onScroll, true);
-      removeEventListener('resize', onScroll);
-      return;
-    }
-    const line = innerHeight / 2;
-    const list = [...cards.children] as HTMLElement[];
-    let current = list[0];
-    for (const card of list) if (card.getBoundingClientRect().top <= line) current = card;
-    // Scrolled to the end: the last card is what is read, though it may be short of the middle.
-    const scroller = document.scrollingElement;
-    if (scroller && scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2)
-      current = list.at(-1) ?? current;
-    for (const link of index.children) {
-      if ((link as HTMLElement).dataset.section === current?.id) link.setAttribute('aria-current', 'location');
-      else link.removeAttribute('aria-current');
-    }
-  };
-  const onScroll = (): void => {
-    if (marking === 0) marking = requestAnimationFrame(markSection);
-  };
-  document.addEventListener('scroll', onScroll, { capture: true, passive: true });
-  addEventListener('resize', onScroll, { passive: true });
+  // What waits for a restart: a line of its own under the title, not a box (the sheet would stand across a box as
+  // wide as the page).
+  const strip = h('div', { class: 'set-restart', hidden: true, role: 'status' });
+  const grid = h('div', { class: 'set-areas' });
+  const page = h('main', { class: 'page settings-page' }, h('div', { class: 'page-head' }, title), strip, grid);
+
+  // A setting by its name, as last read.
+  const named: Named = (name) => view?.settings.find((setting) => setting.name === name);
 
   // The settings read again, and the page drawn from them; a failure is said, and the page keeps what it showed.
   const load = async (): Promise<void> => {
@@ -139,799 +151,174 @@ export function settingsPage(): HTMLElement {
     draw();
   };
 
-  // A setting's section: its part of the logins, or its group.
-  const sectionOf = (setting: HostSetting): string => setting.part ?? setting.group;
-  // The settings of a section, as the page shows them.
-  const settingsOf = (section: string): HostSetting[] =>
-    (view?.settings ?? []).filter((setting) => sectionOf(setting) === section);
-  // A setting by its name, as last read.
-  const settingNamed = (name: string): HostSetting | undefined => view?.settings.find((item) => item.name === name);
-
-  // A key to the authorities' place under a finding that says the authority that signed a certificate is not trusted,
-  // where the page can add one (not where the environment sets them): it brings the place into sight, ready to paste.
-  const fixKey = (raw: string): HTMLElement | null => {
-    if (!/to trust the authority that signed it/.test(raw) || !view || view.authorities.locked !== null) return null;
-    const key = h('button', { class: 'text-key', type: 'button' }, t().caFixHere);
-    key.onclick = () => {
-      const place = document.getElementById('ca-paste');
-      place?.scrollIntoView({ block: 'center' });
-      place?.focus({ preventScroll: true });
-    };
-    return key;
-  };
-
-  // ---- words made from values ----
-
-  // A choice's word as people read it ("memory" is "In memory"), or the word itself.
-  const choiceWord = (word: string): string => t().choiceNames[word] ?? word;
-  // A value as written, in words: a size or a duration in its unit, a choice by its name, the link services one after
-  // another, anything else as it is.
-  const valueWords = (setting: HostSetting, text: string | null): string | null => {
-    if (text === null) return null;
-    if (setting.kind === 'choice' || (setting.name === 'JUKECORD_CACHE_URL' && text === 'memory'))
-      return choiceWord(text);
-    if (setting.kind === 'list' && setting.choices) {
-      const items = text
-        .split(setting.separator ?? ',')
-        .map((item) => item.trim())
-        .filter((item) => item && item !== setting.off);
-      return items.length > 0 ? items.map(choiceWord).join(' · ') : t().setOff;
-    }
-    return writtenWords(setting, text, state.lang);
-  };
-  // A setting's limits in words: "10 to 100000", "1 to 60 s" (one unit when both have it), Korean "1~60초".
-  const rangeWords = (setting: HostSetting, low: string, high: string): string => {
-    const words = t();
-    const from = valueWords(setting, low) ?? low;
-    const to = valueWords(setting, high) ?? high;
-    const unitOf = (text: string) => /^[\d.]+\s?(\D*)$/.exec(text)?.[1] ?? null;
-    const unit = unitOf(from);
-    // The same unit on both: said once, after the second.
-    const bare = unit && unit === unitOf(to) ? from.slice(0, from.length - unit.length).trim() : from;
-    return words.setRange(bare, to);
-  };
-  // A setting's name in a line of words put by its label (a test's finding, a refusal): the page names settings so.
-  const labelled = (text: string): string =>
-    text.replaceAll(/\bJUKECORD_[A-Z0-9_]+\b/g, (name) => {
-      const setting = settingNamed(name.replace(/_FILE$/, '')) ?? settingNamed(name);
-      return setting ? say(setting.label) : name;
-    });
-  // A setting's problem as its row says it: its label first (bare: without it, under a field of its own), a value
-  // outside its limits with the limits in words, in the page's language.
-  const problemText = (name: string, message: string, bare = false): string => {
-    const words = t();
-    const setting = settingNamed(name);
-    const label = setting ? say(setting.label) : name;
-    const outside = /^(JUKECORD_\w+): (.+) is outside ([^\s-]+)-([^\s-]+)(?: \(.*\))?$/.exec(message);
-    if (setting && outside && outside[1] === name)
-      return words.setOutside(
-        label,
-        rangeWords(setting, outside[3] ?? '', outside[4] ?? ''),
-        valueWords(setting, outside[2] ?? '') ?? '',
-      );
-    const said = translate(message, state.lang);
-    const rest = labelled(said.startsWith(`${name}: `) ? said.slice(name.length + 2) : said);
-    // A sentence of its own under a field: its first letter as a sentence has it.
-    if (bare) return rest.charAt(0).toUpperCase() + rest.slice(1);
-    return words.setProblemOf(label, rest);
-  };
-
-  // The whole page from the settings read. What was typed and not saved goes (the page shows what is saved now): a
-  // change kept with no control showing it would be saved unseen with its section.
+  // The tiles and the restart's line from the settings read.
   const draw = (): void => {
-    const words = t();
-    title.textContent = words.settings;
-    rows.clear();
-    foots.clear();
-    edits.clear();
-    problems.clear();
+    title.textContent = t().settings;
     if (!view) return;
     const shown = view;
-    // The Services group only where there are services: a split jukecord's core and edges.
-    const groups = shown.groups.filter((group) => group.id !== 'services' || shown.role !== 'all');
-    index.setAttribute('aria-label', words.setSections);
-    jump.setAttribute('aria-label', words.setSections);
-    // Scrolled to, not linked: a change of the address would draw the page anew and drop what is typed.
-    const goTo = (group: string) => () =>
-      document.getElementById(`settings-${group}`)?.scrollIntoView({ block: 'start' });
-    fill(
-      index,
-      ...groups.map((group) => {
-        const link = h(
+    // The key that has the keyboard, found again on its new tile (a redraw after a sheet closes keeps it there).
+    const active = document.activeElement;
+    const kept = active instanceof HTMLElement && grid.contains(active) ? active.dataset.key : undefined;
+    fill(grid, ...areasOf(shown).map((area) => tile(shown, area)));
+    if (kept) grid.querySelector<HTMLElement>(`[data-key="${CSS.escape(kept)}"]`)?.focus({ preventScroll: true });
+    drawStrip();
+  };
+
+  // ---- the tiles ----
+
+  // An area's tile: its icon in a well, its name and lamp, what is in use, its facts, and its key.
+  const tile = (shown: HostSettingsView, area: AreaId): HTMLElement => {
+    const words = t();
+    const summary = summaryOf(shown, area, state.status, words, state.lang);
+    const id = `set-${area}`;
+    // A new jukecord's one thing to do next: its bot. The key that sets it up is the page's main key then (not where
+    // the environment sets the token: that key shows the details), unless a restart waits: Restart is the page's one
+    // main key then.
+    const first =
+      area === 'discord' &&
+      !named('JUKECORD_DISCORD_TOKEN')?.set &&
+      summary.key?.opens === 'change' &&
+      shown.restart.pending.length === 0;
+    const key = summary.key
+      ? h(
           'button',
-          { class: 'choice index-link', type: 'button', dataset: { section: `settings-${group.id}` } },
-          say(group.label),
-        );
-        link.onclick = goTo(group.id);
-        return link;
-      }),
-    );
-    fill(
-      jump,
-      ...groups.map((group) => {
-        const key = h('button', { class: 'key sm jump-key', type: 'button' }, say(group.label));
-        key.onclick = goTo(group.id);
-        return key;
-      }),
-    );
-    fill(cards, ...groups.map((group) => groupCard(group.id, say(group.label), group.parts ?? [])));
-    onScroll();
-    drawBar();
-  };
-
-  // One group's card: its rows, its parts when it has some (each saved and tested apart), its foot.
-  const groupCard = (group: string, label: string, parts: readonly { id: string; label: BothWords }[]) => {
-    const head = h('div', { class: 'card-head' }, h('h2', { id: `settings-${group}-h` }, label));
-    const card = h('section', {
-      class: 'card settings-card',
-      id: `settings-${group}`,
-      'aria-labelledby': `settings-${group}-h`,
-      // A group in parts saves part by part: the card is no section of its own then.
-      ...(parts.length > 0 ? {} : { dataset: { section: group } }),
-    });
-    if (parts.length > 0) {
-      fill(card, head, ...parts.map((part) => partBlock(part.id, say(part.label))));
-      return card;
+          { class: first ? 'key primary set-key' : 'key set-key', type: 'button', dataset: { key: `open-${area}` } },
+          summary.key.words,
+        )
+      : null;
+    if (key && summary.key) {
+      const opens = summary.key.opens;
+      key.onclick = () => openArea(area, opens === 'details' ? 'details' : 'change');
     }
-    // The authorities: what is trusted and from where, and a place to add or remove them (not a field of a path).
-    if (group === 'authorities') {
-      fill(card, head, ...authoritiesBody());
-      return card;
-    }
-    // The database's card has its move; the services' card its list of services above the settings that say them.
-    fill(
-      card,
-      head,
-      group === 'database' ? databaseRow() : null,
-      group === 'services' ? servicesList() : null,
-      h(
-        'div',
-        { class: 'setting-list' },
-        // The database's address is its row above, changed by the move (a new address alone would leave the data).
-        ...settingsOf(group)
-          .filter((setting) => setting.name !== 'JUKECORD_DATABASE_URL')
-          .map((setting) => settingRow(setting)),
-      ),
-      foot(group, label),
-    );
-    return card;
-  };
-
-  // A part of the logins: its title with its test, what the test found, its rows and its own foot.
-  const partBlock = (part: string, label: string): HTMLElement => {
-    const words = t();
-    const found = h('div', { class: 'test-found', hidden: true, 'aria-live': 'polite' });
-    const test = h('button', { class: 'key', type: 'button', dataset: { key: `test-${part}` } }, words.setTest);
-    // The directory's test may look a person up by name (their groups and the level those give).
-    const name =
-      part === 'directory'
-        ? h('input', {
-            type: 'text',
-            autocomplete: 'off',
-            spellcheck: 'false',
-            placeholder: words.setTestName,
-            'aria-label': words.setTestName,
-          })
-        : null;
-    test.onclick = async () => {
-      const values: Record<string, string> = {};
-      // What the part's rows hold now, saved or not (the Discord login's return address is the server's settings).
-      for (const setting of view?.settings ?? []) {
-        if (sectionOf(setting) !== part && !(part === 'discord-login' && DISCORD_LOGIN_TOO.includes(setting.name)))
-          continue;
-        const edit = edits.get(setting.name);
-        if (edit !== undefined) values[setting.name] = edit ?? '';
-      }
-      await busy(test, words.setTesting, async () => {
-        try {
-          const result = await (LOGIN_TESTS[part] ?? LOGIN_TESTS.sso)?.(values, name?.value.trim() ?? '', pendingCa());
-          if (result) showChecks(found, result);
-        } catch (error) {
-          showFailure(found, error);
-        }
-      });
-    };
-    const head = h(
-      'div',
-      { class: 'part-head' },
-      h('h3', { id: `settings-${part}-h` }, label),
-      h('div', { class: 'part-tools' }, name ? h('label', { class: 'field' }, name) : null, test),
-    );
-    return h(
-      'div',
-      {
-        class: 'setting-part',
-        id: `settings-${part}`,
-        role: 'group',
-        'aria-labelledby': `settings-${part}-h`,
-        dataset: { section: part },
-      },
-      head,
-      found,
-      h('div', { class: 'setting-list' }, ...settingsOf(part).map((setting) => settingRow(setting))),
-      foot(part, label),
-    );
-  };
-
-  // A section's foot: how many changes it holds, Undo and Save (both off while it holds none). None where nothing can
-  // be changed here (every setting set by the environment, a split's services).
-  const foot = (section: string, label: string): HTMLElement | null => {
-    const words = t();
-    if (settingsOf(section).every((setting) => setting.locked !== null)) return null;
-    const count = h('span', { class: 'faint' });
-    const undo = h('button', { class: 'key', type: 'button' }, words.setUndo);
-    const save = h(
-      'button',
-      { class: 'key primary save-key', type: 'button', dataset: { key: `save-${section}` } },
-      icon('save'),
-      words.save,
-    );
-    const names = () => settingsOf(section).map((setting) => setting.name);
-    // Shown while the section holds a change: a card of settings as they are has nothing to save (a pair of keys off
-    // under every card said nothing).
-    const element = h('div', { class: 'settings-foot' }, count, undo, save);
-    const refresh = () => {
-      const changes = names().filter((name) => edits.has(name)).length;
-      count.textContent = changes > 0 ? words.setEdits(changes) : '';
-      element.hidden = changes === 0;
-    };
-    undo.onclick = () => {
-      for (const name of names()) {
-        edits.delete(name);
-        problems.delete(name);
-        rows.get(name)?.control.reset();
-        drawRow(name);
-      }
-      refresh();
-    };
-    save.onclick = () => void saveSection(section, label);
-    foots.set(section, refresh);
-    refresh();
-    return element;
-  };
-
-  // Saves a section's changes after a summary of them: all or nothing, each problem said at its setting.
-  const saveSection = async (section: string, label: string): Promise<void> => {
-    const words = t();
-    const settings = settingsOf(section).filter((setting) => edits.has(setting.name));
-    if (settings.length === 0 || !view) return;
-    const values = Object.fromEntries(settings.map((setting) => [setting.name, edits.get(setting.name) ?? null]));
-    // Each change on a line of its own under its setting's name: what it was, what it becomes and when that applies;
-    // a secret only as new or removed.
-    const summary = h(
-      'ul',
-      { class: 'change-list' },
-      ...settings.map((setting) => {
-        const next = edits.get(setting.name) ?? null;
-        const applies = setting.applies === 'now' ? words.setNow : words.setAfterRestart;
-        // A value as the row shows it: its own, else its default (or what the default is, in words).
-        const shown = (text: string | null) =>
-          valueWords(setting, text ?? setting.default) ??
-          (setting.defaultNote ? say(setting.defaultNote) : words.setNone);
-        const change = setting.secret
-          ? `${next === null ? words.setSecretGone : words.setSecretNew}\u00a0· ${applies}`
-          : words.setChangeLine(shown(setting.value), shown(next), applies);
-        return h(
-          'li',
-          null,
-          h('b', { class: 'change-name' }, say(setting.label)),
-          h('span', { class: 'change-to faint', title: change, 'data-clip': 'ok' }, change),
-        );
-      }),
-    );
-    if (!(await confirmDialog({ title: words.setSaveTitle(label), content: summary, ok: words.save }))) return;
-    // The revisions read, so a change made meanwhile elsewhere is not overwritten unseen.
-    const revisions = Object.fromEntries(settings.map((setting) => [setting.name, setting.revision]));
-    try {
-      const answer = await api['host-settings-change'](values, revisions);
-      for (const setting of settings) {
-        edits.delete(setting.name);
-        problems.delete(setting.name);
-      }
-      view = answer.view;
-      const later = answer.changed.filter((change) => change.applies === 'restart').length;
-      toast(
-        answer.changed.length === 0
-          ? words.setNothing
-          : later > 0
-            ? words.setDoneLater(later)
-            : words.setDone(answer.changed.length),
-      );
-      redraw(section);
-    } catch (error) {
-      // A change made meanwhile is read again first.
-      if (error instanceof ApiError && error.code === 'conflict') {
-        toast(words.setChangedElsewhere, 'pause', 'circle-alert');
-        await load();
-      } else if (error instanceof ApiError && error.problems.length > 0) {
-        // Each problem at its setting, by its label: the first of them brought into sight, its field ready to type
-        // in. Only a problem with no row of this section to say it is said in a toast.
-        const here = new Set(settings.map((setting) => setting.name));
-        const elsewhere: string[] = [];
-        for (const found of error.problems) {
-          const at = found.names.filter((name) => here.has(name));
-          for (const name of at) problems.set(name, problemText(name, found.message));
-          if (at.length === 0) elsewhere.push(labelled(translate(found.message, state.lang)));
-        }
-        for (const setting of settings) drawRow(setting.name);
-        if (elsewhere.length > 0) toast(elsewhere.join(' '), 'bad', 'circle-alert');
-        const first = settings.find((setting) => problems.has(setting.name));
-        const row = first ? rows.get(first.name)?.row : null;
-        if (row) {
-          row.scrollIntoView({ block: 'center' });
-          row
-            .querySelector<HTMLElement>('.setting-control input, .setting-control button')
-            ?.focus({ preventScroll: true });
-          return;
-        }
-      } else problem(error);
-    }
-    // The keyboard back on the section's Save key, drawn anew.
-    cards.querySelector<HTMLElement>(`[data-key="save-${section}"]`)?.focus();
-  };
-
-  // The settings read again for one section (after the move's dialog), the others' typing kept.
-  const reread = async (section: string): Promise<void> => {
-    try {
-      view = await api['host-settings']();
-    } catch (error) {
-      problem(error);
-      return;
-    }
-    redraw(section);
-  };
-
-  // A section drawn anew after its save, from the settings saved; the other sections keep what is typed in them, their
-  // rows' states read again (a change of the port makes the published port wait for a restart too), and the bar.
-  const redraw = (section: string): void => {
-    const old = cards.querySelector<HTMLElement>(`[data-section="${CSS.escape(section)}"]`);
-    const group = view?.groups.find((item) => item.id === section);
-    const part = view?.groups.flatMap((item) => item.parts ?? []).find((item) => item.id === section);
-    if (!old || !(group || part)) {
-      draw();
-      return;
-    }
-    const drawn = part
-      ? partBlock(part.id, say(part.label))
-      : groupCard(section, say(group?.label ?? { en: '', ko: '' }), []);
-    old.replaceWith(drawn);
-    for (const name of rows.keys()) drawRow(name);
-    drawBar();
-  };
-
-  // One setting's row: its label, what it is, its state line and its problem, beside its control.
-  const settingRow = (setting: HostSetting): HTMLElement => {
-    const id = `setting-${setting.name}`;
-    const stateLine = h('p', { class: 'setting-state' });
-    const problemLine = h('p', { class: 'setting-problem', hidden: true });
-    const control = controlOf(setting, id, (text) => {
-      // Back to what is saved: no change; anything else is one.
-      if (text === undefined) edits.delete(setting.name);
-      else edits.set(setting.name, text);
-      problems.delete(setting.name);
-      drawRow(setting.name);
-      askForSecrets();
-      foots.get(sectionOf(setting))?.();
-    });
-    const row = h(
-      'div',
-      { class: 'setting', dataset: { name: setting.name } },
-      h(
-        'div',
-        { class: 'setting-text' },
-        h('div', { class: 'setting-name' }, nameOf(setting, id)),
-        h('p', { class: 'setting-help' }, say(setting.help)),
-        stateLine,
-        problemLine,
-      ),
-      h('div', { class: 'setting-control' }, control.element),
-    );
-    rows.set(setting.name, { row, state: stateLine, problem: problemLine, control });
-    drawRow(setting.name);
-    return row;
-  };
-
-  // A row's state line and problem, from the setting and what is typed in it. Every row says where its value comes
-  // from and when a change applies; a row at its default says it in a quieter tone, a changed one says so in words.
-  const drawRow = (name: string): void => {
-    const drawn = rows.get(name);
-    const setting = settingNamed(name);
-    if (!drawn || !setting) return;
-    const words = t();
-    const parts: string[] = [];
-    let tone = '';
-    let mark: IconName | null = null;
-    // How the row reads: changed here, at its default, saved, or none of them (set elsewhere, refused, waiting).
-    let look: 'changed' | 'default' | 'saved' | '' = '';
-    if (setting.locked) {
-      // Locked: where it is set instead, with the lock.
-      mark = 'lock';
-      parts.push(
-        setting.locked === 'environment'
-          ? words.setByEnv(setting.variable ?? setting.name)
-          : setting.locked === 'split'
-            ? words.setBySplit
-            : words.setAtStart,
-      );
-    } else if (edits.get(name) === null) {
-      // Put back and not saved yet: what saving does.
-      look = 'changed';
-      parts.push(setting.secret ? words.setRemoved : words.setToDefault);
-    } else if (edits.has(name)) {
-      // Changed and not saved yet: said in words, not by a colour at the row's edge.
-      look = 'changed';
-      parts.push(words.setUnsaved);
-    } else {
-      // Where the value comes from: saved here, or the default.
-      if (!setting.pending && !setting.refused) look = setting.source === 'saved' ? 'saved' : 'default';
-      parts.push(setting.source === 'saved' ? words.setSaved : words.setDefault);
-    }
-    // Its limits and its default, when it has them and is not a secret.
-    if (!setting.secret && !setting.locked) {
-      const limits =
-        setting.min && setting.max
-          ? rangeWords(setting, setting.min, setting.max)
-          : setting.min
-            ? words.setFrom(valueWords(setting, setting.min) ?? setting.min)
-            : null;
-      if (limits) parts.push(limits);
-      if (setting.source === 'saved' && setting.default !== null && setting.kind !== 'boolean')
-        parts.push(words.setDefaultIs(valueWords(setting, setting.default) ?? setting.default));
-      else if (setting.source === 'saved' && setting.defaultNote) parts.push(say(setting.defaultNote));
-    }
-    // When it applies; saved and waiting for a restart, the value in use until then (a secret's never).
-    parts.push(setting.applies === 'now' && !setting.pending ? words.setNow : words.setAfterRestart);
-    if (setting.pending) {
-      tone = 'tone-pause';
-      mark = 'rotate-ccw';
-      const running = setting.secret ? null : inUseWords(setting, setting.running, state.lang);
-      if (running !== null) parts.push(words.setInUse(valueWords(setting, running) ?? running));
-    }
-    if (setting.refused) {
-      tone = 'tone-bad';
-      mark = 'circle-alert';
-      parts.unshift(words.setRefused(labelled(foundText(setting.refused))));
-    }
-    drawn.state.className = `setting-state ${tone}`.trim();
-    drawn.row.dataset.look = look;
-    // Each part kept with the dot after it, so a line never starts with one.
-    fill(drawn.state, mark ? icon(mark) : null, h('span', null, parts.join('\u00a0· ')));
-    const said = problems.get(name);
-    drawn.problem.hidden = !said;
-    // The field with a problem is marked as such, for the eye and for a screen reader.
-    drawn.row.toggleAttribute('data-problem', Boolean(said));
-    for (const field of drawn.row.querySelectorAll('.setting-control input, .setting-control textarea')) {
-      if (said) field.setAttribute('aria-invalid', 'true');
-      else field.removeAttribute('aria-invalid');
-    }
-    fill(drawn.problem, said ? icon('circle-alert') : null, said ? h('span', null, said) : null);
-  };
-
-  // A secret whose way changes and that is saved: its field opened, saying it must be typed again (see SECRET_WAYS).
-  const askForSecrets = (): void => {
-    for (const { secret, to } of SECRET_WAYS) {
-      const setting = view?.settings.find((item) => item.name === secret);
-      const drawn = rows.get(secret);
-      if (!setting || !drawn || setting.locked || !setting.set || edits.has(secret)) continue;
-      const moving = to.some((name) => {
-        const edit = edits.get(name);
-        return edit !== undefined && edit !== null;
-      });
-      if (!moving) continue;
-      problems.set(secret, t().setRetype);
-      drawRow(secret);
-    }
-  };
-
-  // The control of a setting, by its kind; locked, its value as words.
-  const controlOf = (setting: HostSetting, id: string, changed: (text: string | null | undefined) => void): Control => {
-    if (setting.locked) return lockedValue(setting, id);
-    if (setting.secret) return secretControl(setting, id, changed);
-    if (setting.name === 'JUKECORD_TRUST_PROXY') return proxyControl(setting, id, changed);
-    switch (setting.kind) {
-      case 'boolean':
-        return switchControl(setting, id, changed);
-      case 'choice':
-        return choiceControl(setting, id, changed);
-      case 'duration':
-      case 'size':
-        return amountControl(setting, id, changed);
-      case 'time':
-        return timeControl(setting, id, changed);
-      case 'list':
-        return setting.choices ? listChoiceControl(setting, id, changed) : textControl(setting, id, changed);
-      default:
-        return textControl(setting, id, changed);
-    }
-  };
-
-  // The database's address and its move: what is in use, and the key to the move's dialog (or the move under way).
-  const databaseRow = (): HTMLElement | null => {
-    const shown = view;
-    const setting = shown?.settings.find((item) => item.name === 'JUKECORD_DATABASE_URL');
-    if (!shown || !setting) return null;
-    const words = t();
-    const move = shown.move.state;
-    const key = h(
-      'button',
-      { class: 'key', type: 'button', dataset: { key: 'move' } },
-      icon('database'),
-      move ? words.moveOpen : words.move,
-    );
-    key.hidden = setting.locked !== null;
-    key.onclick = () => moveWizard(shown, () => void reread('database'), pendingCa);
-    const failure = shown.move.lastFailure;
-    return h(
-      'div',
-      { class: 'setting database-now' },
-      h(
-        'div',
-        { class: 'setting-text' },
-        h('div', { class: 'setting-name' }, h('span', null, say(setting.label))),
-        // The database in use, as it says itself (never its user or password), in the place of what the setting is.
-        h('p', { class: 'setting-help' }, foundText(setting.shown ?? '')),
-        h(
-          'p',
-          { class: 'setting-state' },
-          ...(setting.locked
-            ? [
-                icon('lock'),
-                h(
-                  'span',
-                  null,
-                  setting.locked === 'environment'
-                    ? words.setByEnv(setting.variable ?? setting.name)
-                    : words.setBySplit,
-                ),
-              ]
-            : [h('span', null, move ? `${words.moveUnderWay} · ${move.where}` : words.setDatabaseNow)]),
-        ),
-        failure
-          ? h(
-              'p',
-              { class: 'setting-problem' },
-              icon('circle-alert'),
-              h('span', null, words.moveLastFailed(failure.where, foundText(failure.reason))),
-            )
-          : null,
-      ),
-      h('div', { class: 'setting-control' }, key),
-    );
-  };
-
-  // The authorities' section: the file in use and where it comes from (locked where the environment sets it), each
-  // certificate it holds, and, where the page may change it, a place to paste or pick a PEM with Save, and Remove.
-  const authoritiesBody = (): Node[] => {
-    const words = t();
-    const shown = view;
-    const setting = shown?.settings.find((item) => item.name === 'JUKECORD_CA_FILE');
-    if (!shown || !setting) return [];
-    const authorities = shown.authorities;
-    const locked = authorities.locked !== null;
-    // Where they come from, and whether a restart applies them: as every setting's state line says it.
-    const state = h('p', { class: `setting-state ${authorities.pending ? 'tone-pause' : ''}`.trim() });
-    const parts = [
-      authorities.locked === 'environment'
-        ? words.setByEnv(authorities.variable ?? setting.name)
-        : authorities.locked === 'split'
-          ? words.setBySplit
-          : authorities.source === 'saved'
-            ? words.setSaved
-            : words.setDefault,
-      // When a change applies; waiting for a restart, how many are in use until then.
-      words.setAfterRestart,
-      ...(authorities.pending && authorities.inUse > 0 ? [words.caInUse(authorities.inUse)] : []),
-    ];
-    fill(
-      state,
-      locked ? icon('lock') : authorities.pending ? icon('rotate-ccw') : null,
-      h('span', null, parts.join('\u00a0· ')),
-    );
-    const remove = h('button', { class: 'key', type: 'button', dataset: { key: 'ca-remove' } }, words.setRemove);
-    remove.hidden = locked || authorities.source !== 'saved';
-    remove.onclick = () => void changeAuthorities(remove, () => api['settings-authorities-remove'](), words.caRemoved);
-    const row = h(
-      'div',
-      { class: 'setting' },
-      h(
-        'div',
-        { class: 'setting-text' },
-        h(
-          'div',
-          { class: 'setting-name' },
-          h('span', null, authorities.file ? words.caFrom(authorities.file) : words.caNone),
-        ),
-        h('p', { class: 'setting-help' }, say(setting.help)),
-        state,
-        authorities.problem
-          ? h(
-              'p',
-              { class: 'setting-problem' },
-              icon('circle-alert'),
-              h('span', null, problemText(setting.name, authorities.problem, true)),
-            )
-          : null,
-      ),
-      h('div', { class: 'setting-control' }, remove),
-    );
-    // Each certificate: whose, who signed it, until when (an expired one in the problem's tone).
-    const certificates =
-      authorities.certificates.length > 0
+    // Details, beside a key that changes; a key that shows them already is the tile's only one.
+    const details =
+      summary.key?.opens === 'change'
         ? h(
-            'ul',
-            { class: 'cert-list' },
-            ...authorities.certificates.map((certificate) => {
-              const until = new Date(certificate.validTo);
-              const day = words.dayOf(until.getMonth() + 1, until.getDate(), String(until.getFullYear()));
-              const expired = until.getTime() < Date.now();
-              return h(
-                'li',
-                { class: 'cert' },
-                h('b', { class: 'cert-name', title: certificate.subject, 'data-clip': 'ok' }, certificate.subject),
-                h(
-                  'span',
-                  { class: 'faint' },
-                  [
-                    certificate.issuer === certificate.subject ? words.caSelf : words.caSignedBy(certificate.issuer),
-                    ...(certificate.authority ? [] : [words.caNotAuthority]),
-                  ].join('\u00a0· '),
-                ),
-                h(
-                  'span',
-                  { class: expired ? 'text-bad' : 'faint' },
-                  expired ? words.caExpired(day) : words.caUntil(day),
-                ),
-              );
-            }),
+            'button',
+            { class: 'key quiet set-more', type: 'button', dataset: { key: `details-${area}` } },
+            words.setDetails,
+            icon('chevron-right', 'set-more-icon'),
           )
         : null;
-    if (locked) return certificates ? [row, certificates] : [row];
-    // Adding: pasted, or read from a file into the same place; saved with its own key. What is here is trusted by the
-    // page's tests until it is saved (see pendingCa).
-    const paste = h('textarea', {
-      class: 'paste',
-      rows: '6',
-      id: 'ca-paste',
-      spellcheck: 'false',
-      placeholder: words.caPlaceholder,
-    });
-    paste.value = caText;
-    const problemLine = h('p', { class: 'setting-problem', hidden: true });
-    paste.oninput = () => {
-      caText = paste.value;
-      problemLine.hidden = true;
-    };
-    const picker = h('input', { type: 'file', accept: '.pem,.crt,.cer,.txt', hidden: true });
-    const choose = h('button', { class: 'key', type: 'button' }, icon('folder-open'), words.chooseFile);
-    choose.onclick = () => picker.click();
-    picker.onchange = async () => {
-      const file = picker.files?.[0];
-      if (!file) return;
-      if (file.size > 1024 * 1024) {
-        toast(words.fileTooLarge, 'bad', 'circle-alert');
-        return;
-      }
-      paste.value = await file.text();
-      caText = paste.value;
-      problemLine.hidden = true;
-    };
-    const save = h(
-      'button',
-      { class: 'key primary', type: 'button', dataset: { key: 'ca-save' } },
-      icon('save'),
-      words.save,
+    if (details) details.onclick = () => openArea(area, 'details');
+    return h(
+      'section',
+      {
+        class: area === 'services' ? 'card set-area wide' : 'card set-area',
+        id,
+        'aria-labelledby': `${id}-h`,
+        // Its state's colour for its icon's well (a lamp that is lit: in use, waiting, a problem); else, on the tile
+        // whose key is the page's main one (a new jukecord's bot), the brand's blue of what to act on.
+        dataset: {
+          area,
+          ...(summary.lamp && summary.lamp.tone !== 'idle'
+            ? { tone: summary.lamp.tone }
+            : first && summary.key
+              ? { tone: 'next' }
+              : {}),
+        },
+      },
+      h(
+        'div',
+        { class: 'set-area-head' },
+        h('span', { class: 'set-well', 'aria-hidden': 'true' }, icon(summary.icon, 'set-well-icon')),
+        h('h2', { class: 'set-area-name', id: `${id}-h` }, summary.title),
+        summary.lamp
+          ? h(
+              'span',
+              { class: `pill set-lamp tone-${summary.lamp.tone}` },
+              h('span', { class: 'dot' }),
+              summary.lamp.word,
+            )
+          : null,
+      ),
+      h('p', { class: 'set-sentence' }, summary.sentence),
+      summary.facts.length > 0
+        ? h(
+            'dl',
+            { class: 'set-facts' },
+            ...summary.facts.flatMap(([name, value]) => [
+              h('dt', null, name),
+              h('dd', { title: value, 'data-clip': 'ok' }, value),
+            ]),
+          )
+        : null,
+      area === 'services' ? servicesList(shown) : null,
+      h('div', { class: 'set-area-keys' }, key, details),
     );
-    save.onclick = () => {
-      if (!caText.trim()) {
-        paste.focus();
-        return;
-      }
-      void changeAuthorities(save, () => api['settings-authorities-import'](caText), words.caSaved, problemLine);
-    };
-    const add = h(
-      'div',
-      { class: 'ca-add' },
-      h('label', { class: 'field-label', for: 'ca-paste' }, words.caAdd),
-      paste,
-      h('p', { class: 'setting-help' }, words.caPasteHint),
-      problemLine,
-      h('div', { class: 'ca-keys' }, choose, save),
-      picker,
-    );
-    return certificates ? [row, certificates, add] : [row, add];
   };
 
-  // Saves or removes the authorities: the section and the bar drawn anew from the answer; a refusal said under the
-  // place it came from (a key in the PEM, no certificate) by the setting's label, or in a toast where there is none.
-  const changeAuthorities = async (
-    key: HTMLButtonElement,
-    work: () => Promise<{ view: HostSettingsView }>,
-    done: string,
-    problemLine?: HTMLElement,
-  ): Promise<void> => {
-    try {
-      await busy(key, t().setSaving, async () => {
-        const answer = await work();
-        view = answer.view;
-      });
-    } catch (error) {
-      const refused = error instanceof ApiError ? error.problems[0] : undefined;
-      if (problemLine && refused) {
-        problemLine.hidden = false;
-        fill(
-          problemLine,
-          icon('circle-alert'),
-          h('span', null, problemText(refused.names[0] ?? 'JUKECORD_CA_FILE', refused.message, true)),
-        );
-        problemLine.closest('.ca-add')?.querySelector<HTMLElement>('textarea')?.focus();
-      } else problem(error);
-      return;
-    }
-    caText = '';
-    toast(done);
-    redraw('authorities');
-  };
-
-  // The services of a split jukecord: the core and each edge, with their version, how long they have run and whether
-  // they are ready.
-  const servicesList = (): HTMLElement | null => {
-    const services = view?.services ?? [];
-    if (services.length === 0) return null;
+  // The services of a split jukecord: the core and each edge, with its lamp, version, time up and readiness.
+  const servicesList = (shown: HostSettingsView): HTMLElement | null => {
+    if (shown.services.length === 0) return null;
     const words = t();
     return h(
       'ul',
-      { class: 'service-list', 'aria-label': words.setServices },
-      ...services.map((service: ServiceInfo) =>
+      { class: 'set-services', 'aria-label': words.setServices },
+      ...shown.services.map((service) =>
         h(
           'li',
-          { class: 'service' },
-          h('span', { class: `dot ${service.ready ? 'tone-play' : 'tone-bad'}`, 'aria-hidden': 'true' }),
+          { class: 'set-service' },
+          h('span', { class: `dot ${service.ready === false ? 'tone-bad' : 'tone-play'}`, 'aria-hidden': 'true' }),
           h('b', null, service.role === 'core' ? words.setCore : words.setEdge),
-          h('span', { class: 'faint service-name', title: service.name, 'data-clip': 'ok' }, service.name),
-          h('span', { class: 'muted' }, `v${service.version}`),
+          h('span', { class: 'set-service-name', title: service.name, 'data-clip': 'ok' }, service.name),
+          h('span', { class: 'faint' }, `v${service.version}`),
           service.startedAt
             ? h(
                 'span',
-                { class: 'muted' },
+                { class: 'faint' },
                 words.setUp(lengthText(rounded(Date.now() - service.startedAt), state.lang)),
               )
             : null,
           h(
             'span',
-            { class: service.ready ? 'muted' : 'text-bad' },
-            service.ready ? words.setReady : words.setNotReady,
+            { class: service.ready === false ? 'text-bad' : 'muted' },
+            service.ready === false ? words.setNotReady : words.setReady,
           ),
         ),
       ),
     );
   };
 
-  // The bar at the top: the changes that wait for a restart, and the key that restarts (or why it cannot here).
-  const drawBar = (): void => {
+  // Where the sheet's left edge stands: in the middle of the gap before the grid's last column (it covers whole
+  // tiles there, cutting across none), in the page's side when that has room for it, the whole width on a narrow
+  // window (the stylesheet's own width there) or with one column of tiles.
+  const edge = (): number | null => {
+    if (matchMedia('(max-width: 900px)').matches) return null;
+    const style = getComputedStyle(grid);
+    const columns = style.gridTemplateColumns.split(' ').map(Number.parseFloat).filter(Number.isFinite);
+    if (columns.length < 2) return null;
+    const box = grid.getBoundingClientRect();
+    const gap = Number.parseFloat(style.columnGap) || 0;
+    const side = document.documentElement.clientWidth - box.right - gap / 2;
+    if (side >= 400) return box.right + gap / 2;
+    return box.right - (columns.at(-1) ?? 0) - gap / 2;
+  };
+
+  // ---- the restart ----
+
+  // The line under the title: how many changes wait for a restart, a key to each (its area's details), and Restart.
+  const drawStrip = (): void => {
     const words = t();
     const pending = view?.restart.pending ?? [];
-    bar.hidden = pending.length === 0 && !restarting;
-    if (bar.hidden || !view) return;
-    // Each waiting setting by its section and label, a key that brings its row into sight (its field focused).
+    strip.hidden = pending.length === 0 && !restarting;
+    if (strip.hidden || !view) return;
     const shown = view;
     const names = pending
-      .map((name) => settingNamed(name))
+      .map((name) => named(name))
       .filter((setting): setting is HostSetting => Boolean(setting))
-      .flatMap((setting) => {
-        const section =
-          shown.groups.flatMap((group) => group.parts ?? []).find((part) => part.id === setting.part)?.label ??
-          shown.groups.find((group) => group.id === setting.group)?.label;
+      .map((setting) => {
+        const area = areaOf(setting);
+        const section = areaTitle(shown, area, state.lang);
+        const label = setting.label[state.lang];
+        // Its area and its name, once when they are the same words (the authorities' one setting).
         const go = h(
           'button',
           { class: 'key sm', type: 'button' },
-          section ? words.setSectionOf(say(section), say(setting.label)) : say(setting.label),
+          section === label ? label : words.setSectionOf(section, label),
         );
-        go.onclick = () => {
-          const row = rows.get(setting.name)?.row ?? document.getElementById(`settings-${setting.group}`);
-          row?.scrollIntoView({ block: 'center' });
-          row?.querySelector<HTMLElement>('input, button, textarea')?.focus({ preventScroll: true });
-        };
-        return [go];
+        go.onclick = () => openArea(area, 'details', setting.name);
+        return go;
       });
     const key = h(
       'button',
@@ -940,27 +327,26 @@ export function settingsPage(): HTMLElement {
       restarting ? words.setRestarting : words.setRestart,
     );
     key.disabled = restarting;
-    key.hidden = view.restart.refusal !== null;
-    key.onclick = () => void restart();
+    key.hidden = shown.restart.refusal !== null;
+    key.onclick = () => void restartFromPage();
     fill(
-      bar,
-      h(
-        'div',
-        { class: 'restart-words' },
-        // The icon in its own column, on the line of the words; the names under the words.
-        icon('rotate-ccw', 'restart-mark'),
-        h('b', null, words.setWaiting(pending.length)),
-        // Why nothing would start jukecord again, in words; else the keys to the waiting rows, in a row that wraps.
-        view.restart.refusal
-          ? h('p', { class: 'restart-names faint' }, sayError(view.restart.refusal, state.lang))
-          : h('div', { class: 'restart-names restart-keys' }, ...names),
-      ),
+      strip,
+      // The icon, the words and Restart on one line (a key's height, centred), what waits under the words.
+      icon('rotate-ccw', 'set-restart-mark'),
+      h('b', { class: 'set-restart-title' }, words.setWaiting(pending.length)),
       key,
+      // Why nothing would start jukecord again, in words; else the keys to what waits.
+      shown.restart.refusal
+        ? h('p', { class: 'set-restart-why faint' }, sayError(shown.restart.refusal, state.lang))
+        : h('div', { class: 'set-restart-keys' }, ...names),
     );
   };
 
-  // A restart, asked for after the question: the bar says so until jukecord answers again, then the page reads anew.
-  const restart = async (): Promise<void> => {
+  // The area a setting is shown in.
+  const areaOf = (setting: HostSetting): AreaId => setting.group as AreaId;
+
+  // A restart from the page's line, after the question: the line says so until jukecord answers again.
+  const restartFromPage = async (): Promise<void> => {
     const words = t();
     const who = view ? (words.supervisors[view.restart.supervisor] ?? view.restart.supervisor) : '';
     if (!(await confirmDialog({ title: words.setRestartTitle, text: words.setRestartText(who), ok: words.setRestart })))
@@ -973,7 +359,7 @@ export function settingsPage(): HTMLElement {
       return;
     }
     restarting = true;
-    drawBar();
+    drawStrip();
     const back = await waitForRestart(asked, () => page.isConnected);
     restarting = false;
     if (!page.isConnected) return;
@@ -981,150 +367,828 @@ export function settingsPage(): HTMLElement {
       toast(words.setRestarted);
       await load();
     } else {
-      drawBar();
+      drawStrip();
       toast(words.setStillDown, 'bad', 'circle-alert');
     }
   };
 
-  // ---- the controls ----
+  // ---- the sheet ----
 
-  // A locked setting: its value as words (a secret as set or not), nothing to change.
-  function lockedValue(setting: HostSetting, id: string): Control {
-    const words = t();
-    // In words: a size or a duration in its unit, a choice by its name ("In memory").
-    const text = setting.secret
-      ? (setting.shown ?? (setting.set ? words.setIsSet : words.setNotSet))
-      : (valueWords(setting, setting.value ?? setting.default) ??
-        (setting.defaultNote ? say(setting.defaultNote) : words.setNone));
-    const element = h('span', { class: 'setting-value', id, title: text, 'data-clip': 'ok' }, text);
-    // A locked address of the cache or the bus may still be tried (another one, before the environment changes).
-    const test = SERVER_TESTS[setting.name];
-    if (!test) return { element, reset: () => {} };
-    return { element: h('div', { class: 'control-row' }, element, tryAnother(setting, test)), reset: () => {} };
-  }
+  // Opens an area's sheet: its details, or the steps of a change; `focus` is a setting to bring into sight.
+  const openArea = (area: AreaId, start: 'change' | 'details', focus?: string): void => {
+    const shown = view;
+    if (!shown) return;
+    open?.sheet.close();
+    const box = areaSheet(areaTitle(shown, area, state.lang), edge, () => {
+      if (open?.sheet === box) open = null;
+      // The tiles read again once it closes: a copy goes on after its sheet closes, a test may have changed nothing,
+      // a save everything (the tile's key keeps the keyboard: the layer gives it back by its data-key).
+      if (page.isConnected) void load();
+    });
+    open = { sheet: box, area };
+    if (start === 'details') showDetails(box, area, focus);
+    else startChange(box, area, 'tile');
+  };
 
-  // A key that opens a field to try an address with, which is never saved.
-  function tryAnother(
-    setting: HostSetting,
-    test: (url: string, ca: string | undefined) => Promise<ServerTest>,
-  ): HTMLElement {
+  // A change of an area by its own steps: the database's move, the authorities' file, or the steps of its flow.
+  const startChange = (box: AreaSheet, area: AreaId, from: 'tile' | 'details'): void => {
+    const shown = view;
+    if (!shown) return;
     const words = t();
-    const key = h('button', { class: 'key', type: 'button' }, words.setTestAnother);
-    key.onclick = () => {
-      const input = h('input', {
-        type: 'text',
-        autocomplete: 'off',
-        spellcheck: 'false',
-        placeholder: setting.default ?? 'redis://valkey:6379',
-        'aria-label': `${say(setting.label)}: ${words.setTestAnother}`,
+    if (area === 'database') {
+      moveFlow(box, shown, {
+        icon: AREA_ICON.database,
+        title: areaTitle(shown, 'database', state.lang),
+        back: from === 'details' ? () => showDetails(box, 'database') : null,
+        finished: () => void load(),
       });
-      const go = h('button', { class: 'key', type: 'button' }, words.setTest);
-      const found = h('p', { class: 'setting-found', hidden: true, 'aria-live': 'polite' });
-      go.onclick = () => void tryServer(go, found, () => input.value.trim(), test);
-      key.replaceWith(h('div', { class: 'control-row' }, h('label', { class: 'field' }, input), go));
-      rows.get(setting.name)?.row.querySelector('.setting-text')?.append(found);
-      input.focus();
+      return;
+    }
+    if (area === 'authorities') {
+      authoritiesFlow(box, shown, from);
+      return;
+    }
+    const flow = flowOf(shown, area, words, state.lang);
+    if (!flow) {
+      showDetails(box, area);
+      return;
+    }
+    run(box, {
+      area,
+      flow,
+      from,
+      chosen: null,
+      at: 0,
+      draft: new Map(),
+      problems: new Map(),
+      more: new Set(),
+      authority: '',
+      lookup: '',
+      saved: null,
+      lines: [],
+      botId: null,
+    });
+  };
+
+  // ---- the details ----
+
+  // An area's details: every setting, its value in words and where it comes from; a setting that can be changed
+  // here opens a change of it alone. Its foot: Close, and the area's change.
+  const showDetails = (box: AreaSheet, area: AreaId, focus?: string): void => {
+    const shown = view;
+    if (!shown) return;
+    const words = t();
+    box.changes = () => 0;
+    box.head(AREA_ICON[area], areaTitle(shown, area, state.lang), null, 0);
+    const settings = settingsOfArea(shown, area);
+    // The rows, in parts for the logins.
+    const rows: Node[] = [];
+    if (area === 'services') {
+      const list = servicesList(shown);
+      if (list) rows.push(list);
+    }
+    if (area === 'database') rows.push(...databaseRows(shown));
+    if (area === 'authorities') rows.push(...authorityRows(shown));
+    const parts = shown.groups.find((group) => group.id === area)?.parts ?? [];
+    if (parts.length > 0) {
+      for (const part of parts) {
+        rows.push(h('h3', { class: 'set-part' }, part.label[state.lang]));
+        rows.push(
+          rowList(
+            box,
+            area,
+            settings.filter((setting) => setting.part === part.id),
+          ),
+        );
+      }
+    } else {
+      // The database's address is its own row above, the authorities' file theirs.
+      const listed = settings.filter(
+        (setting) => setting.name !== 'JUKECORD_DATABASE_URL' && setting.name !== 'JUKECORD_CA_FILE',
+      );
+      if (listed.length > 0) rows.push(rowList(box, area, listed));
+    }
+    // Back to every default: the saved settings of the area that can change here, put back in one change.
+    const saved = settings.filter(
+      (setting) =>
+        setting.locked === null &&
+        setting.source === 'saved' &&
+        setting.name !== 'JUKECORD_DATABASE_URL' &&
+        setting.name !== 'JUKECORD_CA_FILE',
+    );
+    if (saved.length > 0) {
+      const back = h(
+        'button',
+        { class: 'key quiet set-defaults', type: 'button', dataset: { key: 'all-defaults' } },
+        icon('rotate-ccw'),
+        words.setAllDefaults,
+      );
+      back.onclick = () => {
+        const all = new Map<string, string | null>(saved.map((setting) => [setting.name, null]));
+        run(
+          box,
+          {
+            area,
+            flow: { area, step: null, question: null, choices: [] },
+            from: 'details',
+            chosen: null,
+            at: 0,
+            draft: all,
+            problems: new Map(),
+            more: new Set(),
+            authority: '',
+            lookup: '',
+            saved: null,
+            lines: [],
+            botId: null,
+          },
+          true,
+        );
+      };
+      rows.push(h('div', { class: 'set-defaults-row' }, back));
+    }
+    box.show(...rows);
+    // Its foot: Close, and the change its tile's key starts.
+    const close = footKey(words.close);
+    close.onclick = () => box.close();
+    const summary = summaryOf(shown, area, state.status, words, state.lang);
+    const main = summary.key?.opens === 'change' ? footKey(summary.key.words, true, `change-${area}`) : null;
+    if (main) main.onclick = () => startChange(box, area, 'details');
+    box.keys(close, main);
+    // A setting asked for (from the restart's line): its row in sight, marked.
+    if (focus) {
+      const row = box.page.querySelector<HTMLElement>(`[data-name="${CSS.escape(focus)}"]`);
+      row?.classList.add('set-row-asked');
+      row?.scrollIntoView({ block: 'center' });
+      row?.focus({ preventScroll: true });
+    } else (main ?? close).focus({ preventScroll: true });
+  };
+
+  // The rows of some settings: each a key when it can be changed here (its change alone opens), else words.
+  const rowList = (box: AreaSheet, area: AreaId, settings: readonly HostSetting[]): HTMLElement =>
+    h('div', { class: 'set-rows' }, ...settings.map((setting) => detailRow(box, area, setting)));
+
+  // The end of a row that does not open, in the column the chevrons of the others stand in (so every value ends on one
+  // line): the lock of a value set elsewhere, or nothing.
+  const rowEnd = (locked: boolean): Element =>
+    locked ? icon('lock', 'set-row-go') : h('span', { class: 'set-row-go', 'aria-hidden': 'true' });
+
+  // One setting in the details: its name and where its value comes from, its value in words, and a chevron when it
+  // opens.
+  const detailRow = (box: AreaSheet, area: AreaId, setting: HostSetting): HTMLElement => {
+    const words = t();
+    const lang = state.lang;
+    const value = nowWords(setting, words, lang, named);
+    const origin = originLine(setting);
+    const locked = setting.locked !== null;
+    const parts = [
+      h(
+        'span',
+        { class: 'set-row-text' },
+        h('span', { class: 'set-row-name' }, setting.label[lang]),
+        origin,
+        // The bus can be tried at another address before the environment changes it.
+        setting.name === 'JUKECORD_BUS_URL' || (setting.name === 'JUKECORD_CACHE_URL' && locked)
+          ? tryAddress(setting)
+          : null,
+      ),
+      h('span', { class: 'set-row-value', title: value, 'data-clip': 'ok' }, value),
+    ];
+    if (locked) return h('div', { class: 'set-row', dataset: { name: setting.name } }, ...parts, rowEnd(true));
+    const row = h(
+      'button',
+      { class: 'set-row', type: 'button', dataset: { name: setting.name } },
+      ...parts,
+      icon('chevron-right', 'set-row-go'),
+    );
+    row.onclick = () =>
+      run(box, {
+        area,
+        flow: oneSetting(area, setting.name, words),
+        from: 'details',
+        chosen: null,
+        at: 0,
+        draft: new Map(),
+        problems: new Map(),
+        more: new Set(),
+        authority: '',
+        lookup: '',
+        saved: null,
+        lines: [],
+        botId: null,
+      });
+    return row;
+  };
+
+  // Where a setting's value comes from and when a change applies, in a line: the default or saved here (a locked one
+  // with why), waiting for a restart with the value in use until then, or refused at the start.
+  const originLine = (setting: HostSetting): HTMLElement => {
+    const words = t();
+    const lang = state.lang;
+    const parts: string[] = [];
+    let mark: IconName | null = null;
+    let tone = '';
+    // A locked value: why, in words (its lock stands at the row's end, where a row that opens has its chevron).
+    if (setting.locked) parts.push(lockWords(setting, words, view?.edge ?? null));
+    else parts.push(setting.source === 'saved' ? words.setSavedHere : words.setDefault);
+    // A saved value says what its default is (what going back would give): every kind, and a secret whose default is
+    // a value of its own (the shared cache's, in memory), not a secret that is simply not set without one.
+    if (!setting.locked && setting.source === 'saved' && (!setting.secret || setting.default !== null))
+      parts.push(words.setDefaultIs(defaultWords(setting, words, lang, named)));
+    parts.push(setting.applies === 'now' && !setting.pending ? words.setNow : words.setAfterRestart);
+    if (setting.pending) {
+      tone = 'tone-pause';
+      mark = 'rotate-ccw';
+      const running = setting.secret ? null : runningWords(setting, setting.running, words, lang);
+      if (running !== null) parts.push(words.setInUse(running));
+    }
+    if (setting.refused) {
+      tone = 'tone-bad';
+      mark = 'circle-alert';
+      parts.unshift(words.setRefused(labelled(foundText(setting.refused))));
+    }
+    return h(
+      'span',
+      { class: `set-origin ${tone} ${setting.source === 'saved' && !setting.locked ? 'saved' : ''}`.trim() },
+      mark ? icon(mark) : null,
+      h('span', null, parts.join(' · ')),
+    );
+  };
+
+  // The database's own rows: the database in use (or the move under way), and the last switch that did not finish.
+  const databaseRows = (shown: HostSettingsView): Node[] => {
+    const words = t();
+    const setting = named('JUKECORD_DATABASE_URL');
+    if (!setting) return [];
+    const move = shown.move.state;
+    const failure = shown.move.lastFailure;
+    const rows: Node[] = [
+      h(
+        'div',
+        { class: 'set-rows' },
+        h(
+          'div',
+          { class: 'set-row', dataset: { name: setting.name } },
+          h(
+            'span',
+            { class: 'set-row-text' },
+            h('span', { class: 'set-row-name' }, setting.label[state.lang]),
+            setting.locked
+              ? originLine(setting)
+              : h(
+                  'span',
+                  { class: 'set-origin' },
+                  move ? `${words.moveUnderWay} · ${foundText(move.where)}` : words.setDatabaseNow,
+                ),
+          ),
+          h(
+            'span',
+            { class: 'set-row-value', title: foundText(setting.shown ?? ''), 'data-clip': 'ok' },
+            foundText(setting.shown ?? ''),
+          ),
+          // Changed by the move (the sheet's main key), not by this row.
+          rowEnd(setting.locked !== null),
+        ),
+      ),
+    ];
+    // The last switch that did not finish, under them.
+    if (failure)
+      rows.push(
+        h(
+          'p',
+          { class: 'set-problem' },
+          icon('circle-alert'),
+          h('span', null, words.moveLastFailed(failure.where, foundText(failure.reason))),
+        ),
+      );
+    return rows;
+  };
+
+  // The authorities' rows: where they come from (one name, its state as the value: built in only, saved here, or the
+  // environment's file), and each certificate, all laid out alike.
+  const authorityRows = (shown: HostSettingsView): Node[] => {
+    const words = t();
+    const authorities = shown.authorities;
+    const setting = named('JUKECORD_CA_FILE');
+    if (!setting) return [];
+    // The value is what is trusted besides the built-in authorities (where they come from is the line under the name):
+    // so many certificates, or the built-in ones only; the environment's file whose certificates could not be read
+    // says whose it is (its problem is said under it).
+    const count = authorities.certificates.length;
+    const value =
+      count > 0
+        ? words.caCertificates(count)
+        : authorities.source === 'environment'
+          ? words.caFromEnvironment
+          : words.caBuiltIn;
+    const nodes: Node[] = [
+      h(
+        'div',
+        { class: 'set-rows' },
+        h(
+          'div',
+          { class: 'set-row', dataset: { name: setting.name } },
+          h(
+            'span',
+            { class: 'set-row-text' },
+            h('span', { class: 'set-row-name' }, setting.label[state.lang]),
+            authorityOrigin(shown),
+            // The environment's file is the host's own: its place is said (a file the page keeps is not: its name is
+            // a hash that means nothing).
+            authorities.source === 'environment' && authorities.file
+              ? h('span', { class: 'set-origin mono', title: authorities.file, 'data-clip': 'ok' }, authorities.file)
+              : null,
+          ),
+          h('span', { class: 'set-row-value', title: value, 'data-clip': 'ok' }, value),
+          // Changed by the sheet's main key, not by this row.
+          rowEnd(authorities.locked !== null),
+        ),
+      ),
+    ];
+    if (authorities.problem)
+      nodes.push(
+        h(
+          'p',
+          { class: 'set-problem' },
+          icon('circle-alert'),
+          h('span', null, problemText('JUKECORD_CA_FILE', authorities.problem, true)),
+        ),
+      );
+    if (authorities.certificates.length > 0) nodes.push(certificateList(authorities.certificates));
+    return nodes;
+  };
+
+  // Where the authorities come from and whether a restart applies them, as every row's line says it.
+  const authorityOrigin = (shown: HostSettingsView): HTMLElement => {
+    const words = t();
+    const authorities = shown.authorities;
+    const parts = [
+      authorities.locked === 'environment'
+        ? words.setByEnv(authorities.variable ?? 'JUKECORD_CA_FILE')
+        : authorities.locked === 'split'
+          ? words.setBySplit
+          : authorities.source === 'saved'
+            ? words.setSavedHere
+            : words.setDefault,
+      words.setAfterRestart,
+      ...(authorities.pending && authorities.inUse > 0 ? [words.caInUse(authorities.inUse)] : []),
+    ];
+    return h(
+      'span',
+      { class: `set-origin ${authorities.pending ? 'tone-pause' : ''}`.trim() },
+      // A lock stands at the row's end (rowEnd); a restart waited for, here.
+      authorities.pending ? icon('rotate-ccw') : null,
+      h('span', null, parts.join(' · ')),
+    );
+  };
+
+  // ---- a change, step by step ----
+
+  // Runs a change in the sheet: its steps from what is chosen, each page drawn as it is reached. `review` starts at
+  // the check (every default put back, from the details).
+  const run = (box: AreaSheet, change: Run, review = false): void => {
+    if (!view) return;
+    box.changes = () => change.draft.size;
+    // What is in use now is chosen already; a change of one setting, or with one way, has its one choice.
+    change.chosen =
+      change.flow.choices.find((each) => each.current) ??
+      (change.flow.step === null ? (change.flow.choices[0] ?? null) : null);
+    if (change.chosen) applyChoice(change, null, change.chosen);
+    change.at = review
+      ? Math.max(
+          0,
+          stepsOf(change).findIndex((step) => step.kind === 'check'),
+        )
+      : 0;
+    showStep(box, change);
+  };
+
+  // The steps of a change as chosen so far: the choice, each page of fields, the check, and the end (the bot's adds
+  // its invitation before it).
+  const stepsOf = (change: Run): Step[] => {
+    const steps: Step[] = [];
+    if (change.flow.step !== null) steps.push({ kind: 'choose' });
+    for (const page of change.chosen?.pages ?? []) steps.push({ kind: 'fields', page });
+    steps.push({ kind: 'check' });
+    if (change.area === 'discord' && change.chosen?.id === 'bot') steps.push({ kind: 'invite' });
+    steps.push({ kind: 'finish' });
+    return steps;
+  };
+
+  // The names of the steps, for the head's step bar.
+  const stepNames = (change: Run): string[] => {
+    const words = t();
+    return stepsOf(change).map((step) =>
+      step.kind === 'choose'
+        ? (change.flow.step ?? '')
+        : step.kind === 'fields'
+          ? step.page.step
+          : step.kind === 'check'
+            ? words.stepCheck
+            : step.kind === 'invite'
+              ? words.stepInvite
+              : change.area === 'discord'
+                ? words.stepRestart
+                : words.stepSave,
+    );
+  };
+
+  // A choice made: the values the last one set are taken back, and the new one's are put in.
+  const applyChoice = (change: Run, before: Choice | null, after: Choice): void => {
+    for (const name of Object.keys(before?.sets ?? {})) if (!(name in after.sets)) change.draft.delete(name);
+    for (const [name, value] of Object.entries(after.sets)) {
+      const setting = named(name);
+      if (setting) setDraft(change.draft, setting, value);
+    }
+  };
+
+  // The step a change stands at, drawn: its head, its page and its keys.
+  const showStep = (box: AreaSheet, change: Run): void => {
+    const shown = view;
+    if (!shown) return;
+    const steps = stepsOf(change);
+    const step = steps[change.at] ?? steps[0];
+    if (!step) return;
+    // One setting alone has no steps to show beside its own page's name.
+    const names = stepNames(change);
+    box.head(AREA_ICON[change.area], areaTitle(shown, change.area, state.lang), names, change.at);
+    if (step.kind === 'choose') choosePage(box, change);
+    else if (step.kind === 'fields') fieldsPage(box, change, step.page);
+    else if (step.kind === 'check') checkPage(box, change);
+    else if (step.kind === 'invite') invitePage(box, change);
+    else finishPage(box, change);
+  };
+
+  // The key that goes back a step (from the first: to the details, or out of the sheet).
+  const backKey = (box: AreaSheet, change: Run): HTMLButtonElement => {
+    const words = t();
+    const first = change.at === 0;
+    const key = footKey(first && change.from === 'tile' ? words.cancel : words.wizardBack);
+    key.onclick = () => {
+      if (!first) {
+        change.at -= 1;
+        showStep(box, change);
+      } else if (change.from === 'details') {
+        // Back to the details asks first, as leaving does, when something is typed.
+        void (async () => {
+          if (change.draft.size > 0 && !(await askToDrop(box))) return;
+          showDetails(box, change.area);
+        })();
+      } else void box.leave();
     };
     return key;
-  }
+  };
 
-  // A secret: set or not, Change opens a field for a new one, Remove puts it away (saved ones only).
-  function secretControl(
-    setting: HostSetting,
-    id: string,
-    changed: (text: string | null | undefined) => void,
-  ): Control {
+  // Asks the sheet's question without leaving it (back from a change to the details): true to drop what is typed.
+  const askToDrop = (box: AreaSheet): Promise<boolean> => box.confirm();
+
+  // The key that goes on to the next step.
+  const nextKey = (box: AreaSheet, change: Run, words = t().wizardNext): HTMLButtonElement => {
+    const key = footKey(words, true, 'next');
+    key.onclick = () => {
+      change.at += 1;
+      showStep(box, change);
+    };
+    return key;
+  };
+
+  // The first page: the question and its big choices, the one in use chosen, each with what it is and its state.
+  const choosePage = (box: AreaSheet, change: Run): void => {
     const words = t();
-    const box = h('div', { class: 'control-row' });
-    const test = SERVER_TESTS[setting.name];
-    // What a test of the address typed found, under the setting's words: one line, hidden while the field is closed.
-    const found = h('p', { class: 'setting-found', hidden: true, 'aria-live': 'polite' });
-    const closed = () => {
-      found.hidden = true;
-      // What it holds, in words (the shared cache in memory is said so, not by its word).
-      const shown = setting.shown === null ? null : (valueWords(setting, setting.shown) ?? setting.shown);
-      const status = h(
-        'span',
-        { class: 'setting-value', id, title: shown ?? '', 'data-clip': 'ok' },
-        shown ?? (setting.set ? words.setIsSet : words.setNotSet),
+    const next = nextKey(box, change);
+    next.disabled = change.chosen === null;
+    const cards = h('div', { class: 'set-choices', role: 'radiogroup', 'aria-label': change.flow.question ?? '' });
+    for (const option of change.flow.choices) {
+      const card = h(
+        'button',
+        {
+          class: 'set-choice',
+          type: 'button',
+          role: 'radio',
+          'aria-checked': String(change.chosen?.id === option.id),
+          dataset: { choice: option.id },
+        },
+        h(
+          'span',
+          { class: 'set-choice-text' },
+          h('span', { class: 'set-choice-name' }, option.name),
+          h('span', { class: 'set-choice-hint' }, option.locked ?? option.hint),
+        ),
+        option.state
+          ? h(
+              'span',
+              { class: `pill set-choice-state ${option.state === words.stateOn ? 'tone-play' : 'tone-idle'}` },
+              h('span', { class: 'dot' }),
+              option.state,
+            )
+          : null,
+        h('span', { class: 'set-choice-check', 'aria-hidden': 'true' }, icon('check', 'set-check-icon')),
       );
-      const change = h('button', { class: 'key', type: 'button' }, words.setChange);
-      change.onclick = () => opened();
-      const remove = h('button', { class: 'key', type: 'button' }, words.setRemove);
-      remove.hidden = !(setting.set && setting.source === 'saved');
-      remove.onclick = () => {
-        changed(null);
-        // Not set once saved; the state line says that saving removes it.
-        status.textContent = words.setNotSet;
-        remove.hidden = true;
-      };
-      fill(box, status, change, remove);
-    };
-    const opened = () => {
-      // An address with a password in it is read as it is typed; a password or a token is not shown.
-      const input = h('input', {
-        type: setting.kind === 'url' ? 'text' : 'password',
-        id,
-        autocomplete: 'off',
-        spellcheck: 'false',
-        placeholder: setting.kind === 'url' ? (setting.default ?? '') : '',
-        'aria-label': say(setting.label),
-      });
-      input.oninput = () => changed(input.value.trim() === '' ? undefined : input.value);
-      const keep = h('button', { class: 'key', type: 'button' }, words.setKeep);
-      keep.onclick = () => {
-        changed(undefined);
-        closed();
-      };
-      const go = test ? h('button', { class: 'key', type: 'button' }, words.setTest) : null;
-      if (go && test) {
-        if (!found.isConnected) rows.get(setting.name)?.row.querySelector('.setting-text')?.append(found);
-        go.onclick = () => void tryServer(go, found, () => input.value.trim(), test);
+      if (option.locked) {
+        card.disabled = true;
+        card.setAttribute('aria-disabled', 'true');
       }
-      fill(box, h('label', { class: 'field' }, input), go, keep);
-      input.focus();
-    };
-    closed();
-    return { element: box, reset: closed };
-  }
-
-  // Tries an address and says what answered there, or why it cannot be used.
-  async function tryServer(
-    key: HTMLButtonElement,
-    found: HTMLElement,
-    url: () => string,
-    test: (url: string, ca: string | undefined) => Promise<ServerTest>,
-  ): Promise<void> {
-    const words = t();
-    const address = url();
-    if (!address) return;
-    await busy(key, words.setTesting, async () => {
-      try {
-        const result = await test(address, pendingCa());
-        found.hidden = false;
-        found.className = `setting-found ${result.ok ? '' : 'tone-bad'}`.trim();
-        const text = result.ok
-          ? result.where === 'memory'
-            ? words.setTestedMemory
-            : words.setTestedServer(result.server ?? result.where, result.roundTripMs ?? 0)
-          : labelled(foundText(result.problem ?? ''));
-        fill(
-          found,
-          icon(result.ok ? 'check' : 'circle-alert'),
-          h('span', null, text, ...(result.ok ? [] : [' ', fixKey(result.problem ?? '')])),
-        );
-      } catch (error) {
-        showFailure(found, error);
-      }
+      card.onclick = () => {
+        const before = change.chosen;
+        if (before?.id !== option.id) {
+          change.chosen = option;
+          applyChoice(change, before, option);
+        }
+        for (const other of cards.children) other.setAttribute('aria-checked', String(other === card));
+        next.disabled = false;
+        // The step bar follows the choice (its pages of fields are its own).
+        const shown = view;
+        if (shown)
+          box.head(AREA_ICON[change.area], areaTitle(shown, change.area, state.lang), stepNames(change), change.at);
+      };
+      cards.append(card);
+    }
+    box.show(h('h3', { class: 'set-question' }, change.flow.question ?? ''), cards);
+    box.keys(backKey(box, change), next);
+    (
+      cards.querySelector<HTMLElement>('[aria-checked="true"]') ??
+      cards.querySelector<HTMLElement>('.set-choice:not(:disabled)')
+    )?.focus({
+      preventScroll: true,
     });
+  };
+
+  // A page of fields: each setting's name, its field with what holds now in it, what it is, and where its value comes
+  // from; the seldom changed ones behind More settings; a way of logging in that is on, its key to turn it off.
+  const fieldsPage = (box: AreaSheet, change: Run, fieldsOf: FieldsPage): void => {
+    const words = t();
+    const shown = view;
+    if (!shown) return;
+    const settingsOn = (names: readonly string[]) =>
+      names.map((name) => named(name)).filter((setting): setting is HostSetting => Boolean(setting));
+    const main = settingsOn(fieldsOf.fields).map((setting) => field(change, setting));
+    const extra = settingsOn(fieldsOf.more);
+    const content: (Node | null)[] = [];
+    // The choice made, as the page's title (what these fields are for).
+    if (change.chosen && change.flow.step !== null)
+      content.push(h('h3', { class: 'set-question' }, change.chosen.name));
+    content.push(h('div', { class: 'set-fields' }, ...main));
+    if (extra.length > 0) {
+      const opened = change.more.has(fieldsOf.step) || extra.some((setting) => change.problems.has(setting.name));
+      const list = h('div', { class: 'set-fields set-fields-more' }, ...extra.map((setting) => field(change, setting)));
+      list.hidden = !opened;
+      const toggle = h(
+        'button',
+        { class: 'key quiet set-toggle', type: 'button', 'aria-expanded': String(opened) },
+        icon('chevron-down', 'set-toggle-icon'),
+        h('span', null, opened ? words.flowLess : words.flowMore(extra.length)),
+      );
+      toggle.onclick = () => {
+        const now = list.hidden;
+        list.hidden = !now;
+        if (now) change.more.add(fieldsOf.step);
+        else change.more.delete(fieldsOf.step);
+        toggle.setAttribute('aria-expanded', String(now));
+        fill(
+          toggle,
+          icon('chevron-down', 'set-toggle-icon'),
+          h('span', null, now ? words.flowLess : words.flowMore(extra.length)),
+        );
+      };
+      content.push(toggle, list);
+    }
+    // A way of logging in that is on: its key to turn it off, which goes straight to the check.
+    const off = change.chosen?.offSets;
+    if (off && change.chosen) {
+      const name = change.chosen.name;
+      const turn = h(
+        'button',
+        { class: 'key quiet set-turn-off', type: 'button' },
+        icon('circle-minus'),
+        words.flowTurnOff(name),
+      );
+      turn.onclick = () => {
+        for (const [key, value] of Object.entries(off)) {
+          const setting = named(key);
+          if (setting) setDraft(change.draft, setting, value);
+        }
+        change.at = stepsOf(change).findIndex((step) => step.kind === 'check');
+        showStep(box, change);
+      };
+      content.push(h('div', { class: 'set-turn-row' }, turn));
+    }
+    box.show(...content);
+    box.keys(backKey(box, change), nextKey(box, change));
+    // The first field with a problem, else the first field, under the keyboard.
+    const problemField = box.page.querySelector<HTMLElement>(
+      '.set-field[data-problem] input, .set-field[data-problem] button',
+    );
+    (problemField ?? box.page.querySelector<HTMLElement>('.set-field input:not(:disabled), .set-field button'))?.focus({
+      preventScroll: true,
+    });
+  };
+
+  // One setting's field: its name, its control, what it is, its state, a key back to its default when it is saved
+  // here, and its problem. A locked one shows its value and why it is locked.
+  const field = (change: Run, setting: HostSetting): HTMLElement => {
+    const words = t();
+    const lang = state.lang;
+    const id = `field-${setting.name}`;
+    const problemLine = h('p', { class: 'set-problem', hidden: true });
+    const stateLine = h('span', { class: 'set-origin' });
+    // The state's line and the key back to the default, under the field (none for a secret not set and not changed).
+    const foot = h('div', { class: 'set-field-foot' });
+    const box = h('div', { class: 'set-field', dataset: { name: setting.name } });
+    if (setting.locked) {
+      fill(
+        box,
+        h('span', { class: 'set-field-name' }, setting.label[lang]),
+        h(
+          'span',
+          { class: 'set-locked-value', title: nowWords(setting, words, lang, named), 'data-clip': 'ok' },
+          nowWords(setting, words, lang, named),
+        ),
+        h(
+          'span',
+          { class: 'set-origin' },
+          icon('lock'),
+          h('span', null, lockWords(setting, words, view?.edge ?? null)),
+        ),
+      );
+      box.classList.add('locked');
+      return box;
+    }
+    // A value saved here goes back to its default in one press, which says what the default is (made below).
+    let back: HTMLButtonElement | null = null;
+    // The state under the field: changed here (back to the default, removed), saved here, or the default.
+    const drawState = () => {
+      const changed = change.draft.has(setting.name);
+      const next = change.draft.get(setting.name);
+      // A secret not set says so beside its key already ("Not set" twice, two lines apart): its line waits for a change.
+      const stateWords = changed
+        ? next === null
+          ? setting.secret && setting.default === null
+            ? words.setRemoved
+            : words.setToDefault
+          : words.setUnsaved
+        : setting.secret && !setting.set
+          ? ''
+          : setting.source === 'saved'
+            ? words.setSavedHere
+            : words.setDefault;
+      fill(stateLine, stateWords ? h('span', null, stateWords) : null);
+      stateLine.classList.toggle('changed', changed);
+      box.toggleAttribute('data-changed', changed);
+      // Its problem: the save's refusal, or a value it must hold.
+      const said = change.problems.get(setting.name);
+      problemLine.hidden = !said;
+      box.toggleAttribute('data-problem', Boolean(said));
+      fill(problemLine, said ? icon('circle-alert') : null, said ? h('span', null, said) : null);
+      for (const input of box.querySelectorAll('input, textarea')) {
+        if (said) input.setAttribute('aria-invalid', 'true');
+        else input.removeAttribute('aria-invalid');
+      }
+      if (back) back.hidden = !(setting.source === 'saved' && !setting.secret && next !== null);
+      foot.hidden = !stateWords && (back === null || back.hidden);
+    };
+    const changed = (value: string | null | undefined) => {
+      setDraft(change.draft, setting, value);
+      change.problems.delete(setting.name);
+      drawState();
+    };
+    const control = controlOf(change, setting, id, changed);
+    if (setting.source === 'saved' && !setting.secret) {
+      const key = h(
+        'button',
+        { class: 'key quiet sm set-back', type: 'button', dataset: { key: 'use-default' } },
+        icon('rotate-ccw'),
+        words.useDefault(defaultWords(setting, words, lang, named)),
+      );
+      key.onclick = () => {
+        control.reset(null);
+        changed(null);
+      };
+      back = key;
+    }
+    // Its name: the label of its field (a row of choices is named by it too, through its id).
+    const labelled = control.labelled
+      ? h('label', { class: 'set-field-name', for: id, id: `${id}-name` }, setting.label[lang])
+      : h('span', { class: 'set-field-name', id: `${id}-name` }, setting.label[lang]);
+    fill(foot, stateLine, back);
+    fill(
+      box,
+      h(
+        'div',
+        { class: control.inline ? 'set-field-line inline' : 'set-field-line' },
+        labelled,
+        control.inline ? control.element : null,
+      ),
+      control.inline ? null : control.element,
+      h('p', { class: 'set-field-help' }, setting.help[lang]),
+      foot,
+      problemLine,
+    );
+    if (control.portal) box.querySelector('.set-field-help')?.after(control.portal);
+    drawState();
+    return box;
+  };
+
+  // ---- the controls ----
+
+  // Whether a secret holds a value of its own (the shared cache's "memory" is a word, not a server's address).
+  const holdsValue = (setting: HostSetting): boolean =>
+    setting.set && !(setting.name === 'JUKECORD_CACHE_URL' && (setting.shown ?? 'memory') === 'memory');
+
+  /** A setting's control: its element, whether a label names it, whether it stands on its name's line, and a reset. */
+  interface Control {
+    readonly element: HTMLElement;
+    readonly labelled: boolean;
+    readonly inline: boolean;
+    /** Puts the control back to a value (null: the default), as the field shows it. */
+    reset(value: string | null): void;
+    /** Something shown under the field's words (the bot's token: where it comes from). */
+    readonly portal?: HTMLElement;
   }
 
-  // Yes or no.
-  function switchControl(
+  // The control of a setting, by its kind.
+  const controlOf = (
+    change: Run,
     setting: HostSetting,
     id: string,
-    changed: (text: string | null | undefined) => void,
-  ): Control {
+    changed: (value: string | null | undefined) => void,
+  ): Control => {
+    if (setting.secret) return secretControl(change, setting, id, changed);
+    if (setting.name === 'JUKECORD_TRUST_PROXY') return proxyControl(change, setting, id, changed);
+    switch (setting.kind) {
+      case 'boolean':
+        return switchControl(change, setting, id, changed);
+      case 'choice':
+        return choiceControl(change, setting, id, changed);
+      case 'duration':
+      case 'size':
+        return amountControl(change, setting, id, changed);
+      case 'list':
+        return setting.choices ? chipsControl(change, setting, id, changed) : textControl(change, setting, id, changed);
+      default:
+        return textControl(change, setting, id, changed);
+    }
+  };
+
+  // Words, an address, a number, a time of day, or a list typed with its separator: what holds now in the field (its
+  // default, filled in), emptied for a default that is made from something else.
+  const textControl = (
+    change: Run,
+    setting: HostSetting,
+    id: string,
+    changed: (value: string | null | undefined) => void,
+  ): Control => {
+    const words = t();
+    const now = draftText(setting, change.draft) ?? '';
+    const placeholder = setting.default === null ? defaultWords(setting, words, state.lang, named) : '';
+    // Emptied: back to the default; anything else is the value typed.
+    const typed = (text: string) => changed(text.trim() === '' ? null : text.trim());
+    // An address in a field whose words wrap (an identity provider's can be long), read whole at every width.
+    if (setting.kind === 'url') {
+      const address = addressField({
+        id,
+        placeholder,
+        ...(setting.maxLength ? { maxlength: String(setting.maxLength) } : {}),
+      });
+      address.input.value = now;
+      address.input.oninput = () => typed(address.input.value);
+      return {
+        element: address.box,
+        labelled: true,
+        inline: false,
+        reset: (value) => {
+          address.input.value = value ?? setting.default ?? '';
+          address.fit();
+        },
+      };
+    }
+    const input = h('input', {
+      type: 'text',
+      id,
+      autocomplete: 'off',
+      spellcheck: 'false',
+      value: now,
+      placeholder,
+      ...(setting.kind === 'integer' || setting.kind === 'time' ? { inputmode: 'numeric' } : {}),
+      ...(setting.maxLength ? { maxlength: String(setting.maxLength) } : {}),
+    });
+    input.oninput = () => typed(input.value);
+    return {
+      element: h('span', { class: 'field set-input' }, input),
+      labelled: true,
+      inline: false,
+      reset: (value) => {
+        input.value = value ?? setting.default ?? '';
+      },
+    };
+  };
+
+  // Yes or no, on its name's line.
+  const switchControl = (
+    change: Run,
+    setting: HostSetting,
+    id: string,
+    changed: (value: string | null | undefined) => void,
+  ): Control => {
     const [yes = 'true', no = 'false'] = setting.words ?? [];
     const isOn = (text: string | null) => (text ?? setting.default ?? no).toLowerCase() === yes.toLowerCase();
     const toggle = h('button', {
@@ -1132,215 +1196,111 @@ export function settingsPage(): HTMLElement {
       type: 'button',
       role: 'switch',
       id,
-      'aria-label': say(setting.label),
+      'aria-label': setting.label[state.lang],
     });
     const show = (on: boolean) => toggle.setAttribute('aria-checked', String(on));
     toggle.onclick = () => {
       const on = toggle.getAttribute('aria-checked') !== 'true';
       show(on);
-      // Back where it was saved: no change.
-      changed(on === isOn(setting.value) ? undefined : on ? yes : no);
+      changed(on ? yes : no);
     };
-    show(isOn(setting.value));
-    return { element: toggle, reset: () => show(isOn(setting.value)) };
-  }
+    show(isOn(draftText(setting, change.draft)));
+    return { element: toggle, labelled: true, inline: true, reset: (value) => show(isOn(value)) };
+  };
 
-  // One of a few words.
-  function choiceControl(
+  // One of a few words, as a row of choices.
+  const choiceControl = (
+    change: Run,
     setting: HostSetting,
     id: string,
-    changed: (text: string | null | undefined) => void,
-  ): Control {
-    const current = setting.value ?? setting.default ?? '';
-    const row = h('div', { class: 'seg', role: 'group', id, 'aria-label': say(setting.label) });
+    changed: (value: string | null | undefined) => void,
+  ): Control => {
+    const words = t();
+    const row = h('div', { class: 'seg set-seg', role: 'group', id, 'aria-labelledby': `${id}-name` });
     const show = (chosen: string) => {
       for (const button of row.children)
         button.setAttribute('aria-pressed', String((button as HTMLElement).dataset.word === chosen));
     };
-    for (const choice of setting.choices ?? []) {
-      // Each word as people read it ("Warnings" for warn); the setting keeps the word.
-      const button = h('button', { type: 'button', dataset: { word: choice } }, choiceWord(choice));
+    for (const word of setting.choices ?? []) {
+      const button = h('button', { type: 'button', dataset: { word } }, words.choiceNames[word] ?? word);
       button.onclick = () => {
-        show(choice);
-        changed(choice === current ? undefined : choice);
+        show(word);
+        changed(word);
       };
       row.append(button);
     }
-    show(current);
-    return { element: row, reset: () => show(current) };
-  }
+    show(draftText(setting, change.draft) ?? '');
+    return { element: row, labelled: false, inline: false, reset: (value) => show(value ?? setting.default ?? '') };
+  };
 
-  // A list that takes some of a few words (the link services): each word on or off; none is the list's "off" word.
-  function listChoiceControl(
+  // Some of a few words (the link services): chips, each on or off; none on is the list's off word.
+  const chipsControl = (
+    change: Run,
     setting: HostSetting,
     id: string,
-    changed: (text: string | null | undefined) => void,
-  ): Control {
-    const separator = setting.separator ?? ',';
-    const itemsOf = (text: string | null) =>
-      (text ?? '')
-        .split(separator)
-        .map((item) => item.trim())
-        .filter((item) => item && item !== setting.off);
-    const current = itemsOf(setting.value);
-    // Chips, each on or off by its fill (several may be on, unlike a row of choices).
-    const row = h('div', { class: 'seg chips', role: 'group', id, 'aria-label': say(setting.label) });
+    changed: (value: string | null | undefined) => void,
+  ): Control => {
+    const words = t();
+    const separator = setting.separator ?? ', ';
+    const row = h('div', { class: 'seg chips set-seg', role: 'group', id, 'aria-labelledby': `${id}-name` });
     const show = (items: readonly string[]) => {
       for (const button of row.children)
         button.setAttribute('aria-pressed', String(items.includes((button as HTMLElement).dataset.word ?? '')));
     };
-    for (const choice of setting.choices ?? []) {
-      const button = h('button', { type: 'button', dataset: { word: choice } }, choiceWord(choice));
+    for (const word of setting.choices ?? []) {
+      const button = h('button', { type: 'button', dataset: { word } }, words.choiceNames[word] ?? word);
       button.onclick = () => {
         const chosen = [...row.children]
           .filter((item) => (item === button) !== (item.getAttribute('aria-pressed') === 'true'))
           .map((item) => (item as HTMLElement).dataset.word ?? '');
         show(chosen);
-        const text = chosen.length === 0 ? (setting.off ?? '') : chosen.join(`${separator} `);
-        changed(chosen.join() === current.join() ? undefined : text);
+        changed(chosen.length === 0 ? (setting.off ?? '') : chosen.join(separator));
       };
       row.append(button);
     }
-    show(current);
-    return { element: row, reset: () => show(current) };
-  }
-
-  // The reverse proxies whose word on a browser's address is taken: none, how many stand in front of jukecord, or
-  // their addresses (every one only where it is set so already), with one field for the number or the addresses.
-  function proxyControl(setting: HostSetting, id: string, changed: (text: string | null | undefined) => void): Control {
-    const words = t();
-    const current = (setting.value ?? setting.default ?? 'false').trim();
-    type Kind = 'none' | 'count' | 'addresses' | 'all';
-    const kindOf = (text: string): Kind =>
-      /^(false)?$/i.test(text) ? 'none' : /^true$/i.test(text) ? 'all' : /^\d+$/.test(text) ? 'count' : 'addresses';
-    const start = kindOf(current);
-    let kind: Kind = start;
-    const kinds: Kind[] = ['none', 'count', 'addresses', ...(start === 'all' ? (['all'] as const) : [])];
-    const names: Record<Kind, string> = {
-      none: words.proxyNone,
-      count: words.proxyCount,
-      addresses: words.proxyAddresses,
-      all: words.proxyAll,
-    };
-    const typedAt = (at: Kind) => (at === start && (at === 'count' || at === 'addresses') ? current : '');
-    const input = h('input', { type: 'text', id, autocomplete: 'off', spellcheck: 'false', value: typedAt(start) });
-    const field = h('label', { class: 'field' }, input);
-    const row = h('div', { class: 'seg', role: 'group', 'aria-label': say(setting.label) });
-    const show = () => {
-      for (const button of row.children)
-        button.setAttribute('aria-pressed', String((button as HTMLElement).dataset.word === kind));
-      // The field for a number or for addresses only.
-      field.hidden = kind === 'none' || kind === 'all';
-      input.inputMode = kind === 'count' ? 'numeric' : 'text';
-      input.placeholder = kind === 'count' ? '1' : '10.0.0.0/8, 172.16.0.0/12';
-      input.setAttribute('aria-label', kind === 'count' ? words.proxyCountLabel : words.proxyAddressesLabel);
-    };
-    const tell = () => {
-      const typed = input.value.trim();
-      // None and every one are words of their own; a number or addresses as typed (one proxy when none is typed).
-      const text =
-        kind === 'none' ? 'false' : kind === 'all' ? 'true' : kind === 'count' ? typed || '1' : typed || undefined;
-      changed(text === undefined || text === current ? undefined : text);
-    };
-    for (const each of kinds) {
-      const button = h('button', { type: 'button', dataset: { word: each } }, names[each]);
-      button.onclick = () => {
-        // Another kind: what was typed for the other one does not carry over (a number is no address).
-        if (each !== kind) input.value = typedAt(each);
-        kind = each;
-        show();
-        tell();
-        if (!field.hidden) input.focus();
-      };
-      row.append(button);
-    }
-    input.oninput = tell;
-    show();
+    show(itemsOf(setting, draftText(setting, change.draft)));
     return {
-      element: h('div', { class: 'control-stack' }, row, field),
-      reset: () => {
-        kind = start;
-        input.value = typedAt(start);
-        show();
-      },
+      element: row,
+      labelled: false,
+      inline: false,
+      reset: (value) => show(itemsOf(setting, value ?? setting.default)),
     };
-  }
+  };
 
-  // Words, an address, a whole number, or a list typed with its separator.
-  function textControl(setting: HostSetting, id: string, changed: (text: string | null | undefined) => void): Control {
-    const words = t();
-    const current = setting.value ?? '';
-    // The published port is the port's own unless it says otherwise: its placeholder says which that is.
-    const port = settingNamed('JUKECORD_PORT');
-    const placeholder =
-      setting.name === 'JUKECORD_PUBLISHED_PORT' && port
-        ? words.setSamePort(port.value ?? port.default ?? '')
-        : (valueWords(setting, setting.default) ?? (setting.defaultNote ? say(setting.defaultNote) : words.setNone));
-    const input = h('input', {
-      type: 'text',
-      id,
-      autocomplete: 'off',
-      spellcheck: 'false',
-      value: current,
-      placeholder,
-      ...(setting.kind === 'integer' ? { inputmode: 'numeric' } : {}),
-      ...(setting.kind === 'url' ? { inputmode: 'url' } : {}),
-      ...(setting.maxLength ? { maxlength: String(setting.maxLength) } : {}),
-    });
-    input.oninput = () => {
-      const text = input.value.trim();
-      // Emptied: the default once saved (when the setting was saved); as it was: no change.
-      changed(text === current ? undefined : text === '' ? null : text);
-    };
-    const field = h('label', { class: 'field' }, input);
-    const reset = () => {
-      input.value = current;
-    };
-    // A saved one can go back to its default in one press.
-    if (setting.source !== 'saved') return { element: field, reset };
-    const back = h('button', { class: 'key', type: 'button', title: say(setting.label) }, t().setUseDefault);
-    back.onclick = () => {
-      input.value = '';
-      changed(null);
-    };
-    return { element: h('div', { class: 'control-row' }, field, back), reset };
-  }
-
-  // A duration or a size: its number, and its unit chosen beside it (off, for a duration that can be).
-  function amountControl(
+  // A duration or a size: its number, its unit beside it, and Off where the setting can be off.
+  const amountControl = (
+    change: Run,
     setting: HostSetting,
     id: string,
-    changed: (text: string | null | undefined) => void,
-  ): Control {
+    changed: (value: string | null | undefined) => void,
+  ): Control => {
     const words = t();
     const size = setting.kind === 'size';
-    const current = setting.value ?? setting.default ?? '';
-    // The units offered: a size's by its smallest value, a duration's seconds to hours; one the value has besides.
+    // The units offered: a size's by its smallest value, a duration's seconds to hours.
     const units = size ? (/kib|kb/i.test(setting.min ?? '') ? ['KiB', 'MiB'] : ['MiB', 'GiB']) : ['s', 'm', 'h'];
     const parse = (text: string) => {
       const match = /^\s*(\d+(?:\.\d+)?)\s*([a-z]*)\s*$/i.exec(text);
       if (!match) return { amount: text, unit: units[0] ?? '' };
-      const unit = match[2] || (size ? 'B' : 's');
-      return { amount: match[1] ?? '', unit };
+      return { amount: match[1] ?? '', unit: match[2] || (size ? 'B' : 's') };
     };
     const isOff = (text: string) => setting.off !== null && text === setting.off;
-    const start = parse(current);
+    const now = draftText(setting, change.draft) ?? '';
+    const start = parse(now);
+    // A unit the value has besides (a size in bytes, a duration in minutes written "min").
     if (!units.some((unit) => unit.toLowerCase() === start.unit.toLowerCase())) units.push(start.unit);
-    let unit = isOff(current)
+    let off = isOff(now);
+    let unit = off
       ? (units[1] ?? units[0] ?? '')
       : (units.find((item) => item.toLowerCase() === start.unit.toLowerCase()) ?? start.unit);
-    let off = isOff(current);
     const input = h('input', {
       type: 'text',
       id,
       inputmode: 'decimal',
       autocomplete: 'off',
       value: off ? '' : start.amount,
-      'aria-label': say(setting.label),
     });
-    const row = h('div', { class: 'seg unit-seg', role: 'group', 'aria-label': say(setting.label) });
+    const row = h('div', { class: 'seg unit-seg set-seg', role: 'group', 'aria-labelledby': `${id}-name` });
     const label = (word: string) => (size ? word : (words.setUnits[word] ?? word));
-    const choices = [...(setting.off !== null ? [null] : []), ...units];
     const show = () => {
       for (const button of row.children) {
         const word = (button as HTMLElement).dataset.unit ?? '';
@@ -1350,10 +1310,9 @@ export function settingsPage(): HTMLElement {
     };
     const tell = () => {
       const amount = input.value.trim();
-      const text = off ? (setting.off ?? '') : amount === '' ? null : `${amount}${unit}`;
-      changed(text === current ? undefined : text);
+      changed(off ? (setting.off ?? '') : amount === '' ? null : `${amount}${unit}`);
     };
-    for (const choice of choices) {
+    for (const choice of [...(setting.off !== null ? [null] : []), ...units]) {
       const button = h(
         'button',
         { type: 'button', dataset: { unit: choice ?? '' } },
@@ -1370,138 +1329,1063 @@ export function settingsPage(): HTMLElement {
     input.oninput = tell;
     show();
     return {
-      element: h('div', { class: 'control-row' }, h('label', { class: 'field amount' }, input), row),
-      reset: () => {
-        off = isOff(current);
-        input.value = off ? '' : start.amount;
-        unit = off ? unit : start.unit;
+      element: h('div', { class: 'set-amount' }, h('span', { class: 'field set-input amount' }, input), row),
+      labelled: true,
+      inline: false,
+      reset: (value) => {
+        const text = value ?? setting.default ?? '';
+        off = isOff(text);
+        const parsed = parse(text);
+        input.value = off ? '' : parsed.amount;
+        if (!off) unit = units.find((item) => item.toLowerCase() === parsed.unit.toLowerCase()) ?? parsed.unit;
         show();
       },
     };
-  }
+  };
 
-  // A time of day, or off: its switch, and the time beside it.
-  function timeControl(setting: HostSetting, id: string, changed: (text: string | null | undefined) => void): Control {
-    const current = setting.value ?? setting.default ?? '';
-    const offWord = setting.off ?? 'off';
-    const toggle = h('button', { class: 'switch', type: 'button', role: 'switch', 'aria-label': say(setting.label) });
-    const input = h('input', {
-      type: 'text',
-      id,
-      inputmode: 'numeric',
-      autocomplete: 'off',
-      placeholder: '04:00',
-      maxlength: '5',
-      'aria-label': say(setting.label),
-    });
-    const show = (text: string) => {
-      const on = text !== offWord && text !== '';
-      toggle.setAttribute('aria-checked', String(on));
-      input.disabled = !on;
-      input.value = on ? text : '';
+  // A secret: set or not, a key to set it (a new one, when it is set) and one to remove a saved one; its field opens
+  // at once while it is not set and the change asks for it (a new bot's token).
+  const secretControl = (
+    change: Run,
+    setting: HostSetting,
+    id: string,
+    changed: (value: string | null | undefined) => void,
+  ): Control => {
+    const words = t();
+    const element = h('div', { class: 'set-secret' });
+    // Where a bot's token comes from: Discord's own page for applications.
+    const portal =
+      setting.name === 'JUKECORD_DISCORD_TOKEN'
+        ? h(
+            'a',
+            {
+              class: 'set-link',
+              href: 'https://discord.com/developers/applications',
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+            words.botPortal,
+            icon('external-link'),
+          )
+        : null;
+    const closed = () => {
+      const shownValue =
+        setting.shown === null ? null : (valueWords(setting, setting.shown, words, state.lang) ?? setting.shown);
+      const removed = change.draft.get(setting.name) === null;
+      const status = h(
+        'span',
+        { class: 'set-secret-state', id, title: shownValue ?? '', 'data-clip': 'ok' },
+        removed ? words.setNotSet : (shownValue ?? (setting.set ? words.setIsSet : words.setNotSet)),
+      );
+      // "Set" while there is none, "Change" for a new one.
+      const set = h(
+        'button',
+        { class: 'key', type: 'button', dataset: { key: 'secret-set' } },
+        setting.set && !removed ? words.setChange : words.setSet,
+      );
+      set.onclick = () => opened(true);
+      // A secret whose default is a value of its own (the shared cache's: in memory) goes back to it, and its key says
+      // so as every other setting's does; any other is removed.
+      const remove = h(
+        'button',
+        { class: 'key', type: 'button' },
+        setting.default === null ? words.setRemove : words.useDefault(defaultWords(setting, words, state.lang, named)),
+      );
+      remove.hidden = !(setting.set && setting.source === 'saved') || removed;
+      remove.onclick = () => {
+        changed(null);
+        closed();
+      };
+      fill(element, status, set, remove);
+    };
+    const opened = (focus: boolean) => {
+      // An address with a password in it is read as it is typed, in a field whose words wrap (it is long); a password
+      // or a token is not shown.
+      const address = setting.kind === 'url' ? addressField({ id, placeholder: setting.default ?? '' }) : null;
+      const input =
+        address?.input ??
+        h('input', { type: 'password', id, autocomplete: 'off', spellcheck: 'false', placeholder: '' });
+      input.value = change.draft.get(setting.name) ?? '';
+      input.oninput = () => changed(input.value.trim() === '' ? undefined : input.value.trim());
+      // Keep: the saved one stays (only where there is one to keep).
+      const keep = setting.set ? h('button', { class: 'key', type: 'button' }, words.setKeep) : null;
+      if (keep)
+        keep.onclick = () => {
+          changed(undefined);
+          closed();
+        };
+      fill(element, address?.box ?? h('span', { class: 'field set-input' }, input), keep);
+      if (focus) input.focus();
+    };
+    // Typed already (back on this page), or needed and not there yet (no token, a cache in memory where a server's
+    // address is asked for): the field itself.
+    if (change.draft.has(setting.name) && change.draft.get(setting.name) !== null) opened(false);
+    else if (!holdsValue(setting) && change.chosen?.required.includes(setting.name)) opened(false);
+    else closed();
+    return {
+      element,
+      labelled: true,
+      inline: false,
+      reset: () => closed(),
+      ...(portal ? { portal } : {}),
+    };
+  };
+
+  // The reverse proxies in front of jukecord: how many, or their addresses (every one only where it is set so
+  // already), with one field for the number or the addresses.
+  const proxyControl = (
+    change: Run,
+    setting: HostSetting,
+    id: string,
+    changed: (value: string | null | undefined) => void,
+  ): Control => {
+    const words = t();
+    const current = (draftText(setting, change.draft) ?? '1').trim();
+    type Kind = 'count' | 'addresses' | 'all';
+    const kindOf = (text: string): Kind =>
+      /^true$/i.test(text) ? 'all' : /^\d+$/.test(text) || /^(false)?$/i.test(text) ? 'count' : 'addresses';
+    const start = kindOf(current);
+    let kind: Kind = start;
+    const kinds: Kind[] = ['count', 'addresses', ...(start === 'all' ? (['all'] as const) : [])];
+    const names: Record<Kind, string> = {
+      count: words.proxyCount,
+      addresses: words.proxyAddresses,
+      all: words.proxyAll,
+    };
+    const typedAt = (at: Kind) =>
+      at === start && at !== 'all' && !/^(false)?$/i.test(current) ? current : at === 'count' ? '1' : '';
+    const input = h('input', { type: 'text', id, autocomplete: 'off', spellcheck: 'false', value: typedAt(start) });
+    const fieldBox = h('span', { class: 'field set-input' }, input);
+    const row = h('div', { class: 'seg set-seg', role: 'group', 'aria-labelledby': `${id}-name` });
+    const show = () => {
+      for (const button of row.children)
+        button.setAttribute('aria-pressed', String((button as HTMLElement).dataset.word === kind));
+      fieldBox.hidden = kind === 'all';
+      input.inputMode = kind === 'count' ? 'numeric' : 'text';
+      input.placeholder = kind === 'count' ? '1' : '10.0.0.0/8, 172.16.0.0/12';
+      input.setAttribute('aria-label', kind === 'count' ? words.proxyCountLabel : words.proxyAddressesLabel);
     };
     const tell = () => {
-      const on = toggle.getAttribute('aria-checked') === 'true';
-      const text = on ? input.value.trim() || '04:00' : offWord;
-      changed(text === current ? undefined : text);
+      const typed = input.value.trim();
+      changed(kind === 'all' ? 'true' : kind === 'count' ? typed || '1' : typed || undefined);
     };
-    toggle.onclick = () => {
-      const on = toggle.getAttribute('aria-checked') !== 'true';
-      toggle.setAttribute('aria-checked', String(on));
-      input.disabled = !on;
-      if (on && !input.value) input.value = '04:00';
-      tell();
-    };
+    for (const each of kinds) {
+      const button = h('button', { type: 'button', dataset: { word: each } }, names[each]);
+      button.onclick = () => {
+        if (each !== kind) input.value = typedAt(each);
+        kind = each;
+        show();
+        tell();
+        if (!fieldBox.hidden) input.focus();
+      };
+      row.append(button);
+    }
     input.oninput = tell;
-    show(current);
+    show();
     return {
-      element: h('div', { class: 'control-row' }, toggle, h('label', { class: 'field time' }, input)),
-      reset: () => show(current),
+      element: h('div', { class: 'set-proxy' }, row, fieldBox),
+      labelled: false,
+      inline: false,
+      // The value given (null: the default, no proxy in front, said by an empty count), not the one it opened with.
+      reset: (value) => {
+        const text = (value ?? setting.default ?? 'false').trim();
+        kind = kindOf(text);
+        input.value = kind === 'all' || /^(false)?$/i.test(text) ? '' : text;
+        show();
+      },
     };
-  }
+  };
 
-  // Each line of a way of logging in's test: its icon by how it went, its name, and what it found.
-  function showChecks(found: HTMLElement, result: LoginTest): void {
+  // ---- the check ----
+
+  // The check: the rules every value changed is held to, what must hold a value, and the real test of the area (an
+  // address of the cache, a way of logging in, the bot's token read), which run by themselves; under them, what will
+  // happen. Save is the main key while nothing fails that the start would refuse.
+  const checkPage = (box: AreaSheet, change: Run): void => {
     const words = t();
-    const failed = result.checks.filter((check) => check.status === 'fail').length;
-    found.hidden = false;
-    fill(
-      found,
-      h(
-        'p',
-        { class: `test-verdict ${failed > 0 ? 'tone-bad' : ''}`.trim() },
-        icon(failed > 0 ? 'circle-alert' : 'check'),
-        h('b', null, failed > 0 ? words.setChecksFailed(failed) : words.setChecksOk),
-      ),
-      h(
-        'ul',
-        { class: 'checks', 'aria-label': words.setChecks },
-        ...result.checks.map((check) =>
+    const lang = state.lang;
+    const shown = view;
+    if (!shown) return;
+    const settings = shown.settings;
+    const verdict = h('p', { class: 'set-verdict', 'aria-live': 'polite' });
+    const list = h('ul', { class: 'set-checks', 'aria-label': words.flowChecks });
+    const testBox = h('div', { class: 'set-test' });
+    const happens = h('div', { class: 'set-happens' });
+    const save = footKey(words.save, true, 'save');
+    // The rules and what must be there, at once.
+    // (The bot's token has checks of its own below: its rule's "a new value" would say it twice.)
+    const rules: Check[] = ruleChecks(settings, change.draft, words, lang, named).filter(
+      (check) => !(check.setting === 'JUKECORD_DISCORD_TOKEN' && check.status === 'ok'),
+    );
+    for (const name of change.chosen?.required ?? []) {
+      const setting = named(name);
+      if (!setting || setting.locked) continue;
+      const has = setting.secret
+        ? (change.draft.get(name) ?? null) !== null || (holdsValue(setting) && !change.draft.has(name))
+        : Boolean(draftText(setting, change.draft));
+      if (!has) rules.push({ name: setting.label[lang], status: 'fail', detail: words.flowTypeIt, setting: name });
+    }
+    // The bot's token read: whether it is written as one, and the bot it names.
+    const token = change.draft.get('JUKECORD_DISCORD_TOKEN');
+    if (change.area === 'discord' && typeof token === 'string') {
+      const id = botIdOf(token);
+      rules.push(
+        id
+          ? { name: words.factToken, status: 'ok', detail: words.botShape, setting: 'JUKECORD_DISCORD_TOKEN' }
+          : { name: words.factToken, status: 'fail', detail: words.botNotShape, setting: 'JUKECORD_DISCORD_TOKEN' },
+      );
+      if (id) rules.push({ name: words.botCheck, status: 'ok', detail: words.botId(id) });
+    }
+    let tested: Check[] = [];
+    let testing = false;
+    const draw = () => {
+      const all = [...rules, ...tested];
+      const failed = rules.some((check) => check.status === 'fail');
+      const anyFailed = all.some((check) => check.status === 'fail');
+      verdict.className = `set-verdict ${anyFailed ? 'tone-bad' : testing ? '' : 'tone-play'}`.trim();
+      fill(
+        verdict,
+        icon(testing ? 'loader-circle' : anyFailed ? 'circle-alert' : 'circle-check', testing ? 'spin' : ''),
+        h(
+          'b',
+          null,
+          testing
+            ? words.setTesting
+            : anyFailed
+              ? words.setChecksFailed(all.filter((check) => check.status === 'fail').length)
+              : all.length === 0
+                ? words.flowNothing
+                : words.setChecksOk,
+        ),
+      );
+      fill(list, ...all.map((check) => checkLine(box, change, check)));
+      list.hidden = all.length === 0;
+      // What will happen: each change in words, and when it applies.
+      const lines = changeLines(settings, change.draft, words, lang, named);
+      fill(
+        happens,
+        lines.length > 0 ? h('h3', { class: 'set-subtitle' }, words.flowHappens) : null,
+        lines.length > 0 ? happenList(lines) : null,
+        change.authority.trim()
+          ? h('p', { class: 'set-note' }, icon('shield-check'), h('span', null, words.caHappens))
+          : null,
+      );
+      // Nothing changed: the key closes; a rule the start would refuse: nothing to save yet.
+      if (lines.length === 0 && !change.authority.trim()) {
+        fill(save, words.done);
+        save.onclick = () => void box.close();
+        save.disabled = false;
+      } else {
+        fill(save, words.setSaveCount(lines.length || 1));
+        save.onclick = () => void saveChange(box, change, save);
+        save.disabled = failed || testing;
+      }
+    };
+    // The real test of the area, with what is typed (and an authority given to it).
+    const test = change.chosen?.test ?? null;
+    const runTest = async () => {
+      if (!test) return;
+      testing = true;
+      tested = [];
+      draw();
+      try {
+        tested = await testOf(change, test);
+      } catch (error) {
+        tested = [{ name: words.flowChecks, status: 'fail', detail: messageOf(error) }];
+      }
+      testing = false;
+      draw();
+      drawTestTools();
+    };
+    // Under a test: the directory's name to look up, and the authority a finding asks for, each with Check again.
+    const drawTestTools = () => {
+      const tools: Node[] = [];
+      if (test === 'directory') {
+        const name = h('input', {
+          type: 'text',
+          id: 'set-lookup',
+          autocomplete: 'off',
+          spellcheck: 'false',
+          value: change.lookup,
+        });
+        name.oninput = () => {
+          change.lookup = name.value.trim();
+        };
+        const again = footKey(words.flowCheckAgain);
+        again.onclick = () => void runTest();
+        // Enter here looks the name up again (it is no save: the sheet's own Enter is kept from it).
+        name.onkeydown = (press) => {
+          if (press.key !== 'Enter' || press.isComposing) return;
+          press.preventDefault();
+          press.stopPropagation();
+          again.click();
+        };
+        tools.push(
           h(
-            'li',
-            { class: check.status === 'fail' ? 'tone-bad' : check.status === 'warn' ? 'tone-pause' : '' },
-            icon(check.status === 'ok' ? 'check' : 'circle-alert'),
-            h(
-              'span',
-              null,
-              h('b', null, words.checkNames[check.name] ?? check.name),
-              ' ',
-              labelled(foundText(check.detail)),
-              ...(check.status === 'fail' ? [' ', fixKey(check.detail)] : []),
-            ),
+            'div',
+            { class: 'set-field' },
+            h('label', { class: 'set-field-name', for: 'set-lookup' }, words.setTestName),
+            h('div', { class: 'set-inline' }, h('span', { class: 'field set-input' }, name), again),
+          ),
+        );
+      }
+      if (tested.some((check) => UNTRUSTED.test(check.detail)) || change.authority.trim())
+        tools.push(trustPlace(change, () => void runTest()));
+      fill(testBox, ...tools);
+    };
+    box.show(h('h3', { class: 'set-subtitle' }, words.flowChecks), verdict, list, testBox, happens);
+    box.keys(backKey(box, change), save);
+    draw();
+    drawTestTools();
+    void runTest();
+    save.focus({ preventScroll: true });
+  };
+
+  // A check's line: its mark by how it went, its name, what it found; a failure at a field, a key back to that field.
+  const checkLine = (box: AreaSheet, change: Run, check: Check): HTMLElement => {
+    const words = t();
+    const at = check.setting;
+    const steps = stepsOf(change);
+    // The page that holds the setting a failure is about.
+    const page = at
+      ? steps.findIndex((step) => step.kind === 'fields' && [...step.page.fields, ...step.page.more].includes(at))
+      : -1;
+    const fix =
+      check.status === 'fail' && page >= 0
+        ? h('button', { class: 'key sm set-fix', type: 'button' }, words.setChange)
+        : null;
+    if (fix && at)
+      fix.onclick = () => {
+        change.problems.set(at, check.detail);
+        change.at = page;
+        showStep(box, change);
+      };
+    return h(
+      'li',
+      { class: check.status === 'fail' ? 'tone-bad' : check.status === 'warn' ? 'tone-pause' : 'tone-play' },
+      icon(check.status === 'ok' ? 'circle-check' : 'circle-alert', 'set-check-mark'),
+      h(
+        'span',
+        null,
+        h('b', { class: 'set-check-name' }, words.checkNames[check.name] ?? check.name),
+        ' ',
+        labelled(foundText(check.detail)),
+        ...(fix ? [' ', fix] : []),
+      ),
+    );
+  };
+
+  // What will happen: each change, what it was and becomes, and when it applies (after a restart in the pause tone).
+  const happenList = (lines: ReturnType<typeof changeLines>): HTMLElement => {
+    const words = t();
+    return h(
+      'ul',
+      { class: 'set-changes' },
+      ...lines.map((line) =>
+        h(
+          'li',
+          { dataset: { name: line.name } },
+          h(
+            'span',
+            { class: 'set-change-text' },
+            h('b', null, line.label),
+            h('span', { class: 'set-change-to' }, `${line.from} → ${line.to}`),
+          ),
+          h(
+            'span',
+            { class: `set-when ${line.when === 'restart' ? 'tone-pause' : 'tone-play'}` },
+            line.when === 'restart' ? words.setSaveLater : words.setSaveNow,
           ),
         ),
       ),
     );
-  }
+  };
 
-  // A test that could not be asked at all (refused, or jukecord out of reach): why, where its finding would be.
-  function showFailure(found: HTMLElement, error: unknown): void {
-    found.hidden = false;
-    found.className = `${found.className.split(' ')[0]} tone-bad`;
-    const raw = error instanceof ApiError ? error.message : '';
-    fill(
-      found,
+  // The place a check offers when a certificate's authority is not trusted: its certificate pasted or read from a
+  // file, which the next check trusts and the save keeps with the change.
+  const trustPlace = (change: Run, again: () => void): HTMLElement => {
+    const words = t();
+    const paste = h('textarea', {
+      class: 'paste',
+      rows: '5',
+      id: 'set-trust',
+      spellcheck: 'false',
+      placeholder: words.caPlaceholder,
+    });
+    paste.value = change.authority;
+    paste.oninput = () => {
+      change.authority = paste.value;
+    };
+    const picker = h('input', { type: 'file', accept: '.pem,.crt,.cer,.txt', hidden: true });
+    const choose = h('button', { class: 'key', type: 'button' }, icon('folder-open'), words.chooseFile);
+    choose.onclick = () => picker.click();
+    picker.onchange = async () => {
+      const file = picker.files?.[0];
+      if (!file || file.size > 1024 * 1024) return;
+      paste.value = await file.text();
+      change.authority = paste.value;
+    };
+    const check = h('button', { class: 'key', type: 'button' }, words.flowCheckAgain);
+    check.onclick = again;
+    return h(
+      'div',
+      { class: 'set-field set-trust' },
+      h('label', { class: 'set-field-name', for: 'set-trust' }, words.caTrustLabel),
+      paste,
+      h('div', { class: 'set-inline end' }, choose, check),
+      picker,
+    );
+  };
+
+  // The real test of an area with what is typed: the shared cache's address, or a way of logging in.
+  const testOf = async (change: Run, test: NonNullable<Choice['test']>): Promise<Check[]> => {
+    const ca = change.authority.trim() || undefined;
+    if (test === 'cache') {
+      const typed = change.draft.get('JUKECORD_CACHE_URL');
+      const address = typeof typed === 'string' ? typed : null;
+      if (!address) return [];
+      return [serverCheck(await api['settings-test-cache'](address, ca))];
+    }
+    // A way of logging in: its part's values as typed (saved or not), and the ones its return address is made of.
+    const values: Record<string, string> = {};
+    for (const setting of view?.settings ?? []) {
+      if (setting.part !== test && !(LOGIN_VALUES[test] ?? []).includes(setting.name)) continue;
+      const edit = change.draft.get(setting.name);
+      if (edit !== undefined) values[setting.name] = edit ?? '';
+    }
+    const result = await (LOGIN_TESTS[test] ?? LOGIN_TESTS.sso)?.(values, change.lookup, ca);
+    return (result?.checks ?? []).map((check) => ({ name: check.name, status: check.status, detail: check.detail }));
+  };
+
+  // A server's test as a check's line: what answered and how fast, or why it cannot be used.
+  const serverCheck = (result: ServerTest): Check => {
+    const words = t();
+    return result.ok
+      ? {
+          name: words.setTestAnother,
+          status: 'ok',
+          detail:
+            result.where === 'memory'
+              ? words.setTestedMemory
+              : words.setTestedServer(result.server ?? result.where, result.roundTripMs ?? 0),
+        }
+      : { name: words.setTestAnother, status: 'fail', detail: result.problem ?? '' };
+  };
+
+  // A field of the details that tries an address of the cache or the bus, which is never saved.
+  const tryAddress = (setting: HostSetting): HTMLElement => {
+    const words = t();
+    // The bus's own test for the bus, the cache's for the cache.
+    const test = (address: string) =>
+      setting.name === 'JUKECORD_BUS_URL' ? api['settings-test-bus'](address) : api['settings-test-cache'](address);
+    const key = h('button', { class: 'key sm set-try', type: 'button' }, words.setTestAnother);
+    const holder = h('span', { class: 'set-try-box' }, key);
+    key.onclick = (event) => {
+      event.stopPropagation();
+      const input = h('input', {
+        type: 'text',
+        autocomplete: 'off',
+        spellcheck: 'false',
+        placeholder: setting.default && setting.default !== 'memory' ? setting.default : 'redis://valkey:6379',
+        'aria-label': `${setting.label[state.lang]}: ${words.setTestAnother}`,
+      });
+      const go = h('button', { class: 'key', type: 'button' }, words.setTest);
+      const found = h('span', { class: 'set-origin', 'aria-live': 'polite' });
+      go.onclick = async () => {
+        const address = input.value.trim();
+        if (!address) return;
+        go.disabled = true;
+        try {
+          const check = serverCheck(await test(address));
+          found.className = `set-origin ${check.status === 'ok' ? 'tone-play' : 'tone-bad'}`;
+          fill(
+            found,
+            icon(check.status === 'ok' ? 'circle-check' : 'circle-alert'),
+            h('span', null, labelled(foundText(check.detail))),
+          );
+        } catch (error) {
+          found.className = 'set-origin tone-bad';
+          fill(found, icon('circle-alert'), h('span', null, messageOf(error)));
+        } finally {
+          go.disabled = false;
+        }
+      };
+      // Enter tries the address (the sheet's own Enter, which would start a change, is kept from it).
+      input.onkeydown = (press) => {
+        if (press.key !== 'Enter' || press.isComposing) return;
+        press.preventDefault();
+        press.stopPropagation();
+        go.click();
+      };
+      fill(holder, h('span', { class: 'set-inline' }, h('span', { class: 'field set-input' }, input), go), found);
+      input.focus();
+    };
+    return holder;
+  };
+
+  // ---- the save ----
+
+  // Saves a change: all of it or none, the authority given to its test first. Saved, the end's page; refused, each
+  // problem at its field, on the page that holds it.
+  const saveChange = async (box: AreaSheet, change: Run, key: HTMLButtonElement): Promise<void> => {
+    const words = t();
+    const shown = view;
+    if (!shown) return;
+    const settings = shown.settings.filter((setting) => change.draft.has(setting.name));
+    const values = Object.fromEntries(
+      settings.map((setting) => [setting.name, change.draft.get(setting.name) ?? null]),
+    );
+    const revisions = Object.fromEntries(settings.map((setting) => [setting.name, setting.revision]));
+    key.disabled = true;
+    fill(key, icon('loader-circle', 'spin'), words.setSaving);
+    try {
+      // The authority the test was given, kept first: the settings that need it are refused without it.
+      if (change.authority.trim()) {
+        const answer = await api['settings-authorities-import'](change.authority);
+        view = answer.view;
+        change.authority = '';
+      }
+      const answer =
+        settings.length > 0
+          ? await api['host-settings-change'](values, revisions)
+          : { changed: [], view: view ?? shown };
+      view = answer.view;
+      change.saved = answer;
+      // What was saved, in the words the summary said it, and the bot a token typed names.
+      change.lines = changeLines(shown.settings, change.draft, words, state.lang, named);
+      const token = change.draft.get('JUKECORD_DISCORD_TOKEN');
+      change.botId = typeof token === 'string' ? botIdOf(token) : null;
+      change.draft.clear();
+      draw();
+      change.at = stepsOf(change).findIndex((step) => step.kind === 'invite' || step.kind === 'finish');
+      showStep(box, change);
+    } catch (error) {
+      key.disabled = false;
+      if (error instanceof ApiError && error.code === 'conflict') {
+        // Changed meanwhile elsewhere: the page reads it again, and the change starts again from it.
+        await load();
+        change.problems.clear();
+        fill(key, words.save);
+        sayInSheet(box, words.setChangedElsewhere);
+        return;
+      }
+      if (error instanceof ApiError && error.problems.length > 0) {
+        // Each problem at its setting, on the first page of fields that holds one.
+        change.problems.clear();
+        const here = new Set(settings.map((setting) => setting.name));
+        const elsewhere: string[] = [];
+        for (const found of error.problems) {
+          const at = found.names.filter((name) => here.has(name));
+          for (const name of at) change.problems.set(name, problemText(name, found.message, true));
+          if (at.length === 0) elsewhere.push(labelled(translate(found.message, state.lang)));
+        }
+        const steps = stepsOf(change);
+        const page = steps.findIndex(
+          (step) =>
+            step.kind === 'fields' &&
+            [...step.page.fields, ...step.page.more].some((name) => change.problems.has(name)),
+        );
+        if (page >= 0) {
+          change.at = page;
+          showStep(box, change);
+          if (elsewhere.length > 0) sayInSheet(box, elsewhere.join(' '));
+          return;
+        }
+        fill(key, words.save);
+        sayInSheet(box, [...change.problems.values(), ...elsewhere].join(' '));
+        return;
+      }
+      fill(key, words.save);
+      sayInSheet(box, messageOf(error));
+    }
+  };
+
+  // A problem said at the top of the sheet's page (a toast would stand over the sheet on a phone).
+  const sayInSheet = (box: AreaSheet, text: string): void => {
+    box.page.querySelector('.set-sheet-error')?.remove();
+    box.page.prepend(
+      h('p', { class: 'set-problem set-sheet-error', role: 'alert' }, icon('circle-alert'), h('span', null, text)),
+    );
+    box.page.scrollTop = 0;
+  };
+
+  // The bot's invitation: the link that adds it to a server (its ID read from its token), and what Discord asks.
+  const invitePage = (box: AreaSheet, change: Run): void => {
+    const words = t();
+    const typed = change.saved !== null;
+    // The bot's ID: read from the token typed before it was saved (a saved secret never comes back), else the bot
+    // jukecord is connected as.
+    const id = change.botId ?? state.me?.bot?.id ?? null;
+    const link = id
+      ? h(
+          'a',
+          { class: 'key set-invite', href: inviteAddress(id), target: '_blank', rel: 'noopener noreferrer' },
+          icon('external-link'),
+          words.inviteKey,
+        )
+      : null;
+    box.show(
+      typed ? savedNote() : null,
+      h('h3', { class: 'set-question' }, words.inviteTitle),
+      h('p', { class: 'set-note' }, words.inviteText),
+      link ? h('div', { class: 'set-invite-row' }, link) : null,
+    );
+    const next = nextKey(box, change);
+    box.keys(null, next);
+    (link ?? next).focus({ preventScroll: true });
+  };
+
+  // "Saved", at the top of the page after a save.
+  const savedNote = (): HTMLElement =>
+    h('p', { class: 'set-verdict tone-play' }, icon('circle-check'), h('b', null, t().flowSaved));
+
+  // The end: what was saved and when each applies; what waits for a restart, with the restart itself, which the
+  // sheet follows until jukecord answers again (and, for the bot, until it is connected to Discord).
+  const finishPage = (box: AreaSheet, change: Run): void => {
+    const words = t();
+    const shown = view;
+    if (!shown) return;
+    const saved = change.saved;
+    const later = (saved?.changed ?? []).filter((each) => each.applies === 'restart').length;
+    const waiting = shown.restart.pending.length > 0;
+    const progress = h('div', { class: 'set-progress', 'aria-live': 'polite' });
+    const done = footKey(words.done, true, 'done');
+    done.onclick = () => box.close();
+    const content: (Node | null)[] = [];
+    // What was saved, each change as the summary said it, and when it applies (said already on the bot's invitation,
+    // when this change had one).
+    const invited = stepsOf(change).some((step) => step.kind === 'invite');
+    if (saved && !invited) {
+      content.push(savedNote());
+      if (change.lines.length > 0) content.push(happenList(change.lines));
+    }
+    // A restart that changes wait for: what it does, and its key (or why nothing here restarts jukecord).
+    if (later > 0 || (change.area === 'discord' && waiting)) {
+      const who = words.supervisors[shown.restart.supervisor] ?? shown.restart.supervisor;
+      content.push(
+        // What waits, in the pause colour of a change waiting, as the page's line under its title says it.
+        h(
+          'p',
+          { class: 'set-verdict tone-pause' },
+          icon('rotate-ccw'),
+          h('b', null, words.setWaiting(shown.restart.pending.length || later)),
+        ),
+        h(
+          'p',
+          { class: 'set-note' },
+          shown.restart.refusal ? sayError(shown.restart.refusal, state.lang) : words.setRestartText(who),
+        ),
+        progress,
+      );
+      if (shown.restart.refusal === null) {
+        const now = footKey(words.restartNow, true, 'restart-now');
+        const notNow = footKey(words.restartLater);
+        notNow.onclick = () => box.close();
+        now.onclick = () => void restartInSheet(box, change, progress, now, notNow, done);
+        box.show(...content);
+        box.keys(notNow, now);
+        now.focus({ preventScroll: true });
+        return;
+      }
+    }
+    box.show(...content);
+    box.keys(null, done);
+    done.focus({ preventScroll: true });
+  };
+
+  // The restart from the sheet: its progress, then whether jukecord answers again, and for the bot whether it is
+  // connected to Discord.
+  const restartInSheet = async (
+    box: AreaSheet,
+    change: Run,
+    progress: HTMLElement,
+    now: HTMLButtonElement,
+    notNow: HTMLButtonElement,
+    done: HTMLButtonElement,
+  ): Promise<void> => {
+    const words = t();
+    const line = (name: IconName, text: string, tone = '', spin = false) =>
+      fill(
+        progress,
+        h('p', { class: `set-verdict ${tone}`.trim() }, icon(name, spin ? 'spin' : ''), h('b', null, text)),
+      );
+    now.disabled = true;
+    notNow.hidden = true;
+    const asked = Date.now();
+    try {
+      await api.restart();
+    } catch (error) {
+      now.disabled = false;
+      notNow.hidden = false;
+      line('circle-alert', messageOf(error), 'tone-bad');
+      return;
+    }
+    restarting = true;
+    drawStrip();
+    line('loader-circle', words.setRestarting, '', true);
+    const back = await waitForRestart(asked, () => box.isOpen() || page.isConnected);
+    restarting = false;
+    if (!page.isConnected) return;
+    await load();
+    if (!back) {
+      line('circle-alert', words.setStillDown, 'tone-bad');
+    } else if (change.area === 'discord') {
+      // The bot connects a moment after the start: its status asked again for a while.
+      line('loader-circle', words.botConnecting, '', true);
+      let connected = false;
+      for (let tries = 0; tries < 15 && box.isOpen() && !connected; tries += 1) {
+        try {
+          connected = (await api.status()).discord;
+        } catch {
+          // Not answering for a moment: asked again.
+        }
+        if (!connected) await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      if (connected) line('circle-check', words.botConnected, 'tone-play');
+      else {
+        line('circle-alert', words.botNotYet, 'tone-bad');
+        progress.append(h('a', { class: 'set-link', href: '/logs', 'data-route': 'logs' }, words.openLog));
+      }
+    } else line('circle-check', words.setRestarted, 'tone-play');
+    box.keys(null, done);
+    done.focus({ preventScroll: true });
+  };
+
+  // ---- the authorities ----
+
+  // The authorities' change: what to do with the saved ones (where there are some), the certificates pasted or read
+  // from a file, their check (how many, no private key, not too large) with what will happen, and the save.
+  const authoritiesFlow = (box: AreaSheet, shown: HostSettingsView, from: 'tile' | 'details'): void => {
+    const words = t();
+    const saved = shown.authorities.source === 'saved';
+    let mode: 'replace' | 'remove' = 'replace';
+    let pem = '';
+    let refused: string | null = null;
+    let answer: SettingsChanged | null = null;
+    const steps = () => [
+      ...(saved ? [words.stepWhat] : []),
+      ...(mode === 'replace' ? [words.stepCertificates] : []),
+      words.stepCheck,
+      words.stepSave,
+    ];
+    let at = 0;
+    box.changes = () => (mode === 'remove' && at > 0 && !answer ? 1 : pem.trim() !== '' && !answer ? 1 : 0);
+    const head = () => box.head(AREA_ICON.authorities, areaTitle(shown, 'authorities', state.lang), steps(), at);
+    const back = () => {
+      const key = footKey(at === 0 && from === 'tile' ? words.cancel : words.wizardBack);
+      key.onclick = () => {
+        if (at > 0) {
+          at -= 1;
+          show();
+        } else if (from === 'details') showDetails(box, 'authorities');
+        else void box.leave();
+      };
+      return key;
+    };
+    const pageOf = () => steps()[at];
+    const show = () => {
+      head();
+      const name = pageOf();
+      if (name === words.stepWhat) {
+        const next = footKey(words.wizardNext, true, 'next');
+        next.onclick = () => {
+          at += 1;
+          show();
+        };
+        const cards = h('div', { class: 'set-choices', role: 'radiogroup', 'aria-label': words.askCa });
+        for (const [id, title, hint] of [
+          ['replace', words.chooseCaReplace, words.chooseCaReplaceHint],
+          ['remove', words.chooseCaRemove, words.chooseCaRemoveHint],
+        ] as const) {
+          const card = h(
+            'button',
+            {
+              class: 'set-choice',
+              type: 'button',
+              role: 'radio',
+              'aria-checked': String(mode === id),
+              dataset: { choice: id },
+            },
+            h(
+              'span',
+              { class: 'set-choice-text' },
+              h('span', { class: 'set-choice-name' }, title),
+              h('span', { class: 'set-choice-hint' }, hint),
+            ),
+            h('span', { class: 'set-choice-check', 'aria-hidden': 'true' }, icon('check', 'set-check-icon')),
+          );
+          card.onclick = () => {
+            mode = id;
+            for (const other of cards.children) other.setAttribute('aria-checked', String(other === card));
+            head();
+          };
+          cards.append(card);
+        }
+        box.show(h('h3', { class: 'set-question' }, words.askCa), cards);
+        box.keys(back(), next);
+        cards.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
+      } else if (name === words.stepCertificates) {
+        const paste = h('textarea', {
+          class: 'paste',
+          rows: '8',
+          id: 'ca-paste',
+          spellcheck: 'false',
+          placeholder: words.caPlaceholder,
+        });
+        paste.value = pem;
+        const problemLine = h(
+          'p',
+          { class: 'set-problem', hidden: refused === null },
+          icon('circle-alert'),
+          h('span', null, refused ?? ''),
+        );
+        paste.oninput = () => {
+          pem = paste.value;
+          refused = null;
+          problemLine.hidden = true;
+        };
+        const picker = h('input', { type: 'file', accept: '.pem,.crt,.cer,.txt', hidden: true });
+        const choose = h('button', { class: 'key', type: 'button' }, icon('folder-open'), words.chooseFile);
+        choose.onclick = () => picker.click();
+        picker.onchange = async () => {
+          const file = picker.files?.[0];
+          if (!file) return;
+          if (file.size > 1024 * 1024) {
+            refused = words.fileTooLarge;
+            problemLine.hidden = false;
+            fill(problemLine, icon('circle-alert'), h('span', null, refused));
+            return;
+          }
+          paste.value = await file.text();
+          pem = paste.value;
+        };
+        const next = footKey(words.wizardNext, true, 'next');
+        next.onclick = () => {
+          if (!pem.trim()) {
+            paste.focus();
+            return;
+          }
+          at += 1;
+          show();
+        };
+        box.show(
+          h(
+            'div',
+            { class: `set-field ${refused ? '' : ''}`.trim(), ...(refused ? { 'data-problem': '' } : {}) },
+            h('label', { class: 'set-field-name', for: 'ca-paste' }, words.caPasteHere),
+            paste,
+            h('div', { class: 'set-inline end' }, choose),
+            problemLine,
+            picker,
+          ),
+        );
+        box.keys(back(), next);
+        paste.focus({ preventScroll: true });
+      } else if (name === words.stepCheck) {
+        const checks: Check[] =
+          mode === 'remove'
+            ? []
+            : [
+                (() => {
+                  const count = (pem.match(/-----BEGIN CERTIFICATE-----/g) ?? []).length;
+                  return count > 0
+                    ? ({ name: words.caPasteHere, status: 'ok', detail: words.caCount(count) } as Check)
+                    : ({ name: words.caPasteHere, status: 'fail', detail: words.caNoCertificate } as Check);
+                })(),
+                /PRIVATE KEY-----/.test(pem)
+                  ? { name: words.caPasteHere, status: 'fail', detail: words.caPrivateKey }
+                  : { name: words.caPasteHere, status: 'ok', detail: words.caKeyFree },
+              ];
+        const failed = checks.some((check) => check.status === 'fail');
+        const save = footKey(mode === 'remove' ? words.setRemove : words.save, true, 'save');
+        save.disabled = failed;
+        save.onclick = async () => {
+          save.disabled = true;
+          fill(save, icon('loader-circle', 'spin'), words.setSaving);
+          try {
+            answer =
+              mode === 'remove'
+                ? await api['settings-authorities-remove']()
+                : await api['settings-authorities-import'](pem);
+            view = answer.view;
+            draw();
+            at += 1;
+            show();
+          } catch (error) {
+            const problemFound = error instanceof ApiError ? error.problems[0] : undefined;
+            refused = problemFound
+              ? problemText(problemFound.names[0] ?? 'JUKECORD_CA_FILE', problemFound.message, true)
+              : messageOf(error);
+            // Refused: back to the certificates, the reason under them.
+            at = steps().indexOf(words.stepCertificates);
+            if (at < 0) at = 0;
+            show();
+          }
+        };
+        box.show(
+          h('h3', { class: 'set-subtitle' }, words.flowChecks),
+          checks.length > 0
+            ? h('ul', { class: 'set-checks' }, ...checks.map((check) => checkLine(box, emptyRun('authorities'), check)))
+            : null,
+          h('h3', { class: 'set-subtitle' }, words.flowHappens),
+          h(
+            'ul',
+            { class: 'set-changes' },
+            h(
+              'li',
+              null,
+              h(
+                'span',
+                { class: 'set-change-text' },
+                h('b', null, named('JUKECORD_CA_FILE')?.label[state.lang] ?? ''),
+                h('span', { class: 'set-change-to' }, mode === 'remove' ? words.caHappensRemove : words.caHappens),
+              ),
+              h('span', { class: 'set-when tone-pause' }, words.setSaveLater),
+            ),
+          ),
+        );
+        box.keys(back(), save);
+        save.focus({ preventScroll: true });
+      } else {
+        // Saved: what is trusted now, certificate by certificate, and the restart that applies it.
+        const now = view?.authorities;
+        const restartRun = emptyRun('authorities');
+        restartRun.saved = answer;
+        box.show(
+          savedNote(),
+          now && now.certificates.length > 0
+            ? certificateList(now.certificates)
+            : h('p', { class: 'set-note' }, words.caHappensRemove),
+        );
+        // The restart offer, as every change's end has it.
+        finishRestart(box, restartRun);
+      }
+    };
+    show();
+  };
+
+  // The restart offer at the end of the authorities' change, under what was saved.
+  const finishRestart = (box: AreaSheet, change: Run): void => {
+    const words = t();
+    const shown = view;
+    if (!shown) return;
+    const done = footKey(words.done, true, 'done');
+    done.onclick = () => box.close();
+    if (shown.restart.pending.length === 0 || shown.restart.refusal !== null) {
+      if (shown.restart.refusal)
+        box.page.append(h('p', { class: 'set-note' }, sayError(shown.restart.refusal, state.lang)));
+      box.keys(null, done);
+      return;
+    }
+    const who = words.supervisors[shown.restart.supervisor] ?? shown.restart.supervisor;
+    const progress = h('div', { class: 'set-progress', 'aria-live': 'polite' });
+    box.page.append(
       h(
         'p',
-        { class: 'test-verdict tone-bad' },
-        icon('circle-alert'),
-        h('span', null, labelled(messageOf(error)), ' ', fixKey(raw)),
+        { class: 'set-verdict tone-pause' },
+        icon('rotate-ccw'),
+        h('b', null, words.setWaiting(shown.restart.pending.length)),
       ),
+      h('p', { class: 'set-note' }, words.setRestartText(who)),
+      progress,
     );
-  }
+    const now = footKey(words.restartNow, true, 'restart-now');
+    const notNow = footKey(words.restartLater);
+    notNow.onclick = () => box.close();
+    now.onclick = () => void restartInSheet(box, change, progress, now, notNow, done);
+    box.keys(notNow, now);
+  };
+
+  // A run with nothing in it (a page drawn outside a change's steps).
+  const emptyRun = (area: AreaId): Run => ({
+    area,
+    flow: { area, step: null, question: null, choices: [] },
+    from: 'tile',
+    chosen: null,
+    at: 0,
+    draft: new Map(),
+    problems: new Map(),
+    more: new Set(),
+    authority: '',
+    lookup: '',
+    saved: null,
+    lines: [],
+    botId: null,
+  });
+
+  // The certificates of a file: each one's name (whole, wrapping), who signed it and until when, on lines laid out
+  // alike for every certificate.
+  const certificateList = (certificates: HostSettingsView['authorities']['certificates']): HTMLElement => {
+    const words = t();
+    return h(
+      'ul',
+      { class: 'set-certs' },
+      ...certificates.map((certificate) => {
+        const until = new Date(certificate.validTo);
+        const day = words.dayOf(until.getMonth() + 1, until.getDate(), String(until.getFullYear()));
+        const expired = until.getTime() < Date.now();
+        return h(
+          'li',
+          { class: 'set-cert' },
+          icon('shield-check', expired ? 'set-cert-mark text-bad' : 'set-cert-mark'),
+          h(
+            'span',
+            { class: 'set-cert-text' },
+            h('b', { class: 'set-cert-name' }, commonName(certificate.subject)),
+            h(
+              'span',
+              { class: 'set-cert-line' },
+              [
+                certificate.issuer === certificate.subject
+                  ? words.caSelf
+                  : words.caSignedBy(commonName(certificate.issuer)),
+                ...(certificate.authority ? [] : [words.caNotAuthority]),
+              ].join(' · '),
+            ),
+            h(
+              'span',
+              { class: `set-cert-line ${expired ? 'text-bad' : ''}`.trim() },
+              expired ? words.caExpired(day) : words.caUntil(day),
+            ),
+          ),
+        );
+      }),
+    );
+  };
+
+  // ---- words made from values ----
+
+  // A setting's name in a line of words (a test's finding, a refusal): the page names settings by their labels.
+  const labelled = (text: string): string =>
+    text.replaceAll(/\bJUKECORD_[A-Z0-9_]+\b/g, (name) => {
+      const setting = named(name.replace(/_FILE$/, '')) ?? named(name);
+      return setting ? setting.label[state.lang] : name;
+    });
+
+  // A setting's problem as its field says it: its label first (bare: without it, under the field itself), a value
+  // outside its limits with the limits in words, in the page's language.
+  const problemText = (name: string, message: string, bare = false): string => {
+    const words = t();
+    const setting = named(name);
+    const label = setting ? setting.label[state.lang] : name;
+    const outside = /^(JUKECORD_\w+): (.+) is outside ([^\s-]+)-([^\s-]+)(?: \(.*\))?$/.exec(message);
+    if (setting && outside && outside[1] === name) {
+      const range = words.setRange(
+        valueWords(setting, outside[3] ?? '', words, state.lang) ?? '',
+        valueWords(setting, outside[4] ?? '', words, state.lang) ?? '',
+      );
+      const value = valueWords(setting, outside[2] ?? '', words, state.lang) ?? '';
+      return bare ? words.ruleRange(range, value) : words.setOutside(label, range, value);
+    }
+    const said = translate(message, state.lang);
+    const rest = labelled(said.startsWith(`${name}: `) ? said.slice(name.length + 2) : said);
+    if (bare) return rest.charAt(0).toUpperCase() + rest.slice(1);
+    return words.setProblemOf(label, rest);
+  };
 
   draw();
   void load();
-  // The page in the other language at once (what is typed stays: a draw keeps no control, so it is read again first).
-  watch(['lang'], () => {
-    if (edits.size === 0) draw();
-    else drawBar();
-  });
+  // The page in the other language, and the bot's lamp as the status says it.
+  watch(['lang', 'status'], () => draw());
   return page;
-}
-
-// A setting's name: the label of its control where that is a field or a switch (pressing the name goes to it), else
-// words (a row of choices and a value shown name themselves with their own label).
-function nameOf(setting: HostSetting, id: string): HTMLElement {
-  const fielded =
-    !setting.locked &&
-    !setting.secret &&
-    setting.name !== 'JUKECORD_TRUST_PROXY' &&
-    !(setting.kind === 'choice' || (setting.kind === 'list' && setting.choices !== null));
-  return fielded ? h('label', { for: id }, say(setting.label)) : h('span', null, say(setting.label));
-}
-
-// A key busy while what it started runs: its words say so, and it cannot be pressed twice.
-async function busy(key: HTMLButtonElement, words: string, run: () => Promise<void>): Promise<void> {
-  const before = [...key.childNodes];
-  key.disabled = true;
-  fill(key, icon('loader-circle', 'spin'), words);
-  try {
-    await run();
-  } finally {
-    key.replaceChildren(...before);
-    key.disabled = false;
-    if (key.isConnected) key.focus();
-  }
 }
