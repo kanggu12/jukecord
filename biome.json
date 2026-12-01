@@ -47,6 +47,16 @@
           }
         }
       }
+    },
+    {
+      "includes": ["panel/style.css"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
+          }
+        }
+      }
     }
   ],
   "assist": {
