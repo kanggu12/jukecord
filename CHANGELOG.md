@@ -79,7 +79,8 @@ All notable changes to jukecord are documented here. The format is based on
   three minutes and ended on Compose's "is unhealthy". The check asks whichever of `mariadb-admin` and `mysqladmin`
   the image has, in the split and in a MySQL or MariaDB beside jukecord that the guide now gives whole (checked with
   MariaDB 10.11, 11.4 and 11.8 and MySQL 8.0 and 8.4). The front door names a service jukecord waits for that did not
-  become healthy, with `docker compose logs` for its own words.
+  become healthy, or that ended at its start (a variable mistyped, say; Compose calls one that Docker starts again
+  "unhealthy" too), with `docker compose logs` for its own words.
 - The guide's PostgreSQL beside jukecord, and the split's, say where PostgreSQL 14 to 17 keep their data. Given the
   place 18 uses, an older image kept its data in a volume of its own, and the next `down` and `up` started empty.
 - A track that ended while PostgreSQL or MySQL did not answer stopped jukecord, every server's music with it ("jukecord
@@ -284,11 +285,13 @@ All notable changes to jukecord are documented here. The format is based on
   built the image the first copy then ran at its next `up` (its systemd unit's, at boot), its database moved to the
   newer schema with no backup made. The image a checkout builds is named for its Compose project now
   (`jukecord-jukecord:local`, a second copy's with its own name in front, the split's `jukecord-split-jukecord:local`)
-  and labelled with the checkout's version and git revision, and `./jukecord up` builds it again, saying why, when the
-  one under that name is from another source. `docker image rm jukecord:local` removes the old one once no copy of
-  0.4.0 or older runs it.
+  and labelled with the checkout's version and git revision (its own history's, marked when built from edits), and
+  `./jukecord up` builds it again, saying why, when the one under that name is from another source.
+  `docker image rm jukecord:local` removes the old one once no copy of 0.4.0 or older runs it.
 - After `./jukecord update` with nothing new, `./jukecord status` could show the running image as a sha256 alone
-  (Docker's containerd image store gives the name to the same build made again): it shows the image by its name.
+  (Docker's containerd image store gives the name to the same build made again): it shows the image by its name when
+  the container runs it, and says when it runs an older image than the one built since (by hand, or by an update whose
+  start failed), which `./jukecord up` then starts it on.
 - The release's programs stopped at "HOME: parameter not set" when started without a HOME (by some service managers,
   or a system unit without `User=`), even with `JUKECORD_DATA_DIR` given. They need no HOME when the data folder is
   given, and say to set `JUKECORD_DATA_DIR` when nothing gives one.
@@ -347,8 +350,11 @@ All notable changes to jukecord are documented here. The format is based on
   `./jukecord status` says whether jukecord runs, and that `systemctl restart jukecord` starts it again.
 - The guide's systemd unit for Compose started jukecord with `docker compose up -d`, which at boot has no time zone to
   give: Compose made the container again in UTC after every boot and every `systemctl restart jukecord`, so the daily
-  backup ran at its hour in UTC and "today" in the statistics moved. The unit starts jukecord with `./jukecord up`, as
-  the host does, in this machine's time zone; a unit installed before is installed again with the guide's two commands.
+  backup ran at its hour in UTC and "today" in the statistics moved. The unit starts jukecord through the front door
+  now, in this machine's time zone, with `./jukecord up --no-build --no-wait`: on the image that is there, without
+  building it or waiting for jukecord to answer, so that a start at boot ends in time and the unit's stop before
+  Docker's still runs at shutdown; the journal says when the image is not the checkout's, and `./jukecord update`
+  builds it. A unit installed before is installed again with the guide's two commands.
 - From source, a Node.js older than 24.11 (Node 22 runs the source too) started without a word and failed later in ways
   nobody could tell from a bug. jukecord and its command now stop at once on one, saying what they need and what they
   found.
@@ -460,8 +466,9 @@ All notable changes to jukecord are documented here. The format is based on
   neither sets one. The guide says that Docker pulls the images through a proxy of its own, and where to set it.
 - A first `./jukecord up` whose build could not reach the internet (no way out, or a proxy not yet in `.env`) ended on
   BuildKit's error alone. The front door now says that the image could not be built and what to check: the proxy in
-  `.env` and Docker's own, or a released image, which needs no build. `./jukecord update` says the same, and says
-  what to check when its pull fails.
+  `.env` and Docker's own, or a released image, which needs no build. `./jukecord update` says the same, and when a
+  pull fails, names the image that failed with what to check: `JUKECORD_IMAGE` for jukecord's own, the way to its
+  registry for another's, such as a database's beside jukecord.
 - `./jukecord up` with a database beside jukecord could end at once with no word and exit 255: it read the first of
   the images Compose names through `head`, which left before Compose wrote the second, and Compose was cut off. It
   reads Compose's answer whole.

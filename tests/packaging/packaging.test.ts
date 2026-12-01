@@ -545,7 +545,7 @@ describe('the guides beside the front door', () => {
     // backup's time and "today" in the statistics moved, after every boot and every systemctl restart. The front door
     // gives Compose this machine's zone (it runs itself with bash when sh reads it).
     const unit = read('deploy/systemd/jukecord.service');
-    assert.match(unit, /^ExecStart=\/bin\/sh \.\/jukecord up$/m);
+    assert.match(unit, /^ExecStart=\/bin\/sh \.\/jukecord up --no-build --no-wait$/m);
     // The guide's install fills in the checkout's folder, named once and whole, a space in it too.
     assert.match(
       read('docs/INSTALL.md'),
@@ -556,8 +556,57 @@ describe('the guides beside the front door', () => {
     });
     assert.deepEqual(filled.match(/^(WorkingDirectory|ExecStart)=.*$/gm), [
       'WorkingDirectory=/srv/my music',
-      'ExecStart=/bin/sh ./jukecord up',
+      'ExecStart=/bin/sh ./jukecord up --no-build --no-wait',
     ]);
+  });
+
+  it("start at boot what is there, without building or waiting, and say when the image is not the checkout's", {
+    skip: process.platform === 'win32',
+  }, () => {
+    // The unit's ./jukecord up built the image again at boot after a git pull (killed at 600 s on a small machine), and
+    // waited a minute for a database still coming up: the unit failed, and a unit whose start failed never runs its
+    // stop, the one before Docker's at shutdown that it is there for.
+    const folder = checkout();
+    fs.writeFileSync(path.join(folder, 'src', 'version.ts'), "export const VERSION = '0.5.0';\n");
+    const docker = (image: string) =>
+      stubDocker(
+        [
+          '      config) [ "$2" = --images ] && echo jukecord-jukecord:local ;;',
+          '      build) echo "compose build" ;;',
+          '      up) echo "compose $*" ;;',
+          '      ps) echo 0123456789ab ;;',
+          '      exec) echo "compose exec" ;;',
+          '      port) ;;',
+        ].join('\n'),
+        `  image) ${image} ;;`,
+      );
+    // An image of another version under the checkout's name, and none at all.
+    const older = docker('echo "0.4.0 unknown"');
+    const none = docker('exit 1');
+    try {
+      const boot = door('bash', older, ['up', '--no-build', '--no-wait'], { folder });
+      assert.equal(boot.status, 0, boot.stderr);
+      // Started as it is, Compose told to build nothing either, and nothing waited for.
+      assert.doesNotMatch(boot.stdout, /^compose build/m);
+      assert.doesNotMatch(boot.stdout, /^compose exec/m);
+      assert.match(boot.stdout, /^compose up -d --no-build$/m);
+      assert.match(
+        boot.stderr,
+        /^jukecord: the image here is from 0\.4\.0, not this checkout's 0\.5\.0: started as it is; \.\/jukecord update builds this checkout's$/m,
+      );
+      assert.match(boot.stdout, /^jukecord is starting: http:\/\/localhost:8795$/m);
+      // No image: nothing to start, and nothing built at boot.
+      const bare = door('bash', none, ['up', '--no-build', '--no-wait'], { folder });
+      assert.equal(bare.status, 1);
+      assert.match(
+        bare.stderr,
+        /^jukecord: the image is not built yet: \.\/jukecord up builds it \(this start builds nothing\)$/m,
+      );
+      assert.doesNotMatch(bare.stdout, /^compose (build|up)/m);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      for (const bin of [older, none]) fs.rmSync(bin, { recursive: true, force: true });
+    }
   });
 
   it("move a jukecord into the split from a backup, whatever its database and its project's name", () => {
@@ -1106,29 +1155,147 @@ describe('a MySQL or MariaDB beside jukecord', () => {
 });
 
 describe('the front door when a service jukecord waits for is not healthy', () => {
-  it('names the service, and where its own words are', { skip: process.platform === 'win32' }, () => {
-    const folder = checkout();
-    // Compose's last line names a container, after minutes of waiting: nothing said which service, or where to look.
+  // Compose's last line names a container only, after minutes of waiting, and says "is unhealthy" also of one that
+  // ended at its start when Docker starts it again (the guide's restart policy): nothing said which service, or where
+  // to look. Each service's line in Docker's record (service, state, last exit code, restarts, health) and in Compose's
+  // status, as both gave them for a MariaDB that ends at once, are the stub's files "states" and "status".
+  const docker = (said: string, lines: readonly (readonly [string, string])[]) => {
     const bin = stubDocker(
       [
         '      config) [ "$2" = --images ] && printf "mariadb:11.8\\njukecord:local\\n" ;;',
-        '      up) echo "dependency failed to start: container jukecord-database-1 is unhealthy" >&2; exit 1 ;;',
-        '      ps) case "$*" in *--format*) printf "database Up 3 minutes (unhealthy)\\njukecord Created\\n" ;; esac ;;',
+        `      up) echo "dependency failed to start: container jukecord-database-1 ${said}" >&2; exit 1 ;;`,
+        '      ps) case "$*" in *--format*) cat "$(dirname "$0")/status" ;; *-q*jukecord*) echo 0j ;; *-q*) printf "0d\\n0j\\n" ;; esac ;;',
       ].join('\n'),
+      '  inspect) case "$*" in *.RestartCount*) cat "$(dirname "$0")/states" ;; esac ;;',
     );
+    const all = [...lines, ['jukecord created 0 0 ', 'jukecord Created']] as const;
+    fs.writeFileSync(path.join(bin, 'states'), all.map(([state]) => `${state}\n`).join(''));
+    fs.writeFileSync(path.join(bin, 'status'), all.map(([, status]) => `${status}\n`).join(''));
+    return bin;
+  };
+  const said = (name: string, what: string) =>
+    `jukecord: ${name} ${what}, so jukecord was not started: docker compose logs ${name} says why\n`;
+
+  it('names the service, and where its own words are', { skip: process.platform === 'win32' }, () => {
+    const folder = checkout();
+    const bin = docker('is unhealthy', [['database running 0 0 unhealthy', 'database Up 3 minutes (unhealthy)']]);
     try {
       const up = door('bash', bin, ['up'], { folder });
       assert.equal(up.status, 1);
       assert.ok(
         up.stderr.endsWith(
           'dependency failed to start: container jukecord-database-1 is unhealthy\n' +
-            'jukecord: database did not become healthy, so jukecord was not started: docker compose logs database says why\n',
+            said('database', 'did not become healthy'),
         ),
         up.stderr,
       );
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });
       fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('names one that ended at its start, whether Docker started it again or not', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // A MariaDB refusing a data folder another major version made, or a variable mistyped, ends at once. Under the
+    // guide's restart policy Docker starts it again, and it is read between two starts or up again; without one, it
+    // stays ended. No line named it: its status said neither "(unhealthy)" nor anything else that was looked for.
+    const cases = [
+      [
+        'is unhealthy',
+        ['database restarting 1 3 unhealthy', 'database Restarting (1) Less than a second ago'],
+        'ended at its start (exit code 1)',
+      ],
+      [
+        'is unhealthy',
+        ['database running 0 1 starting', 'database Up 1 second (health: starting)'],
+        'ended at its start',
+      ],
+      [
+        'exited (1)',
+        ['database exited 1 0 unhealthy', 'database Exited (1) 1 second ago'],
+        'ended at its start (exit code 1)',
+      ],
+    ] as const;
+    try {
+      for (const [compose, line, words] of cases) {
+        const bin = docker(compose, [line]);
+        const up = door('bash', bin, ['up'], { folder });
+        fs.rmSync(bin, { recursive: true, force: true });
+        assert.equal(up.status, 1, line[1]);
+        assert.ok(
+          up.stderr.endsWith(`container jukecord-database-1 ${compose}\n${said('database', words)}`),
+          `${line[1]}: ${up.stderr}`,
+        );
+      }
+      // A one-time setup that ended as it should, and a database that is healthy, are no cause: nothing is said of
+      // them, whatever else stopped jukecord.
+      const bin = docker('is unhealthy', [
+        ['setup exited 0 0 ', 'setup Exited (0) 9 seconds ago'],
+        ['database running 0 2 healthy', 'database Up 2 minutes (healthy)'],
+      ]);
+      const up = door('bash', bin, ['up'], { folder });
+      fs.rmSync(bin, { recursive: true, force: true });
+      assert.equal(up.status, 1);
+      assert.ok(up.stderr.endsWith('container jukecord-database-1 is unhealthy\n'), up.stderr);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the front door when an update cannot pull an image', () => {
+  it("says jukecord's own as JUKECORD_IMAGE's, and names any other with its service", {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // The update pulled every image of the project with one `compose pull`, and said "check JUKECORD_IMAGE" whatever
+    // failed: Docker Hub refusing the database's image (too many pulls from one address), say. Compose's answers for a
+    // released jukecord with a PostgreSQL beside it (the guide's); its pull fails when the service given, or all of
+    // them, has the image that fails, and Compose 2.24 then names the service alone.
+    const docker = (pull: string, failing: string, said: string) =>
+      stubDocker(
+        [
+          `      config) case "$2" in --images) printf 'postgres:18-alpine\\nghcr.io/example/jukecord:9.9.9\\n' ;; --services) printf 'database\\njukecord\\n' ;; '') printf 'services:\\n  database:\\n    image: postgres:18-alpine\\n  jukecord:\\n    image: ghcr.io/example/jukecord:9.9.9\\n' ;; esac ;;`,
+          `      pull) case " $* " in *" ${failing} "* | " pull ") echo "${said}" >&2; exit 18 ;; *) echo "compose $*" ;; esac ;;`,
+          '      up | exec | port) ;;',
+          '      ps) echo 0123456789ab ;;',
+        ].join('\n'),
+        `  pull) ${pull} ;;`,
+      );
+    const refused = 'Error response from daemon: manifest unknown';
+    const theirs = docker('echo "pulled $2"', 'database', ' database Error');
+    const ours = docker(`echo "${refused}" >&2; exit 1`, 'jukecord', refused);
+    const env = { JUKECORD_IMAGE: 'ghcr.io/example/jukecord:9.9.9' };
+    try {
+      const other = door('bash', theirs, ['update'], { folder, env });
+      assert.equal(other.status, 1);
+      // jukecord's own pulled first, by Docker, and not pulled again by Compose.
+      assert.match(other.stdout, /^pulled ghcr\.io\/example\/jukecord:9\.9\.9$/m);
+      assert.doesNotMatch(fs.readFileSync(path.join(theirs, 'calls'), 'utf8'), /^compose pull jukecord$/m);
+      assert.ok(
+        other.stderr.endsWith(
+          ' database Error\n' +
+            'jukecord: postgres:18-alpine could not be pulled for database, as Docker says above: check that Docker reaches its registry (behind a proxy, Docker needs one of its own)\n',
+        ),
+        other.stderr,
+      );
+      // Nothing was started on the older images.
+      assert.doesNotMatch(fs.readFileSync(path.join(theirs, 'calls'), 'utf8'), /^compose up/m);
+      const own = door('bash', ours, ['update'], { folder, env });
+      assert.equal(own.status, 1);
+      assert.ok(
+        own.stderr.endsWith(
+          `${refused}\n` +
+            'jukecord: ghcr.io/example/jukecord:9.9.9 could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)\n',
+        ),
+        own.stderr,
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      for (const bin of [theirs, ours]) fs.rmSync(bin, { recursive: true, force: true });
     }
   });
 });
@@ -1221,7 +1388,9 @@ describe("the front door and the checkout's own image", () => {
           encoding: 'utf8',
         }).trim();
       git('init', '-q');
-      git('commit', '-q', '--allow-empty', '-m', 'this checkout');
+      // Its files in the commit, as a clone has them (left out, they are edits not in the revision: -dirty).
+      git('add', '-A');
+      git('commit', '-q', '-m', 'this checkout');
       const mine = git('rev-parse', 'HEAD');
       const other = 'f'.repeat(40);
       assert.deepEqual(up(`0.5.0 ${other}`), {
@@ -1275,32 +1444,131 @@ describe("the front door and the checkout's own image", () => {
     ]);
   });
 
-  it('says the image a container runs by its name, where Docker gives its sha256 alone', {
+  it("takes a revision from the checkout's own history only, and marks one built from edits", {
     skip: process.platform === 'win32',
   }, () => {
-    // After an update with nothing new, the name went to the same build made again, and the running container's image
-    // was shown as a sha256.
-    const sha = `sha256:${'a'.repeat(64)}`;
-    const bin = stubDocker(
-      [
-        '      config) [ "$2" = --images ] && echo jukecord-jukecord:local ;;',
-        `      ps) case "$*" in *-q*) echo 0123456789ab ;; *) printf 'NAME                  IMAGE   STATUS\\njukecord-jukecord-1   ${sha}   Up 12 seconds (healthy)\\n' ;; esac ;;`,
-        '      exec) shift 6; echo "inside: $*" ;;',
-      ].join('\n'),
-    );
-    try {
-      const status = door('bash', bin, ['status']);
-      assert.equal(status.status, 0, status.stderr);
-      assert.doesNotMatch(status.stdout, /sha256:/);
-      // In the sha256's place and width, so that the columns stay in line.
-      assert.ok(
-        status.stdout.includes(
-          `jukecord-jukecord-1   ${'jukecord-jukecord:local'.padEnd(71)}   Up 12 seconds (healthy)\n`,
-        ),
-        status.stdout,
+    // A copy with no history of its own unpacked inside another repository took that repository's revision, so that
+    // each commit there built the image again; and an image built from edits was labelled as the clean revision, and
+    // stayed once the edits were gone.
+    const docker = (labels: string) =>
+      stubDocker(
+        [
+          '      config) [ "$2" = --images ] && echo jukecord-jukecord:local ;;',
+          '      build) echo "compose build version=$JUKECORD_BUILD_VERSION revision=$JUKECORD_BUILD_REVISION" ;;',
+          '      up) echo "compose up" ;;',
+          '      ps) echo 0123456789ab ;;',
+          '      exec | port) ;;',
+        ].join('\n'),
+        `  image) echo "${labels}" ;;`,
       );
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-outer-')));
+    const bins: string[] = [];
+    const git = (folder: string, ...words: string[]) =>
+      execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...words], {
+        encoding: 'utf8',
+      }).trim();
+    const up = (folder: string, labels: string) => {
+      const bin = docker(labels);
+      bins.push(bin);
+      const ran = door('bash', bin, ['up'], { folder });
+      assert.equal(ran.status, 0, ran.stderr);
+      return {
+        said: ran.stderr.split('\n').filter((line) => line.startsWith('jukecord: the image here')),
+        built: /^compose build version=(\S*) revision=(\S*)$/m.exec(ran.stdout)?.slice(1),
+      };
+    };
+    try {
+      // The checkout as a folder of another repository, which has commits of its own: its revision is none of the
+      // checkout's, and the version decides.
+      git(outer, 'init', '-q');
+      git(outer, 'commit', '-q', '--allow-empty', '-m', 'the outer repository');
+      const inner = path.join(outer, 'jukecord');
+      fs.cpSync(checkout(), inner, { recursive: true });
+      fs.writeFileSync(path.join(inner, 'src', 'version.ts'), "export const VERSION = '0.5.0';\n");
+      assert.deepEqual(up(inner, '0.5.0 unknown'), { said: [], built: undefined });
+      assert.deepEqual(up(inner, '0.4.0 unknown'), {
+        said: ["jukecord: the image here is from 0.4.0; building this checkout's 0.5.0"],
+        built: ['0.5.0', ''],
+      });
+      // The checkout's own history, then an edit to what goes into the image: a revision of its own, marked.
+      const own = checkout();
+      fs.writeFileSync(path.join(own, 'src', 'version.ts'), "export const VERSION = '0.5.0';\n");
+      git(own, 'init', '-q');
+      git(own, 'add', '-A');
+      git(own, 'commit', '-q', '-m', 'the checkout');
+      const clean = git(own, 'rev-parse', 'HEAD');
+      fs.appendFileSync(path.join(own, 'src', 'version.ts'), '// an edit\n');
+      assert.deepEqual(up(own, `0.5.0 ${clean}`), {
+        said: [
+          `jukecord: the image here is from 0.5.0 (${clean.slice(0, 12)}); building this checkout's 0.5.0 (${clean.slice(0, 12)}-dirty)`,
+        ],
+        built: ['0.5.0', `${clean}-dirty`],
+      });
+      // The edit gone: the image built from it is built again.
+      git(own, 'checkout', '-q', '--', 'src/version.ts');
+      assert.deepEqual(up(own, `0.5.0 ${clean}-dirty`), {
+        said: [
+          `jukecord: the image here is from 0.5.0 (${clean.slice(0, 12)}-dirty); building this checkout's 0.5.0 (${clean.slice(0, 12)})`,
+        ],
+        built: ['0.5.0', clean],
+      });
+      fs.rmSync(own, { recursive: true, force: true });
     } finally {
-      fs.rmSync(bin, { recursive: true, force: true });
+      fs.rmSync(outer, { recursive: true, force: true });
+      for (const bin of bins) fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('says the image a container runs by its name only when it runs that one, and else that it runs an older', {
+    skip: process.platform === 'win32',
+  }, () => {
+    // After an update with nothing new, the name went to the same build made again (Docker's containerd store makes it
+    // a new image), and the running container's image was shown as a sha256. Named in its place, the name hid an older
+    // image still running after a build by hand, or after an update whose start failed.
+    const sha = `sha256:${'a'.repeat(64)}`;
+    const revision = 'b'.repeat(40);
+    // The container's image and labels, and the name's: an id, a version, a revision.
+    const docker = (running: string, named: string) =>
+      stubDocker(
+        [
+          '      config) [ "$2" = --images ] && echo jukecord-jukecord:local ;;',
+          `      ps) case "$*" in *-q*) echo 0123456789ab ;; *) printf 'NAME                  IMAGE   STATUS\\njukecord-jukecord-1   ${sha}   Up 12 seconds (healthy)\\n' ;; esac ;;`,
+          '      exec) shift 6; echo "inside: $*" ;;',
+        ].join('\n'),
+        [`  inspect) echo "${running}" ;;`, `  image) echo "${named}" ;;`].join('\n'),
+      );
+    const bins: string[] = [];
+    const status = (running: string, named: string) => {
+      const bin = docker(running, named);
+      bins.push(bin);
+      const ran = door('bash', bin, ['status']);
+      assert.equal(ran.status, 0, ran.stderr);
+      return ran;
+    };
+    // In the sha256's place and width, so that the columns stay in line.
+    const named = `jukecord-jukecord-1   ${'jukecord-jukecord:local'.padEnd(71)}   Up 12 seconds (healthy)\n`;
+    try {
+      // The very image the name gives.
+      assert.ok(status(`${sha} 0.5.0 ${revision}`, `${sha} 0.5.0 ${revision}`).stdout.includes(named));
+      // The same build made again (containerd's store): another id, the same version and revision.
+      assert.ok(
+        status(`${sha} 0.5.0 ${revision}`, `sha256:${'c'.repeat(64)} 0.5.0 ${revision}`).stdout.includes(named),
+      );
+      // Another build under the name since (by hand, or an update whose start failed): the sha256 stays, and is said.
+      for (const [running, built] of [
+        [`${sha} 0.5.0 ${revision}`, `sha256:${'c'.repeat(64)} dev unknown`],
+        [`${sha} 0.4.0 ${'d'.repeat(40)}`, `sha256:${'c'.repeat(64)} 0.5.0 ${revision}`],
+        [`${sha} dev unknown`, `sha256:${'c'.repeat(64)} dev unknown`],
+      ]) {
+        const older = status(running ?? '', built ?? '');
+        assert.match(older.stdout, new RegExp(`^jukecord-jukecord-1   ${sha}   Up`, 'm'), `${running} / ${built}`);
+        assert.equal(
+          older.stderr,
+          'jukecord: the container runs an older image than jukecord-jukecord:local, which was built since: ./jukecord up starts it on that one\n',
+        );
+      }
+    } finally {
+      for (const bin of bins) fs.rmSync(bin, { recursive: true, force: true });
     }
   });
 });
