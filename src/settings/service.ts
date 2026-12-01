@@ -205,6 +205,12 @@ export interface HostSettingsView {
    * server's, which may hold a password, as the word `configured`). Null where a move can be done from the page.
    */
   readonly byHand?: { readonly command: string; readonly database: string } | null;
+  /**
+   * The address the Discord login sends people back to, `<public address>/auth/callback`, as the settings read now (a
+   * restart's): the application's OAuth2 redirects at Discord must list it, which the page shows while the login is set
+   * up (the host learnt it only from the check once it had failed).
+   */
+  readonly discordRedirect: string;
 }
 
 /** The host's certificate authorities as the page, the API and the command show them. */
@@ -560,6 +566,7 @@ export class HostSettings {
       strays: strays(layers),
       move: { state: this.options.move?.current ?? null, lastFailure: this.options.move?.lastFailure() ?? null },
       byHand: this.byHand(),
+      discordRedirect: discordRedirectOf(next),
     };
   }
 
@@ -1008,11 +1015,10 @@ export class HostSettings {
     // Settings that do not read (a malformed ID, say): their own problems, as a save would say them.
     if (!read.config) throw new SettingsRefused(problemsOf(read.problems));
     const config = read.config;
-    const publicUrl = config.publicUrl ?? `http://localhost:${config.publishedPort}`;
     return testDiscordLogin({
       clientId: config.discord.clientId,
       clientSecret: config.discord.clientSecret,
-      redirectUri: `${publicUrl}/auth/callback`,
+      redirectUri: discordRedirectOf(config),
       ...(this.options.discord ?? {}),
     });
   }
@@ -1294,6 +1300,12 @@ const DISCORD_LOGIN = [
   'JUKECORD_PUBLIC_URL',
   'JUKECORD_PUBLISHED_PORT',
 ];
+
+// The address the Discord login sends people back to with a config: its public address's /auth/callback, or, with no
+// public address, localhost on the published port, as the start makes it (main.ts).
+function discordRedirectOf(config: Config): string {
+  return `${config.publicUrl ?? `http://localhost:${config.publishedPort}`}/auth/callback`;
+}
 
 // The layers with a change in them.
 function withChanges(

@@ -937,6 +937,17 @@ export function inviteAddress(id: string): string {
   return `https://discord.com/oauth2/authorize?${query}`;
 }
 
+/**
+ * The Developer Portal's page where an application lists its OAuth2 redirects: the application's own while its ID
+ * reads as one (a snowflake), else the list of the host's applications to choose it from.
+ */
+export function oauthPortal(id: string | null): string {
+  const trimmed = id?.trim() ?? '';
+  return /^\d{17,20}$/.test(trimmed)
+    ? `https://discord.com/developers/applications/${trimmed}/oauth2`
+    : 'https://discord.com/developers/applications';
+}
+
 /** A certificate's own name: its CN, else its whole subject. */
 export function commonName(subject: string): string {
   return /(?:^|,\s*)CN=([^,]+)/.exec(subject)?.[1]?.trim() ?? subject;
@@ -1009,8 +1020,17 @@ export function oneSetting(area: AreaId, name: string, words: Words): ChangeFlow
   };
 }
 
-/** The steps of an area's change, from what is in use now. Null for an area whose changes take a flow of their own. */
-export function flowOf(view: HostSettingsView, area: AreaId, words: Words, lang: Lang): ChangeFlow | null {
+/**
+ * The steps of an area's change, from what is in use now. Null for an area whose changes take a flow of their own.
+ * `bot`, the ID of the bot jukecord is connected as: the application a Discord login usually takes too.
+ */
+export function flowOf(
+  view: HostSettingsView,
+  area: AreaId,
+  words: Words,
+  lang: Lang,
+  bot: string | null = null,
+): ChangeFlow | null {
   const named: Named = (name) => view.settings.find((setting) => setting.name === name);
   // Why a choice cannot be made: a setting it changes that the environment sets to something else.
   const lockedBy = (sets: Readonly<Record<string, string | null>>): string | null => {
@@ -1128,6 +1148,11 @@ export function flowOf(view: HostSettingsView, area: AreaId, words: Words, lang:
         // Nothing of it saved here: nothing here turns it off.
         return saved.length > 0 ? Object.fromEntries(saved.map((setting) => [setting.name, null])) : null;
       };
+      // The bot's application is the one a Discord login usually takes: its ID put in as typed where the login has
+      // none yet and the page may set it (the host types another over it), so the host copies only the secret.
+      const clientId = named('JUKECORD_DISCORD_CLIENT_ID');
+      const botApplication =
+        bot && clientId && !clientId.locked && !textOf(named, clientId.name) ? { [clientId.name]: bot } : {};
       return {
         area,
         step: words.stepWay,
@@ -1138,6 +1163,7 @@ export function flowOf(view: HostSettingsView, area: AreaId, words: Words, lang:
             name: words.chooseDiscordLogin,
             hint: words.chooseDiscordLoginHint,
             state: on('JUKECORD_DISCORD_CLIENT_ID') ? words.stateOn : words.stateOff,
+            sets: botApplication,
             pages: [
               {
                 step: words.stepApplication,

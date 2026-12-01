@@ -984,6 +984,9 @@ const EN = {
   askLogins: 'Which way of logging in?',
   chooseDiscordLogin: 'Discord',
   chooseDiscordLoginHint: 'People log in with their Discord account',
+  // The Discord login's return address on its page: the address its application's OAuth2 redirects list.
+  loginReturn: 'Return address',
+  loginReturnHelp: 'Discord sends people back here after they log in: add it to the application’s OAuth2 Redirects',
   chooseSso: 'Identity provider',
   chooseSsoHint: 'Keycloak, Authentik, Entra ID, Okta or Google, through OpenID Connect',
   chooseDirectory: 'Directory',
@@ -1913,6 +1916,9 @@ const KO: Strings = {
   askLogins: '어떤 로그인 방법인가요?',
   chooseDiscordLogin: '디스코드',
   chooseDiscordLoginHint: '디스코드 계정으로 로그인',
+  loginReturn: '돌아올 주소',
+  loginReturnHelp:
+    '디스코드는 로그인한 사람을 이 주소로 돌려보냄. 애플리케이션의 OAuth2 Redirects에 이 주소를 추가해야 함',
   chooseSso: 'ID 공급자',
   chooseSsoHint: 'Keycloak, Authentik, Entra ID, Okta, Google 같은 OpenID Connect 공급자',
   chooseDirectory: '디렉터리',

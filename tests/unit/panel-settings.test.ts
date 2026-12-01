@@ -18,6 +18,7 @@ import {
   flowOf,
   inviteAddress,
   leaveAnswer,
+  oauthPortal,
   partsLine,
   placeholderOf,
   requiredChecks,
@@ -579,6 +580,38 @@ describe('turning a way of logging in off', () => {
     });
     const sso = flowOf(view, 'logins', words('en'), 'en')?.choices.find((each) => each.id === 'sso');
     assert.equal(sso?.offSets, null);
+  });
+});
+
+describe("the Discord login's application", () => {
+  it("fills in the bot's application where the login has none, and leaves one set up or set elsewhere as it is", () => {
+    const view = freshView();
+    const bot = '100000000000000009';
+    const discordLogin = (connected: string | null) =>
+      flowOf(view, 'logins', words('en'), 'en', connected)?.choices.find((each) => each.id === 'discord-login');
+    // A bot connected and no application yet: its ID put in when the Discord login is chosen, as if typed (the host
+    // copied it from the portal by hand, beside the bot it already had).
+    assert.deepEqual(discordLogin(bot)?.sets, { JUKECORD_DISCORD_CLIENT_ID: bot });
+    // No bot: nothing to fill in.
+    assert.deepEqual(discordLogin(null)?.sets, {});
+    // An application saved here already: it stays.
+    Object.assign(setting(view, 'JUKECORD_DISCORD_CLIENT_ID'), { value: '100000000000000001', source: 'saved' });
+    assert.deepEqual(discordLogin(bot)?.sets, {});
+    // One the environment sets (or none it lets the page set): nothing put over it.
+    Object.assign(setting(view, 'JUKECORD_DISCORD_CLIENT_ID'), {
+      value: null,
+      source: 'default',
+      locked: 'environment',
+    });
+    assert.deepEqual(discordLogin(bot)?.sets, {});
+  });
+
+  it("links to the application's own OAuth2 page once its ID reads as one, else to the list of applications", () => {
+    const own = 'https://discord.com/developers/applications/100000000000000009/oauth2';
+    assert.equal(oauthPortal('100000000000000009'), own);
+    assert.equal(oauthPortal(' 100000000000000009 '), own);
+    for (const id of [null, '', 'jukecord', '12345'])
+      assert.equal(oauthPortal(id), 'https://discord.com/developers/applications', String(id));
   });
 });
 

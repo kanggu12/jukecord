@@ -2016,6 +2016,9 @@ async function settingsPage(page) {
     const view = method === 'GET' ? answer : answer.view;
     if (response.ok() && view?.settings) {
       const address = view.settings.find((setting) => setting.name === 'JUKECORD_PUBLIC_URL');
+      // The Discord login's return address is made of the public address: made up with it.
+      if (address?.value && view.discordRedirect?.startsWith(address.value))
+        view.discordRedirect = `https://music.example.net${view.discordRedirect.slice(address.value.length)}`;
       if (address?.value) address.value = 'https://music.example.net';
       for (const edit of page.viewEdits ?? []) edit(view);
     }
@@ -2588,6 +2591,43 @@ await sweep('settings-turn-off', SET_SIZES, async (page) => {
     const checks = await page.textContent('.set-sheet .set-checks');
     throw new Error(`Save is off on turning the Discord login off: ${checks}`);
   }
+});
+// The Discord login's application where the bot is set up (made up: a bot connected, its token saved): the bot's
+// application filled in as the login's ID, and under the ID and the secret the return address Discord must list, as
+// jukecord says it, with its Copy key and the Developer Portal's page of the application's OAuth2 redirects (the page
+// asked for the ID and the secret alone, and the address came out only once the check had failed).
+await sweep('settings-discord-login', SET_SIZES, async (page) => {
+  editView(page, (view) => {
+    const token = view.settings.find((setting) => setting.name === 'JUKECORD_DISCORD_TOKEN');
+    Object.assign(token, { set: true, source: 'saved', revision: 1 });
+  });
+  // The host, with its bot connected (the walk's own server has none): the made-up bot's ID is its application's.
+  await page.route(/\/api\/v1\/me$/, async (route) => {
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), bot: MADE_UP.bot } });
+  });
+  await page.route(/\/api\/v1\/status$/, async (route) => {
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), discord: true } });
+  });
+  await settingsPage(page);
+  await openArea(page, 'logins');
+  await choose(page, 'discord-login');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-return');
+  const look = await page.evaluate(() => ({
+    id: document.getElementById('field-JUKECORD_DISCORD_CLIENT_ID')?.value ?? '',
+    address: document.querySelector('.set-sheet .set-return .set-copy-text')?.textContent ?? '',
+    portal: document.querySelector('.set-sheet [data-key="oauth-portal"]')?.getAttribute('href') ?? '',
+  }));
+  if (look.id !== MADE_UP.bot.id) throw new Error(`the application's ID: "${look.id}"`);
+  if (look.address !== 'https://music.example.net/auth/callback')
+    throw new Error(`the return address: ${look.address}`);
+  if (look.portal !== `https://discord.com/developers/applications/${MADE_UP.bot.id}/oauth2`)
+    throw new Error(`the portal's link: ${look.portal}`);
+  // Copy says in the bar what it did (the walk's page is plain http, with no clipboard: by the selection).
+  await page.click('.set-sheet [data-key="copy-return"]');
+  await page.waitForSelector('.toasts .toast');
 });
 await sweep('settings-sheet-cache', SET_SIZES, async (page) => {
   await settingsPage(page);

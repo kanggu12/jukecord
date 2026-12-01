@@ -482,6 +482,18 @@ describe('the settings service', () => {
     assert.equal(rows[0]?.value, '50');
   });
 
+  it('says where the Discord login sends people back to, as the settings read now, for the page to show', async () => {
+    // No public address: localhost on the published port, as the start makes the login's address.
+    const { settings } = await setup({ env: { JUKECORD_PUBLISHED_PORT: '47310' } });
+    assert.equal((await settings.view()).discordRedirect, 'http://localhost:47310/auth/callback');
+    // A public address saved here: the login after the restart comes back there, so the page says that one already.
+    await settings.change({ JUKECORD_PUBLIC_URL: 'https://music.example.net' });
+    assert.equal((await settings.view()).discordRedirect, 'https://music.example.net/auth/callback');
+    // The environment's own wins, as at the start.
+    const set = await setup({ env: { JUKECORD_PUBLIC_URL: 'https://jukebox.example.org/' } });
+    assert.equal((await set.settings.view()).discordRedirect, 'https://jukebox.example.org/auth/callback');
+  });
+
   it('refuses a restart where nothing would start jukecord again, and restarts where something does', async () => {
     const alone = await setup({ supervisor: 'none' });
     const refused = await refusal(Promise.resolve().then(() => alone.settings.restartNow()));

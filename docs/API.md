@@ -336,6 +336,9 @@ logged in with `jukecord open`); a member at the admin level gets `403` there.
   its host types it there and the `database` in use as `db copy` takes it (`sqlite:` with the file's path, or
   `configured` for a server, whose address may hold a password), so the whole command reads
   `<command> db copy <database> <the new address>`; null where the page moves the database itself.
+- `discordRedirect`: where the Discord login sends people back to, `https://music.example.net/auth/callback` (the
+  public address's `/auth/callback`, or `http://localhost:<published port>/auth/callback` with none), as the settings
+  read now; the application's OAuth2 redirects at Discord must list it.
 - In a split, each setting's `service` says whose value it is: `edge` for the answering edge's own (what each edge
   reads from its own environment: everything `settings.json` would hold, and any edge setting its environment sets,
   such as `JUKECORD_PUBLISHED_PORT`), locked; `core` for the rest. `edge` names the edge that answered. Both are null

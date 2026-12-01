@@ -29,6 +29,7 @@ import { state, t, watch } from '../state.ts';
 import { lengthText, rounded } from '../time.ts';
 import { confirmDialog, foundText, messageOf, problem, toast } from '../ui/layers.ts';
 import { moveFlow, waitForRestart } from './move.ts';
+import { copyLine } from './settings-copy.ts';
 import {
   type AreaId,
   areasOf,
@@ -50,6 +51,7 @@ import {
   lockWords,
   type Named,
   nowWords,
+  oauthPortal,
   oneSetting,
   partsLine,
   placeholderOf,
@@ -457,7 +459,8 @@ export function settingsPage(): HTMLElement {
       authoritiesFlow(box, shown, from);
       return;
     }
-    const flow = flowOf(shown, area, words, state.lang);
+    // The bot jukecord is connected as: its application is the one a Discord login usually takes too.
+    const flow = flowOf(shown, area, words, state.lang, state.me?.bot?.id ?? null);
     if (!flow) {
       showDetails(box, area);
       return;
@@ -1025,7 +1028,12 @@ export function settingsPage(): HTMLElement {
     // address" over a field "Public address" said it twice in a row).
     const title = fieldsTitle(change.chosen, change.flow.step, mainSettings[0], state.lang);
     if (title !== null) content.push(h('h3', { class: 'set-question' }, title));
-    content.push(h('div', { class: 'set-fields' }, ...main));
+    // The Discord login's application: after its ID and secret, the address it must list (see returnField).
+    const returning = change.chosen?.test === 'discord-login' ? returnField(change) : null;
+    const fields = h('div', { class: 'set-fields' }, ...main, returning?.box ?? null);
+    // The portal's link follows the ID as it is typed: the application's own page once it reads as one.
+    if (returning) fields.addEventListener('input', returning.follow);
+    content.push(fields);
     if (extra.length > 0) {
       const opened = change.more.has(fieldsOf.step) || extra.some((setting) => change.problems.has(setting.name));
       const list = h('div', { class: 'set-fields set-fields-more' }, ...extra.map((setting) => field(change, setting)));
@@ -1101,6 +1109,43 @@ export function settingsPage(): HTMLElement {
     )?.focus({
       preventScroll: true,
     });
+  };
+
+  // The Discord login's return address, as jukecord says it (its public address's /auth/callback): Discord sends people
+  // back only to an address the application's OAuth2 redirects list, which the host learnt only from the check, once
+  // it had failed. Laid out as a field: its name, the address with its Copy key, what it is for, and the Developer
+  // Portal's page where the redirects are listed (the application's own once its ID reads as one, as the bot's token
+  // has its portal link). None from a jukecord that does not say it.
+  const returnField = (change: Run): { box: HTMLElement; follow: () => void } | null => {
+    const words = t();
+    const address = view?.discordRedirect;
+    if (!address) return null;
+    // The application's ID as the page holds it now: typed, filled in from the bot's, or saved.
+    const idNow = () => {
+      const setting = named('JUKECORD_DISCORD_CLIENT_ID');
+      return setting ? draftText(setting, change.draft) : null;
+    };
+    const portal = h(
+      'a',
+      {
+        class: 'set-link',
+        href: oauthPortal(idNow()),
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        dataset: { key: 'oauth-portal' },
+      },
+      words.botPortal,
+      icon('external-link'),
+    );
+    const box = h(
+      'div',
+      { class: 'set-field set-return', role: 'group', 'aria-labelledby': 'set-return-name' },
+      h('span', { class: 'set-field-name', id: 'set-return-name' }, words.loginReturn),
+      copyLine(address, 'copy-return'),
+      h('p', { class: 'set-field-help' }, words.loginReturnHelp),
+      portal,
+    );
+    return { box, follow: () => portal.setAttribute('href', oauthPortal(idNow())) };
   };
 
   // One setting's field: its name, its control, what it is, its state, a key back to its default when it is saved
