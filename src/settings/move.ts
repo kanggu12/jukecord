@@ -21,12 +21,13 @@ import {
 } from '../store/address.ts';
 import { copyStore } from '../store/copy.ts';
 import { actedOn } from '../store/hold.ts';
+import { fileIdentity, identityOf } from '../store/identity.ts';
 import { ConnectionError } from '../store/network.ts';
 import { openExecutor, openStore } from '../store/open.ts';
 import { TABLES } from '../store/schema.ts';
 import type { SqlExecutor } from '../store/sql.ts';
 import { StoreError } from '../store/sql.ts';
-import { type Backend, fileIdentity, healthOf, identityOf, LATEST_SCHEMA, Store, tablesIn } from '../store/store.ts';
+import { type Backend, healthOf, LATEST_SCHEMA, Store, tablesIn } from '../store/store.ts';
 
 // Names in a line: the first three, and how many more.
 function listed(names: readonly string[]): string {

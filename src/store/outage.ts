@@ -12,6 +12,7 @@
  * thrown out of the event loop.
  */
 import type { Clock, TimerHandle } from '../core/clock.ts';
+import { Unsure } from '../core/fence.ts';
 import { throwFromTimer } from '../core/lanes.ts';
 import type { Logger } from '../log.ts';
 import { ConnectionError, DATABASE_RETRY_MS } from './network.ts';
@@ -62,11 +63,14 @@ export class DatabaseOutage implements Outage {
     if (!(error instanceof ConnectionError)) return false;
     if (this.since === null) {
       this.since = this.options.clock.steady();
-      // Once for the whole outage: the reason (never the password), and what met it first.
-      this.options.log.warn('the database does not answer; what needs it waits, and goes on once it answers', {
-        reason: error.message,
-        first: who,
-      });
+      // Once for the whole outage: the reason (never the password), and what met it first. A hold on the database not
+      // sure for the moment (core/fence.ts) is waited out the same way, said as what it is: the database may answer.
+      this.options.log.warn(
+        error instanceof Unsure
+          ? 'this jukecord is not sure it still acts alone on the database; what writes to it waits, and goes on once it is'
+          : 'the database does not answer; what needs it waits, and goes on once it answers',
+        { reason: error.message, first: who },
+      );
     }
     // Stopping: what failed is not done again (the stop saves what it can; the line above said why it could not).
     if (this.stopped) return true;

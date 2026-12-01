@@ -81,8 +81,9 @@ it('tells the database in use through a link to its file, and never moves into i
   const before = await everyRow(store);
   const tested = await move.test(`sqlite:${link}`);
   assert.deepEqual([tested.ok, tested.inUse, tested.problem], [false, true, 'it is the database jukecord uses now']);
-  // Replaced, it would have been emptied, and the database in use with it.
-  await assert.rejects(move.start(`sqlite:${link}`, true), /it is the database jukecord uses now/);
+  // Replaced, it would have been emptied, and the database in use with it. Its address names the file in use already,
+  // as the system resolves the link: refused before anything is opened.
+  await assert.rejects(move.start(`sqlite:${link}`, true), /that is the database jukecord uses now/);
   assert.deepEqual(await everyRow(store), before);
   await store.close();
 });
