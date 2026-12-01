@@ -2624,7 +2624,7 @@ function libraryView(): 'history' | 'liked' {
 
 /**
  * A row of the history or of the liked tracks: its album, title and a line under it, its heart, and one key that lists
- * in words what adds it again (see libraryMenu), at every width: on a wide card (a 2560 px screen) the list
+ * in words what adds it again (see libraryMenu), at every width: on a wide card (a 2560 px screen's) the list
  * gave way to three bare icons. Each only for a login that can press it: the heart for one that may like, the list for
  * one that may change the music (a login that may only look had them dim, three add icons on every row).
  */

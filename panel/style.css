@@ -537,8 +537,8 @@ img {
   align-items: center;
   gap: 12px;
   /* Its parts below the notch and clear of the corners, and in the page's column (as .main's sides, past --page-max
-     half of what is left on each side); its glass reaches the edges. Against the window's sides, on a 2560 px
-     screen the logo and the account stood 420 px outside the cards on each side. */
+     half of what is left on each side); its glass reaches the edges. Against the window's sides, on a 2560 px screen
+     the logo and the account stood 420 px outside the cards on each side. */
   padding: var(--safe-top) var(--page-side-right) 0 var(--page-side-left);
   height: var(--bar-h);
   /* Mostly solid: the bar carries words, and through thinner glass the words passing under it showed among them. */
@@ -2589,7 +2589,7 @@ img {
   display: inline-flex;
 }
 /* History and liked rows: the heart and one key that lists in words what adds the track again (player.ts), at every
-   width: on a wide card (a 2560 px screen) the list gave way to three bare icons. A history row's words
+   width: on a wide card (a 2560 px screen's) the list gave way to three bare icons. A history row's words
    answer to their own width (its keys take more of the row on a touch screen). */
 .history .row .text {
   container: row-text / inline-size;
@@ -2958,7 +2958,7 @@ img {
   );
 }
 /* From 2460 px (--page-max and 390 px on either side of it: keep the two together) the page's side has room for the
-   sheet itself: it hangs there, clear of the cards, no wider than anywhere else (over the column and that side, on the
+   sheet itself: it hangs there, clear of the cards, no wider than anywhere else (over the column and that side, on a
    2560 px screen it was 890 px wide, its switches 650 px from their words). */
 @media (min-width: 2460px) {
   .sheet:not(.left) {
@@ -5480,9 +5480,9 @@ button.lyric {
 
 /* ---- the host's settings -------------------------------------------------------------------------------------- */
 /* The page: under its title, what waits for a restart, then a tile for each area of the settings. A change happens in a
-   sheet at the window's edge (views/settings-sheet.ts). The rule for these parts is depth: what is pressed
-   stands up from the glass a little, what is typed into and what holds an icon is sunk into it, and the choice made
-   wears the brand's blue edge and its check. Soft, in each theme's own light and shadow. */
+   sheet at the window's edge (views/settings-sheet.ts). Its parts have depth: what is pressed stands up from the
+   glass a little, what is typed into and what holds an icon is sunk into it, and the choice made wears the brand's
+   blue edge and its check. Soft, in each theme's own light and shadow. */
 :root {
   /* A key that stands up: a hairline of light along its top, a close shadow under it and a soft one further out. */
   --set-lift:
