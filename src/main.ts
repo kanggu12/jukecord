@@ -101,6 +101,7 @@ import { openStore } from './store/open.ts';
 import { DatabaseOutage } from './store/outage.ts';
 import { StoreError } from './store/sql.ts';
 import type { SavedSetting, Store } from './store/store.ts';
+import { timeZoneProblem } from './time-zone.ts';
 import { quietWhenReaderGoes } from './util/pipes.ts';
 import { VERSION } from './version.ts';
 import { startWatchdog, takeWatchdogMark } from './watchdog.ts';
@@ -253,6 +254,9 @@ async function main(): Promise<number> {
     return 1;
   }
   for (const warning of unknownVariables(env)) log.warn(warning);
+  // A TZ the clock does not take keeps the time in UTC without a word (time-zone.ts): said, with the zone to write.
+  const zone = timeZoneProblem(env.TZ);
+  if (zone) log.warn(zone);
   // The host's own certificate authorities (JUKECORD_CA_FILE, from the environment or settings.json), trusted from
   // here on by every TLS connection this process makes, in every role: the database's, the bus's, the identity
   // provider's, the directory's, Discord's (src/authorities.ts). Before anything connects.
