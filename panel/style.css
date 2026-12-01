@@ -123,8 +123,8 @@
   --bg: #ededf0;
   --bg-top: #f5f5f7;
   --field-light: rgba(255, 255, 255, 0.9);
-  --ambient: 0.55;
-  --ambient-tone: saturate(1.25) brightness(1.08);
+  --ambient: 0.3;
+  --ambient-tone: saturate(1) brightness(1.08);
   --panel: rgba(255, 255, 255, 0.6);
   --panel-solid: rgba(255, 255, 255, 0.96);
   --panel-opaque: #ffffff;
@@ -173,8 +173,8 @@
     --bg: #ededf0;
     --bg-top: #f5f5f7;
     --field-light: rgba(255, 255, 255, 0.9);
-    --ambient: 0.55;
-    --ambient-tone: saturate(1.25) brightness(1.08);
+    --ambient: 0.3;
+    --ambient-tone: saturate(1) brightness(1.08);
     --panel: rgba(255, 255, 255, 0.6);
     --panel-solid: rgba(255, 255, 255, 0.96);
     --panel-opaque: #ffffff;
