@@ -2155,6 +2155,42 @@ await sweep('settings-reset-together-check', SET_SIZES, async (page) => {
   await page.click('.set-sheet [data-key="reset-together"]');
   await page.waitForFunction(() => document.querySelectorAll('.set-sheet .set-changes li').length === 3);
 });
+// A list saved here that waits for a restart, the list in use until then said at the end of its row's line (made up:
+// the link services, three in use, one saved): the line wraps between words, never inside one (its last part made one
+// run broke "Apple Mu / sic" on a phone).
+await sweep('settings-pending-list', SET_SIZES, async (page) => {
+  editView(page, (view) => {
+    const links = view.settings.find((setting) => setting.name === 'JUKECORD_LINK_SERVICES');
+    Object.assign(links, {
+      value: 'deezer',
+      source: 'saved',
+      revision: 1,
+      pending: true,
+      running: 'deezer, spotify, apple-music',
+    });
+    view.restart = { ...view.restart, pending: ['JUKECORD_LINK_SERVICES'] };
+  });
+  await settingsPage(page);
+  await openArea(page, 'media', 'details');
+  const broken = await page.evaluate(() => {
+    const line = document.querySelector(
+      '.set-sheet [data-name="JUKECORD_LINK_SERVICES"] .set-origin > span:last-child',
+    );
+    const node = line?.firstChild;
+    if (!node) return ['no line'];
+    // Each word's letters on one line: a word with letters on two lines was broken inside.
+    const split = [];
+    for (const word of node.textContent.matchAll(/[^\s\u00a0]+/g)) {
+      const range = document.createRange();
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      const lines = new Set([...range.getClientRects()].map((box) => Math.round(box.top)));
+      if (lines.size > 1) split.push(word[0]);
+    }
+    return split;
+  });
+  if (broken.length > 0) throw new Error(`words broken inside: ${broken.join(', ')}`);
+});
 // Each area's sheet at its first page, or the page of fields it leads to: the longest is the directory's.
 await sweep('settings-sheet-server', SET_TABLET, async (page) => {
   await settingsPage(page);

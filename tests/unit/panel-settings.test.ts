@@ -17,6 +17,7 @@ import {
   flowOf,
   inviteAddress,
   leaveAnswer,
+  partsLine,
   requiredChecks,
   ruleChecks,
   runningWords,
@@ -414,6 +415,24 @@ describe('the checks before a save', () => {
     moved.set('JUKECORD_LDAP_BIND_PASSWORD', 'a-made-up-password');
     const again = ruleChecks(view.settings, moved, words('en'), 'en', named);
     assert.ok(!again.some((check) => check.status === 'fail'));
+  });
+});
+
+describe('a line of parts', () => {
+  it('keeps a short last part whole and a long one breakable at its spaces but its last two words', () => {
+    const space = String.fromCharCode(0xa0);
+    // Short: whole, so a word or two never stand alone on a wrapped line's end.
+    assert.equal(
+      partsLine(['Saved here', 'default Off', 'in use until then: Off']),
+      `Saved here${space}· default Off${space}· in${space}use${space}until${space}then:${space}Off`,
+    );
+    // Long (a list in use): wraps at its spaces, its last two words kept together; made whole it broke inside a word.
+    const line = partsLine(['Saved here', 'in use until then: Deezer, Spotify, Apple Music']);
+    assert.equal(line, `Saved here${space}· in use until then: Deezer, Spotify, Apple${space}Music`);
+    assert.equal(
+      partsLine(['Set by the environment (JUKECORD_LOG_LEVEL)']),
+      'Set by the environment (JUKECORD_LOG_LEVEL)',
+    );
   });
 });
 

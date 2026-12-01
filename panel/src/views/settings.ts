@@ -49,6 +49,7 @@ import {
   type Named,
   nowWords,
   oneSetting,
+  partsLine,
   requiredChecks,
   ruleChecks,
   runningWords,
@@ -661,15 +662,6 @@ export function settingsPage(): HTMLElement {
       mark ? icon(mark) : null,
       h('span', null, partsLine(parts)),
     );
-  };
-
-  // Parts said one after another ("Saved here · default 1000 · applies at once"), joined as every such line is (a dot
-  // never starts a line: it keeps to the part before it), and the last part whole, so the last line of a wrapped one
-  // is never a word or two alone.
-  const partsLine = (parts: readonly string[]): string => {
-    const space = String.fromCharCode(0xa0);
-    const last = (parts.at(-1) ?? '').replaceAll(' ', space);
-    return [...parts.slice(0, -1), last].join(`${space}· `);
   };
 
   // The database's own rows: the database in use (or the move under way), and the last switch that did not finish.

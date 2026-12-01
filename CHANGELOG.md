@@ -387,6 +387,8 @@ All notable changes to jukecord are documented here. The format is based on
   environment"), with **Remove the saved value**, and **Back to every default** takes such values away too.
 - Settings: putting back an identity provider's address alone was refused, with no way on from the page. The sheet
   names the settings that go back to their defaults together and puts all of them back in the same change.
+- Settings: a value waiting for a restart whose value in use was a list ("in use until then: Deezer, Spotify, Apple
+  Music") broke inside a word on a phone. Its row's line wraps between words now.
 - Settings: every save jukecord refused as a conflict was said as "Changed meanwhile elsewhere", also when the
   environment had come to set the setting, or a restart or a database's switch was under way. Only a value changed
   elsewhere is said so now; any other is said in jukecord's own words.
