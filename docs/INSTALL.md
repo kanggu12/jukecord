@@ -893,7 +893,9 @@ over the edges. In the checkout, the split's own settings come from their exampl
 cp deploy/split/split.env.example deploy/split/.env
 ```
 
-Set `JUKECORD_DB_PASSWORD` and `JUKECORD_INTERNAL_SECRET` in it (`openssl rand -hex 32` makes each), then start the
+Set `JUKECORD_DB_PASSWORD` and `JUKECORD_INTERNAL_SECRET` in it (`openssl rand -hex 32` makes each), and `TZ` to this
+machine's time zone (`Europe/Berlin`, say; `timedatectl show -p Timezone --value` gives it on Linux), which the split
+does not take by itself as `./jukecord` does: without it the times and the daily backup's hour are UTC. Then start the
 split and make a login link:
 
 ```bash
@@ -915,9 +917,10 @@ docker compose -f deploy/split/compose.yaml exec edge1 jukecord link
 
 A one-process jukecord's data moves in before the split's first start, from a backup made while it runs: whatever
 its database (the volume's SQLite file, or a server it was moved to from the panel), and whatever its project's name.
-The split's image is its own (`jukecord-split-jukecord:local`), built here first; a released one is pulled in its place
-(`pull` for `build`). The copy runs in the core's place, into the split's database, once the database answers
-(`--wait`); `./jukecord backup` prints the backup's whole path, in `./backups`:
+The split's `deploy/split/.env` is set up first, `TZ` included, as above. The split's image is its own
+(`jukecord-split-jukecord:local`), built here first; a released one is pulled in its place (`pull` for `build`). The
+copy runs in the core's place, into the split's database, once the database answers (`--wait`); `./jukecord backup`
+prints the backup's whole path, in `./backups`:
 
 ```bash
 ./jukecord backup

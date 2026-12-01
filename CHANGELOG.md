@@ -317,6 +317,9 @@ All notable changes to jukecord are documented here. The format is based on
   checkout with a project name of its own, and gave no way for a jukecord on a database server (moved there from the
   panel, say). The move now goes through a backup, whatever the database and the name. `split.env.example` names
   `COMPOSE_PROJECT_NAME`, which a second split on the same machine needs.
+- A split took UTC for its times and the daily backup's hour unless `TZ` was set in `deploy/split/.env`, which neither
+  the guide's first start nor its move into the split said; both say it now, and `split.env.example` how to find the
+  machine's zone.
 - The split's guide ran Compose from a shell variable (`$split up -d ...`) to move a jukecord in and to put a backup
   back, and zsh, macOS's shell, does not split a variable into words: each line failed with "command not found". The
   move ended with `up -d --build`, which a released image refuses. Each line names Compose whole now, and the split
