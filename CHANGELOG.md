@@ -6,6 +6,13 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- The release's programs take the front door's words for the same things: `./jukecord up` starts jukecord as `start`
+  does, `./jukecord down` stops the jukecord started from that folder from another terminal, as Ctrl+C does (it was no
+  command; `stop` stops the music, as before), and `./jukecord version` is its status. The install guide's everyday
+  table has a column for the programs.
+
 ### Changed
 
 - The database moves to schema 11 at the first start (SQLite's queue table is made again; nothing changes on PostgreSQL

@@ -2,9 +2,11 @@
 # jukecord, run from the folder it was unpacked into (scripts/bundle.ts writes this file into each Linux and macOS
 # program, @YTDLP@ and @LOADER@ filled in):
 #
-#   ./jukecord start       run jukecord here, until Ctrl+C
+#   ./jukecord start       run jukecord here, until Ctrl+C (./jukecord up: the same)
+#   ./jukecord down        stop the jukecord started from this folder, from another terminal
 #   ./jukecord open        a login link for this computer's browser, opened when there is one
 #   ./jukecord <command>   anything else goes to the jukecord command: np, add, skip, link, status ...
+#                          (./jukecord version: its status, as with the front door of a checkout)
 #
 # Node.js, FFmpeg and yt-dlp are the ones in lib/ beside this file. The settings are in .env beside it (copy
 # .env.example) or in the environment, which wins over the file. The data (the database, the cache, the logs and the
@@ -264,12 +266,35 @@ run() {
   exec "$node" --disable-warning=ExperimentalWarning "$@"
 }
 
+# The process ids of the jukecords started from this folder: each one's launcher.js, found by its whole path among
+# the processes' command lines, on Linux in /proc (a slim system has no ps), elsewhere through ps. The path reaches grep
+# on its standard input and awk in its environment: on their own command lines, which are listed too, it would match.
+started_here() {
+  want=$app/src/launcher.js
+  if [ -d /proc/self ]; then
+    printf '%s\n' "$want" | grep -l -F -f /dev/stdin /proc/[0-9]*/cmdline 2>/dev/null |
+      sed -n 's#^/proc/\([0-9]*\)/cmdline$#\1#p'
+  else
+    ps -A -o pid= -o args= | want=$want awk 'index($0, ENVIRON["want"]) { print $1 }'
+  fi
+}
+
+# Whether a process still runs: there, and not a zombie (one that ended and that its parent has not yet waited for).
+running_pid() {
+  kill -0 "$1" 2>/dev/null || return 1
+  if [ -r "/proc/$1/status" ]; then
+    ! grep -q '^State:[[:space:]]*Z' "/proc/$1/status"
+  else
+    case $(ps -o stat= -p "$1" 2>/dev/null) in Z*) return 1 ;; esac
+  fi
+}
+
 case ${1:-} in
-  "" | help | -h | --help) ;;
+  "" | help | -h | --help | down) ;;
   *) defaults ;;
 esac
 case ${1:-} in
-  start)
+  start | up)
     shift
     # jukecord runs under a small Node.js program of its own (src/launcher.ts), in this script's place: it hands
     # jukecord every signal that ends a program (a service manager's TERM, Ctrl+C's INT, QUIT, a closed terminal's
@@ -290,9 +315,46 @@ case ${1:-} in
       fi
     fi
     ;;
+  down)
+    # Stopped as Ctrl+C stops it, from another terminal (or after a service manager's start): its launcher is sent TERM,
+    # which it hands to jukecord, which saves where every server was and leaves voice; then both are waited for.
+    pids=$(started_here)
+    if [ -z "$pids" ]; then
+      say "jukecord is not running from this folder"
+      exit 0
+    fi
+    for pid in $pids; do
+      if ! kill -TERM "$pid" 2>/dev/null; then
+        say "jukecord runs as another user here (process $pid): stop it as that user"
+        exit 1
+      fi
+    done
+    waited=0
+    while :; do
+      alive=''
+      for pid in $pids; do
+        if running_pid "$pid"; then alive="$alive $pid"; fi
+      done
+      [ -n "$alive" ] || break
+      # jukecord stops within 10 s of the signal; past 30, something holds it.
+      if [ "$waited" -ge 30 ]; then
+        say "jukecord did not stop within 30 s (process$alive)"
+        exit 1
+      fi
+      sleep 1
+      waited=$((waited + 1))
+    done
+    printf 'jukecord stopped\n'
+    ;;
+  version)
+    # Its status, which names the version, as ./jukecord version of a checkout's front door says it.
+    shift
+    run "$app/src/cli/main.js" status "$@"
+    ;;
   "" | help | -h | --help)
     printf '%s\n' \
-      "  start                  run jukecord here, until Ctrl+C" \
+      "  start, up              run jukecord here, until Ctrl+C" \
+      "  down                   stop the jukecord started from this folder" \
       "  open                   a login link for this computer's browser" \
       ""
     run "$app/src/cli/main.js" --help

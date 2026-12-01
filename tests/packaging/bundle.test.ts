@@ -5,7 +5,7 @@
  * by bundles.yml (scripts/bundle-smoke.ts).
  */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import os from 'node:os';
@@ -207,8 +207,11 @@ describe('the launcher for Linux and macOS', () => {
     );
   });
 
-  it('starts the server with start', () => {
+  it("starts the server with start, and with up, the front door of a checkout's word for it", () => {
     assert.deepEqual(json(run(['start'])).kind, 'server');
+    assert.deepEqual(json(run(['up'])).kind, 'server');
+    // version is the status, as from a checkout's front door, with the words after it.
+    assert.deepEqual(json(run(['version', '--json'])).args, ['status', '--json']);
   });
 
   it('starts jukecord again when it ends with 75, its restart, reading .env again each time', () => {
@@ -326,6 +329,69 @@ describe('the launcher for Linux and macOS', () => {
     }
   });
 
+  it('stops the jukecord started from this folder with down, as Ctrl+C does, and says so when none runs', {
+    skip: process.platform === 'win32',
+  }, async () => {
+    // A stand-in that says its process id and stops on TERM as jukecord does.
+    const server = path.join(dir, 'lib', 'app', 'src', 'main.js');
+    const kept = fs.readFileSync(server, 'utf8');
+    fs.writeFileSync(
+      server,
+      `console.log('pid ' + process.pid);
+       process.on('SIGTERM', () => setTimeout(() => process.exit(0), 50));
+       setInterval(() => {}, 1000);`,
+    );
+    const env = { PATH: process.env.PATH ?? '', HOME: home };
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    let started: ReturnType<typeof spawn> | null = null;
+    let node = 0;
+    try {
+      // "down" was no command at all, and "stop" stops the music: it ends with the jukecord command's words.
+      const none = spawnSync(launcher, ['down'], { env, encoding: 'utf8' });
+      assert.equal(none.status, 0, none.stderr);
+      assert.equal(none.stderr, 'jukecord: jukecord is not running from this folder\n');
+      const child = spawn(launcher, ['start'], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+      started = child;
+      let out = '';
+      child.stdout?.on('data', (chunk) => {
+        out += String(chunk);
+      });
+      const ended = new Promise<number | null>((resolve) => child.once('exit', (code) => resolve(code)));
+      for (let tries = 0; tries < 200 && !/pid \d+/.test(out); tries += 1) await new Promise((r) => setTimeout(r, 25));
+      node = Number(/pid (\d+)/.exec(out)?.[1]);
+      assert.ok(alive(node), out);
+      // Run without blocking this process, which waits for the launcher it started as its parent.
+      const down = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
+        const stopping = spawn(launcher, ['down'], { env });
+        let stdout = '';
+        let stderr = '';
+        stopping.stdout.on('data', (chunk) => {
+          stdout += String(chunk);
+        });
+        stopping.stderr.on('data', (chunk) => {
+          stderr += String(chunk);
+        });
+        stopping.on('close', (status) => resolve({ status, stdout, stderr }));
+      });
+      assert.equal(down.status, 0, down.stderr);
+      assert.equal(down.stdout, 'jukecord stopped\n');
+      // Both gone, the program as a stop by a signal ends it.
+      assert.equal(alive(node), false);
+      assert.equal(await ended, 0);
+    } finally {
+      if (node > 0 && alive(node)) process.kill(node, 'SIGKILL');
+      if (started?.pid && alive(started.pid)) started.kill('SIGKILL');
+      fs.writeFileSync(server, kept);
+    }
+  });
+
   it('reads .env as Node.js does, and stops on a line Node.js would read otherwise than written', {
     skip: process.platform !== 'linux',
   }, () => {
@@ -421,7 +487,8 @@ describe('the launcher for Linux and macOS', () => {
   it('prints the login link alone where no one looks at a terminal, and says start and open in its help', () => {
     assert.equal(run(['open']), 'http://localhost:8795/auth/link/abc\n');
     const help = run([]);
-    assert.match(help, /^ {2}start {18}run jukecord here, until Ctrl\+C$/m);
+    assert.match(help, /^ {2}start, up {14}run jukecord here, until Ctrl\+C$/m);
+    assert.match(help, /^ {2}down {19}stop the jukecord started from this folder$/m);
     assert.match(help, /^ {2}open /m);
     assert.deepEqual(json(help).args, ['--help']);
   });

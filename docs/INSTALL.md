@@ -204,10 +204,10 @@ tar -xf jukecord-0.4.0-windows-x64.zip
 cd jukecord-0.4.0-windows-x64; .\jukecord start
 ```
 
-`jukecord start` runs jukecord in that terminal until Ctrl+C. In a second terminal in the same folder, `./jukecord open`
-(`.\jukecord open` on Windows) logs this computer's browser in to the panel, and every other
-[jukecord command](README.md#the-jukecord-command) works the same way: `./jukecord np`,
-`./jukecord add <address or words>`.
+`jukecord start` runs jukecord in that terminal until Ctrl+C, or on Linux and macOS until `./jukecord down` in
+another. In a second terminal in the same folder, `./jukecord open` (`.\jukecord open` on Windows) logs this
+computer's browser in to the panel, and every other [jukecord command](README.md#the-jukecord-command) works the same
+way: `./jukecord np`, `./jukecord add <address or words>`.
 
 - **Settings**: copy `.env.example` to `.env` in the folder. It takes the settings of Compose's `.env`
   (`JUKECORD_DISCORD_TOKEN` for the bot); `JUKECORD_HOST=0.0.0.0` opens the panel to the network. The panel's
@@ -933,18 +933,20 @@ PrometheusRule for the Prometheus Operator:
 
 ## Everyday use
 
-| To                   | With Docker Compose                                                        |
-| :------------------- | :------------------------------------------------------------------------- |
-| Open the panel       | `./jukecord open`                                                          |
-| See how it runs      | `./jukecord status`, and `./jukecord doctor` to check every part           |
-| Read the log         | `./jukecord logs`, or the **Log** page in the panel                        |
-| Change a setting     | the panel's **Settings** page, or `./jukecord settings set <name> <value>` |
-| Back up the database | `./jukecord backup`, into `./backups`                                      |
-| Update               | `./jukecord backup && git pull && ./jukecord update`                       |
-| Stop                 | `./jukecord down`; the data stays                                          |
+| To                   | With Docker Compose                                                        | With the release's programs                                   |
+| :------------------- | :------------------------------------------------------------------------- | :------------------------------------------------------------ |
+| Start                | `./jukecord up`                                                            | `./jukecord start` (or `up`), in a terminal of its own        |
+| Open the panel       | `./jukecord open`                                                          | the same                                                      |
+| See how it runs      | `./jukecord status`, and `./jukecord doctor` to check every part           | the same                                                      |
+| Read the log         | `./jukecord logs`, or the **Log** page in the panel                        | the same; the console is in the terminal it runs in           |
+| Change a setting     | the panel's **Settings** page, or `./jukecord settings set <name> <value>` | the same, or `.env` and a restart                             |
+| Back up the database | `./jukecord backup`, into `./backups`                                      | `./jukecord backup`, into the data folder's `backups`         |
+| Update               | `./jukecord backup && git pull && ./jukecord update`                       | a newer release unpacked beside it ([above](#without-docker)) |
+| Stop                 | `./jukecord down`; the data stays                                          | `./jukecord down`, or Ctrl+C where it runs; the data stays    |
 
-Any other word goes to the `jukecord` command inside: `./jukecord np`, `./jukecord add <address or words>`
-([the jukecord command](README.md#the-jukecord-command)). On Kubernetes it runs through `kubectl exec`.
+Any other word goes to the `jukecord` command: `./jukecord np`, `./jukecord add <address or words>`
+([the jukecord command](README.md#the-jukecord-command)); `stop` among them stops the music. On Kubernetes it runs
+through `kubectl exec`.
 
 ## Updating
 

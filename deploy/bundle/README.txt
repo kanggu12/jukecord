@@ -5,6 +5,7 @@ is all it needs: jukecord, with its own Node.js, FFmpeg and yt-dlp in lib.
 
   @RUN@ start     run jukecord in this terminal, until Ctrl+C
   @RUN@ open      log in to the panel from this computer (in a second terminal)
+  @RUN@ down      stop it from another terminal
   @RUN@ help      every command
 
 To play in a Discord voice channel too, copy .env.example to .env, set JUKECORD_DISCORD_TOKEN and start it again:
