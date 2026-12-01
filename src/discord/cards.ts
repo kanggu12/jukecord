@@ -83,7 +83,8 @@ const TEXT = {
   noLyrics: { en: 'No lyrics found for this track', ko: '이 곡의 가사를 찾지 못함' },
   instrumental: { en: 'Instrumental: no words', ko: '연주곡: 가사 없음' },
   lyricsFrom: { en: 'Lyrics from LRCLIB', ko: '가사 출처: LRCLIB' },
-  stopsAfter: { en: 'Stops after this track', ko: '이 곡이 끝나면 멈춤' },
+  // The panel's words: 정지 for the player's stop, 정지됨 for the state.
+  stopsAfter: { en: 'Stops after this track', ko: '이 곡이 끝나면 정지됨' },
   listenLink: { en: 'A link to listen along', ko: '같이 듣는 링크' },
   listenLinkHint: {
     en: 'Anyone with it listens along in a browser without a Discord account and changes nothing. It is shown once.',

@@ -127,8 +127,9 @@ All notable changes to jukecord are documented here. The format is based on
 - A control token the host made is the host's (`GET /api/v1/me` says `kind: "host"`), and the host's operations refused
   it with "this needs the host". They say what it lacks: "this needs an admin token".
 - The command line said "Sound: off" for the track as it is, which the panel calls Original: it says "original", and
-  `jukecord sound original` takes the word (`off` still works). The bot says it in Korean as the panel does now: 음향, and
-  원음 for the track as it is (`/음향`, where the command was `/음향효과`).
+  `jukecord sound original` takes the word (`off` still works). The bot says the panel's Korean words now: 음향, 원음 for
+  the track as it is, and 정지 and 정지됨 for the player's stop (멈춤 before); the names people type in Discord stay as they
+  were.
 - `jukecord settings` (a server's settings) and `jukecord settings list` (jukecord's own) read alike in the help and in
   what they print. Each says whose settings it shows, in its line of the help and at the top of its output. A group's
   help named a choice once for each of its commands ("ca|ca|ca"): once now.

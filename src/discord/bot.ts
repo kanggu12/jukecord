@@ -568,7 +568,8 @@ export class Bot implements Directory, AlertSink {
           }
           await actions.stop(context);
           await interaction.editReply({
-            embeds: [note(lang, 'Stopped (the queue stays)', '재생 멈춤(대기열은 그대로)')],
+            // Stopped as the panel says it, 정지됨.
+            embeds: [note(lang, 'Stopped (the queue stays)', '정지됨(대기열은 그대로)')],
           });
           return;
         }

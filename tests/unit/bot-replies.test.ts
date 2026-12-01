@@ -214,6 +214,18 @@ describe('the bot answers commands', () => {
     await made.bot.client.destroy();
   });
 
+  it("says a stop in the panel's words: 정지됨, and 이 곡이 끝나면 정지됨 for a stop after the track", async () => {
+    const { bot } = await playing();
+    const after = interaction('command', 'stop', { 'after-track': true }, { locale: 'ko' });
+    await handlers(bot).onCommand(after.interaction);
+    assert.match(after.shown.at(-1)?.text ?? '', /이 곡이 끝나면 정지됨/);
+    const now = interaction('command', 'stop', {}, { locale: 'ko' });
+    await handlers(bot).onCommand(now.interaction);
+    // 멈춤 beside the panel's 정지 read as two things.
+    assert.equal(now.shown.at(-1)?.text, '정지됨(대기열은 그대로)');
+    await bot.client.destroy();
+  });
+
   it('says a limit of one track per person in the singular', async () => {
     const { bot } = await playing();
     const one = interaction('command', 'limit', { tracks: 1 }, { manage: true });

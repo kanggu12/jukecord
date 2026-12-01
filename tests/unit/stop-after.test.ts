@@ -175,7 +175,8 @@ describe('the Discord card', () => {
     assert.equal(card.embeds[0]?.data.footer?.text, 'Repeating the queue · Stops after this track');
     assert.equal(
       nowCard(player.snapshot(), 'ko', null).embeds[0]?.data.footer?.text,
-      '대기열 반복 · 이 곡이 끝나면 멈춤',
+      // The panel's word for the stopped state, 정지됨.
+      '대기열 반복 · 이 곡이 끝나면 정지됨',
     );
   });
 });
