@@ -685,7 +685,7 @@ wait_ready() {
       if [ -z "$line" ] || [[ $'\n'$said$'\n' == *$'\n'"$line"$'\n'* ]]; then continue; fi
       said+=$'\n'$line
       say "$line"
-    done <<<"$(sed -n -e 's/ in[A-Z][A-Za-z]*=[0-9.]*//g' -e 's/^[0-9][0-9T:.-]*Z warn  *[^ :]*: //p' <<<"$console")"
+    done <<<"$(sed -n -e 's/ in[A-Z][A-Za-z]*=[0-9.]*//g' -e 's/ reason=/: /' -e 's/^[0-9][0-9T:.-]*Z warn  *[^ :]*: //p' <<<"$console")"
     sleep 1
     tries=$((tries - 1))
   done
@@ -696,7 +696,7 @@ wait_ready() {
 # The lines of a console that say why jukecord ended: its errors and the settings it refused, without the time, the
 # level and the lines of a stack, each once (Docker starts it again, and each start says the same).
 reasons() {
-  sed -n -e 's/^[0-9][0-9T:.-]*Z error  *[^ :]*: //p' -e '/^jukecord cannot start/p' -e '/^- /p' \
+  sed -n -e 's/ reason=/: /' -e 's/^[0-9][0-9T:.-]*Z error  *[^ :]*: //p' -e '/^jukecord cannot start/p' -e '/^- /p' \
     -e '/^jukecord could not start: /p' <<<"$1" | awk '!seen[$0]++'
 }
 

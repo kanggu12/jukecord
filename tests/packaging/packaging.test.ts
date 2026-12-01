@@ -799,7 +799,8 @@ describe('the front door waiting for jukecord to answer', () => {
           'jukecord: jukecord stopped at its start:',
           '  jukecord cannot start with these settings:',
           '  - JUKECORD_CA_FILE: /data/ca.pem cannot be read',
-          '  jukecord cannot use its database reason=the database already has tables jukecord did not make (tracks, users); give jukecord an empty database',
+          // The log's reason= said as a sentence ("cannot use its database reason=the database ..." before).
+          '  jukecord cannot use its database: the database already has tables jukecord did not make (tracks, users); give jukecord an empty database',
           'jukecord: Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console',
           '',
         ].join('\n'),
@@ -842,7 +843,7 @@ describe('the front door waiting for jukecord to answer', () => {
       assert.ok(
         up.stderr.endsWith(
           'jukecord: jukecord stopped at its start:\n' +
-            '  jukecord cannot reach its database reason=the user name or password was refused by database:3306\n' +
+            '  jukecord cannot reach its database: the user name or password was refused by database:3306\n' +
             'jukecord: Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console\n',
         ),
         up.stderr,
@@ -877,7 +878,7 @@ describe('the front door waiting for jukecord to answer', () => {
       assert.equal(
         up.stderr,
         "jukecord: made .env from .env.example; put the bot's token in it to use Discord (browser-only until then)\n" +
-          'jukecord: the database does not answer yet; trying again database=PostgreSQL (database:5432, database jukecord, without TLS) reason=database:5432 refused the connection\n',
+          'jukecord: the database does not answer yet; trying again database=PostgreSQL (database:5432, database jukecord, without TLS): database:5432 refused the connection\n',
       );
       assert.equal(tries(bin), 3);
     } finally {
