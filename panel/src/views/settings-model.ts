@@ -592,6 +592,24 @@ export function areaTitle(view: HostSettingsView, area: AreaId, lang: Lang): str
   return view.groups.find((group) => group.id === area)?.label[lang] ?? area;
 }
 
+/**
+ * The name of a set of settings, for a check about them all (a set a save puts back only whole): the part of an area
+ * they all belong to ("SSO (OIDC)"), else the area they all belong to ("Logins"), else null. Such a check was named
+ * "Save", which said nothing of what failed.
+ */
+export function setNameOf(view: HostSettingsView, names: readonly string[], lang: Lang): string | null {
+  const settings = names.map((name) => view.settings.find((setting) => setting.name === name));
+  const first = settings[0];
+  if (!first || settings.some((setting) => setting?.group !== first.group)) return null;
+  const group = view.groups.find((each) => each.id === first.group);
+  // One part of the area for every one of them, or none named.
+  const part =
+    first.part !== null && settings.every((setting) => setting?.part === first.part)
+      ? group?.parts?.find((each) => each.id === first.part)
+      : undefined;
+  return part?.label[lang] ?? group?.label[lang] ?? null;
+}
+
 // A host name out of an address, for a fact ("sso.example.com"), or the address as it is.
 function hostOf(address: string): string {
   try {
