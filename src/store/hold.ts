@@ -583,26 +583,34 @@ function keepRecord(record: string | undefined, taken: Try): void {
 }
 
 /**
- * Whether another jukecord acts on a database now (it holds the acting hold), asked without waiting and without
- * changing anything there: the hold is tried and given back at once. A SQLite file with no lock file beside it has none
- * acting on it (one that runs makes it), and nothing is made beside it. A database that does not answer it says no.
+ * Who uses a database now, asked without waiting and without changing anything there (each hold tried and given back
+ * at once): another jukecord acts on it ('acting'), a jukecord runs on it without acting (an edge of a split, or one
+ * that starts: 'running'), or nobody (null). A SQLite file with no lock file beside it has nobody (one that runs makes
+ * it), and nothing is made beside it. A database that does not answer it says nobody.
  */
-export async function actedOn(address: DatabaseAddress): Promise<boolean> {
-  if (address.kind === 'sqlite' && !fs.existsSync(lockFileOf(address.file))) return false;
+export async function usedBy(address: DatabaseAddress): Promise<'acting' | 'running' | null> {
+  if (address.kind === 'sqlite' && !fs.existsSync(lockFileOf(address.file))) return null;
   try {
-    // Heard of no loss: the hold is given back as soon as it is had.
-    const taken = await kindOf(address).act({ lost: () => {}, silentForS: SILENT_FOR_S });
-    if (!taken) return true;
-    await taken.release();
-    return false;
+    const kind = kindOf(address);
+    // Free for a copy: nobody holds either.
+    const alone = await kind.alone();
+    if (alone) {
+      await alone.release();
+      return null;
+    }
+    // Held: by one that acts, or only by one that runs. Heard of no loss: given back as soon as it is had.
+    const acting = await kind.act({ lost: () => {}, silentForS: SILENT_FOR_S });
+    if (!acting) return 'acting';
+    await acting.release();
+    return 'running';
   } catch {
     // Not asked: a failure of the database's own, which the test of an address says otherwise.
-    return false;
+    return null;
   }
 }
 
 /**
- * Takes a database alone, for a copy into it (`jukecord db copy`), until release: refused, with the database named,
+ * Takes a database alone, for a copy into it (store/copy-into.ts), until release: refused, with the database named,
  * while a running jukecord holds it or acts on it.
  */
 export async function takeDatabase(address: DatabaseAddress): Promise<DatabaseHold> {

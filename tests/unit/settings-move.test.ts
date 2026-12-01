@@ -2,7 +2,8 @@
  * Moving to another database (src/settings/move.ts): from the data folder's SQLite file into each database the tests
  * have (PostgreSQL and MySQL/MariaDB when JUKECORD_TEST_DATABASES names them), every row copied with its progress
  * said, the database in use never changed, a target with data refused unless replaced, a copy stopped leaving the
- * target as it was, and the switch's last copy carrying what was written after the first.
+ * target as it was, and the switch's last copy carrying what was written after the first. A target another jukecord
+ * runs on is refused by its test and by each copy (the copy takes it alone, as `jukecord db copy` does).
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +15,7 @@ import { translate } from '../../src/core/say.ts';
 import { createLogger } from '../../src/log.ts';
 import { DatabaseMove, type MoveState } from '../../src/settings/move.ts';
 import { defaultSqliteFile, parseDatabaseAddress } from '../../src/store/address.ts';
-import { holdActing } from '../../src/store/hold.ts';
+import { holdActing, holdDatabase } from '../../src/store/hold.ts';
 import { openExecutor } from '../../src/store/open.ts';
 import { Store } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
@@ -180,6 +181,61 @@ eachDatabase('moving to another database', (db) => {
     // It stopped: the database can be moved to.
     const free = await move.test(url);
     assert.deepEqual([free.ok, free.problem], [true, null]);
+    await store.close();
+  });
+
+  it('refuses a database a running jukecord uses without acting on it, saying so in both languages', async () => {
+    const { dataDir, store } = await source();
+    const move = new DatabaseMove({ dataDir, current: { kind: 'sqlite', file: defaultSqliteFile(dataDir) }, pool: 2 });
+    // A service of another jukecord runs on the test's database (an edge of a split, a start under way): it holds it,
+    // as every running service does, without acting on it.
+    const target = await db.open();
+    await addTracks(target, 2, 'theirs');
+    const theirs = await everyRow(target);
+    const url = await db.url();
+    const running = await holdDatabase(await db.address(), createLogger({ level: 'error', sinks: [] }));
+    const refusal = 'a running jukecord uses it; stop it first, or move to another database';
+    try {
+      const tested = await move.test(url);
+      assert.deepEqual([tested.ok, tested.inUse, tested.problem], [false, false, refusal]);
+      assert.equal(
+        translate(refusal, 'ko'),
+        '다른 jukecord가 돌아가고 있는 데이터베이스: 그 jukecord를 먼저 멈추거나 다른 데이터베이스로 옮기세요',
+      );
+      // Nothing is copied over the data it uses.
+      await assert.rejects(move.start(url, true), new RegExp(refusal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+      assert.deepEqual(await everyRow(target), theirs);
+    } finally {
+      await running.release();
+    }
+    await store.close();
+  });
+
+  it('refuses the switch’s last copy into a database a jukecord started on meanwhile, and leaves it as it was', async () => {
+    const { dataDir, store } = await source();
+    const move = new DatabaseMove({ dataDir, current: { kind: 'sqlite', file: defaultSqliteFile(dataDir) }, pool: 2 });
+    const url = await db.url();
+    await move.start(url, false);
+    assert.equal((await copied(move)).phase, 'copied');
+    // A jukecord started on the target since its test and first copy: it holds it, and wrote there.
+    const target = await db.open();
+    const running = await holdDatabase(await db.address(), createLogger({ level: 'error', sinks: [] }));
+    try {
+      await addTracks(target, 1, 'theirs');
+      const theirs = await everyRow(target);
+      // The last copy takes the target alone, as every copy does: refused, naming it, and nothing emptied under it.
+      await assert.rejects(
+        move.finalCopy(),
+        /^StoreError: a running jukecord uses .+: stop it before copying into it$/,
+      );
+      assert.deepEqual(await everyRow(target), theirs);
+      assert.equal(
+        translate('a running jukecord uses SQLite (x.db): stop it before copying into it', 'ko'),
+        '다른 jukecord가 돌아가고 있는 데이터베이스(SQLite (x.db)): 복사하기 전에 그 jukecord를 멈추세요',
+      );
+    } finally {
+      await running.release();
+    }
     await store.close();
   });
 
