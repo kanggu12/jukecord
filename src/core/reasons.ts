@@ -116,6 +116,27 @@ export function plainReason(message: string): string {
 }
 
 /**
+ * Whether a failure is a moment's trouble, which asking again a little later may well get past: the time limit, the
+ * network or a proxy not carrying the request, YouTube's check for bots, a site that asked jukecord to slow down or had
+ * trouble of its own (429, 5xx). Not one about the address itself (nothing there, no such site, a video unavailable),
+ * nor a yt-dlp too old for YouTube, which only its update changes.
+ */
+export function momentaryFailure(message: string): boolean {
+  const reason = plainReason(message);
+  if (reason === REASONS.tooLong || reason === REASONS.offline || reason === REASONS.botCheck) return true;
+  // The proxy that carries everything here refused, or did not answer.
+  if (PROXY_ANSWERED.test(reason) || PROXY_AWAY.test(reason)) return true;
+  // The site's own answer: too many requests, or its servers' trouble.
+  return /^the site answered (429|5\d\d)$/.test(reason);
+}
+
+/** Whether a failure is a yt-dlp too old for YouTube (by its version or not): the host's to update, not a moment's. */
+export function ytdlpTooOld(message: string): boolean {
+  const reason = plainReason(message);
+  return reason === REASONS.ytdlpTooOld || YTDLP_TOO_OLD.test(reason);
+}
+
+/**
  * Whether a failure says something about the track itself that trying again will not change: removed, private,
  * members-only, age-restricted, blocked, an address with nothing playable, a file too large, a page that is gone (404,
  * 410) or withheld for legal reasons (451), an address refused as private. A failure of the network, the site's

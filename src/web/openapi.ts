@@ -59,7 +59,8 @@ const ERRORS: Readonly<Record<string, string>> = {
   '404': 'No such server, queue item, playlist or token (code "not-found")',
   '409': 'Not possible now: nothing is playing, the queue is full (code "conflict")',
   '429': 'Too many failed logins from this address (code "too-many")',
-  '503': 'A part jukecord needs is missing: no bot, Discord not answering (code "unavailable")',
+  '503':
+    'A part jukecord needs is missing (no bot, a yt-dlp too old), or a moment\'s trouble with Retry-After: a lookup past its time limit, the network, Discord (code "unavailable"); jukecord behind (code "busy")',
 };
 
 /** The OpenAPI document. `serverUrl` is where the API is reached (the public address, or a relative one). */

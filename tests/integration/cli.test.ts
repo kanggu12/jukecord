@@ -177,6 +177,35 @@ describe('the jukecord command', () => {
     }
   });
 
+  it("exits 4 for a lookup that met a moment's trouble, 1 for a yt-dlp too old and for an address with nothing", async () => {
+    const troubled = await testServer({
+      listen: true,
+      browserOnly: true,
+      failing: {
+        'http://slow.example/a.ogg': 'yt-dlp took longer than 10 s',
+        'https://youtu.be/ccccccccccc': 'yt-dlp 2025.04.30 is too old for YouTube, which needs 2025.11.12 or newer',
+        'https://youtu.be/ddddddddddd': 'ERROR: [youtube] ddddddddddd: Video unavailable',
+      },
+    });
+    try {
+      const at = { JUKECORD_URL: troubled.url, JUKECORD_DATA_DIR: dataDir };
+      const add = async (input: string) => {
+        const out: string[] = [];
+        const code = await run(['add', input], at, (text) => out.push(text));
+        return [code, out.join('\n')];
+      };
+      // The time limit: try again later (it exited 1, as for an address that does not exist).
+      assert.deepEqual(await add('http://slow.example/a.ogg'), [4, 'jukecord: getting it took too long']);
+      // A yt-dlp too old: a refusal until the host updates it.
+      const old = await add('https://youtu.be/ccccccccccc');
+      assert.equal(old[0], 1);
+      assert.match(String(old[1]), /yt-dlp 2025\.04\.30 is too old for YouTube/);
+      assert.deepEqual(await add('https://youtu.be/ddddddddddd'), [1, 'jukecord: the video is unavailable']);
+    } finally {
+      await troubled.close();
+    }
+  });
+
   it('makes a token that then works on its own', async () => {
     const made = await cli('token create laptop --scope read');
     const token = made.out.split('\n')[0] ?? '';

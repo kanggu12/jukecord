@@ -266,13 +266,13 @@ front door, `./jukecord help <command>` asks the running jukecord. A few:
 With more than one server, `--guild <server ID>` or `JUKECORD_GUILD` says which. `--json` prints the API's answer as
 it is, and a failure as `{"error":{"code","message"}}` on stderr.
 
-| Exit code | Means                                                          |
-| --------: | :------------------------------------------------------------- |
-|         0 | done                                                           |
-|         1 | refused; the message says why                                  |
-|         2 | a typing mistake                                               |
-|         3 | jukecord did not answer                                        |
-|         4 | jukecord said to try again later (a rate limit, a busy moment) |
+| Exit code | Means                                                                                                     |
+| --------: | :-------------------------------------------------------------------------------------------------------- |
+|         0 | done                                                                                                      |
+|         1 | refused; the message says why                                                                             |
+|         2 | a typing mistake                                                                                          |
+|         3 | jukecord did not answer                                                                                   |
+|         4 | jukecord said to try again later (a rate limit, a busy moment, a site or the network that did not answer) |
 
 `jukecord db` works on the database itself, from where it runs, so it also works while jukecord is stopped
 ([the database](INSTALL.md#the-database)); `jukecord auth` says how people may log in here, and checks the settings of

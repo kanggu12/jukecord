@@ -14,7 +14,7 @@ import type { GuildLanes } from '../core/lanes.ts';
 import type { PlayerSnapshot } from '../core/player.ts';
 import type { Players } from '../core/players.ts';
 import type { InsertAt, QueueService } from '../core/queue.ts';
-import { plainReason, REASONS } from '../core/reasons.ts';
+import { momentaryFailure, plainReason, REASONS, ytdlpTooOld } from '../core/reasons.ts';
 import { isPreset, SOUND_PRESETS, type Sound, VOLUME_MAX } from '../core/sound.ts';
 import {
   discordUserId,
@@ -134,6 +134,24 @@ export interface ActionContext {
 // person's own being added takes a while (a hundred lookups at most).
 const BUSY_RETRY_MS = 2000;
 const LIST_RETRY_MS = 10_000;
+// When a lookup that met a moment's trouble (the time limit, the network, a proxy, YouTube's check for bots, the site's
+// own trouble) is worth asking again: a while, as such trouble does not pass in a second or two.
+const TROUBLE_RETRY_MS = 30_000;
+
+/**
+ * The refusal of a lookup that ran and failed, by its short reason (the resolver logged the full text): a moment's
+ * trouble is 503 with when to ask again, and a yt-dlp too old for YouTube 503 alone, a part of jukecord the host must
+ * update; what is about the address itself (nothing found, no such site, a video unavailable) is 404. Each was 404,
+ * which a script or the command line takes for an address that does not exist, and does not ask again.
+ */
+function lookupRefusal(message: string): ActionError {
+  const reason = plainReason(message);
+  // Every one cost a lookup (yt-dlp, the network): the address's share is not given back.
+  if (ytdlpTooOld(message)) return new ActionError('unavailable', reason, { spent: true });
+  if (momentaryFailure(message))
+    return new ActionError('unavailable', reason, { spent: true, retryAfterMs: TROUBLE_RETRY_MS });
+  return new ActionError('not-found', reason, { spent: true });
+}
 
 /** Why an action could not be done; the ways in turn the code into an HTTP status, an ephemeral reply or an exit code. */
 export type ActionErrorCode = 'invalid' | 'not-found' | 'forbidden' | 'conflict' | 'unavailable';
@@ -513,7 +531,7 @@ export class Actions {
       // Nothing typed: said as it is, nothing looked up. Anything else: the short reason (the resolver logged the full
       // text), after a lookup that cost what any lookup costs.
       if (/nothing to add/.test(message)) throw new ActionError('invalid', message);
-      throw new ActionError('not-found', plainReason(message), { spent: true });
+      throw lookupRefusal(message);
     }
   }
 
@@ -1299,7 +1317,7 @@ export class Actions {
       if (error instanceof ConnectionError) throw error;
       if (error instanceof BusyError)
         throw new ActionError('unavailable', error.message, { retryAfterMs: BUSY_RETRY_MS });
-      throw new ActionError('not-found', plainReason(error instanceof Error ? error.message : String(error)));
+      throw lookupRefusal(error instanceof Error ? error.message : String(error));
     }
   }
 

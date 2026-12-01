@@ -96,18 +96,23 @@ Every error is the same shape, with the HTTP status that matches its code:
 { "error": { "code": "conflict", "message": "nothing is playing" } }
 ```
 
-| Status | Code           | Means                                                                                        |
-| -----: | :------------- | :------------------------------------------------------------------------------------------- |
-|    400 | `invalid`      | the request is not valid (a missing field, a field it does not take, a value out of range)   |
-|    401 | `unauthorized` | no login, or a token that is not valid                                                       |
-|    403 | `forbidden`    | not allowed: the DJ role, the token's scope, the host only, no CSRF header                   |
-|    404 | `not-found`    | no such server, queue item, playlist or token                                                |
-|    409 | `conflict`     | not possible now: nothing is playing, the queue is full, a playlist name that is taken       |
-|    429 | `too-many`     | too many failed logins from this address; `Retry-After` says when the block ends             |
-|    429 | `rate-limited` | changes faster than the rates below; `Retry-After` says when to try again                    |
-|    503 | `unavailable`  | a part jukecord needs is missing: no bot (browser-only), a feature turned off                |
-|    503 | `unavailable`  | a moment's trouble: lookups all taken, Discord, LRCLIB or the database silent; `Retry-After` |
-|    503 | `busy`         | jukecord has fallen behind and turns away what can wait; `Retry-After` too                   |
+| Status | Code           | Means                                                                                           |
+| -----: | :------------- | :---------------------------------------------------------------------------------------------- |
+|    400 | `invalid`      | the request is not valid (a missing field, a field it does not take, a value out of range)      |
+|    401 | `unauthorized` | no login, or a token that is not valid                                                          |
+|    403 | `forbidden`    | not allowed: the DJ role, the token's scope, the host only, no CSRF header                      |
+|    404 | `not-found`    | no such server, queue item, playlist or token; nothing to play at an address                    |
+|    409 | `conflict`     | not possible now: nothing is playing, the queue is full, a playlist name that is taken          |
+|    429 | `too-many`     | too many failed logins from this address; `Retry-After` says when the block ends                |
+|    429 | `rate-limited` | changes faster than the rates below; `Retry-After` says when to try again                       |
+|    503 | `unavailable`  | a part jukecord needs is missing: no bot (browser-only), a feature turned off, a yt-dlp too old |
+|    503 | `unavailable`  | a moment's trouble (below); `Retry-After` says when to try again                                |
+|    503 | `busy`         | jukecord has fallen behind and turns away what can wait; `Retry-After` too                      |
+
+A moment's trouble is every lookup slot taken, Discord, LRCLIB or the database not answering, or a lookup on a site
+that met its time limit, no network, a proxy's refusal, YouTube's check for bots or the site's own trouble (`429`,
+`5xx`). Nothing found, no such site or a video unavailable is `404`, and a yt-dlp too old for YouTube is `503` with
+no `Retry-After`: it waits for the host to update it.
 
 ### Rates and busy moments
 
