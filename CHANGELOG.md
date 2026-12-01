@@ -272,6 +272,10 @@ All notable changes to jukecord are documented here. The format is based on
   it with the release's name. A released image is now pulled and never built: with `--build`, Compose stops at once
   instead (in the split and in `compose.yaml` alike), and the guide starts a released split with `up -d`. Checked with
   Compose 2.24, the oldest the guides name.
+- With `JUKECORD_IMAGE` naming an image that cannot be pulled (a mistyped tag, a registry out of reach), `./jukecord
+  up` ended on the refusal to build a released image, a build nobody had asked for: Compose goes on from a failed pull
+  to a build, and said the pull's reason above it at best (Compose 2.24 said only "Warning"). The front door pulls a
+  released image that is not here yet before the first start, and stops on the pull's own words.
 - The guide and the front door gave the first build's time differently ("about a minute", "a few minutes"). Measured
   from an empty build cache, both now say about two minutes on a fast desktop, six on four cores.
 - The guide's move of a one-process jukecord into the split named the volume `jukecord_jukecord-data`, wrong for a

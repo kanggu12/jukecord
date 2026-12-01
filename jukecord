@@ -601,6 +601,16 @@ case "$command" in
       say "building the image first (FFmpeg is compiled for audio: about two minutes on a fast desktop, six on four cores, longer on a small machine)"
       compose build
     fi
+    # A released image (JUKECORD_IMAGE) that is not here yet is pulled before the first start, by Docker itself, so one
+    # that cannot be pulled (a mistyped tag, a registry out of reach) is said in the pull's own words. Compose would go
+    # on from a failed pull to a build, which a released image refuses, and that refusal was all it said.
+    if [ -z "$image" ]; then
+      image=$(compose config --images "$service")
+      if ! docker image inspect "$image" >/dev/null 2>&1 && ! docker pull "$image"; then
+        say "$image could not be pulled, as Docker says above: check JUKECORD_IMAGE in .env, and that Docker reaches its registry (behind a proxy, Docker needs one of its own)"
+        exit 1
+      fi
+    fi
     if ! compose up -d "${@:2}"; then
       unstarted
       exit 1

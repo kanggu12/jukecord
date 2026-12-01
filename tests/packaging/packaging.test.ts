@@ -797,6 +797,49 @@ describe('the front door and the image', () => {
       fs.rmSync(bin, { recursive: true, force: true });
     }
   });
+
+  it('pulls a released image before the first start, and says why when it cannot be pulled', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // JUKECORD_IMAGE names a released image that is not here, and Docker's pull of it fails as for a mistyped tag:
+    // Compose went on from its own failed pull to a build, and stopped on the build's refusal, a build nobody asked for.
+    const refused =
+      'Error response from daemon: manifest for ghcr.io/example/jukecord:9.9.9 not found: manifest unknown';
+    // Compose's up, as with an image it cannot pull: it builds instead, and the build stops on the released image.
+    const built =
+      'echo "resolve : lstat /checkout/JUKECORD_IMAGE-is-a-released-image-pulled-not-built: no such file or directory" >&2; exit 17';
+    const docker = (pull: string, up: string) =>
+      stubDocker(
+        ['      config) [ "$2" = --images ] && echo ghcr.io/example/jukecord:9.9.9 ;;', `      up) ${up} ;;`].join(
+          '\n',
+        ),
+        `  image) exit 1 ;;\n  pull) ${pull} ;;`,
+      );
+    const failing = docker(`echo "${refused}" >&2; exit 1`, built);
+    const pulling = docker('echo "pulled $2"', 'echo "compose $*"');
+    try {
+      const up = door('bash', failing, ['up'], { folder });
+      assert.equal(up.status, 1);
+      assert.match(
+        up.stderr,
+        new RegExp(
+          `\\n${refused}\\njukecord: ghcr\\.io/example/jukecord:9\\.9\\.9 could not be pulled, as Docker says above: check JUKECORD_IMAGE in \\.env, and that Docker reaches its registry \\(behind a proxy, Docker needs one of its own\\)\\n$`,
+        ),
+      );
+      // Nothing was started, nor built.
+      assert.doesNotMatch(up.stderr, /pulled-not-built/);
+      assert.doesNotMatch(fs.readFileSync(path.join(failing, 'calls'), 'utf8'), /^compose (up|build)/m);
+      // Pulled, then started.
+      const pulled = door('bash', pulling, ['up'], { folder });
+      assert.equal(pulled.status, 0, pulled.stderr);
+      assert.match(pulled.stdout, /^pulled ghcr\.io\/example\/jukecord:9\.9\.9\ncompose up -d$/m);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(failing, { recursive: true, force: true });
+      fs.rmSync(pulling, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the front door with BusyBox', () => {
