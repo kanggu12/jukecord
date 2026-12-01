@@ -2189,6 +2189,20 @@ async function discordPage(page, step) {
   await openArea(page, 'discord');
   await page.waitForSelector('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input[type="password"]');
   if (step === 'token') return;
+  if (step === 'bad') {
+    // A token not written as one: the check fails at once (nothing goes to Discord), and the token's step is marked
+    // with the failure, never done (its green check stood beside the failed check).
+    await page.fill('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input', 'not-a-token');
+    await page.press('.set-sheet [data-name="JUKECORD_DISCORD_TOKEN"] input', 'Enter');
+    await page.waitForSelector('.set-sheet .set-checks .tone-bad');
+    const token = await page.evaluate(() => {
+      const first = document.querySelector('.set-sheet .set-steps li');
+      return { done: first?.classList.contains('done'), failed: first?.classList.contains('failed') };
+    });
+    if (token.done || !token.failed)
+      throw new Error(`the token's step after its check failed: ${JSON.stringify(token)}`);
+    return;
+  }
   if (step === 'empty') {
     // Next with no token typed goes nowhere: the field says what it needs, and the step is not marked done (it was,
     // and the check failed beside a Done that closed the sheet).
@@ -2226,14 +2240,43 @@ async function discordPage(page, step) {
   if (after.waiting > 0 || after.done !== after.steps)
     throw new Error(`after the restart: ${after.waiting} waiting lines, ${after.done} of ${after.steps} steps done`);
 }
+// The step shown is marked as every current thing is: the lighter face, the accent as its ring and its number, never a
+// blue fill (it was the brand's blue dot of a key to press).
+async function currentStepMarked(page) {
+  const look = await page.evaluate(() => {
+    const mark = document.querySelector('.set-sheet .set-steps li[aria-current="step"] .set-step-mark');
+    if (!mark) return null;
+    // The theme's accent and the main key's blue, as computed colours to compare with.
+    const probe = (colour) => {
+      const span = document.createElement('span');
+      span.style.color = colour;
+      document.body.append(span);
+      const said = getComputedStyle(span).color;
+      span.remove();
+      return said;
+    };
+    const style = getComputedStyle(mark);
+    return {
+      fill: style.backgroundColor,
+      number: style.color,
+      accent: probe('var(--accent)'),
+      key: probe('var(--key)'),
+    };
+  });
+  if (!look) return;
+  if (look.fill === look.key || look.number !== look.accent)
+    throw new Error(`the step shown: fill ${look.fill}, number ${look.number} (accent ${look.accent})`);
+}
 // Each step a state of its own, named in full (the walk's groups find a state by the name written in its sweep).
 async function discordState(page, step) {
   await discordPage(page, step);
   await sheetInPlace(page);
+  await currentStepMarked(page);
 }
 await sweep('settings-discord-token', SET_SIZES, (page) => discordState(page, 'token'));
 await sweep('settings-discord-empty', SET_SIZES, (page) => discordState(page, 'empty'));
 await sweep('settings-discord-check', SET_SIZES, (page) => discordState(page, 'check'));
+await sweep('settings-discord-bad', SET_SIZES, (page) => discordState(page, 'bad'));
 await sweep('settings-discord-invite', SET_SIZES, (page) => discordState(page, 'invite'));
 await sweep('settings-discord-restart', SET_SIZES, (page) => discordState(page, 'restart'));
 await sweep('settings-discord-done', SET_SIZES, (page) => discordState(page, 'done'));
@@ -2396,7 +2439,38 @@ await sweep('settings-pending-list', SET_SIZES, async (page) => {
     view.restart = { ...view.restart, pending: ['JUKECORD_LINK_SERVICES'] };
   });
   await settingsPage(page);
-  await openArea(page, 'media', 'details');
+  // Opened by its key where it stands, as a person presses it (the pointer's press scrolled the page first, to bring
+  // the key clear of the listening bar it touched), so the page under the sheet is as the host left it.
+  await page.locator('[data-key="details-media"]').dispatchEvent('click');
+  await page.waitForSelector('.set-sheet .set-sheet-foot .key');
+  // The page under the sheet holds still: a wheel over the scrim, or over the sheet's head where the sheet is the whole
+  // window, and the keyboard's Page Up and Page Down move nothing of it (the restart's line slid under the bar).
+  const before = await page.evaluate(() => scrollY);
+  const scrim = await page.evaluate(() => {
+    const box = document.querySelector('.scrim')?.getBoundingClientRect();
+    const sheet = document.querySelector('.set-sheet')?.getBoundingClientRect();
+    // Over the scrim's middle where it shows beside the sheet, else over the sheet's head.
+    return box && sheet && sheet.left - box.left > 40
+      ? { x: box.left + (sheet.left - box.left) / 2, y: box.top + box.height / 2 }
+      : { x: (sheet?.left ?? 0) + 40, y: (sheet?.top ?? 0) + 20 };
+  });
+  await page.mouse.move(scrim.x, scrim.y);
+  for (const delta of [400, -400]) {
+    await page.mouse.wheel(0, delta);
+    await page.waitForTimeout(250);
+  }
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('PageUp');
+  await page.waitForTimeout(250);
+  const after = await page.evaluate(() => ({
+    scroll: scrollY,
+    // The restart's line, whole under the bar.
+    strip: document.querySelector('.set-restart')?.getBoundingClientRect().top ?? 0,
+    bar: document.querySelector('.bar')?.getBoundingClientRect().bottom ?? 0,
+  }));
+  if (after.scroll !== before) throw new Error(`the page under the sheet moved from ${before} to ${after.scroll}`);
+  if (after.strip < after.bar - 0.5)
+    throw new Error(`the restart's line starts ${after.bar - after.strip} px under the bar`);
   const broken = await page.evaluate(() => {
     const line = document.querySelector(
       '.set-sheet [data-name="JUKECORD_LINK_SERVICES"] .set-origin > span:last-child',
@@ -2768,6 +2842,19 @@ await sweep('settings-leave', SET_TABLET, async (page) => {
   };
   await page.click('.set-sheet .sheet-close');
   await asks('the close key');
+  // While it asks, the rest of the sheet takes no focus: Tab and Shift+Tab go round its two keys alone (Tab reached
+  // the field above and the close key, where a press answered nothing).
+  const strayed = [];
+  for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key);
+    const where = await page.evaluate(() => ({
+      inQuestion: Boolean(document.activeElement?.closest('.set-sheet .set-ask-keys')),
+      what: document.activeElement?.dataset.key ?? document.activeElement?.className ?? '',
+    }));
+    if (!where.inQuestion) strayed.push(`${key} to ${where.what}`);
+  }
+  const held = await page.evaluate(() => document.querySelector('.set-sheet .set-sheet-page')?.inert === true);
+  if (strayed.length > 0 || !held) throw new Error(`while asking: ${strayed.join(', ') || 'the page takes presses'}`);
   await page.click('.set-sheet [data-key="keep-editing"]');
   await page.waitForSelector('.set-sheet .set-ask', { state: 'detached' });
   await page.keyboard.press('Escape');
