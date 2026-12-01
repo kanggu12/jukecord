@@ -810,6 +810,9 @@ docker compose -f deploy/split/compose.yaml exec edge1 jukecord link
   into services keeps them. `deploy/split/.env` has the split's own: the two secrets, the port, the image. In
   `deploy/split` itself, a plain `docker compose` finds `compose.yaml` and that `.env`.
 - Only the front is published, on `JUKECORD_BIND` and `JUKECORD_PORT` (127.0.0.1:8795).
+- A released image (`JUKECORD_IMAGE` in `deploy/split/.env`) is pulled, never built: start the split with `up -d`,
+  without `--build`, and take a newer one with `pull`, then `up -d`. With `--build` Compose stops at once, naming
+  `JUKECORD_IMAGE-is-a-released-image-pulled-not-built`, rather than build this checkout under the release's name.
 - With MySQL in place of PostgreSQL, every command also takes `-f deploy/split/compose.mysql.yaml`.
 - The `jukecord` command runs in an edge: `docker compose -f deploy/split/compose.yaml exec edge1 jukecord status`.
   `./jukecord` is the one process's front door.

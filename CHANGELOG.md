@@ -134,6 +134,10 @@ All notable changes to jukecord are documented here. The format is based on
   launcher's default data folder hid the file's; and a `.env` saved as UTF-16 (PowerShell 5's `>`) or with a byte-order
   mark before its first setting lost settings without a word. The launcher takes those lines, and says what to change
   about the file's encoding before anything runs.
+- The split's guide said `up -d --build`, which with a released image (`JUKECORD_IMAGE`) built the checkout and tagged
+  it with the release's name. A released image is now pulled and never built: with `--build`, Compose stops at once
+  instead (in the split and in `compose.yaml` alike), and the guide starts a released split with `up -d`. Checked with
+  Compose 2.24, the oldest the guides name.
 
 ## [0.4.0] - 2026-11-26
 

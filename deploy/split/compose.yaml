@@ -3,6 +3,8 @@
 #   cp deploy/split/split.env.example deploy/split/.env     (and fill in the two secrets)
 #   docker compose -f deploy/split/compose.yaml up -d --build     (or, in this folder, docker compose up -d --build)
 #
+# With a released image (JUKECORD_IMAGE in that .env), up -d without --build: Compose pulls it, and refuses to build.
+#
 # The same image runs every jukecord service. The core is Discord, every server's player and queue, the media and its
 # cache (the one volume jukecord needs); the edges are the panel, the API, the live updates, logins and the browsers'
 # audio, which they stream from the core. Caddy spreads browsers over the edges, WebSockets included; nothing else is
@@ -21,7 +23,10 @@ x-jukecord: &jukecord
   image: ${JUKECORD_IMAGE:-jukecord:local}
   build:
     context: ../..
-    dockerfile: deploy/docker/Dockerfile
+    # A released image is pulled, never built: built here (up --build) it would be this checkout under the release's
+    # name. With JUKECORD_IMAGE set, the Dockerfile's path names a folder that is not there, so the build stops at once
+    # with these words, on every Compose v2.
+    dockerfile: ${JUKECORD_IMAGE:+JUKECORD_IMAGE-is-a-released-image-pulled-not-built/}deploy/docker/Dockerfile
   env_file:
     # jukecord's own settings (JUKECORD_*), the same file one process reads; the values below win over it.
     - path: ../../.env
