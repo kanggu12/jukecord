@@ -529,7 +529,8 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [/^Discord answered (\d+) \((.+)\)$/, 'Discord 응답: $1($2)'],
   [/^Discord answered (\d+)$/, 'Discord 응답: $1'],
   [/^(JUKECORD_\w+) is no setting of the Discord login$/, '$1: Discord 로그인 설정이 아님'],
-  // Testing the bot's token (src/settings/discord.ts testBot).
+  // Testing the bot's token (src/settings/discord.ts testBot), said as the page that runs it names Discord (디스코드):
+  // what Discord found, not a word-for-word "takes".
   ['no bot token (JUKECORD_DISCORD_TOKEN)', '봇 토큰이 없음(JUKECORD_DISCORD_TOKEN)'],
   [
     "that is not written as a bot's token: copy it again from the Bot page of the Developer Portal",
@@ -537,9 +538,9 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ],
   [
     'Discord does not accept this token: reset it on the Bot page of the application in the Developer Portal, and copy the new one',
-    'Discord가 이 토큰을 받지 않음. 개발자 포털의 애플리케이션 Bot 페이지에서 토큰을 재설정하고 새 토큰을 복사하세요',
+    '디스코드에서 쓸 수 없는 토큰. 개발자 포털에서 애플리케이션의 Bot 페이지를 열어 토큰을 재설정하고 새 토큰을 복사하세요',
   ],
-  [/^Discord takes this token: the bot (.+) \((\d+)\)$/, 'Discord가 이 토큰을 받음: 봇 $1($2)'],
+  [/^Discord takes this token: the bot (.+) \((\d+)\)$/, '디스코드에서 확인한 봇: $1($2)'],
   [
     /^(JUKECORD_DISCORD_CLIENT_ID) names application (\d+), and this token is the bot of application (\d+)$/,
     '$1에 적힌 애플리케이션은 $2이고, 이 토큰은 애플리케이션 $3의 봇임',

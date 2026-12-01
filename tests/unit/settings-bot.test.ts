@@ -147,9 +147,17 @@ describe("the bot's test in the panel's words", () => {
       assert.notEqual(korean, finding, finding);
       assert.match(korean, /[가-힣]/, finding);
     }
+    // What Discord found, as the page that asks names it (디스코드), never a word-for-word "takes".
     assert.equal(
       translate('Discord takes this token: the bot jukecord (100000000000000009)', 'ko'),
-      'Discord가 이 토큰을 받음: 봇 jukecord(100000000000000009)',
+      '디스코드에서 확인한 봇: jukecord(100000000000000009)',
+    );
+    assert.match(
+      translate(
+        'Discord does not accept this token: reset it on the Bot page of the application in the Developer Portal, and copy the new one',
+        'ko',
+      ).replaceAll('\u00a0', ' '),
+      /^디스코드에서 쓸 수 없는 토큰\./,
     );
   });
 });
