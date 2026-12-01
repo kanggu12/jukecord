@@ -1,6 +1,6 @@
 #!/bin/sh
 # jukecord, run from the folder it was unpacked into (scripts/bundle.ts writes this file into each Linux and macOS
-# program, @YTDLP@ and @LOADER@ filled in):
+# program, with the names of yt-dlp's program and of Node.js's loader filled in):
 #
 #   ./jukecord start       run jukecord here, until Ctrl+C (./jukecord up: the same)
 #   ./jukecord down        stop the jukecord started from this folder, from another terminal
