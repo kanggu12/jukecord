@@ -6,8 +6,9 @@ and the Discord bot calls the same actions inside the process, so the four alway
 - Every path is under `/api/v1`.
 - The whole API is described as OpenAPI 3.1 at `/api/v1/openapi.json` (any OpenAPI viewer or client generator reads it).
 - Requests and answers are JSON. A change's options are fields of a JSON object in its body; a field the operation
-  does not take is refused (`400`, "positon is not a field of this operation"), and nothing is done. A change sent
-  with no body sets no field: it is taken as `{}`, and so is an empty body with `Content-Type: application/json`.
+  does not take is refused (`400`, "positon is not a field of this operation"), and nothing is done, as is a query
+  parameter it does not take ("year is not a parameter of this operation"). A change sent with no body sets no field:
+  it is taken as `{}`, and so is an empty body with `Content-Type: application/json`.
 
 ## Logging in
 

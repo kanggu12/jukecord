@@ -243,6 +243,33 @@ describe('the HTTP API', () => {
     );
   });
 
+  it('refuses a query parameter an operation does not take, as it refuses such a field, naming it', async () => {
+    const said = async (method: 'GET' | 'POST', url: string, payload?: Record<string, unknown>) => {
+      const answer = await inject({ method, url: api(url), headers: asHost, ...(payload ? { payload } : {}) });
+      return [answer.statusCode, answer.json().error?.message ?? 'done'];
+    };
+    // A year asked of Wrapped (it takes a period): answered with this year before, as if asked.
+    assert.deepEqual(await said('GET', `/guilds/${GUILD}/wrapped?year=2030`), [
+      400,
+      'year is not a parameter of this operation',
+    ]);
+    // A place given in the query of an add (it takes it in the body): added at the end before.
+    assert.deepEqual(await said('POST', `/guilds/${GUILD}/queue?at=next`, { input: 'one' }), [
+      400,
+      'at is not a parameter of this operation',
+    ]);
+    // An operation that takes none, and the ones it takes still taken.
+    assert.deepEqual(await said('GET', `/guilds/${GUILD}/player?fresh=1`), [
+      400,
+      'fresh is not a parameter of this operation',
+    ]);
+    assert.equal((await said('GET', `/guilds/${GUILD}/history?limit=5`))[0], 200);
+    assert.equal(
+      sayError('year is not a parameter of this operation', 'ko').replaceAll(String.fromCharCode(0xa0), ' '),
+      'year: 이 요청에는 없는 매개변수',
+    );
+  });
+
   it('refuses a field an operation does not take, and names the body when it is no object', async () => {
     const said = async (method: 'POST' | 'DELETE', url: string, payload?: unknown) => {
       const answer = await inject({
