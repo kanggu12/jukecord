@@ -45,7 +45,7 @@ import type {
   RepeatMode,
   Store,
 } from '../store/store.ts';
-import { LIKES_MAX, NotInQueue, playlistNameProblem, StoreError } from '../store/store.ts';
+import { LIKES_MAX, NotInQueue, PLAYLIST_MOST, playlistNameProblem, StoreError } from '../store/store.ts';
 import { VERSION } from '../version.ts';
 import type { Autoplay } from './autoplay.ts';
 import {
@@ -386,15 +386,17 @@ export interface PlaylistExport {
   readonly content: string;
 }
 
-/** What an import made: the playlist, how many tracks it holds, and how many entries were left out. */
+/**
+ * What an import made: the playlist, how many tracks it holds, how many entries were left out, and of those how many
+ * were past the most a playlist holds (`most`), which the answer says so a file's cut tail is never lost unsaid.
+ */
 export interface ImportResult {
   readonly playlist: Playlist;
   readonly tracks: number;
   readonly leftOut: number;
+  readonly cut: number;
+  readonly most: number;
 }
-
-/** The most entries an import takes (as many as a playlist added from a site). */
-export const IMPORT_MOST = 500;
 
 /** What an add did: the new queue items, and how many tracks were left out and why. */
 export interface AddResult {
@@ -1472,7 +1474,8 @@ export class Actions {
       throw error;
     }
     if (file.entries.length === 0) throw new ActionError('invalid', 'there is nothing to import in it');
-    const entries = file.entries.slice(0, IMPORT_MOST);
+    // As many entries as a playlist holds; the rest are cut, and the answer says so.
+    const entries = file.entries.slice(0, PLAYLIST_MOST);
     // Each entry's tracks (a line may be a playlist's address), or null when nothing was found for it.
     const found: (Track[] | null)[] = entries.map(() => null);
     const toLook: number[] = [];
@@ -1537,9 +1540,13 @@ export class Actions {
         if (index !== undefined && !(result instanceof Error)) found[index] = result;
       });
     }
-    // In the file's order, at most as many as a playlist takes (a line that was a playlist's address adds several).
-    const tracks = found.flatMap((entry) => entry ?? []).slice(0, IMPORT_MOST);
-    const leftOut = file.entries.length - entries.length + found.filter((entry) => entry === null).length;
+    // In the file's order, at most as many as a playlist holds (a line that was a playlist's address adds several).
+    const every = found.flatMap((entry) => entry ?? []);
+    const tracks = every.slice(0, PLAYLIST_MOST);
+    // Past the most a playlist holds: the file's entries after it, and the tracks a playlist's address brought past it.
+    const cut = file.entries.length - entries.length + (every.length - tracks.length);
+    // Left out in all: those, and the entries nothing was found for.
+    const leftOut = cut + found.filter((entry) => entry === null).length;
     if (tracks.length === 0) throw new ActionError('not-found', 'nothing in it could be found');
     return this.change(context.guildId, async () => {
       // Taken while the lookups ran: refused as before, rather than saved over.
@@ -1552,7 +1559,7 @@ export class Actions {
           tracks.map((track) => track.id),
           context.userId,
         );
-        return { playlist, tracks: tracks.length, leftOut };
+        return { playlist, tracks: tracks.length, leftOut, cut, most: PLAYLIST_MOST };
       } catch (error) {
         throw this.fromStore(error);
       }

@@ -1882,8 +1882,14 @@ function importDialog(done: () => void): void {
     const result = await act(go, () => api['playlist-import'](guild(), title, paste.value));
     fill(go, icon('upload'), words.importKey);
     if (!result) return;
-    // Done, or done with some left out (to look at): no colour of the player's states.
-    toast(words.imported(result.playlist.name, result.tracks, result.leftOut), result.leftOut > 0 ? 'pause' : 'done');
+    // Done, or done with some left out (to look at): no colour of the player's states. A file cut at the most a playlist
+    // holds says so, with how many it had.
+    toast(
+      result.cut > 0
+        ? words.importedCut(result.playlist.name, result.tracks, result.tracks + result.leftOut, result.most)
+        : words.imported(result.playlist.name, result.tracks, result.leftOut),
+      result.leftOut > 0 ? 'pause' : 'done',
+    );
     dialog.close();
     done();
   };

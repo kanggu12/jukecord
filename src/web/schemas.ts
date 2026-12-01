@@ -719,6 +719,8 @@ export const ImportResultSchema = Type.Object(
     playlist: PlaylistSchema,
     tracks: Type.Integer({ description: 'How many tracks the playlist holds' }),
     leftOut: Type.Integer({ description: 'Entries left out: not found, not an address, or past the limits' }),
+    cut: Type.Integer({ description: 'Of those, how many were past the most a playlist holds (most)' }),
+    most: Type.Integer({ description: 'The most tracks a playlist holds, saved or imported' }),
   },
   { title: 'ImportResult' },
 );

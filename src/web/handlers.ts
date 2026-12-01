@@ -499,7 +499,14 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
   }),
   'playlist-import': async ({ context, body, deps, signal }) => {
     const result = await deps.actions.playlistImport(context, body.name, body.content, signal);
-    return { playlist: deps.presenter.playlist(result.playlist), tracks: result.tracks, leftOut: result.leftOut };
+    // With how many were cut at the most a playlist holds, and that most, so a client can say the cut.
+    return {
+      playlist: deps.presenter.playlist(result.playlist),
+      tracks: result.tracks,
+      leftOut: result.leftOut,
+      cut: result.cut,
+      most: result.most,
+    };
   },
 
   search: async ({ context, query, deps, signal }) => ({

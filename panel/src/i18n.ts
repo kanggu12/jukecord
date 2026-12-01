@@ -648,6 +648,8 @@ const EN = {
   importing: 'Importing',
   imported: (name: string, n: number, left: number) =>
     `Imported "${name}": ${n === 1 ? '1 track' : `${n} tracks`}${left > 0 ? ` · ${left} left out` : ''}`,
+  importedCut: (name: string, n: number, all: number, most: number) =>
+    `Imported "${name}": ${n} of ${all} tracks · a playlist holds at most ${most}`,
   fileTooLarge: 'The file is larger than 1 MiB',
   // Links of other services.
   leftNotFound: (n: number) => `${n} left out: not found on YouTube`,
@@ -1599,6 +1601,8 @@ const KO: Strings = {
   importList: '곡 목록',
   importing: '가져오는 중',
   imported: (name: string, n: number, left: number) => `"${name}" 가져옴: ${n}곡${left > 0 ? ` · ${left}곡 빠짐` : ''}`,
+  importedCut: (name: string, n: number, all: number, most: number) =>
+    `"${name}" 가져옴: ${all}곡 가운데 ${n}곡 · 플레이리스트에는 ${most}곡까지 담을 수 있음`,
   fileTooLarge: '파일이 1MiB보다 큼',
   leftNotFound: (n: number) => `${n}곡은 YouTube에서 못 찾아 뺌`,
   settings: '설정',

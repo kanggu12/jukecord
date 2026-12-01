@@ -1439,6 +1439,18 @@ function historyFrom(row: Row): HistoryEntry {
   };
 }
 
+/**
+ * The most tracks a playlist holds, saved from the queue or imported from a file alike: a full queue of the default
+ * length with the track playing (1001) fits, and so does the file its export makes. Two limits (a save took any
+ * length, an import 500) lost a long playlist's tail on its way out and back in, without a word.
+ */
+export const PLAYLIST_MOST = 2000;
+
+/** What a playlist past PLAYLIST_MOST is told, with how many tracks it would hold. */
+export function playlistTooLong(tracks: number): string {
+  return `a playlist holds at most ${PLAYLIST_MOST} tracks; this one would hold ${tracks}`;
+}
+
 /** What a playlist name that is too short or too long is told. */
 export const PLAYLIST_NAME_LENGTH = 'a playlist name is 1 to 100 characters';
 /** What a playlist name with a character it cannot hold is told (see playlistNameProblem). */
@@ -1496,6 +1508,8 @@ export class PlaylistRepository {
     // text, breaks every list it appears in.
     const problem = playlistNameProblem(clean);
     if (problem) throw new StoreError(problem);
+    // One limit for every playlist, however it is made (see PLAYLIST_MOST).
+    if (trackIds.length > PLAYLIST_MOST) throw new StoreError(playlistTooLong(trackIds.length));
     return this.store.transaction(async () => {
       const now = this.now();
       // The id of the list, new or kept.
