@@ -26,8 +26,9 @@ export interface OpenOptions extends PoolOptions {
   /** The store's clock (tests fix it). */
   readonly now?: () => number;
   /**
-   * Waited for once the database answers and before its schema is brought up to date (openStore): where a start holds
-   * its database (store/hold.ts), so a copy into it under way is waited for before anything is made or changed in it.
+   * Waited for before the schema is brought up to date (openStore): a server's once it answers, a SQLite file's before
+   * it is opened, or made, at all. Where a start holds its database (store/hold.ts), so a copy into it under way is
+   * waited for before anything is made or changed in it.
    */
   readonly beforeSchema?: () => Promise<void>;
 }
@@ -91,21 +92,28 @@ export async function openExecutor(address: DatabaseAddress, options: OpenOption
  * that may not make tables) is a StoreError that says why and what to do (store/refusals.ts).
  */
 export async function openStore(address: DatabaseAddress, options: OpenOptions = {}): Promise<Store> {
+  // A copy into the database under way, waited for before the schema is touched: a start that brought it up to date
+  // first made its tables beside the copy's transaction (a duplicate in PostgreSQL's catalog), or waited for the copy's
+  // write on SQLite and failed on it, both on a stack trace. A SQLite file before it is even opened: its hold is a file
+  // beside it, with no server to wait for, and a copy into a file not made yet removes the file if it fails (a start
+  // that had opened it meanwhile went on with a file that was gone).
+  if (address.kind === 'sqlite') await options.beforeSchema?.();
   let sql: SqlExecutor;
   try {
     sql = await openExecutor(address, options);
   } catch (error) {
     throw databaseRefusal(error, address) ?? error;
   }
-  try {
-    // A copy into the database under way, waited for before the schema is touched: a start that brought it up to date
-    // first made its tables beside the copy's transaction (a duplicate in PostgreSQL's catalog), or waited for the
-    // copy's write on SQLite and failed on it, both on a stack trace.
-    await options.beforeSchema?.();
-  } catch (error) {
-    // The connection is not left open behind the failure.
-    await sql.close();
-    throw error;
+  // A server's once it answers: tried before, the hold could not be had while the server came up (a database started
+  // beside jukecord), and every such start would say so in its log.
+  if (address.kind !== 'sqlite') {
+    try {
+      await options.beforeSchema?.();
+    } catch (error) {
+      // The connection is not left open behind the failure.
+      await sql.close();
+      throw error;
+    }
   }
   try {
     return await Store.open(sql, options.now ? { now: options.now } : {});

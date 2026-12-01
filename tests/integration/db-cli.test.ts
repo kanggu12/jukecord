@@ -15,7 +15,7 @@ import tls from 'node:tls';
 import { run } from '../../src/cli/main.ts';
 import { createLogger } from '../../src/log.ts';
 import { SETTINGS_FILE } from '../../src/settings/file.ts';
-import { holdDatabase } from '../../src/store/hold.ts';
+import { holdDatabase, takeDatabase } from '../../src/store/hold.ts';
 import { MIGRATIONS } from '../../src/store/schema.ts';
 import { Store } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
@@ -296,6 +296,32 @@ describe('jukecord db', () => {
     assert.deepEqual(JSON.parse((await db(['frob', '--json'])).err), {
       error: { code: 'usage', message: 'there is no db command "frob" (db status, db copy)' },
     });
+  });
+
+  it('holds a SQLite file it makes as one that is there: refused while a jukecord starting on it holds it', async () => {
+    const backup = await filled('into-new.db');
+    // A jukecord starting on a file not made yet holds it first, before the file is there (src/store/open.ts).
+    const target = path.join(dir, 'new-target.db');
+    const starting = await holdDatabase({ kind: 'sqlite', file: target }, createLogger({ level: 'error', sinks: [] }));
+    try {
+      // The copy took nothing for a file not there, and made it under that jukecord.
+      const refused = await db(['copy', `sqlite:${backup}`, `sqlite:${target}`]);
+      assert.equal(refused.code, 1, refused.out);
+      assert.match(
+        refused.err,
+        /^jukecord db: a running jukecord uses SQLite \(.+new-target\.db\): stop it before copying into it$/,
+      );
+      assert.equal(fs.existsSync(target), false);
+    } finally {
+      await starting.release();
+    }
+    // None holds it: copied, into a folder made for it, and given back, with no file of the hold's left beside it.
+    const deeper = path.join(dir, 'new-folder', 'deeper', 'new-target.db');
+    const copied = await db(['copy', `sqlite:${backup}`, `sqlite:${deeper}`]);
+    assert.equal(copied.code, 0, copied.err);
+    assert.deepEqual(fs.readdirSync(path.dirname(deeper)), ['new-target.db']);
+    const after = await takeDatabase({ kind: 'sqlite', file: deeper });
+    await after.release();
   });
 });
 

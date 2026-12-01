@@ -30,7 +30,7 @@ import {
   withoutPassword,
 } from '../store/address.ts';
 import { copyStore } from '../store/copy.ts';
-import { takeDatabase } from '../store/hold.ts';
+import { lockFileOf, takeDatabase } from '../store/hold.ts';
 import { ConnectionError, pause } from '../store/network.ts';
 import { openExecutor } from '../store/open.ts';
 import { databaseRefusal } from '../store/refusals.ts';
@@ -277,12 +277,24 @@ export async function copy(
   if (from.kind === 'sqlite' && !fs.existsSync(from.file)) throw new StoreError(`there is no database at ${from.file}`);
   // A database a running jukecord uses is not copied into: it would be emptied (or filled) under that jukecord. Taken
   // alone before anything is opened or made in it, and kept until the copy is over, so none starts on it meanwhile
-  // (store/hold.ts). A SQLite file not made yet has no jukecord on it.
-  const hold = to.kind === 'sqlite' && !fs.existsSync(to.file) ? null : await takeTarget(to);
+  // (store/hold.ts). A SQLite file not made yet is taken too, before it is made: a jukecord starting on it holds it
+  // before it makes it, and one that started during the copy went on with the file it made (or with one removed).
+  const made = to.kind === 'sqlite' && !fs.existsSync(to.file) ? to.file : null;
+  const hold = await takeTarget(to);
   try {
     return await copyHeld(from, to, replace, dataDir, json);
   } finally {
-    await hold?.release();
+    // The hold's file of a file this copy made, removed while still held alone, so nobody holds it then: whoever
+    // comes next makes it again. No file of the hold's is left beside a copy written somewhere (an export, a backup),
+    // nor beside a target a failed copy removed.
+    if (made !== null) {
+      try {
+        fs.rmSync(lockFileOf(made), { force: true });
+      } catch {
+        // Not removed while it is open (Windows): an empty file, which the next hold takes as it is.
+      }
+    }
+    await hold.release();
   }
 }
 

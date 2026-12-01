@@ -360,6 +360,25 @@ describe('a start during a copy into its database', () => {
     assert.equal(schemaOf(file), MIGRATIONS.at(-1)?.version);
     assert.equal(await stop(run), 0);
   });
+
+  it('waits for a copy into a file not made yet without making it', { timeout: LIMIT }, async () => {
+    const dataDir = folder();
+    const file = path.join(dataDir, 'jukecord.db');
+    // jukecord db copy … sqlite: into a new data folder's file, under way: it holds the file before it makes it.
+    const copying = await takeDatabase({ kind: 'sqlite', file });
+    const run = jukecord(dataDir, await freePort());
+    try {
+      await said(run, 'jukecord db copy is copying into this database; jukecord waits for it before it starts');
+      // Not made, nor opened: the start made the file before it waited, and a copy that failed then removed it from
+      // under the jukecord that went on with it.
+      assert.equal(fs.existsSync(file), false);
+    } finally {
+      await copying.release();
+    }
+    await said(run, 'the panel and the API are up');
+    assert.equal(schemaOf(file), MIGRATIONS.at(-1)?.version);
+    assert.equal(await stop(run), 0);
+  });
 });
 
 describe('putting a backup back without Docker', () => {
