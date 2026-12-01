@@ -51,6 +51,26 @@ function folderSays(error: unknown, dir: string, step: 'made' | 'written'): stri
   }
 }
 
+/**
+ * A file where the data folder would be, or where a folder on the way to it would be, said as the data folder's
+ * problem; null otherwise. Nothing is made or written: what is there is only looked at.
+ */
+export function fileInTheWay(dir: string): string | null {
+  // The data folder itself, then each folder on the way to it, up to the first that is there.
+  for (let at = dir; ; at = path.dirname(at)) {
+    let stat: fs.Stats | null = null;
+    try {
+      stat = fs.statSync(at);
+    } catch {
+      // Not there (made later), or not for this user to look at (said when it is made).
+    }
+    if (stat?.isDirectory()) return null;
+    if (stat)
+      return folderSays(Object.assign(new Error('a file'), { code: at === dir ? 'EEXIST' : 'ENOTDIR' }), dir, 'made');
+    if (path.dirname(at) === at) return null;
+  }
+}
+
 /** A data folder that cannot be used: the sentence, and whether a setting mends it (a full disk is no setting's). */
 export interface FolderProblem {
   readonly message: string;

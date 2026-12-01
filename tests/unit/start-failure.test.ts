@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { dataFolderProblem, startFailure } from '../../src/start-failure.ts';
+import { dataFolderProblem, fileInTheWay, startFailure } from '../../src/start-failure.ts';
 import type { ServerAddress } from '../../src/store/address.ts';
 import { openStore } from '../../src/store/open.ts';
 import { rightsRefusal } from '../../src/store/refusals.ts';
@@ -44,6 +44,19 @@ describe('the data folder at the start', () => {
     // A file on the way to it.
     const deeper = dataFolderProblem(path.join(file, 'data'));
     assert.match(deeper?.message ?? '', /^the data folder .+ cannot be made: a file is in the way/);
+  });
+});
+
+describe('a file where the data folder would be', () => {
+  it('is said before anything is made, and a folder that is not there yet is no problem', () => {
+    const dir = folder();
+    const file = path.join(dir, 'a-file');
+    fs.writeFileSync(file, 'not a folder');
+    assert.match(fileInTheWay(file) ?? '', /^the data folder .+a-file is a file, not a folder/);
+    assert.match(fileInTheWay(path.join(file, 'data')) ?? '', /cannot be made: a file is in the way \(.+a-file\)/);
+    assert.equal(fileInTheWay(path.join(dir, 'not', 'yet')), null);
+    // Nothing was made by looking.
+    assert.equal(fs.existsSync(path.join(dir, 'not')), false);
   });
 });
 

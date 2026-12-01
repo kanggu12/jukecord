@@ -79,7 +79,7 @@ import { DatabaseMove } from './settings/move.ts';
 import { RESTART_EXIT_CODE, supervisorOf } from './settings/restart.ts';
 import { HostSettings } from './settings/service.ts';
 import { allSettings, dataFolderOf, firstSettings, settledProblems } from './settings/start.ts';
-import { dataFolderProblem, type StartContext, startFailure } from './start-failure.ts';
+import { dataFolderProblem, fileInTheWay, type StartContext, startFailure } from './start-failure.ts';
 import { describeAddress } from './store/address.ts';
 import { holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
@@ -130,14 +130,10 @@ async function main(): Promise<number> {
   // Where values may come from (src/settings/layers.ts): one process may save every setting but the data folder; a
   // split jukecord's services read what settings.json would hold from their environment only (the one predicate).
   const rules = rulesFor(env);
-  // The data folder first, made when it is not there and written once: one this user may not make or write, a file in
-  // its place, a disk that is full, is said as itself (it was a stack trace, or settings.json "cannot be read").
-  const folder = dataFolderProblem(dataFolderOf(env, cwd));
-  if (folder?.setting) return refuseSettings([folder.message]);
-  if (folder) {
-    process.stderr.write(`jukecord could not start: ${folder.message}\n`);
-    return 1;
-  }
+  // A file where the data folder would be is said as itself before settings.json is looked for in it (it was
+  // "settings.json cannot be read"); nothing is made yet, so a setting refused below leaves nothing behind.
+  const inTheWay = fileInTheWay(dataFolderOf(env, cwd));
+  if (inTheWay) return refuseSettings([inTheWay]);
   // The settings saved in the data folder (settings.json): where the database is, where jukecord listens, the secrets.
   // A file that cannot be read keeps jukecord from starting, as a setting that cannot is.
   let fileSettings: FileSettings;
@@ -155,6 +151,14 @@ async function main(): Promise<number> {
   const settled = settledProblems(env, cwd, fileSettings, rules);
   if (settled.length > 0) return refuseSettings(settled);
   const boot: Config = first.config;
+  // The data folder, made when it is not there and written once, before anything else is: one this user may not make
+  // or write, or a disk that is full, is said as itself (it was a stack trace from the log's folder).
+  const folder = dataFolderProblem(boot.dataDir);
+  if (folder?.setting) return refuseSettings([folder.message]);
+  if (folder) {
+    process.stderr.write(`jukecord could not start: ${folder.message}\n`);
+    return 1;
+  }
   // What a failure from here on is said with: the ports this process listens on, by their setting, and the command.
   startContext = {
     ports: new Map([
