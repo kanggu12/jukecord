@@ -362,6 +362,11 @@ All notable changes to jukecord are documented here. The format is based on
 - A database user that may not make tables (on PostgreSQL 15 and newer, one that does not own the database may not use
   `public`) stopped the start on a stack trace. It is refused as the database's other refusals are, naming the user and
   the statement that gives the right; `jukecord db copy` into such a database says the same.
+- A new database on a data folder jukecord ran on before (a database's volume lost beside a kept data volume, a
+  `jukecord.db` removed) started empty without a word. The start says so, naming the newest backup and how to put it
+  back (with Compose, `docker compose cp jukecord:/data/backups/<file> .` and `./jukecord restore <file>`), and starts
+  all the same; `./jukecord up` says it too, as it says every warning of the start now, also one given just before
+  jukecord answered (a start up within a second was never read for them).
 - A second jukecord on the data folder of a running one (a newer release unpacked beside it, started on another port to
   dodge the clash) ran beside it: both drove the same queues, removed each other's cached tracks and made the daily
   backup twice. It is refused now, naming the folder and the one that runs there (its process and address), through a

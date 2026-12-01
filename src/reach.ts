@@ -272,6 +272,21 @@ export function startCommand(
   return path.resolve(here.cwd ?? process.cwd()) === root ? 'npm start' : `npm start in ${root}`;
 }
 
+/**
+ * How the host puts a backup of the data folder back where jukecord runs (`file`, as jukecord sees it): with Compose
+ * copied out of the volume and given to the front door's restore, in a cluster as its guide says, elsewhere through
+ * the command's restore once jukecord is stopped.
+ */
+export function restoreWords(here: Here & { readonly role?: string }, file: string): string {
+  // Compose's one process: its service is jukecord; the split's core is put back as the guide's split says.
+  if (here.supervisor === 'docker')
+    return here.role === 'core'
+      ? 'copy it out of the volume and put it back as docs/INSTALL.md says for a split'
+      : `docker compose cp jukecord:${file} ., then ./jukecord restore ${path.basename(file)}`;
+  if (here.supervisor === 'kubernetes') return 'as docs/KUBERNETES.md says (Backup and restore)';
+  return `stop jukecord, then ${commandHere(here).command} restore ${file}`;
+}
+
 // What starts jukecord here, as JUKECORD_SUPERVISOR says (the front door, the launcher and a unit set it for the
 // command they run) or as found from where it runs; a word it does not know counts as none.
 function supervisorIn(env: NodeJS.ProcessEnv): Supervisor {

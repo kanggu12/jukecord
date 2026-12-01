@@ -22,7 +22,7 @@ import { Access } from './app/access.ts';
 import { Actions, type Directory } from './app/actions.ts';
 import { type AlertSink, Alerts, leftLoopAlert, restartedAlert, turnedAwayAlert } from './app/alerts.ts';
 import { Autoplay } from './app/autoplay.ts';
-import { BackupSchedule, makeBackup } from './app/backups.ts';
+import { BackupSchedule, listBackups, makeBackup } from './app/backups.ts';
 import { latestYtDlpRelease, runDoctor } from './app/doctor.ts';
 import { busPart, cachePart, databasePart, discordPart, Health, toolPart } from './app/health.ts';
 import { Rest } from './app/rest.ts';
@@ -68,7 +68,7 @@ import { MetricsRegistry } from './metrics/registry.ts';
 import { diskMetrics, EventLoop, runtimeMetrics } from './metrics/runtime.ts';
 import { describeService, discordMetrics, playerMetrics } from './metrics/service.ts';
 import { sharedCacheReport } from './metrics/services.ts';
-import { clusterLinkNote, commandHere, hostAndPort, loginLine, networkUrls } from './reach.ts';
+import { clusterLinkNote, commandHere, hostAndPort, loginLine, networkUrls, restoreWords } from './reach.ts';
 import { type CoreServices, startCoreServices } from './roles/core.ts';
 import { startEdge } from './roles/edge.ts';
 import { transportPart } from './roles/health.ts';
@@ -368,6 +368,15 @@ async function main(): Promise<number> {
   }
   if (boot.database.address.kind !== 'sqlite') {
     log.info('the database is open', { server: `${store.sql.server.product} ${store.sql.server.version}` });
+  }
+  // A new database (its schema made by this start) on a data folder jukecord ran on before: its data may be gone (a
+  // database volume lost beside a kept data volume, a jukecord.db removed), and it started empty without a word. Said
+  // once, with the newest backup and how to put it back; jukecord starts all the same.
+  if (store.schemaMade) {
+    const lost = usedBefore(boot.dataDir, (file) =>
+      restoreWords({ supervisor: supervisorOf(boot.supervisor, env), role: boot.role }, file),
+    );
+    if (lost) log.warn(lost);
   }
   // Every setting now, with the values saved in the database too. A saved value the rules refuse now is left out and
   // said (the page shows it); a problem of the environment's own keeps jukecord from starting, as before.
@@ -1351,6 +1360,22 @@ async function dropMisplaced(store: Store, rows: readonly SavedSetting[], log: R
   } catch (error) {
     log.warn('the database holds settings it never keeps; they stay unread', { settings: names, error });
   }
+}
+
+// What a new database on a data folder jukecord ran on before is said with (see main), or null when the folder shows no
+// earlier run: its daily backups (the newest named, with how to put it back), or a host token older than this start.
+function usedBefore(dataDir: string, restore: (file: string) => string): string | null {
+  const newest = listBackups(path.join(dataDir, 'backups'))[0];
+  if (newest)
+    return `the database is new, though this data folder was used before: if its data was lost, put back the newest backup, ${path.basename(newest.file)} (${restore(newest.file)})`;
+  try {
+    // Made by an earlier start: this one makes it after the database is open.
+    if (fs.statSync(path.join(dataDir, 'host-token')).mtimeMs < performance.timeOrigin)
+      return 'the database is new, though this data folder was used before (its host token is from an earlier start); it holds no backup to put back';
+  } catch {
+    // No token: a first start.
+  }
+  return null;
 }
 
 // Takes away the data folder a first start made, when the start is refused before it ran: its log, then the hold's

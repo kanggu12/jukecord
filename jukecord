@@ -612,6 +612,10 @@ wait_ready() {
   first=$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null) || first=0
   while [ "$tries" -gt 0 ]; do
     if compose exec -T "$service" node -e "fetch('http://127.0.0.1:8795/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" >/dev/null 2>&1; then
+      # The warnings it gave on its way up that are not said yet: a start up within a second (a new database on a
+      # data folder used before, say) was never read, the wait ending at its first answer.
+      console=$(docker logs --since "$((SECONDS - began + 5))s" "$id" 2>&1) || console=''
+      warnings_once
       return 0
     fi
     # The state first, then the console since the wait began and a few seconds before it (the start the command before
@@ -628,18 +632,24 @@ wait_ready() {
       ended "$console"
       return 1
     fi
-    # Its warnings without the time and the level, each once: the waits' counters (inSeconds=2) are left out, or a
-    # database that is waited for would be said again every second.
-    while IFS= read -r line; do
-      if [ -z "$line" ] || [[ $'\n'$said$'\n' == *$'\n'"$line"$'\n'* ]]; then continue; fi
-      said+=$'\n'$line
-      say "$line"
-    done <<<"$(sed -n -e 's/ in[A-Z][A-Za-z]*=[0-9.]*//g' -e 's/^[0-9][0-9T:.-]*Z warn  *[^ :]*: //p' <<<"$console")"
+    warnings_once
     sleep 1
     tries=$((tries - 1))
   done
   say "jukecord did not answer within a minute; its console says why: ./jukecord logs -f"
   return 1
+}
+
+# Says the warnings of wait_ready's console (its caller's $console) not said yet, kept in its caller's $said: without
+# the time and the level, each once; the waits' counters (inSeconds=2) are left out, or a database that is waited for
+# would be said again every second.
+warnings_once() {
+  local line
+  while IFS= read -r line; do
+    if [ -z "$line" ] || [[ $'\n'$said$'\n' == *$'\n'"$line"$'\n'* ]]; then continue; fi
+    said+=$'\n'$line
+    say "$line"
+  done <<<"$(sed -n -e 's/ in[A-Z][A-Za-z]*=[0-9.]*//g' -e 's/^[0-9][0-9T:.-]*Z warn  *[^ :]*: //p' <<<"$console")"
 }
 
 # The lines of a console that say why jukecord ended: its errors and the settings it refused, without the time, the
