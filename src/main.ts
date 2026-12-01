@@ -366,11 +366,11 @@ async function main(): Promise<number> {
   // schema is brought up to date (a server's once it answers, a SQLite file's before it is opened or made), so a copy
   // into it under way is waited for before anything is made or changed in it (the start migrated first, beside the
   // copy, and waited only after).
-  let hold: DatabaseHold = { release: async () => {} };
+  let hold: DatabaseHold = { sure: () => true, release: async () => {} };
   // And held alone, as the jukecord that plays on this database (store/hold.ts): one process is refused while another
   // jukecord acts on it, before anything is made or changed in it; a core waits for the one before it, as it waits for
   // its lease. Two jukecords on one database both played, each writing over the other's state, without a word.
-  let acting: DatabaseHold = { release: async () => {} };
+  let acting: DatabaseHold = { sure: () => true, release: async () => {} };
   try {
     store = await openStore(boot.database.address, {
       pool: boot.database.pool,
@@ -464,7 +464,8 @@ async function main(): Promise<number> {
   // again): said once, waited out, and done once it answers (store/outage.ts). One statement every few seconds asks.
   const outage = new DatabaseOutage({
     log: log.child('database'),
-    probe: async () => (await store.health()).ok,
+    // Answering, and its hold on the database sure: work that waited for a hold being taken again goes on once it is.
+    probe: async () => acting.sure() && (await store.health()).ok,
     clock: systemClock,
   });
   // Trouble said in the log and in each server's alerts channel (app/alerts.ts); the bot posts them once it exists.
@@ -486,9 +487,13 @@ async function main(): Promise<number> {
   }
   // A listener that fails is logged with its server; the others still hear the change (see Bus).
   const bus = new Bus((event, guildId, error) => log.error('a listener failed', { event, guild: guildId, error }));
-  // Whether this process may still act (core/fence.ts): a core while it is sure of its lease, one process always; the
-  // players, the queues and the core's commands ask it before they change or write anything.
-  const fence = new Fence(() => beat?.sure() ?? true);
+  // Whether this process may still act (core/fence.ts): while it is sure of its acting hold on the database, and a core
+  // while it is sure of its lease too; the players, the queues and the core's commands ask it before they change or
+  // write anything.
+  const fence = new Fence(
+    () => beat?.sure() ?? true,
+    () => acting.sure(),
+  );
   const queue = new QueueService(store.queue, bus, lanes, fence);
   const cache = new MediaCache({
     dir: path.join(config.dataDir, 'cache'),
@@ -1191,7 +1196,7 @@ async function runEdge(start: {
   // core holds it: `jukecord db copy` refuses to copy into it, and a copy under way is waited for before the schema is
   // brought up to date.
   let store: Store;
-  let hold: DatabaseHold = { release: async () => {} };
+  let hold: DatabaseHold = { sure: () => true, release: async () => {} };
   // A copy that took the database while this edge's hold was lost (store/hold.ts): the edge restarts, which waits for
   // the copy as a start does (filled in once stopping is set up below; still starting, it ends at once).
   let copyTookIt = (): void => process.exit(1);

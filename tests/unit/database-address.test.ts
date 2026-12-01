@@ -138,6 +138,9 @@ describe('an address in words', () => {
     const same = (a: string, b: string) => sameDatabase(parseDatabaseAddress(a, DATA), parseDatabaseAddress(b, DATA));
     assert.equal(same('postgres://a:x@db/j', 'postgresql://b:y@DB:5432/j'), true);
     assert.equal(same('postgres://a@db/j', 'postgres://a@db/j?schema=other'), false);
+    // A schema left to the server and one named are the same only where the server says so (a schema named after the
+    // user comes before public): the address alone never says two are one where they may be two.
+    assert.equal(same('postgres://a@db/j', 'postgres://a@db/j?schema=public'), false);
     assert.equal(same('mysql://a@db/j', 'mariadb://a@db/j'), true);
     assert.equal(same('mysql://a@db/j', 'postgres://a@db/j'), false);
     assert.equal(same('sqlite:', `sqlite:${path.join(DATA, 'jukecord.db')}`), true);

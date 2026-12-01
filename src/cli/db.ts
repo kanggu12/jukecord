@@ -32,13 +32,14 @@ import {
 } from '../store/address.ts';
 import { copyStore } from '../store/copy.ts';
 import { lockFileOf, takeDatabase } from '../store/hold.ts';
+import { fileIdentity, identityOf } from '../store/identity.ts';
 import { ConnectionError, pause } from '../store/network.ts';
 import { openExecutor } from '../store/open.ts';
 import { databaseRefusal } from '../store/refusals.ts';
 import { TABLES } from '../store/schema.ts';
 import { type SqlExecutor, StoreError } from '../store/sql.ts';
 import { SqliteExecutor } from '../store/sqlite.ts';
-import { fileIdentity, healthOf, identityOf, LATEST_SCHEMA, Store, schemaVersionOf, sizeOf } from '../store/store.ts';
+import { healthOf, LATEST_SCHEMA, Store, schemaVersionOf, sizeOf } from '../store/store.ts';
 import { counted } from '../util/count.ts';
 import { formatSize } from '../util/units.ts';
 

@@ -37,7 +37,7 @@ export async function cut(
   hold: 'running' | 'acting',
   take: boolean,
 ): Promise<{ end(): Promise<void> } | null> {
-  const locks = holdLocks(address);
+  const locks = await holdLocks(address);
   const names = hold === 'acting' ? [locks.acting] : locks.running;
   if (address.kind === 'postgres') {
     const { default: pg } = await import('pg');

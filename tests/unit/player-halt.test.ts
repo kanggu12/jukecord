@@ -3,12 +3,14 @@
  * stands where it stopped, nothing moves on by itself (a track ending, a fetch answering), its fetch is stopped, a
  * command changes nothing, and the stop's own save is the last thing written. A player of a jukecord that may no longer
  * act halts the same way and writes nothing at all, the stop's save included, and neither does its queue; a change that
- * finds so halfway stops there, without a failure thrown out of the event loop.
+ * finds so halfway stops there, without a failure thrown out of the event loop. A player of a jukecord not sure of its
+ * hold on the database for a moment (being taken again) writes nothing meanwhile either, but holds as for a database
+ * that does not answer, and goes on, writing, once the hold is sure again.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Bus } from '../../src/core/bus.ts';
-import { Fence, Halted, unlessHalted } from '../../src/core/fence.ts';
+import { Fence, Halted, Unsure, unlessHalted } from '../../src/core/fence.ts';
 import { GuildLanes, timerFailure } from '../../src/core/lanes.ts';
 import type { Player, PlayerSnapshot } from '../../src/core/player.ts';
 import { Players } from '../../src/core/players.ts';
@@ -22,15 +24,30 @@ const OTHER = '100000000000000002';
 const SONG = 180_000;
 
 // Every server's players over an in-memory database with three tracks queued, a fake clock and fake media, and a fence
-// the test closes (as a core's lease that went unrenewed closes it).
+// the test closes (as a core's lease that went unrenewed closes it), or makes unsure for a while (as an acting hold
+// being taken again makes it), with an outage the test answers (the work that waited goes on).
 async function setup() {
   const clock = new FakeClock();
   const store = await memoryStore(() => clock.now());
   const bus = new Bus();
   const lanes = new GuildLanes();
-  // Whether the jukecord may still act: the test says when it may not any more.
+  // Whether the jukecord may still act, and whether its hold is sure now: the test says when not.
   let sure = true;
-  const fence = new Fence(() => sure);
+  let held = true;
+  const fence = new Fence(
+    () => sure,
+    () => held,
+  );
+  // What waits for the database (or for the hold), by who waits: run again once the test says it answers.
+  const waiting = new Map<string, () => void>();
+  const outage = {
+    met(error: unknown, who: string, again: () => void): boolean {
+      // Only what a database that does not answer throws: an unsure hold is one of those, a halt is not.
+      if (!(error instanceof Unsure)) return false;
+      waiting.set(who, again);
+      return true;
+    },
+  };
   const queue = new QueueService(store.queue, bus, lanes, fence);
   const media = new FakeMedia();
   const snapshots: PlayerSnapshot[] = [];
@@ -46,6 +63,7 @@ async function setup() {
     log: createLogger({ level: 'error', sinks: [] }),
     fetchTimeoutMs: 60_000,
     fence,
+    outage,
   });
   const tracks = await addTracks(store, 3);
   await queue.add(
@@ -57,7 +75,17 @@ async function setup() {
   const lose = () => {
     sure = false;
   };
-  return { clock, store, queue, media, snapshots, players, lose };
+  // The hold not sure (being taken again), and sure again: what waited for it goes on.
+  const unsure = () => {
+    held = false;
+  };
+  const sureAgain = () => {
+    held = true;
+    const all = [...waiting.values()];
+    waiting.clear();
+    for (const again of all) again();
+  };
+  return { clock, store, queue, media, snapshots, players, lose, unsure, sureAgain, waiting };
 }
 
 // The server's player with its first track playing, ready.
@@ -202,5 +230,33 @@ describe('a player of a jukecord that may no longer act', () => {
     failure(new Halted());
     assert.doesNotThrow(() => unlessHalted(new Halted()));
     assert.throws(() => unlessHalted(new Error('a bug')), /a bug/);
+  });
+});
+
+describe('a player of a jukecord not sure of its hold on the database for a moment', () => {
+  it('writes nothing meanwhile, holds at the end of its track, and moves on, writing, once the hold is sure again', async () => {
+    const context = await setup();
+    const player = await playing(context);
+    await context.clock.advance(30_000);
+    const before = await written(context);
+    // The hold is being taken again (its connection lost): the track's end comes meanwhile.
+    context.unsure();
+    await context.clock.advance(SONG);
+    await flush();
+    // Nothing written: no play, the queue as it was, no state; and not halted: it holds at the end of the track.
+    assert.deepEqual(await written(context), before);
+    assert.equal(player.snapshot().track?.id, 1);
+    assert.equal(context.waiting.size, 1);
+    // A change asked of its queue meanwhile is told to ask again (the database does not answer, for now).
+    await assert.rejects(context.queue.add(GUILD, [1], 'end', 'u1'), Unsure);
+    // The hold is sure again: the play goes into the history, and the next track starts.
+    context.sureAgain();
+    await flush();
+    context.media.finish(SONG);
+    await flush();
+    const after = await written(context);
+    assert.equal(after.plays, 1);
+    assert.equal(after.queued, 1);
+    assert.equal(player.snapshot().track?.id, 2);
   });
 });

@@ -18,6 +18,7 @@
  * Nothing here reads a file or the network: the certificates are read when the executor opens, so the settings can be
  * checked (and tested) on their own.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { hostAndPort } from '../reach.ts';
 import { shellPath } from '../settings/paths.ts';
@@ -275,17 +276,44 @@ export function withoutPassword(text: string): string {
   return `${text.slice(0, colon + 1)}…${text.slice(at)}`;
 }
 
-/** Whether two addresses are the same database (a copy onto itself would empty it first). */
+/**
+ * Whether two addresses are the same database as written (a copy onto itself would empty it first): the same server
+ * (host and port, or socket), database and schema, whatever the scheme's product word and the password; a SQLite file
+ * by the file it really is (see realFile). Two written apart may still be one database (a host name and its address, a
+ * schema left to the server and the same one named, which only the server can say is the same), so what copies into a
+ * database asks the servers too (store/identity.ts); this answer never says two are one where they are not.
+ */
 export function sameDatabase(a: DatabaseAddress, b: DatabaseAddress): boolean {
-  if (a.kind === 'sqlite') return b.kind === 'sqlite' && a.file === b.file;
+  if (a.kind === 'sqlite') return b.kind === 'sqlite' && realFile(a.file) === realFile(b.file);
   if (b.kind === 'sqlite') return false;
-  // The same server (host and port, or socket), database and schema; the product word of the scheme does not matter.
   return (
     a.kind === b.kind &&
     a.host.toLowerCase() === b.host.toLowerCase() &&
     a.port === b.port &&
     a.socket === b.socket &&
     a.database === b.database &&
-    (a.schema ?? 'public') === (b.schema ?? 'public')
+    // A schema left out is the server's default, which may be public or another (one named after the user comes first):
+    // the same as a schema named only when the server says so.
+    a.schema === b.schema
   );
+}
+
+/**
+ * A SQLite file's path with every link in it followed, as the system resolves it: two spellings of one file (a link to
+ * it, a path through a linked folder) are one, and the holds' lock file goes beside it (store/hold.ts), where both meet.
+ * A file not made yet is its folder's real path and its name; a folder not made yet, the path as it is.
+ */
+export function realFile(file: string): string {
+  try {
+    // The system's own answer (on Windows, with the true case of every name).
+    return fs.realpathSync.native(file);
+  } catch {
+    // Not there yet: its folder's, which may be a link too.
+  }
+  try {
+    return path.join(fs.realpathSync.native(path.dirname(file)), path.basename(file));
+  } catch {
+    // A folder not made yet either: nothing links it anywhere yet.
+    return path.resolve(file);
+  }
 }

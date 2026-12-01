@@ -1,7 +1,9 @@
 /**
  * A TCP proxy between the tests and a database server that cuts connections on the client's side alone, as a proxy, a
  * load balancer or a NAT that forgot a flow does: the client sees its connection reset, while the server keeps its end
- * open, and with it the session and its locks, until its own idle limit ends it.
+ * open, and with it the session and its locks, until its own idle limit ends it. Or, on asking, the database restarting
+ * as the client behind it meets it: every session ended (the server lets their locks go), and no connection taken for a
+ * while, where every other client of the server goes on reaching it.
  */
 import net from 'node:net';
 
@@ -13,6 +15,13 @@ export interface HalfProxy {
   cutClients(): void;
   /** Takes no new connection from now on (a client cut off cannot come back through it); those made stay. */
   refuse(): void;
+  /**
+   * Ends every connection made through it both ways, as a database that restarts ends its sessions, and turns new ones
+   * away (reset at once) until up(): the client finds its database gone, and its sessions with their locks.
+   */
+  down(): void;
+  /** Takes new connections through to the server again: the database is back. */
+  up(): void;
   /** Ends every connection both ways, and stops listening. */
   close(): Promise<void>;
 }
@@ -21,7 +30,14 @@ export interface HalfProxy {
 export async function halfProxy(host: string, port: number): Promise<HalfProxy> {
   // Each connection through it: the client's end, the server's end, and whether it was cut on purpose.
   const pairs: { client: net.Socket; server: net.Socket; cut: boolean }[] = [];
+  // Whether the database is down for the clients behind it (see down): a new connection is reset at once.
+  let isDown = false;
   const proxy = net.createServer((client) => {
+    if (isDown) {
+      client.on('error', () => {});
+      client.resetAndDestroy();
+      return;
+    }
     const server = net.connect(port, host);
     const pair = { client, server, cut: false };
     pairs.push(pair);
@@ -51,6 +67,17 @@ export async function halfProxy(host: string, port: number): Promise<HalfProxy> 
     },
     refuse: () => {
       proxy.close();
+    },
+    down: () => {
+      isDown = true;
+      // Both ends of each: the server ends the session as its client goes, and lets its locks go with it.
+      for (const pair of pairs.splice(0)) {
+        pair.client.destroy();
+        pair.server.destroy();
+      }
+    },
+    up: () => {
+      isDown = false;
     },
     close: async () => {
       for (const pair of pairs) {
