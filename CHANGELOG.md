@@ -6,6 +6,13 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-01
+
+jukecord that starts right the first time, wherever it is installed, and is set up from a Settings page in steps: every
+install way, system, shell and database starts it or says what to do in its own words, the Settings page sets up the bot
+and checks each change before it is saved, and the panel, the command line and the bot say one thing one way. The
+database moves to schema 11 at the first start, which 0.4.0 refuses: back up before updating.
+
 ### Added
 
 - The release's programs take the front door's words for the same things: `./jukecord up` starts jukecord as `start`
@@ -1303,7 +1310,8 @@ Hardened before the release, after a review of the web side, the fetching and th
 - Everything jukecord writes is readable by its own user only, and a database copied in with a looser mode is made so
   again when it is opened.
 
-[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/kanggu12/jukecord/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/kanggu12/jukecord/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/kanggu12/jukecord/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/kanggu12/jukecord/compare/v0.3.2...v0.3.3
