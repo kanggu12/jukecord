@@ -141,7 +141,7 @@ fetched. A host may keep the database on a PostgreSQL or MySQL/MariaDB server of
 | **Raspberry Pi**   | A Pi 4 or 5 with a 64-bit system: a [released image](docs/INSTALL.md#raspberry-pi-and-other-arm64-machines) through Docker Compose, or the linux-arm64 program |
 | **Kubernetes**     | The Helm chart on amd64 or arm64 nodes, k3s included, with a 5 GiB volume                                                                                      |
 | **Without Docker** | Linux with glibc 2.28 or newer, macOS 13.5 or newer or Windows 10 or newer, on x64 or arm64: the [release's folder](docs/INSTALL.md#without-docker) for it     |
-| **From source**    | Node 24.11 or newer, ffmpeg with libopus, and yt-dlp                                                                                                           |
+| **From source**    | Node 24.11 or newer, ffmpeg with libopus, and yt-dlp (2025.11.12 or newer for YouTube)                                                                         |
 | **Beside it**      | Optional: a PostgreSQL 14, MySQL 8.0 or MariaDB 10.11 server or newer; for a split, also Redis 6.2 or newer, or Valkey                                         |
 | **Listening**      | A current browser on a computer or a phone                                                                                                                     |
 
