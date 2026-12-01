@@ -263,6 +263,10 @@ All notable changes to jukecord are documented here. The format is based on
   restore` swapped the volume's unused SQLite file, said "restored" and ended with 0: nothing was restored. The restore
   now asks a container of the image which database jukecord uses, with the settings Compose gives it, and stops when it
   cannot tell.
+- `./jukecord restore` before jukecord's first start on a machine built the image inside the backup's check, whose
+  output is kept back: minutes without a word. It then named a database it had moved aside
+  (`jukecord.db.before-restore-...`) where there had been none. The front door builds or pulls the image first, as `up`
+  does, saying so, and names the database before the backup only when there was one.
 - The release's programs stopped at "HOME: parameter not set" when started without a HOME (by some service managers,
   or a system unit without `User=`), even with `JUKECORD_DATA_DIR` given. They need no HOME when the data folder is
   given, and say to set `JUKECORD_DATA_DIR` when nothing gives one.

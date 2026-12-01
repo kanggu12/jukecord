@@ -1554,6 +1554,63 @@ function whichDatabase(): string {
   return execFileSync('bash', ['-c', `${text.slice(start, end)}\nprintf '%s' "$which_database"`], { encoding: 'utf8' });
 }
 
+describe('the front door restoring before the first start', () => {
+  it('makes the image first, saying so, and names a database before it only when there was one', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    const backup = path.join(folder, 'old.db');
+    fs.writeFileSync(backup, Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(100)]));
+    // A new machine: no image and no container. The check takes the backup, the question answers that the database is
+    // the volume's file, and the swap says on its output what it moved aside (KEPT: a database was there). The image
+    // was built inside the check, whose output is kept back: 133 s without a word, then "the database before it:
+    // jukecord.db.before-restore-..." for a file never made.
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && echo jukecord:local ;;',
+        '      build) echo "compose build" ;;',
+        '      run)',
+        '        case " $* " in',
+        '          *" --input-type=module "*) cat >/dev/null ;;',
+        '          *" --entrypoint node "*) echo volume ;;',
+        '          *" --entrypoint sh "*) cat >/dev/null; [ -z "$KEPT" ] || echo jukecord.db.before-restore-20261201T000000Z ;;',
+        '        esac ;;',
+        '      stop | up | exec | port | ps) ;;',
+      ].join('\n'),
+      '  image) exit 1 ;;',
+    );
+    try {
+      const restored = door('bash', bin, ['restore', backup], { folder });
+      assert.equal(restored.status, 0, restored.stderr);
+      assert.match(
+        restored.stderr,
+        /^jukecord: building the image first \(FFmpeg is compiled for audio: about two minutes/m,
+        'the image was built without a word',
+      );
+      // Built before the check runs in it.
+      const calls = fs.readFileSync(path.join(bin, 'calls'), 'utf8').split('\n');
+      const built = calls.indexOf('compose build');
+      const checked = calls.findIndex((call) => call.includes(' --input-type=module '));
+      assert.ok(built >= 0 && built < checked, calls.join('\n'));
+      // No database was there: none is named as kept.
+      assert.equal(restored.stdout, `compose build\nrestored ${backup}\n`);
+      // One was there: it is named.
+      const kept = door('bash', bin, ['restore', backup], { folder, env: { KEPT: '1' } });
+      assert.equal(kept.status, 0, kept.stderr);
+      assert.match(
+        kept.stdout,
+        new RegExp(
+          `^restored ${backup.replaceAll('.', '\\.')} \\(the database before it: jukecord\\.db\\.before-restore-20261201T000000Z in the volume\\)$`,
+          'm',
+        ),
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door restores into the database jukecord uses', () => {
   it('asks a container, given the environment Compose gives jukecord, and the data folder', () => {
     const data = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-data-'));
