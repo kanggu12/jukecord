@@ -95,7 +95,7 @@ import {
   startFailure,
 } from './start-failure.ts';
 import { describeAddress } from './store/address.ts';
-import { ActingElsewhere, type DatabaseHold, holdActing, holdDatabase } from './store/hold.ts';
+import { ACTING_RECORD, ActingElsewhere, type DatabaseHold, holdActing, holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
 import { openStore } from './store/open.ts';
 import { DatabaseOutage } from './store/outage.ts';
@@ -383,6 +383,9 @@ async function main(): Promise<number> {
         acting = await holdActing(boot.database.address, log.child('database'), {
           wait: core,
           events: { taken: () => heldElsewhere('acting') },
+          // Which session of the server's holds it, kept in the data folder: a start soon after its connection was cut
+          // on the way finds its own earlier session holding it, and waits for the server to end that one.
+          record: path.join(boot.dataDir, ACTING_RECORD),
         });
       },
     });

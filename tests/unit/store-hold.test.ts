@@ -4,10 +4,15 @@
  * and a service that starts while a copy holds it waits for the copy to end, before its schema is brought up to date.
  * One jukecord at a time acts on a database: a second is refused, with the database and what to do, or waits (a core);
  * a copy is refused while one acts. A hold lost with its connection is taken again at once, and one found taken by then
- * (a copy, another jukecord acting) is said to the service.
+ * (a copy, another jukecord acting) is said to the service. A connection cut on the jukecord's side alone (a proxy, a
+ * load balancer or a NAT forgetting the flow) leaves its session to the server: the acting hold ends that session of
+ * its own and takes its lock again, a start after it waits for the server to end it, and the server ends either hold's
+ * such session after its idle limit, so a copy gets in.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { it } from 'node:test';
 import { createLogger, MemorySink } from '../../src/log.ts';
 import type { ServerAddress } from '../../src/store/address.ts';
@@ -24,6 +29,7 @@ import { MIGRATIONS } from '../../src/store/schema.ts';
 import { StoreError } from '../../src/store/sql.ts';
 import { schemaVersionOf } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
+import { halfProxy } from '../support/halfproxy.ts';
 import { cut } from '../support/holds.ts';
 
 // A logger whose lines a test reads.
@@ -297,6 +303,111 @@ eachDatabase('a running jukecord’s hold on its database', (db) => {
     } finally {
       await other?.end();
       await acting.release();
+    }
+  });
+  it('takes its acting hold back when its connection was cut on its side alone, ending the session the server kept', {
+    skip: db.kind === 'sqlite' && 'a file’s lock has no connection to cut',
+  }, async () => {
+    await db.open();
+    const address = (await db.address()) as ServerAddress;
+    // The jukecord reaches the database through something that forgets flows (a proxy, a load balancer, a NAT).
+    const proxy = await halfProxy(address.host, address.port);
+    const through: ServerAddress = { ...address, host: '127.0.0.1', port: proxy.port };
+    const { log, said } = testLog();
+    const taken: string[] = [];
+    const acting = await holdActing(through, log, { wait: false, events: { taken: () => taken.push('acting') } });
+    try {
+      // Cut on the jukecord's side: the server keeps the session, and its lock.
+      proxy.cutClients();
+      await soon(
+        () => said().includes('this jukecord acts on the database alone again'),
+        'the hold taken again',
+        10_000,
+      );
+      // Its own session, not another jukecord's: it did not stop.
+      assert.deepEqual(taken, []);
+      assert.ok(said().some((line) => line.startsWith('the database still kept this jukecord’s hold')));
+      // It holds it, and nobody else may.
+      await assert.rejects(holdActing(address, testLog().log, { wait: false }), ActingElsewhere);
+    } finally {
+      await acting.release();
+      await proxy.close();
+    }
+    // Given back, and the session the server kept was ended: the next takes it at once (not a minute later).
+    const next = await holdActing(address, testLog().log, { wait: false });
+    await next.release();
+  });
+
+  it('waits at a start for its own earlier session that the server kept, rather than take it for another jukecord', {
+    skip: db.kind === 'sqlite' && 'a file’s lock has no connection to cut',
+  }, async () => {
+    await db.open();
+    const address = (await db.address()) as ServerAddress;
+    const proxy = await halfProxy(address.host, address.port);
+    const through: ServerAddress = { ...address, host: '127.0.0.1', port: proxy.port };
+    // The data folder's record of the session that holds it, and a server that ends a silent session in 3 s.
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-acting-'));
+    const record = path.join(folder, 'acting.json');
+    const quick = { silentForS: 3 };
+    try {
+      const earlier = testLog();
+      const first = await holdActing(through, earlier.log, { wait: false, record, events: quick });
+      // Its connection cut on its side, and the jukecord gone before it could take its hold again (nothing passes
+      // the proxy any more): the server keeps the session, and the lock with it.
+      proxy.refuse();
+      proxy.cutClients();
+      await soon(() => earlier.said().some((line) => line.includes('was lost with its connection')), 'the cut noticed');
+      await first.release();
+      assert.ok(fs.existsSync(record), 'the record of the session the server may still keep');
+      // Started again: its own earlier session holds the lock, which the server ends once it has heard nothing on it.
+      const { log, said } = testLog();
+      const started = Date.now();
+      const again = await holdActing(address, log, { wait: false, record, events: quick });
+      try {
+        assert.equal(
+          said().filter((line) =>
+            line.startsWith('this jukecord’s own earlier connection to the database still holds it'),
+          ).length,
+          1,
+        );
+        assert.ok(Date.now() - started < 30_000);
+      } finally {
+        await again.release();
+      }
+      // Given back on its connection: nothing written down any more.
+      assert.equal(fs.existsSync(record), false);
+    } finally {
+      await proxy.close();
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('gives the running hold the server’s idle limit too: a session cut on the jukecord’s side lets a copy in', {
+    skip: db.kind === 'sqlite' && 'a file’s lock has no connection to cut',
+  }, async () => {
+    await db.open();
+    const address = (await db.address()) as ServerAddress;
+    const proxy = await halfProxy(address.host, address.port);
+    const through: ServerAddress = { ...address, host: '127.0.0.1', port: proxy.port };
+    try {
+      const running = await holdDatabase(through, testLog().log, { silentForS: 3 });
+      // Cut on its side, and gone: its session stays at the server, holding the database for a while.
+      proxy.refuse();
+      proxy.cutClients();
+      await running.release();
+      // A copy gets in once the server ended that session (it waited for TCP's own keepalive, hours by default).
+      const until = Date.now() + 30_000;
+      for (;;) {
+        const copy = await takeDatabase(address).catch(() => null);
+        if (copy) {
+          await copy.release();
+          break;
+        }
+        if (Date.now() > until) assert.fail('the session cut on the jukecord’s side still holds the database');
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    } finally {
+      await proxy.close();
     }
   });
 });
