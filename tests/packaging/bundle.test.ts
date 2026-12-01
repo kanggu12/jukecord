@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import util from 'node:util';
-import { archiveName, folderName, LOADER, readPins, TARGETS, YTDLP_PROGRAM } from '../../scripts/bundle.ts';
+import { archiveName, folderName, LOADER, readme, readPins, TARGETS, YTDLP_PROGRAM } from '../../scripts/bundle.ts';
 import { VERSION } from '../../src/version.ts';
 
 const read = (file: string) => fs.readFileSync(file, 'utf8');
@@ -705,6 +705,28 @@ describe('the launcher for Windows', () => {
       read('scripts/bundle.ts'),
       /fs\.copyFileSync\('deploy\/bundle\/envfile\.cjs', path\.join\(stage, 'lib', 'envfile\.cjs'\)\)/,
     );
+  });
+
+  it("has a README.txt in each program that offers only what that system's launcher does", () => {
+    // The words jukecord.cmd sends to :down, which says that Ctrl+C stops jukecord there, and exits 1.
+    const refused = [...cmd.matchAll(/^if \/i "%~1"=="(\w+)" goto down$/gm)].map((match) => match[1] ?? '');
+    assert.deepEqual(refused, ['down']);
+    for (const target of TARGETS) {
+      const text = readme(target);
+      // Every word of the template filled in.
+      assert.doesNotMatch(text, /@[A-Z]+@/, target);
+      // Each command the text names, as it is typed there: .\jukecord open on Windows, ./jukecord open elsewhere.
+      const named = new Set([...text.matchAll(/\.[\\/]jukecord (\w+)/g)].map((match) => match[1] ?? ''));
+      assert.ok(named.has('start') && named.has('open'), `${target}: ${[...named].join(', ')}`);
+      if (target.startsWith('windows-')) {
+        // Windows' README.txt said ".\jukecord down   stop it from another terminal", which jukecord.cmd refuses.
+        for (const word of refused) assert.ok(!named.has(word), `${target}'s README.txt offers .\\jukecord ${word}`);
+        assert.doesNotMatch(text, /\.\/jukecord/, `${target}'s README.txt names the launcher for Linux and macOS`);
+      } else {
+        assert.ok(named.has('down'), `${target}'s README.txt does not say how to stop it from another terminal`);
+        assert.doesNotMatch(text, /\.\\jukecord/, `${target}'s README.txt names the launcher for Windows`);
+      }
+    }
   });
 
   it('says when .env is UTF-16, or has a byte-order mark before a setting, in the words of the launcher for Linux', () => {
