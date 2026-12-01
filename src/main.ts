@@ -1075,7 +1075,9 @@ async function main(): Promise<number> {
           .then(() => {
             stopped.abort();
           })
-          .then(() => bot?.stop())
+          // A stop that hands over closes the voice connections without a word to Discord: the jukecord that acts now
+          // shares the bot, and a word of leaving would pull it out of the channels it is in.
+          .then(() => bot?.stop({ handOver: after.handOver === true }))
           .then(() => egress?.close())
           // A daily backup being written is let finish (within the ten seconds): cut off, it is no backup.
           .then(() => schedule?.idle())
