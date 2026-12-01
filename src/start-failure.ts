@@ -88,7 +88,9 @@ export function dataFolderProblem(dir: string): FolderProblem | null {
     setting: (error as SystemError).code !== 'ENOSPC',
   });
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    // This user's alone whatever the umask (jukecord sets 077, a command such as restore runs with its shell's): it
+    // will hold the database, logins and tokens. A folder already there keeps its mode.
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   } catch (error) {
     return problem(error, 'made');
   }

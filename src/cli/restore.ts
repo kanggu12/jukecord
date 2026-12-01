@@ -5,15 +5,17 @@
  *
  * 1. The file is checked first, whole (SQLite's quick check, and jukecord's tables in it): a file that is not a whole
  *    jukecord backup changes nothing.
- * 2. The data folder is held for the restore (folder-hold.ts): a jukecord running there refuses it, and one started
+ * 2. The data folder is made when it is not there yet (a restore before the first start, on a new machine), for this
+ *    user alone, and held for the restore (folder-hold.ts): a jukecord running there refuses it, and one started
  *    meanwhile waits for the restore to end.
  * 3. The database jukecord uses gets the backup. The data folder's SQLite file: the file now there is kept beside it as
  *    jukecord.db.before-restore-<time> (its write-ahead log folded into it first), and the backup is copied in its
  *    place. A database server: what it holds is copied into jukecord-before-restore-<time>.db in the data folder
  *    first, then the backup into the database in one transaction (jukecord db copy --replace: all of it, or nothing).
  *
- * Exit codes, as the other commands': 0 done, 1 refused (jukecord runs there, the database refused), 2 a typing
- * mistake or a file that is not a backup, 3 the database did not answer.
+ * Exit codes, as the other commands': 0 done, 1 refused (jukecord runs there, the database refused, a full disk), 2 a
+ * typing mistake, a file that is not a backup or a data folder that cannot be made or written, 3 the database did not
+ * answer.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +24,7 @@ import { ConfigError } from '../config.ts';
 import { FolderHeld, holdDataFolder } from '../folder-hold.ts';
 import { commandHere } from '../reach.ts';
 import { supervisorOf } from '../settings/restart.ts';
+import { dataFolderProblem } from '../start-failure.ts';
 import { type DatabaseAddress, describeAddress } from '../store/address.ts';
 import { takeDatabase } from '../store/hold.ts';
 import { ConnectionError } from '../store/network.ts';
@@ -121,10 +124,30 @@ export async function runRestore(
     if (problem !== null) throw new Usage(`${file} is not a whole jukecord backup (${problem}); nothing was changed`);
     const config = hostConfig(env);
     const address: DatabaseAddress = config.database.address;
+    // The data folder, made when it is not there yet (a backup put back before the first start) and written once, as
+    // jukecord's start does: without it the folder's hold was given up without a word and the copy failed on a raw
+    // ENOENT. One that cannot be made or written is said as itself, a setting's mistake but for a full disk.
+    const unusable = dataFolderProblem(config.dataDir);
+    if (unusable) {
+      failed(`${unusable.message}; nothing was changed`);
+      return unusable.setting ? 2 : 1;
+    }
     // The data folder held for the restore: refused while a jukecord runs there.
     let folder: Awaited<ReturnType<typeof holdDataFolder>>;
     try {
-      folder = await holdDataFolder(config.dataDir, { what: 'restore' });
+      folder = await holdDataFolder(
+        config.dataDir,
+        { what: 'restore' },
+        {
+          // A folder whose file cannot be locked at all (a network share without locks): said, and the restore goes
+          // on, as jukecord starts there all the same; keeping jukecord off it meanwhile is then the host's to do.
+          cannot: (reason) =>
+            print(
+              `jukecord restore: the data folder cannot be held, which keeps jukecord from starting on it meanwhile (${reason}); restoring all the same`,
+              true,
+            ),
+        },
+      );
     } catch (error) {
       if (!(error instanceof FolderHeld)) throw error;
       const holder = error.holder;

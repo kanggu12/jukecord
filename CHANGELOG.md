@@ -313,7 +313,8 @@ All notable changes to jukecord are documented here. The format is based on
   lock of `jukecord.lock` in the data folder that the system lets go when jukecord ends, a crash included.
 - The release's programs had no way to put a backup back. `./jukecord restore <file>` (`node src/cli/main.ts restore`
   from source) does it as the front door's does with Compose: the file is checked whole first, a running jukecord
-  refuses it, the database it replaces is kept beside it, and a jukecord started meanwhile waits for it to end.
+  refuses it, the database it replaces is kept beside it, and a jukecord started meanwhile waits for it to end. On a
+  new machine it works before the first start too, making the data folder.
 - From source with a distribution's yt-dlp (Debian 13's 2025.04.30, Ubuntu's), nothing ever played and every add said
   "it could not be downloaded": jukecord gave it `--js-runtimes`, which yt-dlp takes since 2025.11.12. An older yt-dlp
   is given only what it takes, so direct links and the other sites play; `doctor` and the start say it is too old for

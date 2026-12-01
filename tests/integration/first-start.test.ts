@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { openStore } from '../../src/store/open.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 // The longest one test may take: a start that never ends (a second jukecord that is not refused) fails, not hangs.
@@ -264,5 +265,27 @@ describe('putting a backup back without Docker', () => {
     const again = jukecord(dataDir, port);
     await said(again, 'the panel and the API are up');
     assert.equal(await stop(again), 0);
+  });
+
+  it('puts one back before the first start, making the data folder for this user alone', {
+    timeout: LIMIT,
+  }, async () => {
+    const dir = folder();
+    // A backup brought from another machine: a jukecord database at the latest schema.
+    const file = path.join(dir, 'jukecord-20261201T031000Z.db');
+    await (await openStore({ kind: 'sqlite', file })).close();
+    // A new machine's data folder, not made yet (nothing has started there), two folders deep.
+    const dataDir = path.join(dir, 'new-machine', 'jukecord');
+    const restored = launch(CLI, ['restore', file], { JUKECORD_DATA_DIR: dataDir });
+    assert.equal(await restored.exited, 0, restored.output());
+    // Nothing was there before it to keep.
+    assert.equal(restored.output(), `restored ${file}\n`);
+    assert.ok(fs.existsSync(path.join(dataDir, 'jukecord.db')));
+    // Made as jukecord makes it, whatever the command's umask: it will hold logins and tokens.
+    if (process.platform !== 'win32') assert.equal(fs.statSync(dataDir).mode & 0o777, 0o700);
+    // jukecord starts on what was put back.
+    const run = jukecord(dataDir, await freePort());
+    await said(run, 'the panel and the API are up');
+    assert.equal(await stop(run), 0);
   });
 });
