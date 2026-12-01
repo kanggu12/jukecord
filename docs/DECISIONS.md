@@ -341,7 +341,9 @@ as the same bytes to every panel; a client that cannot unpack gzip gets the JSON
 
 One script, or a crowd pressing skip, could make jukecord do more than one process can: each skip starts yt-dlp and
 ffmpeg, and each change goes out to every panel. Changes are held to a rate per login and per address, so one source
-cannot crowd out the others, and the host (its own command line) is not held to it. When jukecord is behind anyway,
+cannot crowd out the others, and the host itself (its own command line, its browsers) is not held to it. A token the
+host makes for something else (a dashboard, an overlay, a friend's script) is: it runs where the host cannot watch it,
+and one leaked or looping held to nothing could take every place there is. When jukecord is behind anyway,
 the measure is the event loop's delay rather than the processor's use: a busy processor is fine while the loop keeps
 up, and the loop's delay is what the voice of every server and every panel feel. Work that can be asked for again in
 a moment (audio, changes) is then turned away at once with 503, which costs almost nothing, instead of being queued

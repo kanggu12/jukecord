@@ -40,7 +40,7 @@ import { type Metrics, NO_METRICS } from '../metrics/registry.ts';
 import { type LiveMetrics, liveMetrics } from '../metrics/web.ts';
 import type { Outage } from '../store/outage.ts';
 import type { UserRepository } from '../store/store.ts';
-import { addressKey, type Caller } from './auth.ts';
+import { addressKey, type Caller, hostItself } from './auth.ts';
 import type { AccessPort, ActionsPort } from './core.ts';
 import { compressStart, gzip, gzipJoined, type Start } from './gzip.ts';
 import type { Presenter } from './present.ts';
@@ -463,9 +463,11 @@ export class EventHub {
     const person = personId === null ? null : await this.options.users.get(personId);
     // Gone while the name was read: nothing to take, and no goodbye will come for it.
     if (socket.readyState !== socket.OPEN) return false;
-    // The host is not held to the per-login and per-address caps: it is the machine's own, and its tabs and scripts
-    // are its business. Every connection counts in the total.
-    const host = principal.kind === 'host';
+    // The host itself (its token, the browsers it logged in with a link) is not held to the per-login and per-address
+    // caps: it is the machine's own, and its tabs and scripts are its business. A token the host made is a login of its
+    // own here too (see hostItself): one leaked or looping could otherwise take every place there is. Every
+    // connection counts in the total.
+    const host = hostItself(caller);
     const login = host ? null : (caller.sessionHash ?? `token ${caller.tokenId ?? 'host'}`);
     const address = host ? null : addressKey(options.address);
     const refusal =

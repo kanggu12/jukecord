@@ -48,6 +48,7 @@ import {
   cookie,
   DiscordLoginError,
   entryFailures,
+  hostItself,
   memberKey,
   nameFailures,
   notLoggedIn,
@@ -752,15 +753,16 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
         ) {
           return failure(reply, 'forbidden', "the change came without the panel's CSRF token; reload the panel");
         }
-        // A change from anyone but the host waits while jukecord is behind, and is held to the rates: one token from
-        // its login's bucket and one from its address's (and from the tighter buckets for a change that starts a
-        // fetch). Nothing is taken from any bucket unless every one has a token, so a refusal costs nothing.
+        // A change from anyone but the host itself (its token, its browsers: a token it made counts as a login of its
+        // own, see hostItself) waits while jukecord is behind, and is held to the rates: one token from its login's
+        // bucket and one from its address's (and from the tighter buckets for a change that starts a fetch). Nothing
+        // is taken from any bucket unless every one has a token, so a refusal costs nothing.
         // A change the actions then refuse (no DJ role, an item gone) gives its address's token back: the others behind
         // that address (a household, an office) are not held back by one person's refusals; that person's login still is.
         // A refusal after a lookup on the site (a search that found nothing) cost a lookup, and keeps it spent: a person
         // with several logins or tokens behind one address otherwise had no brake from the address at all.
         let giveBack: (() => Promise<void>) | null = null;
-        if (spec.method !== 'GET' && caller && caller.principal.kind !== 'host') {
+        if (spec.method !== 'GET' && caller && !hostItself(caller)) {
           if (behind()) return later(reply, 'busy', BUSY, 2000);
           const keys = [`login ${loginKey(caller)}`, `address ${addressKey(request.ip)}`];
           const fetching = FETCHING.has(name);
@@ -780,11 +782,12 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
             if (fetching) await fetches.refund(address);
           };
         }
-        // A read from anyone but the host is held to the wider rate of reads: a logged-in one by the person behind it
-        // alone, whatever login or token they use; one without a login by its address. Many people share an address
+        // A read from anyone but the host itself is held to the wider rate of reads: a logged-in one by the person
+        // behind it alone, whatever login or token they use (a token the host made, by itself); one without a login by
+        // its address. Many people share an address
         // (a household, an office, Docker's bridge, a proxy not trusted): counted by it, fifteen panels opening at
         // once behind one were refused, and a refused /me shows the panel's start-failed page.
-        if (spec.method === 'GET' && caller?.principal.kind !== 'host') {
+        if (spec.method === 'GET' && !(caller && hostItself(caller))) {
           const person = caller ? personOf(caller.principal) : null;
           const keys = caller
             ? [person !== null ? `person ${person}` : `login ${loginKey(caller)}`]
@@ -849,10 +852,10 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     },
   );
 
-  // The keys a caller's covers are counted under when jukecord must fetch one first; none for the host, who is not
-  // held to a rate, as for every other request.
+  // The keys a caller's covers are counted under when jukecord must fetch one first; none for the host itself, which
+  // is not held to a rate, as for every other request (a token it made is).
   const coverKeys = (request: FastifyRequest, caller: Caller): string[] | null =>
-    caller.principal.kind === 'host' ? null : [`login ${loginKey(caller)}`, `address ${addressKey(request.ip)}`];
+    hostItself(caller) ? null : [`login ${loginKey(caller)}`, `address ${addressKey(request.ip)}`];
 
   // A track's cover, from jukecord itself: only for a track the server shows somewhere (playing, queued, in its
   // history or in one of its playlists), to a login that can open that server.

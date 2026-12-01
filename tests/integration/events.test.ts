@@ -420,6 +420,47 @@ describe('live connections are capped', () => {
   });
 });
 
+describe('the caps of live connections and a token the host made', () => {
+  it('holds such a token to the per-login cap as a login of its own, and the host token to the total only', async () => {
+    const server = await testServer({ listen: true, live: { total: 10, perLogin: 2, perAddress: 10 } });
+    const sockets: Socket[] = [];
+    try {
+      // A read-only token the host made for a stream overlay: the host's in what it may do, a login for the caps.
+      const made = await fetch(`${server.url}/api/v1/tokens`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${HOST_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'overlay', scope: 'read' }),
+      });
+      const overlay = { authorization: `Bearer ${((await made.json()) as { token: string }).token}` };
+      const base = `${server.url.replace('http://', 'ws://')}/api/v1/events`;
+      const open = (headers: Record<string, string>) => {
+        const socket = new Socket(base, headers);
+        sockets.push(socket);
+        return socket;
+      };
+      await open(overlay).next('hello');
+      await open(overlay).next('hello');
+      // The third is one too many for that login: such a token took every place there was (up to the total). Waited
+      // for a few seconds at most: one let in stays open, and is said to be.
+      const third = open(overlay);
+      const outcome = await Promise.race([
+        third.closed,
+        new Promise((resolve) => setTimeout(() => resolve('still open'), 3000)),
+      ]);
+      assert.deepEqual(outcome, {
+        code: 1013,
+        reason: 'too many live connections for this login; close a tab or two',
+      });
+      // The host token itself is held to the total alone.
+      for (let i = 0; i < 4; i += 1) await open({ authorization: `Bearer ${HOST_TOKEN}` }).next('hello');
+      assert.equal(server.web.hub.counts().connections, 6);
+    } finally {
+      for (const socket of sockets) socket.close();
+      await server.close();
+    }
+  });
+});
+
 describe('the cap of live connections, changed while jukecord runs (JUKECORD_LIVE_MAX applies at once)', () => {
   it('keeps the connections open under a lower cap and lets new ones in under a higher one', async () => {
     const server = await testServer({ listen: true, live: { total: 3, perLogin: 10, perAddress: 10 } });

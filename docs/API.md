@@ -35,7 +35,10 @@ lost token cannot be shown again; revoke it and make another.
 user only), which is how `./jukecord <command>` works without logging in. The host may do everything, including the
 operations marked "the host" below, which span every server: the log, login links, backups and the self-check. A token
 the host makes is the host's too (`GET /api/v1/me` says `kind: "host"`), with the scope it was made with: the
-operations of the host need the `admin` scope, and a smaller one is told so ("this needs an admin token").
+operations of the host need the `admin` scope, and a smaller one is told so ("this needs an admin token"). For the
+rates, busy moments and the caps of live connections below, such a token is a login of its own (each token apart),
+whatever its scope: only the host itself, its token in the data directory and the browsers it logged in with a link,
+is held to none of them.
 
 **The panel** logs in with a cookie: from Discord, the host's identity provider (SSO), a directory account, or a
 one-time link from `jukecord link` ([the browser's logins](#the-browsers-logins)). A cookie alone changes nothing: every
@@ -115,9 +118,10 @@ lookup (a search that found nothing) does not. Reads (`GET`) are held to thirty 
 (every login and token of one Discord user together), or per address without a login. A request over its rate is
 answered with `429` (`rate-limited`) and `Retry-After` in seconds. While jukecord has fallen behind (its event loop
 more than 0.2 s late over the last second), audio and changes are answered with `503` (`busy`) and `Retry-After`,
-until it has caught up. The host (its command line and the browsers it logged in with a link) is held to neither
-rate, and its changes go through while jukecord is behind; its audio waits like everyone's, as sending audio is the
-work that can wait.
+until it has caught up. The host itself (its token in the data directory, so its command line, and the browsers it
+logged in with a link) is held to neither rate, and its changes go through while jukecord is behind; its audio waits
+like everyone's, as sending audio is the work that can wait. A token the host made for something else (a dashboard, an
+overlay, a friend's script) is held to every rate and waits while jukecord is behind, as a login of its own.
 
 `search`, which starts yt-dlp, is held to a rate of its own as well: one a second with five at once, counted as reads
 are (per person, or per address without a login), the host apart.
@@ -422,7 +426,8 @@ cookie comes from a page that is not the panel's (the panel's address differs fr
 when the login may no longer open the server it shows. Any other close is worth reconnecting after. `1013` (try again
 later) comes at once, with the reason, when a connection would be one too many: jukecord has as many as
 `JUKECORD_LIVE_MAX` allows (1000 by default), or ten are open from the same login, or twenty from the same address
-(the host's own count in the total only); or the address failed to log in too often. The connections holding the
+(the host itself counts in the total only; each token it made is a login of its own); or the address failed to log in
+too often. The connections holding the
 places are pinged then, and the ones that do not answer within 15 s are closed. Wait longer before trying again:
 the panel waits 15 s, doubling up to a minute. `voice` lists the
 channels the connection's own person can see in Discord (the host sees them all); when the bot is in a channel that
@@ -449,8 +454,8 @@ most 2 MiB within ten seconds, and keeps it only when its own bytes say it is a 
 It is kept in the media cache beside the track's audio, counts towards `JUKECORD_CACHE_MAX`, and is sent from there
 with a day's caching and an ETag. A track without a picture, or whose picture cannot be had, answers `404` (and is not
 asked of the site again for an hour). Covers that must be fetched first are held to ten a second per login and per
-address (sixty at once; the host is not held), and are not fetched while jukecord is behind (`503`); four are fetched
-at once, and past a line of 32 waiting the answer is `503` too.
+address (sixty at once; the host itself is not held, a token it made is), and are not fetched while jukecord is
+behind (`503`); four are fetched at once, and past a line of 32 waiting the answer is `503` too.
 
 `GET /api/v1/guilds/{guild}/search/cover?url=<address>` sends the picture of a search's result before it is added, the
 same way: `url` is a result's `url`, from a search made in the last half hour (any other address answers `404`), for
