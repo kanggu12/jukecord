@@ -67,6 +67,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['nothing to add', '추가할 내용 없음'],
   [/^item \d+ is not in the queue$/, '대기열에 없는 곡'],
   [/^position \d+ is outside the queue \(0-(\d+)\)$/, '대기열 범위를 벗어난 위치(0~$1)'],
+  // A move past the end, by the queue's length (src/store/store.ts).
+  [
+    /^the queue has (\d+) tracks?: index (\d+) is past its end \(0 to (\d+)\)$/,
+    '대기열에는 $1곡이 있음: $2번 자리는 끝을 넘음(0~$3)',
+  ],
   [/^Discord did not answer: .*$/, '디스코드가 응답하지 않음: 잠시 뒤 다시 시도하세요'],
   ['you are not a member of that server', '그 서버의 멤버가 아님'],
   // The ones only the panel and the API give (the bot never meets them).
@@ -254,6 +259,19 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [
     'the period is a year (2026), a month (2026-03) or last-12-months',
     '기간은 연도(2026), 달(2026-03), last-12-months 중 하나',
+  ],
+  // A Wrapped period before any plays could be (src/app/actions.ts noWrapped), with the years there are.
+  [
+    /^there is no Wrapped for (\S+): this server has no plays yet$/,
+    '$1의 Wrapped는 없음: 이 서버에는 아직 들은 곡이 없음',
+  ],
+  [
+    /^there is no Wrapped for (\S+): this server has plays of (\d{4})$/,
+    '$1의 Wrapped는 없음: 이 서버에는 $2년에 들은 곡만 있음',
+  ],
+  [
+    /^there is no Wrapped for (\S+): this server has plays from (\d{4}) to (\d{4})$/,
+    '$1의 Wrapped는 없음: 이 서버에는 $2년부터 $3년까지 들은 곡이 있음',
   ],
   // Lyrics (src/media/lyrics.ts).
   ['lyrics are turned off here', '여기서는 가사를 찾지 않음'],

@@ -315,6 +315,15 @@ export interface WrappedView extends HistoryWrapped {
 // Why a time was refused: the three ways to name one.
 const PERIOD_FORMS = 'the period is a year (2026), a month (2026-03) or last-12-months';
 
+// What a period no Wrapped can show is told: the years this server has plays of (sorted), or that it has none yet.
+function noWrapped(asked: string, years: readonly string[]): string {
+  const first = years[0];
+  const last = years.at(-1);
+  if (!first || !last) return `there is no Wrapped for ${asked}: this server has no plays yet`;
+  if (first === last) return `there is no Wrapped for ${asked}: this server has plays of ${first}`;
+  return `there is no Wrapped for ${asked}: this server has plays from ${first} to ${last}`;
+}
+
 /** What the status action reports. */
 export interface Status {
   readonly version: string;
@@ -1100,6 +1109,15 @@ export class Actions {
       kind = 'month';
       first = Date.UTC(Number(monthMatch[1]), Number(monthMatch[2]) - 1, 1) / DAY;
       after = Date.UTC(Number(monthMatch[1]), Number(monthMatch[2]), 1) / DAY;
+    } else if (yearMatch || monthMatch) {
+      // A year or a month before any jukecord could have played it (1900 is a year all the same): said with the years
+      // this server has plays of, which Wrapped can show.
+      const years = [
+        ...new Set(
+          (await this.options.store.history.months(context.guildId, offsetMs)).months.map((m) => m.slice(0, 4)),
+        ),
+      ].sort();
+      throw new ActionError('invalid', noWrapped(asked, years));
     } else {
       throw new ActionError('invalid', PERIOD_FORMS);
     }

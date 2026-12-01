@@ -1566,6 +1566,15 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     usage: '<name> <value> [<name> <value> ...]',
     summary: 'Change jukecord settings, all or nothing (-: a value from stdin)',
     request: (words) => {
+      // A setting written as an .env line has it one word where a name goes, which reads as a name with no value (or
+      // the next setting as its value): said how to write it. A value may hold "=" (an address's query); a name never.
+      const joined = words.args.find((word, index) => index % 2 === 0 && /^[A-Za-z][\w-]*=/.test(word));
+      if (joined) {
+        const at = joined.indexOf('=');
+        throw new UsageError(
+          `write each setting and its value apart, with a space: ${joined.slice(0, at)} ${joined.slice(at + 1)}`,
+        );
+      }
       if (words.args.length === 0 || words.args.length % 2 !== 0)
         throw new UsageError('say each setting and its value');
       // The standard input is read once, whole: a second "-" was saved as an empty value (the setting's default), with

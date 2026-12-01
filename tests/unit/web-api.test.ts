@@ -4,6 +4,8 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { InjectOptions } from 'fastify';
 import { fileName } from '../../src/app/playlist-files.ts';
+import { COMMANDS } from '../../src/cli/commands.ts';
+import { parseLine } from '../../src/cli/main.ts';
 import { sayError } from '../../src/core/say.ts';
 import { MediaCache } from '../../src/media/cache.ts';
 import { API, API_PREFIX, OPERATIONS } from '../../src/web/api.ts';
@@ -241,6 +243,42 @@ describe('the HTTP API', () => {
       korean('the body is not as long as its Content-Length says'),
       '요청 본문의 길이가 Content-Length와 다름',
     );
+  });
+
+  it("refuses a move past the queue's end by its length, and an .env line given to settings set by how to write it", async () => {
+    const ids: number[] = [];
+    for (const name of ['mv1', 'mv2', 'mv3']) ids.push((await server.store.tracks.upsert(exampleTrack(name))).id);
+    const items = await server.queue.add(OTHER_GUILD, ids, 'end', null);
+    const moved = await inject({
+      method: 'POST',
+      url: api(`/guilds/${OTHER_GUILD}/queue/${items[0]?.id}/move`),
+      headers: asHost,
+      payload: { index: 99999 },
+    });
+    // It said "position 99999 is outside the queue (0-2)": another word than the field, and no length.
+    assert.deepEqual(
+      [moved.statusCode, moved.json().error.message],
+      [400, 'the queue has 3 tracks: index 99999 is past its end (0 to 2)'],
+    );
+    assert.equal(
+      sayError('the queue has 3 tracks: index 99999 is past its end (0 to 2)', 'ko'),
+      '대기열에는 3곡이 있음: 99999번 자리는 끝을 넘음(0~2)',
+    );
+    await server.queue.clear(OTHER_GUILD);
+    // `settings set NAME=VALUE`, as an .env file writes it: said how to write it (it said "say each setting and its
+    // value" alone).
+    // What the command makes of the words typed (it asks nothing of jukecord for these).
+    const lookups = {} as never;
+    const set = async (...words: string[]) => COMMANDS['host-settings-change'].request(parseLine(words), lookups);
+    await assert.rejects(
+      set('JUKECORD_QUEUE_MAX=2000'),
+      /^UsageError: write each setting and its value apart, with a space: JUKECORD_QUEUE_MAX 2000$/,
+    );
+    await assert.rejects(set('queue-max=2000', 'log-level=debug'), /with a space: queue-max 2000$/);
+    // A value may hold "=" (an address's query): taken as it is.
+    assert.deepEqual((await set('JUKECORD_PUBLIC_URL', 'https://music.example/?a=b')).body, {
+      values: { JUKECORD_PUBLIC_URL: 'https://music.example/?a=b' },
+    });
   });
 
   it('refuses a query parameter an operation does not take, as it refuses such a field, naming it', async () => {
