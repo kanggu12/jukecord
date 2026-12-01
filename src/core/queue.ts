@@ -3,10 +3,12 @@
  *
  * The panel, the slash commands, the API and the CLI all call these methods, so they behave the same and each
  * change is announced once on the bus with a new version number. Every change takes its server's turn (see
- * core/lanes.ts), so two changes of one queue never interleave, whoever asks; reads do not wait.
+ * core/lanes.ts), so two changes of one queue never interleave, whoever asks; reads do not wait. A change is made only
+ * while this jukecord may still act (core/fence.ts); one asked of a jukecord that may not is refused (Halted).
  */
 import type { QueueRepository } from '../store/store.ts';
 import type { Bus } from './bus.ts';
+import { Fence } from './fence.ts';
 import type { GuildLanes } from './lanes.ts';
 import { addInTurns, inTurns, type Playing } from './turns.ts';
 import { AUTOPLAY, type QueueItem } from './types.ts';
@@ -25,11 +27,14 @@ export class QueueService {
   // with its counter, so a client keeps the newest it has seen; changes close together can arrive as one message, and
   // the counter then jumps (see web/events.ts).
   private readonly versions = new Map<string, number>();
+  // Whether this jukecord may still act (core/fence.ts): one that may not writes nothing into a queue.
+  private readonly fence: Fence;
 
-  constructor(repo: QueueRepository, bus: Bus, lanes: GuildLanes) {
+  constructor(repo: QueueRepository, bus: Bus, lanes: GuildLanes, fence: Fence = new Fence()) {
     this.repo = repo;
     this.bus = bus;
     this.lanes = lanes;
+    this.fence = fence;
   }
 
   /** A server's queue in play order. */
@@ -55,7 +60,7 @@ export class QueueService {
   /** Adds tracks (already stored as tracks) and returns the new queue items. */
   add(guildId: string, trackIds: readonly number[], at: InsertAt, addedBy: string | null): Promise<QueueItem[]> {
     // Every change of a queue takes the server's turn (see core/lanes.ts); a caller holding it already goes on in it.
-    return this.lanes.run(guildId, async () => {
+    return this.change(guildId, async () => {
       // Nothing to add is not an error (an empty playlist), but it is not a change either.
       if (trackIds.length === 0) return [];
       const index = at === 'end' ? Number.MAX_SAFE_INTEGER : at === 'next' ? 0 : at;
@@ -67,7 +72,7 @@ export class QueueService {
 
   /** Removes one item; false when it was not there (someone else removed it or it started playing). */
   remove(guildId: string, itemId: number): Promise<boolean> {
-    return this.lanes.run(guildId, async () => {
+    return this.change(guildId, async () => {
       const removed = await this.repo.remove(guildId, itemId);
       if (removed) this.changed(guildId);
       return removed;
@@ -76,7 +81,7 @@ export class QueueService {
 
   /** Moves one item to a position in the queue. */
   move(guildId: string, itemId: number, index: number): Promise<void> {
-    return this.lanes.run(guildId, async () => {
+    return this.change(guildId, async () => {
       await this.repo.move(guildId, itemId, index);
       this.changed(guildId);
     });
@@ -84,7 +89,7 @@ export class QueueService {
 
   /** Puts the queue in a given order (drag and drop of several rows, or a client that reorders locally). */
   reorder(guildId: string, itemIds: readonly number[]): Promise<void> {
-    return this.lanes.run(guildId, async () => {
+    return this.change(guildId, async () => {
       await this.repo.reorder(guildId, itemIds);
       this.changed(guildId);
     });
@@ -97,7 +102,7 @@ export class QueueService {
    * landing first.
    */
   shuffle(guildId: string, random: Random = Math.random): Promise<void> {
-    return this.lanes.run(guildId, async () => {
+    return this.change(guildId, async () => {
       const ids = (await this.repo.list(guildId)).map((item) => item.id);
       // Fewer than two items have only one order; skip the write and the event.
       if (ids.length < 2) return;
@@ -117,7 +122,7 @@ export class QueueService {
 
   /** Removes later copies of tracks that are queued more than once, keeping the first; returns how many went. */
   dedupe(guildId: string): Promise<number> {
-    return this.lanes.run(guildId, async () => {
+    return this.change(guildId, async () => {
       const seen = new Set<number>();
       const extra: number[] = [];
       // The first copy keeps its place, which is what someone pressing "remove duplicates" expects.
@@ -135,7 +140,7 @@ export class QueueService {
 
   /** Empties a server's queue and returns how many tracks were in it. */
   clear(guildId: string): Promise<number> {
-    return this.lanes.run(guildId, async () => {
+    return this.change(guildId, async () => {
       const count = await this.repo.clear(guildId);
       if (count > 0) this.changed(guildId);
       return count;
@@ -144,10 +149,20 @@ export class QueueService {
 
   /** Takes the next item out of the queue for the player, or null when the queue is empty. */
   shift(guildId: string): Promise<QueueItem | null> {
-    return this.lanes.run(guildId, async () => {
+    return this.change(guildId, async () => {
       const item = await this.repo.shift(guildId);
       if (item) this.changed(guildId);
       return item;
+    });
+  }
+
+  // A change of a server's queue, in the server's turn (see core/lanes.ts; a caller holding it goes on in it), made only
+  // while this jukecord may still act (core/fence.ts): a core that lost its lease takes nothing out of a queue, nor puts
+  // anything in, over the next core's.
+  private change<T>(guildId: string, task: () => Promise<T>): Promise<T> {
+    return this.lanes.run(guildId, () => {
+      this.fence.check();
+      return task();
     });
   }
 
@@ -173,7 +188,7 @@ export class QueueService {
     addedBy: string | null,
     playing: Playing,
   ): Promise<QueueItem[]> {
-    return this.lanes.run(guildId, async () => {
+    return this.change(guildId, async () => {
       if (trackIds.length === 0) return [];
       const before = await this.repo.owners(guildId);
       // People's items, in order, and autoplay's by the people's item they follow (-1: before them all).
@@ -226,7 +241,7 @@ export class QueueService {
    * are nobody's turn: they go after people's, in their order.
    */
   takeTurns(guildId: string, playing: Playing): Promise<number> {
-    return this.lanes.run(guildId, async () => {
+    return this.change(guildId, async () => {
       const items = await this.repo.owners(guildId);
       const people = items.filter((item) => item.addedBy !== AUTOPLAY);
       const order = [

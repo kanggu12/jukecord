@@ -229,6 +229,21 @@ describe('autoplay from the history', () => {
     assert.equal(player.snapshot().track?.id === tracks[39]?.id, false);
     assert.equal(player.snapshot().addedBy, AUTOPLAY);
   });
+
+  it('picks nothing once jukecord stops, neither the look it waited for nor one asked for after', async () => {
+    const { clock, store, queue, players, actions, autoplay } = await setup();
+    const tracks = await addTracks(store, 40);
+    await played(store, tracks.slice(0, 38));
+    await actions.autoplay(DJ, 'history');
+    await queue.add(GUILD, [tracks[38]?.id ?? 0], 'end', ALICE);
+    // The last track starts: autoplay will look a moment later. jukecord stops first.
+    await players.get(GUILD).play();
+    autoplay.stop();
+    assert.equal(clock.pending(), 1, 'only the track’s fetch limit is left');
+    await settle(clock);
+    await autoplay.check(GUILD);
+    assert.equal(await queue.size(GUILD), 0);
+  });
 });
 
 describe('autoplay from YouTube’s mix', () => {

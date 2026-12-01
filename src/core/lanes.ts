@@ -16,6 +16,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Outage } from '../store/outage.ts';
+import { Halted } from './fence.ts';
 
 // One turn: the server it is for, and whether it is still running (its context outlives it in timers it set).
 interface Turn {
@@ -49,11 +50,14 @@ export function throwFromTimer(error: unknown): void {
 
 /**
  * What a timer's work does with its failure: a database that does not answer is waited out (store/outage.ts: said
- * once in the log, and `again` runs once it answers), anything else is a bug, thrown out of the event loop as before
- * (throwFromTimer). Without an outage to wait with (a test that gives none), every failure is thrown.
+ * once in the log, and `again` runs once it answers), a write refused because this jukecord may no longer act is the
+ * stop it is (core/fence.ts: nothing more to do), anything else is a bug, thrown out of the event loop as before
+ * (throwFromTimer). Without an outage to wait with (a test that gives none), every other failure is thrown.
  */
 export function timerFailure(outage: Outage | undefined, who: string, again: () => void): (error: unknown) => void {
   return (error) => {
+    // This jukecord acts no more: the work stopped where it was, and stays stopped.
+    if (error instanceof Halted) return;
     // The database not answering: said once, and the work goes on later.
     if (outage?.met(error, who, again)) return;
     throwFromTimer(error);

@@ -276,9 +276,12 @@ only stop jukecord.
 The page moves jukecord to another database while the music plays. The copy reads from a connection of its own, as one
 moment's view (never the store's one SQLite connection, which a long read would hold), and shows its progress. The
 switch then stops jukecord, copies again once every part that writes has stopped, so nothing written after the first
-copy is left behind, writes the new address to `settings.json`, and starts again on it. A last copy that fails writes
-nothing, and jukecord starts again on the database it used, the page saying why. The address is no field of the page:
-a new address alone would leave the data behind.
+copy is left behind, writes the new address to `settings.json`, and starts again on it. Every stop halts the players
+before anything else: their clocks, their timers and the fetches under way stop where they are, so no track ends and
+nothing is written between the last save and the database closing (a copy into a server waits on the network, and the
+players' timers would run meanwhile, writing what the last copy never sees). A last copy that fails writes nothing, and
+jukecord starts again on the database it used, the page saying why. The address is no field of the page: a new address
+alone would leave the data behind.
 
 ## One file of authorities for every connection
 

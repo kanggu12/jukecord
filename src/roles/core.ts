@@ -24,6 +24,7 @@ import { Presence } from '../bus/presence.ts';
 import { EventSender } from '../bus/relay.ts';
 import type { BusNames, BusTransport } from '../bus/transport.ts';
 import type { Bus } from '../core/bus.ts';
+import type { Fence } from '../core/fence.ts';
 import type { Logger } from '../log.ts';
 import type { MediaCache } from '../media/cache.ts';
 import type { MetricsRegistry } from '../metrics/registry.ts';
@@ -80,6 +81,8 @@ export interface CoreServicesOptions {
   readonly settings?: HostSettings;
   /** This core's run, as its heartbeat names it. */
   readonly instance?: string;
+  /** Whether this core may still act (core/fence.ts): a command heard once it may not is neither run nor answered. */
+  readonly fence?: Fence;
   readonly log: Logger;
 }
 
@@ -96,8 +99,13 @@ export interface CoreServices {
   /** The core and each edge reporting, with their versions, starts and readiness (the settings' Services). */
   list(): Promise<ServiceInfo[]>;
   /**
-   * Stops answering edges: the goodbye first (they stop waiting at once), then everything else. The lease stays held
-   * until the core's beat gives it back (main.ts does, once Discord is left).
+   * Takes no more commands, from this very call on (the first step of every stop: what is heard after it is not run);
+   * the bus is told to stop handing them over in the background, and the promise settles once it was.
+   */
+  stopCommands(): Promise<void>;
+  /**
+   * Stops answering edges: the commands first, then the goodbye (they stop waiting at once), then everything else. The
+   * lease stays held until the core's beat gives it back (main.ts does, once Discord is left).
    */
   stop(): Promise<void>;
 }
@@ -159,6 +167,7 @@ export async function startCoreServices(options: CoreServicesOptions): Promise<C
     handlers: coreCommands(options),
     log: log.child('commands'),
     metrics: options.registry,
+    ...(options.fence ? { fence: options.fence } : {}),
   });
   const sender = new EventSender(bus, { transport, names, log: log.child('relay'), metrics: options.registry });
   // Who listens in the edges' browsers changed: the core's own parts hear it as one process's live updates tell it
@@ -235,11 +244,14 @@ export async function startCoreServices(options: CoreServicesOptions): Promise<C
     },
     audience: { count: (guildId) => presence.count(guildId), people: (guildId) => presence.people(guildId) },
     endGuests: (linkId) => sender.end({ what: 'guests', linkId, reason: 'the listening link has ended' }),
+    stopCommands: () => commands.close(),
     stop: async () => {
-      // The goodbye first: the edges stop sending commands and tell their panels at once.
+      // No command is taken from here on (closed at once, before any wait), then the goodbye: the edges stop sending
+      // commands and tell their panels at once.
+      const closing = commands.close();
       await options.beat.goodbye();
       sender.stop();
-      await Promise.allSettled([commands.close(), presence.stop(), internal?.close(), health?.close()]);
+      await Promise.allSettled([closing, presence.stop(), internal?.close(), health?.close()]);
     },
   };
 }
