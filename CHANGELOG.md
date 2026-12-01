@@ -318,8 +318,8 @@ All notable changes to jukecord are documented here. The format is based on
 - From source with a distribution's yt-dlp (Debian 13's 2025.04.30, Ubuntu's), nothing ever played and every add said
   "it could not be downloaded": jukecord gave it `--js-runtimes`, which yt-dlp takes since 2025.11.12. An older yt-dlp
   is given only what it takes, so direct links and the other sites play; `doctor` and the start say it is too old for
-  YouTube and what to do, and a YouTube add that fails says so. The guide and the README name the yt-dlp YouTube
-  needs.
+  YouTube and what to do, and a YouTube add that fails says so. Updated in place as they say (`yt-dlp -U`), it plays
+  YouTube from the next add on, without a restart. The guide and the README name the yt-dlp YouTube needs.
 - `doctor` said a newer yt-dlp was out "(a newer jukecord image brings it)", though no such image existed. It says only
   what the host can act on: a yt-dlp of the host's own and how to update it; jukecord's own (the image's, the release's
   folder's), which changes with jukecord, is no warning.
