@@ -915,13 +915,21 @@ export class Bot implements Directory, AlertSink {
         const result = await actions.playlistImport(context, options.getString('name', true), fetched.text);
         const name = result.playlist.name;
         const left = result.leftOut;
+        // A file cut at the most a playlist holds says so, with how many it had and the limit.
+        const all = result.tracks + left;
         await interaction.editReply({
           embeds: [
-            note(
-              lang,
-              `Imported "${name}": ${counted(result.tracks, 'track', 'tracks')}${left > 0 ? `, ${left} left out` : ''}`,
-              `"${name}" 가져옴: ${result.tracks}곡${left > 0 ? `, ${left}곡 빠짐` : ''}`,
-            ),
+            result.cut > 0
+              ? note(
+                  lang,
+                  `Imported "${name}": ${result.tracks} of ${all} tracks; a playlist holds at most ${result.most}`,
+                  `"${name}" 가져옴: ${all}곡 가운데 ${result.tracks}곡(플레이리스트에는 ${result.most}곡까지 담을 수 있음)`,
+                )
+              : note(
+                  lang,
+                  `Imported "${name}": ${counted(result.tracks, 'track', 'tracks')}${left > 0 ? `, ${left} left out` : ''}`,
+                  `"${name}" 가져옴: ${result.tracks}곡${left > 0 ? `, ${left}곡 빠짐` : ''}`,
+                ),
           ],
         });
         return;

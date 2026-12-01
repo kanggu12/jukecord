@@ -4,7 +4,8 @@
  * network it runs in. JUKECORD_ALLOW_PRIVATE_ADDRESSES turns this off for media servers on the local network.
  *
  * Names are resolved once and remembered for ten minutes. A name that does not resolve is let through: yt-dlp then
- * says it cannot reach it, which is the clearer message.
+ * says it cannot reach it, which is the clearer message. No name server answering at all is said at once
+ * (NoAnswerError): nothing can be fetched then.
  */
 import dns from 'node:dns/promises';
 import net from 'node:net';
@@ -84,7 +85,10 @@ export function isPrivateAddress(address: string): boolean {
 // panel's files and the audio wait behind it.
 const resolver = new dns.Resolver({ timeout: 2000, tries: 2 });
 
-/** No name server answered at all (no network, none reachable): nothing is known about the name itself. */
+/**
+ * No name server answered at all (no network, none reachable): nothing is known about the name itself. Its message
+ * says so in the words core/reasons.ts reads as jukecord reaching no internet.
+ */
 export class NoAnswerError extends Error {
   override name = 'NoAnswerError';
 }
@@ -151,7 +155,11 @@ export function publicAddressesOnly(
       } else {
         try {
           addresses = await lookup(host);
-        } catch {
+        } catch (error) {
+          // No name server answered at all: this machine reaches none, and nothing can be fetched now; said as such
+          // (an import of a file stops there, a moment's trouble, rather than asking again for every entry).
+          if (error instanceof NoAnswerError) throw error;
+          // A name that does not resolve is let through: yt-dlp then says it cannot reach it.
           return;
         }
       }

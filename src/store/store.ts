@@ -885,8 +885,11 @@ export class QueueRepository {
       const { ids, at } = await this.order(guildId);
       const from = ids.indexOf(itemId);
       if (from === -1) throw new NotInQueue(itemId);
+      // Past the end: said with the queue's length, by the field the API names (it said "position", with a range).
       if (index < 0 || index >= ids.length)
-        throw new StoreError(`position ${index} is outside the queue (0-${ids.length - 1})`);
+        throw new StoreError(
+          `the queue has ${ids.length} ${ids.length === 1 ? 'track' : 'tracks'}: index ${index} is past its end (0 to ${ids.length - 1})`,
+        );
       // Take it out and put it back at the target place.
       ids.splice(from, 1);
       ids.splice(index, 0, itemId);
@@ -1439,6 +1442,18 @@ function historyFrom(row: Row): HistoryEntry {
   };
 }
 
+/**
+ * The most tracks a playlist holds, saved from the queue or imported from a file alike: a full queue of the default
+ * length with the track playing (1001) fits, and so does the file its export makes. Two limits (a save took any
+ * length, an import 500) lost a long playlist's tail on its way out and back in, without a word.
+ */
+export const PLAYLIST_MOST = 2000;
+
+/** What a playlist past PLAYLIST_MOST is told, with how many tracks it would hold. */
+export function playlistTooLong(tracks: number): string {
+  return `a playlist holds at most ${PLAYLIST_MOST} tracks; this one would hold ${tracks}`;
+}
+
 /** What a playlist name that is too short or too long is told. */
 export const PLAYLIST_NAME_LENGTH = 'a playlist name is 1 to 100 characters';
 /** What a playlist name with a character it cannot hold is told (see playlistNameProblem). */
@@ -1496,6 +1511,8 @@ export class PlaylistRepository {
     // text, breaks every list it appears in.
     const problem = playlistNameProblem(clean);
     if (problem) throw new StoreError(problem);
+    // One limit for every playlist, however it is made (see PLAYLIST_MOST).
+    if (trackIds.length > PLAYLIST_MOST) throw new StoreError(playlistTooLong(trackIds.length));
     return this.store.transaction(async () => {
       const now = this.now();
       // The id of the list, new or kept.

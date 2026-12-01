@@ -64,7 +64,8 @@ search words. A link pasted anywhere on the page, or dropped on it, is added too
 - **Saved playlists** (**Playlists**) export as a text file of addresses, an M3U, or jukecord's own file, which keeps
   titles, lengths and pictures. **Import** takes any of those, or a pasted list: a line that is not an address is
   searched on YouTube, up to a hundred lines. What a file says of a track jukecord does not know yet stays with that
-  playlist, and the track is looked up on its site when it plays (its real length held to the longest track).
+  playlist, and the track is looked up on its site when it plays (its real length held to the longest track). A
+  playlist holds at most 2000 tracks: a longer queue is not saved, and an import keeps a file's first 2000 and says so.
 - **Statistics** (top bar) cover 7, 30 or 90 days or a year, and each chart has a table view.
 - A play counts, in **Recently played**, the statistics, Wrapped and autoplay's past plays, once it has played 30
   seconds, or half of a track shorter than a minute: a skip in the first seconds is no listen. A track brought back

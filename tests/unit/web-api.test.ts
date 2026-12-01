@@ -4,6 +4,8 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { InjectOptions } from 'fastify';
 import { fileName } from '../../src/app/playlist-files.ts';
+import { COMMANDS } from '../../src/cli/commands.ts';
+import { parseLine } from '../../src/cli/main.ts';
 import { sayError } from '../../src/core/say.ts';
 import { MediaCache } from '../../src/media/cache.ts';
 import { API, API_PREFIX, OPERATIONS } from '../../src/web/api.ts';
@@ -185,6 +187,125 @@ describe('the HTTP API', () => {
       payload: { name: 'Mix', content: '' },
     });
     assert.deepEqual([empty.statusCode, empty.json().error.message], [400, 'content is empty']);
+  });
+
+  it('takes an empty JSON body as none, and says a body it refuses in its own words, with the limit', async () => {
+    const send = async (url: string, headers: Record<string, string>, payload: string | Buffer) => {
+      const answer = await inject({ method: 'POST', url: api(url), headers: { ...asHost, ...headers }, payload });
+      return [answer.statusCode, answer.json().error?.message ?? 'done'];
+    };
+    const asJson = { 'content-type': 'application/json' };
+    // Many clients send this header with every request: an empty body is no body, taken as {} (it was a 400).
+    assert.deepEqual(await send(`/guilds/${GUILD}/playlists/Nope/load`, asJson, ''), [
+      404,
+      'there is no playlist named "Nope"',
+    ]);
+    assert.deepEqual(await send(`/guilds/${GUILD}/queue`, asJson, ''), [400, 'input is missing']);
+    assert.deepEqual(await send(`/guilds/${GUILD}/queue`, asJson, '  \n'), [400, 'input is missing']);
+    // So is an empty body of another type (curl's -d '' sends a form's).
+    assert.deepEqual(
+      await send(`/guilds/${GUILD}/queue`, { 'content-type': 'application/x-www-form-urlencoded' }, ''),
+      [400, 'input is missing'],
+    );
+    // What Fastify refused before the operation saw it, in jukecord's words.
+    assert.deepEqual(await send(`/guilds/${GUILD}/queue`, asJson, '{"input":'), [400, 'the body is not valid JSON']);
+    assert.deepEqual(await send(`/guilds/${GUILD}/queue`, asJson, '{"__proto__":{"x":1}}'), [
+      400,
+      'the body is not valid JSON',
+    ]);
+    assert.deepEqual(await send(`/guilds/${GUILD}/queue`, { 'content-type': 'text/xml' }, '<add/>'), [
+      415,
+      'the body must be JSON, sent with Content-Type: application/json',
+    ]);
+    // A body over the limit names it: every request's, and an imported file's larger one.
+    const big = Buffer.from(JSON.stringify({ input: 'x'.repeat(70 * 1024) }));
+    assert.deepEqual(await send(`/guilds/${GUILD}/queue`, asJson, big), [
+      413,
+      'the body is larger than the 64 KiB this request may carry',
+    ]);
+    const bigger = Buffer.from(JSON.stringify({ name: 'Big', content: 'x'.repeat(2100 * 1024) }));
+    assert.deepEqual(await send(`/guilds/${GUILD}/playlists/import`, asJson, bigger), [
+      413,
+      'the body is larger than the 2 MiB this request may carry',
+    ]);
+    // Each in Korean too, as the panel says them.
+    const korean = (message: string) => sayError(message, 'ko').replaceAll(String.fromCharCode(0xa0), ' ');
+    assert.equal(korean('the body is not valid JSON'), '요청 본문이 올바른 JSON이 아님');
+    assert.equal(
+      korean('the body is larger than the 64 KiB this request may carry'),
+      '요청 본문이 이 요청에 담을 수 있는 64 KiB보다 큼',
+    );
+    assert.equal(
+      korean('the body must be JSON, sent with Content-Type: application/json'),
+      '요청 본문은 JSON이어야 함(Content-Type: application/json)',
+    );
+    assert.equal(
+      korean('the body is not as long as its Content-Length says'),
+      '요청 본문의 길이가 Content-Length와 다름',
+    );
+  });
+
+  it("refuses a move past the queue's end by its length, and an .env line given to settings set by how to write it", async () => {
+    const ids: number[] = [];
+    for (const name of ['mv1', 'mv2', 'mv3']) ids.push((await server.store.tracks.upsert(exampleTrack(name))).id);
+    const items = await server.queue.add(OTHER_GUILD, ids, 'end', null);
+    const moved = await inject({
+      method: 'POST',
+      url: api(`/guilds/${OTHER_GUILD}/queue/${items[0]?.id}/move`),
+      headers: asHost,
+      payload: { index: 99999 },
+    });
+    // It said "position 99999 is outside the queue (0-2)": another word than the field, and no length.
+    assert.deepEqual(
+      [moved.statusCode, moved.json().error.message],
+      [400, 'the queue has 3 tracks: index 99999 is past its end (0 to 2)'],
+    );
+    assert.equal(
+      sayError('the queue has 3 tracks: index 99999 is past its end (0 to 2)', 'ko'),
+      '대기열에는 3곡이 있음: 99999번 자리는 끝을 넘음(0~2)',
+    );
+    await server.queue.clear(OTHER_GUILD);
+    // `settings set NAME=VALUE`, as an .env file writes it: said how to write it (it said "say each setting and its
+    // value" alone).
+    // What the command makes of the words typed (it asks nothing of jukecord for these).
+    const lookups = {} as never;
+    const set = async (...words: string[]) => COMMANDS['host-settings-change'].request(parseLine(words), lookups);
+    await assert.rejects(
+      set('JUKECORD_QUEUE_MAX=2000'),
+      /^UsageError: write each setting and its value apart, with a space: JUKECORD_QUEUE_MAX 2000$/,
+    );
+    await assert.rejects(set('queue-max=2000', 'log-level=debug'), /with a space: queue-max 2000$/);
+    // A value may hold "=" (an address's query): taken as it is.
+    assert.deepEqual((await set('JUKECORD_PUBLIC_URL', 'https://music.example/?a=b')).body, {
+      values: { JUKECORD_PUBLIC_URL: 'https://music.example/?a=b' },
+    });
+  });
+
+  it('refuses a query parameter an operation does not take, as it refuses such a field, naming it', async () => {
+    const said = async (method: 'GET' | 'POST', url: string, payload?: Record<string, unknown>) => {
+      const answer = await inject({ method, url: api(url), headers: asHost, ...(payload ? { payload } : {}) });
+      return [answer.statusCode, answer.json().error?.message ?? 'done'];
+    };
+    // A year asked of Wrapped (it takes a period): answered with this year before, as if asked.
+    assert.deepEqual(await said('GET', `/guilds/${GUILD}/wrapped?year=2030`), [
+      400,
+      'year is not a parameter of this operation',
+    ]);
+    // A place given in the query of an add (it takes it in the body): added at the end before.
+    assert.deepEqual(await said('POST', `/guilds/${GUILD}/queue?at=next`, { input: 'one' }), [
+      400,
+      'at is not a parameter of this operation',
+    ]);
+    // An operation that takes none, and the ones it takes still taken.
+    assert.deepEqual(await said('GET', `/guilds/${GUILD}/player?fresh=1`), [
+      400,
+      'fresh is not a parameter of this operation',
+    ]);
+    assert.equal((await said('GET', `/guilds/${GUILD}/history?limit=5`))[0], 200);
+    assert.equal(
+      sayError('year is not a parameter of this operation', 'ko').replaceAll(String.fromCharCode(0xa0), ' '),
+      'year: 이 요청에는 없는 매개변수',
+    );
   });
 
   it('refuses a field an operation does not take, and names the body when it is no object', async () => {
