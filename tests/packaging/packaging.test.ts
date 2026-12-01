@@ -2184,6 +2184,29 @@ function whichDatabase(): string {
 }
 
 describe('the front door restoring before the first start', () => {
+  it('refuses a file that is no backup as a refusal (1), the code the jukecord command gives it', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    const notes = path.join(folder, 'notes.txt');
+    fs.writeFileSync(notes, 'not a backup');
+    // Docker answers; nothing of it is needed before the file is refused.
+    const bin = stubDocker('      ps | config) ;;');
+    try {
+      const refused = door('bash', bin, ['restore', notes], { folder });
+      // It was 2, a typing mistake's, for a file that was there; one not there still is.
+      assert.equal(refused.status, 1, refused.stderr);
+      assert.equal(
+        refused.stderr,
+        `jukecord: ${notes} is not a jukecord backup (not an SQLite database); nothing was changed\n`,
+      );
+      assert.equal(door('bash', bin, ['restore', path.join(folder, 'none.db')], { folder }).status, 2);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it('makes the image first, saying so, and names a database before it only when there was one', {
     skip: process.platform === 'win32',
   }, () => {

@@ -14,7 +14,8 @@
 #   ./jukecord down        stop (the data stays in the volume)
 #   ./jukecord <command>   anything else goes to the jukecord command: np, add, skip, queue, token create ...
 #
-# Exit codes: those of the command run; 1 when Docker or the settings are not usable; 2 for a typing mistake here.
+# Exit codes: those of the command run; 1 when Docker or the settings are not usable, or a file to restore is no
+# backup; 2 for a typing mistake here.
 
 # Read by another shell (sh ./jukecord, which is dash on Debian and Ubuntu): bash runs it instead, since what follows
 # is bash's. Plain sh up to here, so that any shell gets this far.
@@ -1091,7 +1092,8 @@ case "$command" in
     # the shell would warn about).
     if [ "$(head -c 15 "$file" | LC_ALL=C tr -d '\000')" != "SQLite format 3" ]; then
       say "$file is not a jukecord backup (not an SQLite database); nothing was changed"
-      exit 2
+      # Refused (1), as the jukecord command refuses one: the file was found, and it is no backup.
+      exit 1
     fi
     # The image the check runs in, made ready first and said (image_ready, above): on a new machine the check built it
     # without a word, its output kept back below.
@@ -1136,7 +1138,7 @@ if (verdict !== "ok") {
       reason=$(sed -n '/^restore-check: /{s///p;q;}' <<<"$problem")
       if [ -n "$reason" ]; then
         say "$file is not a whole jukecord backup ($reason); nothing was changed"
-        exit 2
+        exit 1
       fi
       reason=$(sed -n '/^restore-copy: /{s///p;q;}' <<<"$problem")
       [ -n "$reason" ] || reason=$(sed -n '/Error/{p;q;}' <<<"$problem")
@@ -1205,7 +1207,7 @@ fi
 if [ "$(head -c 15 jukecord.db.restoring)" != "SQLite format 3" ]; then
   rm -f jukecord.db.restoring
   echo "jukecord: that file is not a jukecord backup (not an SQLite database); nothing was changed" >&2
-  exit 2
+  exit 1
 fi
 if [ -f jukecord.db ]; then
   node -e "const { DatabaseSync } = require(\"node:sqlite\"); const db = new DatabaseSync(\"jukecord.db\"); db.exec(\"PRAGMA wal_checkpoint(TRUNCATE)\"); db.close()" 2>/dev/null || true
