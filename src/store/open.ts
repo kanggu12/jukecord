@@ -25,6 +25,11 @@ export interface OpenOptions extends PoolOptions {
   readonly log?: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** The store's clock (tests fix it). */
   readonly now?: () => number;
+  /**
+   * Waited for once the database answers and before its schema is brought up to date (openStore): where a start holds
+   * its database (store/hold.ts), so a copy into it under way is waited for before anything is made or changed in it.
+   */
+  readonly beforeSchema?: () => Promise<void>;
 }
 
 /** How long a start waits for a database server by default. */
@@ -81,9 +86,9 @@ export async function openExecutor(address: DatabaseAddress, options: OpenOption
 }
 
 /**
- * The store of an address's database: its executor (see openExecutor), and the schema brought up to date. A database
- * that cannot be used (a SQLite file that is no database, a full disk, a server's user that may not make tables) is a
- * StoreError that says why and what to do (store/refusals.ts).
+ * The store of an address's database: its executor (see openExecutor), what `beforeSchema` waits for, and the schema
+ * brought up to date. A database that cannot be used (a SQLite file that is no database, a full disk, a server's user
+ * that may not make tables) is a StoreError that says why and what to do (store/refusals.ts).
  */
 export async function openStore(address: DatabaseAddress, options: OpenOptions = {}): Promise<Store> {
   let sql: SqlExecutor;
@@ -91,6 +96,16 @@ export async function openStore(address: DatabaseAddress, options: OpenOptions =
     sql = await openExecutor(address, options);
   } catch (error) {
     throw databaseRefusal(error, address) ?? error;
+  }
+  try {
+    // A copy into the database under way, waited for before the schema is touched: a start that brought it up to date
+    // first made its tables beside the copy's transaction (a duplicate in PostgreSQL's catalog), or waited for the
+    // copy's write on SQLite and failed on it, both on a stack trace.
+    await options.beforeSchema?.();
+  } catch (error) {
+    // The connection is not left open behind the failure.
+    await sql.close();
+    throw error;
   }
   try {
     return await Store.open(sql, options.now ? { now: options.now } : {});

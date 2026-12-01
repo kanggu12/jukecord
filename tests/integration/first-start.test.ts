@@ -15,6 +15,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { takeDatabase } from '../../src/store/hold.ts';
 import { openStore } from '../../src/store/open.ts';
 import { MIGRATIONS } from '../../src/store/schema.ts';
 import { TEST_BUS_URL } from '../support/bus.ts';
@@ -102,6 +103,26 @@ function jukecord(dataDir: string, port: number, env: Record<string, string> = {
 async function stop(run: Run): Promise<number | null> {
   run.child.kill('SIGTERM');
   return run.exited;
+}
+
+// A database as 0.4.0 left it: at schema 10 (this release's first start brings it to 11), in WAL mode as jukecord
+// keeps one.
+function olderDatabase(file: string): void {
+  const old = new DatabaseSync(file);
+  old.exec('PRAGMA journal_mode = WAL');
+  for (const migration of MIGRATIONS.filter((entry) => entry.version <= 10)) old.exec(migration.sql);
+  old.exec('PRAGMA user_version = 10');
+  old.close();
+}
+
+// The schema a SQLite database is at, read without changing it.
+function schemaOf(file: string): number {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    return Number(db.prepare('PRAGMA user_version').get()?.user_version);
+  } finally {
+    db.close();
+  }
 }
 
 // Whether this machine can listen on IPv6 at all (a container may have none).
@@ -259,11 +280,8 @@ describe('a port another program holds', () => {
   }, async () => {
     const dataDir = folder();
     const file = path.join(dataDir, 'jukecord.db');
-    // The database as 0.4.0 left it (schema 10), which takes no hold of its data folder: only its port is taken.
-    const old = new DatabaseSync(file);
-    for (const migration of MIGRATIONS.filter((entry) => entry.version <= 10)) old.exec(migration.sql);
-    old.exec('PRAGMA user_version = 10');
-    old.close();
+    // 0.4.0's database: that jukecord takes no hold of its data folder, so only its port is taken.
+    olderDatabase(file);
     const before = fs.readFileSync(file);
     const port = await held();
     try {
@@ -318,6 +336,29 @@ describe('a port another program holds', () => {
     } finally {
       internal.close();
     }
+  });
+});
+
+describe('a start during a copy into its database', () => {
+  it('waits for the copy before it brings the database up to date', { timeout: LIMIT }, async () => {
+    const dataDir = folder();
+    const file = path.join(dataDir, 'jukecord.db');
+    olderDatabase(file);
+    // jukecord db copy … --replace into it, under way: the copy holds the database alone (store/hold.ts).
+    const copying = await takeDatabase({ kind: 'sqlite', file });
+    const run = jukecord(dataDir, await freePort());
+    try {
+      await said(run, 'jukecord db copy is copying into this database; jukecord waits for it before it starts');
+      // Nothing changed in it meanwhile: the start brought it to schema 11 first, beside the copy's transaction (on
+      // SQLite a write the copy's held up, on PostgreSQL tables made beside the copy's), and waited only after.
+      assert.equal(schemaOf(file), 10);
+    } finally {
+      await copying.release();
+    }
+    // The copy over: brought up to date, and started.
+    await said(run, 'the panel and the API are up');
+    assert.equal(schemaOf(file), MIGRATIONS.at(-1)?.version);
+    assert.equal(await stop(run), 0);
   });
 });
 
