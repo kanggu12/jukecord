@@ -148,6 +148,9 @@ All notable changes to jukecord are documented here. The format is based on
   out the port-forward lines and said nothing of where the login link goes: they now say that its path goes after the
   Ingress's address. With a database and no `networkPolicy.egressTo`, they say that only a database in the release's
   namespace is in reach, which a pod waiting for one elsewhere never said.
+- After `./jukecord down`, the guide's systemd unit for Compose still reads `active (exited)`, as a unit that runs one
+  command and stays active does. The unit and the guide now say that its state is what it did at the start, that
+  `./jukecord status` says whether jukecord runs, and that `systemctl restart jukecord` starts it again.
 
 ## [0.4.0] - 2026-11-26
 

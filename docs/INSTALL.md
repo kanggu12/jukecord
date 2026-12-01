@@ -168,6 +168,10 @@ sudo sed "s#/opt/jukecord#$PWD#" deploy/systemd/jukecord.service | sudo tee /etc
 sudo systemctl daemon-reload && sudo systemctl enable --now jukecord
 ```
 
+`systemctl status jukecord` says what the unit did at its start, not whether jukecord runs now: after a
+`./jukecord down` it still reads `active (exited)`. `./jukecord status` says whether it runs, and
+`sudo systemctl restart jukecord` starts it again.
+
 ### Raspberry Pi and other arm64 machines
 
 The same commands work on a Raspberry Pi 4 or 5 with a 64-bit system and on ARM servers: the image is built for arm64

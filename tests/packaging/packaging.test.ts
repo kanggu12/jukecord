@@ -422,6 +422,17 @@ describe('the guides beside the front door', () => {
     assert.ok(read('docs/INSTALL.md').includes(`compiles FFmpeg: ${time}.`));
   });
 
+  it("say that the Compose unit's state is not whether jukecord runs", () => {
+    // A oneshot unit that stays active: after ./jukecord down, systemctl status still said "active (exited)".
+    const unit = read('deploy/systemd/jukecord.service');
+    assert.match(unit, /^Type=oneshot$/m);
+    assert.match(unit, /^# .*after \.\/jukecord down it still reads "active \(exited\)"/m);
+    assert.match(
+      read('docs/INSTALL.md'),
+      /after a\n`\.\/jukecord down` it still reads `active \(exited\)`\. `\.\/jukecord status` says whether it runs/,
+    );
+  });
+
   it("move a jukecord into the split from a backup, whatever its database and its project's name", () => {
     const guide = read('docs/INSTALL.md');
     const move = guide.slice(
