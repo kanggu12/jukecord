@@ -4073,6 +4073,25 @@ kbd {
   background: var(--sunk);
   color: var(--ink);
 }
+/* The two steps of a database move by hand, numbered at the page's inset; the copy's command under the first, on lines
+   of its own: whole, with the database's address in it, it wraps where the sheet is narrow, an address (which has no
+   spaces) breaking where the line ends. */
+.set-by-hand {
+  display: grid;
+  gap: var(--s-12);
+  margin: 0;
+  padding-left: var(--s-20);
+  color: var(--ink-2);
+}
+.set-by-hand code {
+  display: block;
+  margin-top: var(--s-6);
+  padding: var(--s-6) var(--s-8);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* Its lines of about one length where it wraps: filled first, the new address's place stood alone on the last. */
+  text-wrap-style: balance;
+}
 /* The host's own way: under the others it is the plate's quiet end, apart from them by a line. */
 .login-host {
   display: flex;

@@ -373,8 +373,9 @@ level does not see it.
   the copy going, and **Continue the move** comes back to it. **Switch**: jukecord stops, copies what changed since,
   saves the new address and starts again on it, the music pausing meanwhile; the old database stays as it was. Where
   nothing would start jukecord again (jukecord run by hand), the move is refused before it copies a row, as a
-  restart is, since it ends in one: the tile and the move's first step say so, and the move is done by hand, jukecord
-  stopped, with `jukecord db copy` ([moving to another database](INSTALL.md#moving-to-another-database)).
+  restart is, since it ends in one: the tile and the sheet say so, and the sheet gives the move by hand, the whole
+  `db copy` command as it is typed there with the database in use filled in, then `JUKECORD_DATABASE_URL` set to the
+  new address and jukecord started again ([moving to another database](INSTALL.md#moving-to-another-database)).
 - **Certificate authorities**: where the ones jukecord trusts besides the built-in ones come from (built in only, saved
   here, or the environment's file) and each certificate (whom it names, who signed it, until when). A PEM pasted or
   picked is checked (it holds certificates and no private key), kept as a file of the data folder (0600) and applied

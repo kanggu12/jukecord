@@ -500,9 +500,21 @@ describe("the database's tile where nothing starts jukecord again", () => {
         'nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and start it yourself',
     };
     assert.deepEqual(fact(), ['Moving', 'By hand, with jukecord stopped']);
-    // Said in Korean too, with the command of the move's first step in both languages' words around it.
-    assert.ok(words('ko').moveByHandFact.trim());
-    for (const lang of ['en', 'ko'] as const) assert.equal(words(lang).moveByHandWay.length, 2);
+    // Said in Korean as a whole sentence (it read as one cut short: "jukecord를 멈추고 직접").
+    assert.equal(
+      plain(
+        summaryOf(view, 'database', STATUS, words('ko'), 'ko').facts.find(
+          ([name]) => name === words('ko').factMove,
+        )?.[1] ?? null,
+      ),
+      'jukecord를 멈춘 뒤 직접 해야 함',
+    );
+    // The steps by hand in both languages: the copy, then the address jukecord starts on, named by its variable.
+    for (const lang of ['en', 'ko'] as const) {
+      assert.ok(words(lang).moveByHandCopy.trim().endsWith(':'), lang);
+      assert.ok(words(lang).moveByHandSet.includes('JUKECORD_DATABASE_URL'), lang);
+      assert.match(words(lang).moveByHandAddress, /^<.+>$/, lang);
+    }
   });
 });
 

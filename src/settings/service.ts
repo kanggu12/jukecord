@@ -17,6 +17,7 @@ import { ActionError } from '../app/actions.ts';
 import { readAuthorities, trustedInstead } from '../authorities.ts';
 import type { Config, ConfigFiles, Supervisor } from '../config.ts';
 import type { Logger } from '../log.ts';
+import { commandWord } from '../reach.ts';
 import { ConnectionError, DATABASE_DOWN, DATABASE_RETRY_MS } from '../store/network.ts';
 import { RevisionConflict, type SavedSetting, type SettingWrite, type Store } from '../store/store.ts';
 import { Lock } from '../util/lock.ts';
@@ -198,6 +199,12 @@ export interface HostSettingsView {
    * publishes it (it listens where JUKECORD_HOST and JUKECORD_PORT say).
    */
   readonly published: { readonly address: string; readonly port: number } | null;
+  /**
+   * How a database move is done by hand where nothing starts jukecord again (see moveRefusal): the jukecord command as
+   * its host types it where this jukecord runs, and the database in use as that command's `db copy` takes it (a
+   * server's, which may hold a password, as the word `configured`). Null where a move can be done from the page.
+   */
+  readonly byHand?: { readonly command: string; readonly database: string } | null;
 }
 
 /** The host's certificate authorities as the page, the API and the command show them. */
@@ -552,6 +559,21 @@ export class HostSettings {
       role: this.options.role ?? 'all',
       strays: strays(layers),
       move: { state: this.options.move?.current ?? null, lastFailure: this.options.move?.lastFailure() ?? null },
+      byHand: this.byHand(),
+    };
+  }
+
+  // How a move is done by hand where the page cannot end one (nothing starts jukecord again): the command's word here
+  // and the database in use as `db copy` takes it. The page said "jukecord db copy" alone, which fails as written
+  // (copy takes the database to copy from) and is not the word a checkout's host types.
+  private byHand(): { command: string; database: string } | null {
+    if (moveRefusal(this.options.supervisor) === null) return null;
+    const address = this.options.started.database.address;
+    return {
+      command: commandWord(this.options.env),
+      // A file by its path; a server by the word for the one configured, as its address may hold a password the page
+      // must not show.
+      database: address.kind === 'sqlite' ? `sqlite:${address.file}` : 'configured',
     };
   }
 

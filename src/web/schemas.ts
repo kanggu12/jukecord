@@ -916,6 +916,20 @@ export const SettingsViewSchema = Type.Object(
         { description: 'Where Docker Compose publishes jukecord on its machine; null where nothing publishes it' },
       ),
     ),
+    // How a database move is done by hand where nothing starts jukecord again; null where the page can do one.
+    byHand: Type.Optional(
+      Nullable(
+        Type.Object(
+          {
+            command: Type.String({ description: 'The jukecord command as its host types it where this jukecord runs' }),
+            database: Type.String({
+              description: 'The database in use as db copy takes it: sqlite:<file>, or configured for a server',
+            }),
+          },
+          { description: 'How a database move is done by hand; null where the page can do one' },
+        ),
+      ),
+    ),
   },
   { title: 'HostSettings' },
 );

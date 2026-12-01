@@ -100,18 +100,28 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
     return key;
   };
 
-  // Where nothing would start jukecord again (it runs by hand, as in a terminal), the move cannot end here: the first
-  // step says so before anything is copied, with the other way, and offers no kind to choose (every row was copied
-  // before the last step said it could not switch).
+  // Where nothing would start jukecord again (it runs by hand, as in a terminal), the move cannot end here: the sheet
+  // says so before anything is copied, with the way it is done by hand, and offers no kind to choose (every row was
+  // copied before the last step said it could not switch). Its steps are the host's, so no step bar stands over them:
+  // the whole command as it is typed here (the database in use filled in, the new one to write), then the address
+  // jukecord starts on. ("jukecord db copy" alone failed as written: copy takes the database to copy from.)
   const byHand = () => {
-    head(1);
+    box.head(options.icon, options.title, null, 0);
+    // As the server says it; a server that does not say it gets the bare word and the database configured.
+    const way = view.byHand ?? { command: 'jukecord', database: 'configured' };
     box.show(
       h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, words.moveByHandWhy)),
-      // One run of words with the command in it (a note's parts stand side by side, so they are one span).
       h(
-        'p',
-        { class: 'set-note set-by-hand' },
-        h('span', null, words.moveByHandWay[0], h('code', null, 'jukecord db copy'), words.moveByHandWay[1]),
+        'ol',
+        { class: 'set-by-hand' },
+        h(
+          'li',
+          null,
+          words.moveByHandCopy,
+          // The command on a line of its own, whole: it wraps where the sheet is narrow, never cut short.
+          h('code', null, `${way.command} db copy ${way.database} ${words.moveByHandAddress}`),
+        ),
+        h('li', null, words.moveByHandSet),
       ),
     );
     box.keys(backKey(null), null);

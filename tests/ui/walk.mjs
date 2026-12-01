@@ -2958,10 +2958,21 @@ await sweep('settings-move-by-hand', SET_SIZES, async (page) => {
     kinds: document.querySelectorAll('.set-sheet .set-choice').length,
     main: document.querySelectorAll('.set-sheet .set-sheet-foot .key.primary').length,
     said: document.querySelector('.set-sheet .set-sheet-page')?.textContent ?? '',
+    bar: document.querySelector('.set-sheet .set-sheet-head')?.getClientRects().length ?? 0,
+    command: document.querySelector('.set-sheet .set-by-hand code')?.textContent ?? '',
   }));
   if (step.kinds > 0 || step.main > 0)
     throw new Error(`the first step offers ${step.kinds} kinds, ${step.main} main keys`);
   if (/\bnone\b/.test(step.said)) throw new Error(`the step names a "none": ${step.said}`);
+  // The host's own steps, with no step bar of the page's over them (it stood over a dead end), and the copy as it is
+  // typed here: the walk's jukecord runs from its folder, its database the data folder's file, the new one to write
+  // in (it said "jukecord db copy" alone, which copy refuses without the database to copy from). Then the address
+  // jukecord starts on.
+  if (step.bar > 0) throw new Error('a step bar stands over the move by hand');
+  if (!/^node \S*src\/cli\/main\.ts db copy sqlite:\/data\/jukecord\.db <.+>$/.test(step.command))
+    throw new Error(`the command: ${step.command}`);
+  if (!step.said.includes('JUKECORD_DATABASE_URL'))
+    throw new Error(`the steps do not say where to set it: ${step.said}`);
 });
 await sweep('settings-move-address', SET_SIZES, (page) => movePage(page, 2));
 await sweep('settings-move-copy', SET_SIZES, (page) => movePage(page, 3));

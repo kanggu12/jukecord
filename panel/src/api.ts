@@ -491,6 +491,11 @@ export interface HostSettingsView {
   edge?: string | null;
   /** Where Docker Compose publishes jukecord on its machine (an address and a port); null where nothing publishes it. */
   published?: { address: string; port: number } | null;
+  /**
+   * How a database move is done by hand where nothing starts jukecord again: the jukecord command as its host types it
+   * there, and the database in use as `db copy` takes it. Null where the page can move it.
+   */
+  byHand?: { command: string; database: string } | null;
 }
 /** One certificate of the host's authorities. */
 export interface Certificate {

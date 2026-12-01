@@ -332,6 +332,10 @@ logged in with `jukecord open`); a member at the admin level gets `403` there.
   authorities in use; `services`: the core and each edge of a split, with their version and readiness.
 - `published`: where Docker Compose publishes jukecord on its machine, `{"address": "127.0.0.1", "port": 8795}`
   (`JUKECORD_BIND` and the port outside), which is where people reach it; null where nothing publishes it.
+- `byHand`: where nothing would start jukecord again, how a database move is done by hand: the jukecord `command` as
+  its host types it there and the `database` in use as `db copy` takes it (`sqlite:` with the file's path, or
+  `configured` for a server, whose address may hold a password), so the whole command reads
+  `<command> db copy <database> <the new address>`; null where the page moves the database itself.
 - In a split, each setting's `service` says whose value it is: `edge` for the answering edge's own (what each edge
   reads from its own environment: everything `settings.json` would hold, and any edge setting its environment sets,
   such as `JUKECORD_PUBLISHED_PORT`), locked; `core` for the rest. `edge` names the edge that answered. Both are null

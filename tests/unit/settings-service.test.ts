@@ -13,6 +13,7 @@ import { ActionError } from '../../src/app/actions.ts';
 import { type Config, loadConfig } from '../../src/config.ts';
 import { sayError } from '../../src/core/say.ts';
 import { createLogger, MemorySink } from '../../src/log.ts';
+import { commandWord } from '../../src/reach.ts';
 import { SETTINGS } from '../../src/settings/definitions.ts';
 import { readSettingsFile, SETTINGS_FILE, SettingsFile } from '../../src/settings/file.ts';
 import { mergedEnvironment, ONE_PROCESS, SPLIT, sourceOf } from '../../src/settings/layers.ts';
@@ -543,6 +544,28 @@ describe('a restart and a move’s switch', () => {
       sayError(refused.message, 'ko').replaceAll(String.fromCharCode(0xa0), ' '),
       '데이터베이스 옮기기는 다시 시작으로 끝나는데 여기서는 jukecord를 다시 띄워 줄 것이 없음(터미널처럼 감독 프로그램 없이 실행 중): jukecord를 멈추고 jukecord db copy로 복사하세요',
     );
+  });
+
+  it('says how a move is done by hand where nothing would start jukecord again, and nothing of it where something does', async () => {
+    // Run by hand: the command as its host types it here, and the data folder's file as db copy takes it, so the page
+    // can write the whole command (it said "jukecord db copy" alone, which copy refuses without a database to copy).
+    const alone = await setup({ supervisor: 'none' });
+    const view = await alone.settings.view();
+    assert.deepEqual(view.byHand, {
+      command: commandWord(alone.env),
+      database: `sqlite:${path.join(alone.dataDir, 'jukecord.db')}`,
+    });
+    // A server's address may hold a password: the word for the database configured stands in for it.
+    const server = await setup({
+      supervisor: 'none',
+      env: { JUKECORD_DATABASE_URL: 'postgres://jukecord:made-up-password@db.example.internal/jukecord' },
+    });
+    const serverView = await server.settings.view();
+    assert.equal(serverView.byHand?.database, 'configured');
+    assert.ok(!JSON.stringify(serverView.byHand).includes('made-up-password'));
+    // Something starts jukecord again: the page moves the database itself.
+    const docker = await setup({ supervisor: 'docker' });
+    assert.equal((await docker.settings.view()).byHand, null);
   });
 
   it('refuses a switch where nothing would start jukecord again, as the guide says, and keeps the move', async () => {

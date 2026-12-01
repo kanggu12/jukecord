@@ -791,10 +791,12 @@ const EN = {
     `jukecord stops, copies what changed since the copy, and ${who} starts it again on the new database. The music pauses while it restarts; the old database stays as it is.`,
   moveSwitching: 'Switching',
   moveNoRestart: 'Nothing here starts jukecord again, so it cannot switch from the page',
-  // Where jukecord runs by hand: the move ends in a restart nothing would make, so it is done by hand (the command
-  // between the two parts).
+  // Where jukecord runs by hand: the move ends in a restart nothing would make, so it is done by hand, in two steps
+  // (the first with the whole command under it, the new database's address written as what to put there).
   moveByHandWhy: 'A move ends in a restart, and nothing here starts jukecord again: it runs by hand',
-  moveByHandWay: ['Stop jukecord, copy with ', ', and start it on the new database'] as [string, string],
+  moveByHandCopy: 'Stop jukecord, and copy its data to the new database:',
+  moveByHandAddress: '<the new address>',
+  moveByHandSet: 'Set JUKECORD_DATABASE_URL to the new address, and start jukecord again.',
   factMove: 'Moving',
   moveByHandFact: 'By hand, with jukecord stopped',
   moveUnderWay: 'A move is under way',
@@ -1732,9 +1734,11 @@ const KO: Strings = {
   moveSwitching: '전환하는 중',
   moveNoRestart: 'jukecord를 다시 시작해 줄 프로그램이 없어 여기서는 전환할 수 없음',
   moveByHandWhy: '옮기기는 다시 시작으로 끝나는데, 여기서는 jukecord를 다시 시작해 줄 프로그램이 없음(직접 실행 중)',
-  moveByHandWay: ['jukecord를 멈추고 ', '로 복사한 다음 새 데이터베이스로 시작하세요'],
+  moveByHandCopy: 'jukecord를 멈춘 뒤 데이터를 새 데이터베이스로 복사하세요:',
+  moveByHandAddress: '<새 주소>',
+  moveByHandSet: 'JUKECORD_DATABASE_URL을 새 주소로 바꾸고 jukecord를 다시 시작하세요.',
   factMove: '옮기기',
-  moveByHandFact: 'jukecord를 멈추고 직접',
+  moveByHandFact: 'jukecord를 멈춘 뒤 직접 해야 함',
   moveUnderWay: '옮기는 중',
   moveLastFailed: (where: string, why: string) => `지난번 전환을 끝내지 못함(${where}): ${why}`,
   wizardBack: '이전',
