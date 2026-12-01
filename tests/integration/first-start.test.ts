@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -346,6 +347,49 @@ describe('a port another program holds', () => {
     }
   });
 
+  it('says a jukecord that holds the port as one to stop first, with no other port to take', {
+    timeout: LIMIT,
+  }, async () => {
+    // A jukecord of an older release still running on the port (0.4.0 holds no lock of its data folder): it says
+    // what it is, as every jukecord's status does.
+    const port = await freePort();
+    const older = http.createServer((request, response) => {
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        request.url === '/api/v1/status'
+          ? JSON.stringify({ version: '0.4.0', discord: false, mode: 'browser-only', uptimeMs: 1000 })
+          : '{}',
+      );
+    });
+    await new Promise<void>((resolve) => older.listen(port, '127.0.0.1', () => resolve()));
+    try {
+      const run = jukecord(folder(), port);
+      assert.equal(await run.exited, 1);
+      // It said to set JUKECORD_PORT to a free port: followed, both ran on one data folder.
+      assert.equal(
+        run.output(),
+        `jukecord could not start: jukecord 0.4.0 already runs at 127.0.0.1:${port}: stop it first, then start this one\n`,
+      );
+    } finally {
+      older.close();
+    }
+  });
+
+  it('leaves nothing of a first start it refused on its port', { timeout: LIMIT }, async () => {
+    const port = await held();
+    try {
+      // A first start: its data folder not made yet.
+      const dataDir = path.join(folder(), 'first');
+      const run = jukecord(dataDir, port.port);
+      assert.equal(await run.exited, 1);
+      assert.match(run.output(), taken(port.port));
+      // The folder made for it, with its jukecord.lock and logs/, was left behind.
+      assert.equal(fs.existsSync(dataDir), false);
+    } finally {
+      port.close();
+    }
+  });
+
   it('ends an edge’s start before it reaches its bus or its database', { timeout: LIMIT }, async () => {
     const port = await held();
     try {
@@ -370,8 +414,10 @@ describe('a port another program holds', () => {
   }, async () => {
     const internal = await held();
     try {
+      // A first start: the data folder is made for it.
+      const dataDir = path.join(folder(), 'core');
       const run = launch(MAIN, [], {
-        JUKECORD_DATA_DIR: folder(),
+        JUKECORD_DATA_DIR: dataDir,
         JUKECORD_PORT: String(await freePort()),
         JUKECORD_INTERNAL_PORT: String(internal.port),
         ...(await split('core', TEST_BUS_URL)),
@@ -382,6 +428,8 @@ describe('a port another program holds', () => {
       assert.match(run.output(), /starting jukecord/);
       assert.match(run.output(), taken(internal.port, 'JUKECORD_INTERNAL_PORT'));
       assert.doesNotMatch(run.output(), /does not answer yet|cannot reach its database/);
+      // Nothing left of the start it refused: its jukecord.lock and logs/ stayed in a folder made for it.
+      assert.equal(fs.existsSync(dataDir), false);
     } finally {
       internal.close();
     }

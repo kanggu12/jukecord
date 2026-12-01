@@ -23,12 +23,56 @@ export const REASONS = {
   nothingFound: 'nothing was found',
   failed: 'it could not be downloaded',
   offline: 'jukecord cannot reach the internet',
-  ytdlpTooOld: "jukecord's yt-dlp is too old for YouTube",
+  // A yt-dlp too old for YouTube whose version is not known (one that is, is named by it: YTDLP_TOO_OLD).
+  ytdlpTooOld: 'this yt-dlp is too old for YouTube; update it, or name a newer one in JUKECORD_YTDLP',
 } as const;
+
+/**
+ * The reason a proxy gives, as plainReason says it: "the proxy at proxy.example:3128 answered 407 Proxy Authentication
+ * Required" (its status and its words), or "the proxy at proxy.example:3128 did not answer". Each has no ": " in it, as
+ * every reason has none (see REASONS). The panel and the bot say them in words of their own (core/say.ts).
+ */
+export const PROXY_ANSWERED = /^the proxy at (\S+) answered (\d{3})(?: (.+))?$/;
+export const PROXY_AWAY = /^the proxy at (\S+) did not answer$/;
+
+/**
+ * The reason a yt-dlp too old for YouTube is said with, by its version and the version YouTube needs, with the way on:
+ * "yt-dlp 2025.04.30 is too old for YouTube, which needs 2025.11.12 or newer; update it (...), or name a newer one in
+ * JUKECORD_YTDLP". It was "jukecord's yt-dlp is too old for YouTube", from source the system's own, with no way on.
+ */
+export const YTDLP_TOO_OLD = /^yt-dlp (\S+) is too old for YouTube, which needs (\S+) or newer; /;
+
+// What the proxy the environment names said when it did not carry a request, as the address guard passes it on
+// (media/egress.ts: "the proxy <its address> answered <status and words> for <site>", "the proxy <its address> did not
+// answer (<why>)"), named by its host and port; null when the message names no proxy. It was said as jukecord not
+// reaching the internet at all, the proxy's answer left in the log.
+function proxyReason(message: string): string | null {
+  // Its address without its scheme: the place people look for it.
+  const at = (address: string): string => {
+    try {
+      return new URL(address).host;
+    } catch {
+      return address;
+    }
+  };
+  const answered = /the proxy (\S+) answered (\d{3})([^'"\n]*?) for \S/.exec(message);
+  if (answered) {
+    // Its words as they came, with no ": " in them (a failure's reason follows its title's, core/say.ts).
+    const words = (answered[3] ?? '').replaceAll(': ', ' ').trim();
+    return `the proxy at ${at(answered[1] ?? '')} answered ${answered[2]}${words ? ` ${words}` : ''}`;
+  }
+  const away = /the proxy (\S+) did not answer/.exec(message);
+  if (away) return `the proxy at ${at(away[1] ?? '')} did not answer`;
+  return null;
+}
 
 /** The short reason for a failure, from the full text of the error. */
 export function plainReason(message: string): string {
-  // A yt-dlp older than YouTube needs (media/ytdlp.ts says so before its own words): whatever it said after.
+  // A yt-dlp older than YouTube needs (media/ytdlp.ts says so before its own words): whatever it said after, named by
+  // its version (YTDLP_TOO_OLD).
+  const old = /yt-dlp (\S+) is too old for YouTube, which needs (\S+) or newer/i.exec(message);
+  if (old)
+    return `yt-dlp ${old[1]} is too old for YouTube, which needs ${old[2]} or newer; update it (yt-dlp -U, pipx upgrade yt-dlp or the system's package), or name a newer one in JUKECORD_YTDLP`;
   if (/too old for YouTube/i.test(message)) return REASONS.ytdlpTooOld;
   if (BOT_CHECK.test(message)) return REASONS.botCheck;
   if (/private network/i.test(message)) return REASONS.privateNetwork;
@@ -49,6 +93,10 @@ export function plainReason(message: string): string {
   // A premiere or a live stream that has not begun.
   if (/premieres? in|premiere will begin|live event will begin/i.test(message)) return REASONS.notYet;
   if (/larger than jukecord fetches/i.test(message)) return REASONS.tooLarge;
+  // The proxy that carries everything here refused, or did not answer: its own words, before the internet's (the
+  // address guard puts "cannot reach the internet" before them).
+  const proxy = proxyReason(message);
+  if (proxy) return proxy;
   // The machine jukecord runs on reaches no site at all: no name server answers (the address guard says so in these
   // words), no route out, a connection refused. Before "no such site": an offline machine was told every name, even
   // youtube.com's, did not exist, and a search "could not be downloaded".

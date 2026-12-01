@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { plainReason, REASONS } from '../../src/core/reasons.ts';
+import { plainReason } from '../../src/core/reasons.ts';
 import { parseInput } from '../../src/media/source.ts';
 import { YtDlp } from '../../src/media/ytdlp.ts';
 
@@ -49,7 +49,12 @@ describe('a yt-dlp older than jukecord', () => {
           error.message,
           /^yt-dlp 2025\.04\.30 is too old for YouTube.+; yt-dlp failed: ERROR: Requested format/,
         );
-        assert.equal(plainReason(error.message), REASONS.ytdlpTooOld);
+        // Named by its version, with the way on: it was "jukecord's yt-dlp is too old for YouTube", though this one is
+        // the system's, with no word of what to do.
+        assert.equal(
+          plainReason(error.message),
+          "yt-dlp 2025.04.30 is too old for YouTube, which needs 2025.11.12 or newer; update it (yt-dlp -U, pipx upgrade yt-dlp or the system's package), or name a newer one in JUKECORD_YTDLP",
+        );
         return true;
       });
       // A new one is given its JavaScript runtime, and a failure is its own.

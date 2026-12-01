@@ -725,4 +725,33 @@ describe('the host’s settings in the jukecord command', () => {
       ].join('\n'),
     );
   });
+
+  it("says an edge's doctor without its core: the core down, and its settings not known", () => {
+    const shown = COMMANDS.doctor.show({
+      checks: [
+        {
+          name: 'core',
+          status: 'fail',
+          detail: 'jukecord is starting or restarting; try again in a moment',
+          service: 'core',
+        },
+        { name: 'database', status: 'ok', detail: 'PostgreSQL 18.1, schema 11', service: 'edge' },
+      ],
+      settings: {},
+      edge: { name: 'edge-1a2b3c4d5e6f', settings: { listen: '0.0.0.0:8795' } },
+    });
+    assert.equal(
+      shown,
+      [
+        // Not "core (the core)", and not an empty list of the core's settings under their heading.
+        'FAIL  core: jukecord is starting or restarting; try again in a moment',
+        'ok    database (this edge): PostgreSQL 18.1, schema 11',
+        '',
+        "The core's settings: not known while it does not answer",
+        '',
+        "This edge's settings (edge-1a2b3c4d5e6f):",
+        '  listen: 0.0.0.0:8795',
+      ].join('\n'),
+    );
+  });
 });

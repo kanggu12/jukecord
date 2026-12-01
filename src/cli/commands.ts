@@ -1188,8 +1188,10 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       // In a split, whose part each is: an edge showed the core's folder and disk as if they were its own.
       const whose = (service?: 'core' | 'edge') =>
         service === 'edge' ? ' (this edge)' : service === 'core' ? ' (the core)' : '';
+      // The core's own check, said while it does not answer (an edge's), names it already: not "core (the core)".
       const lines = report.checks.map(
-        (check) => `${marks[check.status] ?? check.status}  ${check.name}${whose(check.service)}: ${check.detail}`,
+        (check) =>
+          `${marks[check.status] ?? check.status}  ${check.name}${check.name === 'core' ? '' : whose(check.service)}: ${check.detail}`,
       );
       const settings = (shown: Record<string, string>) =>
         Object.entries(shown).map(([key, value]) => `${key}: ${value}`);
@@ -1202,7 +1204,9 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       const core = Object.fromEntries(
         Object.entries(report.settings).filter(([key]) => !(key in (report.edge?.settings ?? {}))),
       );
-      lines.push('', "The core's settings:", ...settings(core).map((line) => `  ${line}`));
+      // None while the core does not answer: said so, not a heading over nothing.
+      if (Object.keys(core).length === 0) lines.push('', "The core's settings: not known while it does not answer");
+      else lines.push('', "The core's settings:", ...settings(core).map((line) => `  ${line}`));
       lines.push(
         '',
         `This edge's settings (${report.edge.name}):`,

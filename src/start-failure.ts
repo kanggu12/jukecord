@@ -145,6 +145,41 @@ export async function portsFree(host: string, ports: Iterable<number>): Promise<
   }
 }
 
+/**
+ * What a port taken by a jukecord is said with: that jukecord (its version, when it says it) runs there already and is
+ * stopped first; null for any other error, or when what holds the port does not answer as a jukecord within two
+ * seconds (its status, or a core's health port its readiness). The taken port's own sentence offers another port,
+ * which ran this one beside it: on one data folder with an older jukecord, which holds no lock of it (0.4.0).
+ */
+export async function jukecordThere(error: unknown, host: string): Promise<string | null> {
+  const fields = error as SystemError;
+  if (fields?.code !== 'EADDRINUSE' || typeof fields.port !== 'number') return null;
+  const at = typeof fields.address === 'string' ? fields.address : host;
+  // A listen on every address is asked on this machine's own.
+  const asked = at === '0.0.0.0' ? '127.0.0.1' : at === '::' ? '::1' : at;
+  const base = `http://${hostAndPort(asked, fields.port)}`;
+  // Its answer at a path as JSON, or null: nothing that answers, or not in JSON.
+  const answer = async (route: string): Promise<Record<string, unknown> | null> => {
+    try {
+      const response = await fetch(`${base}${route}`, { signal: AbortSignal.timeout(2000) });
+      const json: unknown = await response.json();
+      return json !== null && typeof json === 'object' ? (json as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  };
+  const where = hostAndPort(at, fields.port);
+  // Its status names its version and its mode, as every release's does (an edge's while its core is away does not).
+  const status = await answer('/api/v1/status');
+  if (typeof status?.version === 'string' && (status.mode === 'discord' || status.mode === 'browser-only'))
+    return `jukecord ${status.version} already runs at ${where}: stop it first, then start this one`;
+  // Its readiness, part by part, as a core's health port and an edge answer it.
+  const ready = await answer('/readyz');
+  if (typeof ready?.ready === 'boolean' && typeof ready.parts === 'object' && ready.parts !== null)
+    return `a jukecord already runs at ${where}: stop it first, then start this one`;
+  return null;
+}
+
 /** What a start that failed knew: the ports it listens on, and the command that asks a running jukecord. */
 export interface StartContext {
   /** JUKECORD_PORT's port, and a core's JUKECORD_INTERNAL_PORT, by port. */

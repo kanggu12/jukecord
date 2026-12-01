@@ -373,6 +373,19 @@ describe('a login link that another machine cannot open as it is', () => {
       const code = /\/auth\/link\/(\S+)$/.exec(here.out[0] ?? '')?.[1];
       assert.match(here.out[0] ?? '', /^http:\/\/localhost:8795\/auth\/link\/\S+$/);
       assert.deepEqual(here.err, [`From another machine: http://192.0.2.20:8795/auth/link/${code}`]);
+      // `open`, the guides' word for logging in, taken as link from source too (it was "no command"): the link on
+      // stdout as link gives it, and a word to open it, since the command opens no browser of its own.
+      const opened = await (async () => {
+        const out: string[] = [];
+        const err: string[] = [];
+        const code = await run(['open'], { JUKECORD_URL: server.url, JUKECORD_DATA_DIR: dataDir }, (text, error) =>
+          (error ? err : out).push(text),
+        );
+        return { code, out, err };
+      })();
+      assert.equal(opened.code, 0, opened.err.join('\n'));
+      assert.match(opened.out.join('\n'), /^http:\/\/localhost:8795\/auth\/link\/\S+$/);
+      assert.equal(opened.err.at(-1), 'jukecord: open the link above in a browser on this machine to log in');
       // In a cluster's pod: where the localhost of the link opens, and what to do through an Ingress.
       const pod = await link({ KUBERNETES_SERVICE_HOST: '10.96.0.1' });
       assert.match(

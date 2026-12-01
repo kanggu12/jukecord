@@ -214,7 +214,8 @@ All notable changes to jukecord are documented here. The format is based on
   stayed away, hours on end. After its first minute away the edge says for how long the core has not answered, and to
   check that it is running. An edge also refused a server's playlists, which only read the database every service
   shares: it answers them itself, without the core, to the logins whose rights are not Discord's word (the host,
-  friends, members).
+  friends, members). An edge's `doctor` ran nothing while its core was away (the same "starting or restarting"): it
+  checks what the edge reaches (its data folder, the database, the bus, the shared cache) and says the core is down.
 - A value saved under the environment's could not be put back: `settings reset` was refused ("set by the environment")
   and the value came back unseen once the environment no longer set it. A reset takes it away, and the API shows it
   while it is there (`savedUnder`: the saved value, or that a secret is saved).
@@ -331,7 +332,8 @@ All notable changes to jukecord are documented here. The format is based on
   It ends quietly, with its own exit code; jukecord itself goes on writing its log file when its console goes so.
 - The first start gave no word of how to log in, the only way in for a browser-only jukecord. The start says it in one
   line for the way jukecord runs: `./jukecord open` for the release's programs, `node src/cli/main.ts link` from
-  source, `jukecord link` in a container, `kubectl exec <pod> -- jukecord link` in a cluster.
+  source, `jukecord link` in a container, `kubectl exec <pod> -- jukecord link` in a cluster. The command takes `open`,
+  the guides' word, as `link` from source and in a container too (it was no command), and says to open the link.
 - With `JUKECORD_HOST=0.0.0.0` (or `::`) and no public address, the start's line and `open` gave only a localhost link,
   which another machine cannot open. The start's line names the addresses other machines reach the panel at
   (`network=`), and `jukecord link` and `open` give the login link at each of them too, on stderr (the link on stdout
@@ -349,7 +351,10 @@ All notable changes to jukecord are documented here. The format is based on
   its database and brought it up to date: this release, started on the port of a 0.4.0 still running on the same
   data folder, made SQLite's queue table again under it, then stopped. Each role tries its ports first now (a split's
   core once it holds its lease, so a second core still waits for the first) and ends with the same sentence, its
-  database untouched.
+  database untouched. A port a jukecord holds is said as that jukecord, by its version, to stop first ("jukecord 0.4.0
+  already runs at 127.0.0.1:8795: stop it first, then start this one"): the sentence said to set `JUKECORD_PORT` to a
+  free port, which ran both on one data folder. A first start refused so leaves nothing behind, where its data folder
+  stayed with `jukecord.lock` and `logs/` in it.
 - A database user that may not make tables (on PostgreSQL 15 and newer, one that does not own the database may not use
   `public`) stopped the start on a stack trace. It is refused as the database's other refusals are, naming the user and
   the statement that gives the right; `jukecord db copy` into such a database says the same.
@@ -368,7 +373,8 @@ All notable changes to jukecord are documented here. The format is based on
 - From source with a distribution's yt-dlp (Debian 13's 2025.04.30, Ubuntu's), nothing ever played and every add said
   "it could not be downloaded": jukecord gave it `--js-runtimes`, which yt-dlp takes since 2025.11.12. An older yt-dlp
   is given only what it takes, so direct links and the other sites play; `doctor` and the start say it is too old for
-  YouTube and what to do, and a YouTube add that fails says so. Updated in place as they say (`yt-dlp -U`), it plays
+  YouTube and what to do, and a YouTube add that fails says so, with the yt-dlp's version and how to update it (it
+  said "jukecord's yt-dlp", though from source it is the system's). Updated in place as they say (`yt-dlp -U`), it plays
   YouTube from the next add on, without a restart. The guide and the README name the yt-dlp YouTube needs.
 - `doctor` said a newer yt-dlp was out "(a newer jukecord image brings it)", though no such image existed. It says only
   what the host can act on: a yt-dlp of the host's own and how to update it; jukecord's own (the image's, the release's
@@ -402,7 +408,10 @@ All notable changes to jukecord are documented here. The format is based on
   jukecord reads `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY` as curl does: yt-dlp's fetches go through
   the address guard and on through the proxy, each still checked first; the covers, the lyrics, other services'
   links and `doctor`'s look at yt-dlp's releases go through it too. A proxy's refusal is said with its answer, and
-  the guide has a section on it (Discord's bot and voice need a way out of their own).
+  the guide has a section on it (Discord's bot and voice need a way out of their own). An add or a search that the
+  proxy refused, or that it did not answer, says so where people read it, in the panel and the bot in Korean too
+  ("the proxy at proxy.example:3128 answered 407 Proxy Authentication Required", "... did not answer"), not that
+  jukecord cannot reach the internet.
 - Behind such a proxy, the first `./jukecord up` failed in the image's build, which downloads Debian's packages,
   yt-dlp, FFmpeg's source and the npm packages and never saw the proxy of `.env`. The build now goes through the
   proxy of `.env` or the shell (the split's: of `deploy/split/.env`), and through Docker's own proxies as before when

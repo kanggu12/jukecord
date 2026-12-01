@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { permanentFailure, plainReason, REASONS } from '../../src/core/reasons.ts';
+import { sayError as saidError, sayFailure as saidFailure } from '../../src/core/say.ts';
 import { ytdlpFailure } from '../../src/media/ytdlp.ts';
 
 describe('plainReason when this machine reaches nothing', () => {
@@ -23,6 +24,71 @@ describe('plainReason when this machine reaches nothing', () => {
     assert.equal(plainReason('getaddrinfo ENOTFOUND nowhere.example'), REASONS.noSuchSite);
     // And it is a moment, not the track: a looping queue keeps it.
     assert.equal(permanentFailure('[Errno 101] Network is unreachable'), false);
+  });
+});
+
+describe('plainReason behind a proxy that does not carry the request', () => {
+  // yt-dlp's words for the address guard's answer when the proxy the environment names refused the tunnel or did not
+  // answer (media/egress.ts), as a host's log showed them.
+  const refused =
+    "ERROR: [generic] Example: Unable to download webpage: ('Unable to connect to proxy', OSError('Tunnel connection failed: 502 jukecord cannot reach the internet: the proxy http://proxy.example:8889 answered 407 Proxy Authentication Required for upload.wikimedia.org:443'))";
+  const away =
+    "ERROR: [youtube:search] Unable to download webpage: ('Unable to connect to proxy', OSError('Tunnel connection failed: 502 jukecord cannot reach the internet: the proxy http://proxy.example:9999 did not answer (connect ECONNREFUSED 172.21.0.3:9999)'))";
+
+  it('says what the proxy said, or that it did not answer, where it said that jukecord reaches no internet', () => {
+    assert.equal(plainReason(refused), 'the proxy at proxy.example:8889 answered 407 Proxy Authentication Required');
+    assert.equal(plainReason(away), 'the proxy at proxy.example:9999 did not answer');
+    // A moment's trouble, not the track's.
+    assert.equal(permanentFailure(refused), false);
+  });
+
+  it('says it in the panel’s and the bot’s words, in English and Korean', () => {
+    const answered = plainReason(refused);
+    const silent = plainReason(away);
+    // As people read them, with the no-break spaces that keep a number and its word on one line as plain ones.
+    const sayError = (message: string, lang: 'en' | 'ko') => saidError(message, lang).replaceAll('\u00a0', ' ');
+    const sayFailure = (message: string, lang: 'en' | 'ko') => saidFailure(message, lang).replaceAll('\u00a0', ' ');
+    assert.equal(
+      sayError(answered, 'en'),
+      'The proxy at proxy.example:8889 answered 407 Proxy Authentication Required',
+    );
+    assert.equal(sayError(answered, 'ko'), '프록시(proxy.example:8889)가 거절함: 407 Proxy Authentication Required');
+    assert.equal(sayError(silent, 'ko'), '프록시(proxy.example:9999)가 응답하지 않음');
+    // A track that could not be played for it: the cause in one sentence.
+    assert.equal(
+      sayFailure(`Neon Rain: ${answered}`, 'en'),
+      'Could not play Neon Rain because the proxy at proxy.example:8889 answered 407 Proxy Authentication Required',
+    );
+    assert.equal(
+      sayFailure(`Neon Rain: ${answered}`, 'ko'),
+      '프록시(proxy.example:8889)가 407로 거절해서 Neon Rain 재생하지 못함',
+    );
+    assert.equal(
+      sayFailure(`Neon Rain: ${silent}`, 'ko'),
+      '프록시(proxy.example:9999)가 응답하지 않아서 Neon Rain 재생하지 못함',
+    );
+  });
+});
+
+describe('plainReason for a yt-dlp too old for YouTube', () => {
+  it('names it by its version, with the way on, in English and Korean', () => {
+    const reason = plainReason(
+      "yt-dlp 2025.04.30 is too old for YouTube, which needs 2025.11.12 or newer (other sites and direct links play): update it the way it was installed (yt-dlp -U for yt-dlp's own program, pipx upgrade yt-dlp, the system's package), or name a newer one in JUKECORD_YTDLP; yt-dlp failed: ERROR: Requested format is not available",
+    );
+    assert.equal(
+      reason,
+      "yt-dlp 2025.04.30 is too old for YouTube, which needs 2025.11.12 or newer; update it (yt-dlp -U, pipx upgrade yt-dlp or the system's package), or name a newer one in JUKECORD_YTDLP",
+    );
+    const plain = (text: string) => text.replaceAll('\u00a0', ' ');
+    assert.equal(
+      plain(saidError(reason, 'ko')),
+      'yt-dlp(2025.04.30)는 YouTube에 쓰기에는 너무 오래됨(2025.11.12 이상 필요): 설치한 방법으로 업데이트하거나(yt-dlp -U, pipx upgrade yt-dlp, 시스템 패키지) JUKECORD_YTDLP에 새 버전을 지정하세요',
+    );
+    assert.equal(
+      plain(saidFailure(`Neon Rain: ${reason}`, 'ko')),
+      'yt-dlp(2025.04.30)가 YouTube에 쓰기에는 너무 오래돼서 Neon Rain 재생하지 못함',
+    );
+    assert.equal(plain(saidFailure(`Neon Rain: ${reason}`, 'en')), `Could not play Neon Rain because ${reason}`);
   });
 });
 
