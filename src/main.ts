@@ -15,6 +15,8 @@
  */
 // First of all: an older Node.js than jukecord needs is told so and stops here, before any other module runs.
 import './node-version.ts';
+// Then the first name of a .env saved with a byte-order mark, put back under itself before anything reads it.
+import './env-mark.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

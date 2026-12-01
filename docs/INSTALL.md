@@ -353,10 +353,11 @@ Each setting is taken from the first of three places that has it:
 `.env` takes one setting a line, `NAME=value`; spaces around the `=` and an `export` before the name are fine. A line
 that starts with `#` is a comment, and so is the rest of a line after a space and a `#`. A value with `#` or `$` in it
 goes in single quotes (`'pa#ss$word'`), and a path is written whole: `~` and `$HOME` are not expanded. A Windows path
-goes unquoted or in single quotes (`D:\music`, `'D:\new folder'`): in double quotes, `\n` is a line break. The
-release's programs stop at a line Node.js would read otherwise than written (a `#` inside a value, a `~`, a file saved
-with a byte-order mark), and say its number and what to change; a Windows path in double quotes that holds `\n` they
-say without stopping.
+goes unquoted or in single quotes (`D:\music`, `'D:\new folder'`): in double quotes, `\n` is a line break. A
+byte-order mark at the start and Windows line endings (Windows PowerShell 5.1's `Set-Content -Encoding utf8`) are
+read as Compose reads them. The release's programs stop at a line Node.js would read otherwise than written (a `#`
+inside a value, a `~`, a file saved as UTF-16), and say its number and what to change; a Windows path in double quotes
+that holds `\n` they say without stopping.
 
 The saved values jukecord needs before its database opens (where it listens, the database's address and pool, the
 shared cache, the certificate authorities) are kept in `settings.json` in the data folder, and so is every saved

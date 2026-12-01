@@ -101,12 +101,10 @@ envfile() {
           problem(NR, "the file is saved as UTF-16: save it as UTF-8")
           exit
         }
-        # A byte-order mark (an editor saving UTF-8 with one): Compose leaves it out, Node.js reads it as part of the
-        # first name, which then names nothing.
-        if (substr(line, 1, 3) == "\357\273\277") {
-          line = substr(line, 4)
-          marked = 1
-        }
+        # A byte-order mark (an editor saving UTF-8 with one, or Windows PowerShell 5.1 with Set-Content -Encoding
+        # utf8): left out, as Compose leaves it out. Node.js reads it as part of the first name, which jukecord puts
+        # back under that name before anything reads it (src/env-mark.ts, and lib/defaults.cjs on Windows).
+        if (substr(line, 1, 3) == "\357\273\277") line = substr(line, 4)
       }
       # Blank lines and comments.
       if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*#/) next
@@ -131,7 +129,6 @@ envfile() {
         problem(NR, "it is not NAME=value")
         next
       }
-      if (marked && NR == 1 && mode == "node") problem(NR, "the file starts with a byte-order mark, which hides " name " from jukecord: save it as UTF-8 without one")
       raw = substr(rest, 2)
       text = raw
       sub(/^[ \t]+/, "", text)

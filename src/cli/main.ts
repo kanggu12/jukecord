@@ -19,6 +19,8 @@
  */
 // First of all: an older Node.js than jukecord needs is told so and stops here, before any other module runs.
 import '../node-version.ts';
+// Then the first name of a .env saved with a byte-order mark, put back under itself before anything reads it.
+import '../env-mark.ts';
 // Then Node's notices about experimental features left out, before a module below loads one (node:sqlite).
 import './quiet.ts';
 import fs from 'node:fs';
