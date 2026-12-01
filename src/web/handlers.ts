@@ -206,6 +206,8 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
     return {
       version: status.version,
       discord: status.discord,
+      // A core of a split that does not say it (an older one) has none to say.
+      discordTrouble: status.discordTrouble ? { ...status.discordTrouble } : null,
       mode: deps.discordMode ? ('discord' as const) : ('browser-only' as const),
       uptimeMs: Math.max(0, Math.round(status.uptimeMs)),
       login: { discord: deps.auth.discordLogin },
@@ -499,7 +501,14 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
   }),
   'playlist-import': async ({ context, body, deps, signal }) => {
     const result = await deps.actions.playlistImport(context, body.name, body.content, signal);
-    return { playlist: deps.presenter.playlist(result.playlist), tracks: result.tracks, leftOut: result.leftOut };
+    // With how many were cut at the most a playlist holds, and that most, so a client can say the cut.
+    return {
+      playlist: deps.presenter.playlist(result.playlist),
+      tracks: result.tracks,
+      leftOut: result.leftOut,
+      cut: result.cut,
+      most: result.most,
+    };
   },
 
   search: async ({ context, query, deps, signal }) => ({

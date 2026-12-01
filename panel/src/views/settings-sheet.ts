@@ -19,8 +19,11 @@ import { leaveAnswer, submitsOnEnter } from './settings-model.ts';
 
 /** A sheet of the settings page. */
 export interface AreaSheet {
-  /** Its head: the area's icon and name, and the steps of the change shown (none for the details). */
-  head(name: IconName, title: string, steps: readonly string[] | null, at: number): void;
+  /**
+   * Its head: the area's icon and name, and the steps of the change shown (none for the details); `failed`, the steps
+   * whose values a check refused, marked so instead of done.
+   */
+  head(name: IconName, title: string, steps: readonly string[] | null, at: number, failed?: ReadonlySet<number>): void;
   /** Shows a page: its content in place of the last one's, from its top. */
   show(...content: (Node | null)[]): void;
   /** The foot's keys: Cancel or Back on the left, the page's main key on the right (Enter presses it). */
@@ -82,6 +85,12 @@ export function areaSheet(label: string, edge: () => number | null, closed: () =
   let left: HTMLButtonElement | null = null;
   let main: HTMLButtonElement | null = null;
   const flow = h('div', { class: 'set-flow' }, stepBar, page, foot);
+  // While the question is asked, the rest of the sheet (its head with the close key, its steps, its page) takes no
+  // focus and no press: Tab goes round the question's two keys alone (it went on to the field above and the close key,
+  // and a key pressed there answered nothing).
+  const hold = (on: boolean): void => {
+    for (const part of [panel.querySelector('.sheet-head'), stepBar, page]) part?.toggleAttribute('inert', on);
+  };
   // Asks the question (or, asked already, takes it back: a second Escape or Back means "stay").
   const ask = (): boolean | Promise<boolean> => {
     const answer = leaveAnswer(changes(), asking !== null);
@@ -101,6 +110,7 @@ export function areaSheet(label: string, edge: () => number | null, closed: () =
       const answered = (go: boolean) => {
         if (asking !== answered) return;
         asking = null;
+        hold(false);
         fill(foot, left, h('span', { class: 'set-foot-gap' }), main);
         foot.classList.remove('asking');
         if (!go) (main ?? left)?.focus({ preventScroll: true });
@@ -120,6 +130,7 @@ export function areaSheet(label: string, edge: () => number | null, closed: () =
         ),
         h('div', { class: 'set-ask-keys' }, keep, discard),
       );
+      hold(true);
       // The safe answer under the keyboard: Enter keeps what was typed.
       keep.focus({ preventScroll: true });
     });
@@ -187,31 +198,42 @@ export function areaSheet(label: string, edge: () => number | null, closed: () =
   }
   document.addEventListener('keydown', guardReload, true);
   return {
-    head(iconName, title, list, at) {
+    head(iconName, title, list, at, failed) {
       fill(mark, icon(iconName));
       name.textContent = title;
       // The bar of steps for a change; the details have none, and the band's line is the head's end then.
       stepBar.hidden = list === null;
       panel.classList.toggle('stepped', list !== null);
-      // The steps: those done, the one shown (its name read with its place), and those to come.
+      // The steps: those done, one whose check failed (its problem's mark, never the done check beside the failure),
+      // the one shown (its name read with its place), and those to come.
       fill(
         steps,
-        ...(list ?? []).map((step, index) =>
-          h(
+        ...(list ?? []).map((step, index) => {
+          const refused = index !== at && failed?.has(index) === true;
+          return h(
             'li',
             {
-              class: index < at ? 'done' : '',
+              class: refused ? 'failed' : index < at ? 'done' : '',
               'aria-current': index === at ? 'step' : null,
-              'aria-label': index === at ? words.moveStep(index + 1, list?.length ?? 0, step) : null,
+              'aria-label':
+                index === at
+                  ? words.moveStep(index + 1, list?.length ?? 0, step)
+                  : refused
+                    ? `${step}: ${words.setChecksFailed(1)}`
+                    : null,
             },
             h(
               'span',
               { class: 'set-step-mark', 'aria-hidden': 'true' },
-              index < at ? icon('check', 'set-step-icon') : String(index + 1),
+              refused
+                ? icon('circle-alert', 'set-step-alert')
+                : index < at
+                  ? icon('check', 'set-step-icon')
+                  : String(index + 1),
             ),
             h('span', { class: 'set-step-name' }, step),
-          ),
-        ),
+          );
+        }),
       );
     },
     show(...content) {

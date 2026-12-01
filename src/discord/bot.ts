@@ -86,6 +86,7 @@ import { sayError } from './errors.ts';
 import { CardKeeper, type CardPayload, type KeptCard } from './keeper.ts';
 import { VoiceMemory } from './rejoin.ts';
 import { suggestions } from './suggest.ts';
+import { type LoginTrouble, loginTrouble } from './trouble.ts';
 import { VoiceManager } from './voice.ts';
 
 export interface BotOptions {
@@ -115,6 +116,29 @@ export interface BotOptions {
    * out, and done once it answers (store/outage.ts).
    */
   readonly outage?: Outage;
+  /**
+   * How the bot logs in with a client (discord.js's own login by default). Tests give their own, so that nothing of
+   * theirs reaches Discord.
+   */
+  readonly login?: (client: Client, token: string) => Promise<unknown>;
+  /** How long to wait before the next login after `failures` failed ones in a row (see RETRY; tests shorten it). */
+  readonly retryMs?: (failures: number) => number;
+}
+
+/**
+ * The wait before the next login after failed ones: five seconds after the first, twice as long after each next, five
+ * minutes at most, so a machine that starts before its network, or a Discord out of reach for a while, is logged in
+ * soon after, without asking Discord every few seconds for hours.
+ */
+export const RETRY = (failures: number): number => Math.min(300_000, 5_000 * 2 ** Math.max(0, failures - 1));
+
+// The gateway's closes after which discord.js does not connect again by itself (discord.js's own list): the token
+// refused (4004) is said as such; the others are tried again with a new client.
+const CLOSED_FOR_GOOD: ReadonlySet<number> = new Set([4004, 4010, 4011, 4012, 4013, 4014]);
+
+// A Discord client asking for the two intents the bot needs (see the module's comment).
+function newClient(): Client {
+  return new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
 }
 
 // discord.js's gateway states, by the names the metrics give them.
@@ -131,23 +155,39 @@ const GATEWAY_STATE: Readonly<Record<Status, (typeof GATEWAY_STATES)[number]>> =
 };
 
 export class Bot implements Directory, AlertSink {
-  readonly client: Client;
   readonly voice: VoiceManager;
   private readonly options: BotOptions;
+  // The client of the login under way: a new one for each try (see attempt), since discord.js destroys a client whose
+  // login failed, and a destroyed one never says it is ready again.
+  private current: Client;
+  // Why the bot is not logged in, after a login that failed; null before any did, and once one works.
+  private problem: LoginTrouble | null = null;
+  // The logins that failed in a row (for the wait before the next), the next one's timer, and whether the bot stops.
+  private failures = 0;
+  private retry: NodeJS.Timeout | null = null;
+  private stopping = false;
+  // Settled by the first client that logs in, whichever try that is, for everyone who waits for Discord (connected).
+  private readonly firstLogin: Promise<void>;
+  private loggedInNow: () => void = () => {};
+  // The wait of everyone who waits for Discord on the client of now: its own ready, or the first login of any client,
+  // made by the first to wait on each client (see connected).
+  private waiting: { readonly client: Client; readonly ready: Promise<void> } | null = null;
   // Set by the first login: from then on the server list is known (a reconnect later keeps the list it had).
   private serversKnown = false;
   // The voice channels kept for a restart (see rejoin.ts), when there is somewhere to keep them.
   private readonly memory: VoiceMemory | null;
   // The last now-playing card of each server, kept current as the player changes (see keeper.ts).
   private readonly keeper: CardKeeper;
-  // Settled at the first login, for everyone who waits for Discord (see connected); made by the first to wait.
-  private loggedIn: Promise<void> | null = null;
 
   constructor(options: BotOptions) {
     this.options = options;
-    this.client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
+    this.current = newClient();
+    this.firstLogin = new Promise((resolve) => {
+      this.loggedInNow = resolve;
+    });
     this.voice = new VoiceManager({
-      client: this.client,
+      // The client of the login under way, asked each time (it is a new one after a login that failed).
+      client: () => this.client,
       players: options.players,
       ffmpeg: options.ffmpeg,
       log: options.log,
@@ -183,6 +223,19 @@ export class Bot implements Directory, AlertSink {
       const snapshot = options.players.existing(guildId)?.snapshot();
       if (snapshot) this.keeper.changed(snapshot);
     });
+  }
+
+  /** The Discord client the bot logs in with now (a new one after each login that failed). */
+  get client(): Client {
+    return this.current;
+  }
+
+  /**
+   * Why the bot is not logged in, after a login that failed (Discord out of reach, or the token refused), for status,
+   * doctor and the panel; null while it is logged in, and before any login failed.
+   */
+  trouble(): LoginTrouble | null {
+    return this.client.isReady() ? null : this.problem;
   }
 
   self(): { id: string; name: string; avatar: string | null } | null {
@@ -335,9 +388,14 @@ export class Bot implements Directory, AlertSink {
   // alert for every server at the start (a full disk) added one each, past the eleven Node warns about.
   private connected(ms: number): Promise<void> {
     if (this.client.isReady()) return Promise.resolve();
-    // The one wait for the first login, made by the first to wait.
-    this.loggedIn ??= new Promise((resolve) => this.client.once(Events.ClientReady, () => resolve()));
-    const loggedIn = this.loggedIn;
+    // The one wait on this client, made by the first to wait on it: its own ready, or the first login of any client (a
+    // login that failed makes a new client, which those waiting are not left behind on).
+    const client = this.client;
+    if (this.waiting?.client !== client) {
+      const ready = new Promise<void>((resolve) => client.once(Events.ClientReady, () => resolve()));
+      this.waiting = { client, ready: Promise.race([this.firstLogin, ready]) };
+    }
+    const loggedIn = this.waiting.ready;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('the bot did not connect to Discord in time')), ms);
       // Waiting for Discord never keeps jukecord running by itself.
@@ -349,35 +407,105 @@ export class Bot implements Directory, AlertSink {
     });
   }
 
-  /** Logs in and starts answering. Resolves once logged in; registration of commands follows in the background. */
+  /**
+   * Logs in and starts answering. Resolves once the first login has worked or failed; it never fails jukecord's start.
+   * A login that fails (Discord out of reach, a name that does not resolve, the token refused) leaves jukecord running
+   * browser-only: it is said in Discord's terms in the log, in status, doctor and the panel (trouble), and tried again
+   * with longer waits, except a refused token, which only a new token mends. It ended jukecord at every start, on a
+   * sentence that blamed JUKECORD_HOST for discord.com, and a token saved from the panel stranded its host.
+   * Registration of commands follows a login in the background.
+   */
   async start(): Promise<void> {
-    const log = this.options.log;
-    this.client.once(Events.ClientReady, (client) => {
-      this.serversKnown = true;
-      log.info('logged in to Discord', { as: client.user.tag, servers: client.guilds.cache.size });
-      for (const guild of client.guilds.cache.values()) void this.register(guild);
-      // Back to the voice channels the bot was in before the restart, where people are now.
-      void this.comeBackToVoice();
-    });
-    // A server that adds the bot later gets the commands at once.
-    this.client.on(Events.GuildCreate, (guild) => void this.register(guild));
-    // A server that removes the bot (an outage comes as GuildUnavailable instead, and needs nothing).
-    this.client.on(Events.GuildDelete, (guild) => void this.removed(guild.id));
-    this.client.on(Events.InteractionCreate, (interaction) => {
-      if (interaction.isChatInputCommand()) void this.onCommand(interaction);
-      else if (interaction.isButton()) void this.onButton(interaction);
-      else if (interaction.isAutocomplete()) void this.onAutocomplete(interaction);
-    });
-    // The "listening to" line under the bot's name follows the last server that changed.
+    // The "listening to" line under the bot's name follows the last server that changed (once, whatever the client).
     this.options.bus.on('player', (snapshot) => {
       const title = snapshot.status === 'playing' ? (snapshot.track?.title ?? null) : null;
       this.showActivity(title);
     });
+    await this.attempt();
+  }
+
+  // What the bot answers on one client: its login, the servers that add or remove it, the commands and buttons, the
+  // people in voice, and a gateway that closes for good after the login (the token refused there).
+  private wire(client: Client): void {
+    const log = this.options.log;
+    client.once(Events.ClientReady, (ready) => {
+      this.serversKnown = true;
+      // Logged in: the trouble of earlier tries is over, and the next failure waits the shortest time again.
+      this.problem = null;
+      this.failures = 0;
+      log.info('logged in to Discord', { as: ready.user.tag, servers: ready.guilds.cache.size });
+      this.loggedInNow();
+      for (const guild of ready.guilds.cache.values()) void this.register(guild);
+      // Back to the voice channels the bot was in before the restart, where people are now.
+      void this.comeBackToVoice();
+    });
+    // A server that adds the bot later gets the commands at once.
+    client.on(Events.GuildCreate, (guild) => void this.register(guild));
+    // A server that removes the bot (an outage comes as GuildUnavailable instead, and needs nothing).
+    client.on(Events.GuildDelete, (guild) => void this.removed(guild.id));
+    client.on(Events.InteractionCreate, (interaction) => {
+      if (interaction.isChatInputCommand()) void this.onCommand(interaction);
+      else if (interaction.isButton()) void this.onButton(interaction);
+      else if (interaction.isAutocomplete()) void this.onAutocomplete(interaction);
+    });
     // People coming and going in voice decide whether the bot is alone in its channel (see VoiceManager).
-    this.client.on(Events.VoiceStateUpdate, (before, after) => {
+    client.on(Events.VoiceStateUpdate, (before, after) => {
       void this.voice.voiceStateChanged(after.guild.id ?? before.guild.id);
     });
-    await this.client.login(this.options.token);
+    // The gateway closed for good (discord.js does not connect again by itself): a token refused there, or a close
+    // only a new client gets past, said and tried as a login that failed. Not this client's any more: nothing.
+    client.on(Events.ShardDisconnect, (event) => {
+      if (this.stopping || client !== this.current || !CLOSED_FOR_GOOD.has(event.code)) return;
+      this.failed(loginTrouble({ code: event.code }));
+    });
+  }
+
+  // One login, with the client made for it: its trouble said, and the next try set, when it fails.
+  private async attempt(): Promise<void> {
+    const client = this.current;
+    this.wire(client);
+    const login = this.options.login ?? ((each: Client, token: string) => each.login(token));
+    try {
+      await login(client, this.options.token);
+    } catch (error) {
+      // A stop under way ended the login: that is the stop, not a failure to say or to try again.
+      if (this.stopping || client !== this.current) return;
+      this.failed(loginTrouble(error));
+    }
+  }
+
+  // A login that failed: said in Discord's terms, jukecord running browser-only meanwhile, and tried again with a new
+  // client after a longer wait each time, unless the token was refused (a restart with a new token tries it).
+  private failed(trouble: LoginTrouble): void {
+    const log = this.options.log;
+    const before = this.problem;
+    this.problem = trouble;
+    this.failures += 1;
+    // The client is done with (discord.js has destroyed one whose login failed; a gateway closed for good has not).
+    void this.current.destroy().catch(() => {});
+    if (trouble.kind === 'refused') {
+      // Worded so the log's redaction of an authorization ("Bot <token>") leaves it whole: "bot token" and "Bot page"
+      // read as one to it.
+      log.warn(
+        "Discord refused the bot's token: reset it on the bot's page in the Developer Portal, and give jukecord the new one (the panel's Discord sheet, or JUKECORD_DISCORD_TOKEN); it runs browser-only until then",
+      );
+      return;
+    }
+    const wait = (this.options.retryMs ?? RETRY)(this.failures);
+    // Said as a warning when it is new (the first failure, or another reason); the same again is the log's alone.
+    const fields = { reason: trouble.why ?? 'it did not answer', inSeconds: Math.round(wait / 1000) };
+    const again = before?.kind === trouble.kind && before.why === trouble.why;
+    if (again) log.info('Discord still cannot be reached; trying again', fields);
+    else log.warn('Discord could not be reached; jukecord runs browser-only meanwhile, and tries again', fields);
+    this.retry = setTimeout(() => {
+      this.retry = null;
+      if (this.stopping) return;
+      // A new client for the next try (see current).
+      this.current = newClient();
+      void this.attempt();
+    }, wait);
+    // The wait never keeps jukecord running by itself.
+    this.retry.unref();
   }
 
   /**
@@ -398,6 +526,10 @@ export class Bot implements Directory, AlertSink {
    * closes its voice connections without telling Discord it left (see VoiceManager.leaveAll).
    */
   async stop(options: { readonly handOver?: boolean } = {}): Promise<void> {
+    // No login after this one: a try waiting for its turn is called off, one under way ends with the client.
+    this.stopping = true;
+    if (this.retry) clearTimeout(this.retry);
+    this.retry = null;
     // Leaving every channel now is jukecord stopping: the channels stay kept for the restart.
     this.memory?.freeze();
     this.keeper.stop();
@@ -915,13 +1047,21 @@ export class Bot implements Directory, AlertSink {
         const result = await actions.playlistImport(context, options.getString('name', true), fetched.text);
         const name = result.playlist.name;
         const left = result.leftOut;
+        // A file cut at the most a playlist holds says so, with how many it had and the limit.
+        const all = result.tracks + left;
         await interaction.editReply({
           embeds: [
-            note(
-              lang,
-              `Imported "${name}": ${counted(result.tracks, 'track', 'tracks')}${left > 0 ? `, ${left} left out` : ''}`,
-              `"${name}" 가져옴: ${result.tracks}곡${left > 0 ? `, ${left}곡 빠짐` : ''}`,
-            ),
+            result.cut > 0
+              ? note(
+                  lang,
+                  `Imported "${name}": ${result.tracks} of ${all} tracks; a playlist holds at most ${result.most}`,
+                  `"${name}" 가져옴: ${all}곡 가운데 ${result.tracks}곡(플레이리스트에는 ${result.most}곡까지 담을 수 있음)`,
+                )
+              : note(
+                  lang,
+                  `Imported "${name}": ${counted(result.tracks, 'track', 'tracks')}${left > 0 ? `, ${left} left out` : ''}`,
+                  `"${name}" 가져옴: ${result.tracks}곡${left > 0 ? `, ${left}곡 빠짐` : ''}`,
+                ),
           ],
         });
         return;

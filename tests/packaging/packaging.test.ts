@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { LIVE_ACTIONS, PANEL_ACTIONS } from '../../panel/src/api.ts';
 import { withTable } from '../../scripts/api-doc.ts';
 import { notesFor } from '../../scripts/release-notes.ts';
@@ -462,8 +462,16 @@ function stubDocker(compose: string, other = ''): string {
 
 // A checkout's front door in a folder of its own, with what it reads beside it (compose.yaml, .env.example, the
 // command's list), so that what it makes there (.env, backups) is not made in this checkout.
+// Every such folder made here, removed when this file's tests end: a test that copies one away or fails midway leaves
+// none behind in the system's temporary folder.
+const checkouts: string[] = [];
+after(() => {
+  for (const folder of checkouts) fs.rmSync(folder, { recursive: true, force: true });
+});
 function checkout(): string {
   const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-checkout-')));
+  // Kept for the removal above.
+  checkouts.push(folder);
   for (const file of ['jukecord', 'compose.yaml', '.env.example']) fs.copyFileSync(file, path.join(folder, file));
   fs.mkdirSync(path.join(folder, 'src', 'cli'), { recursive: true });
   fs.copyFileSync('src/cli/commands.ts', path.join(folder, 'src', 'cli', 'commands.ts'));
@@ -938,6 +946,81 @@ describe('the front door waiting for jukecord to answer', () => {
     return bin;
   }
   const tries = (bin: string) => Number(fs.readFileSync(path.join(bin, 'tries'), 'utf8'));
+
+  it('waits as long as the start says it waits for its own earlier connection, and says what for if it still waits', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // The start's own words for a restart soon after its connection to the database was cut on the way: it waits for
+    // the server to end that session, up to its idle limit and a margin (75 s), longer than up's minute.
+    const own =
+      '2026-12-01T10:00:00.000Z warn  jukecord: this jukecord’s own earlier connection to the database still holds it (cut on the way; the server ends it once it has heard nothing on it for a while); jukecord waits for that, then starts seconds=60\n';
+    const bin = starting(own);
+    // A second of each wait is none here: the tries are counted, not the time.
+    fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    try {
+      // Up after 70 tries: it said that it did not answer within a minute, and jukecord came up by itself after.
+      const up = door('bash', bin, ['up'], { folder, env: { FAILS: '70', STATE: 'running 0' } });
+      assert.equal(up.status, 0, up.stderr);
+      assert.match(up.stdout, /^jukecord is up: /m);
+      assert.equal(tries(bin), 71);
+      // Still waiting at the end of that: what for, as it said.
+      fs.rmSync(path.join(bin, 'tries'));
+      const still = door('bash', bin, ['up'], { folder, env: { FAILS: '1000', STATE: 'running 0' } });
+      assert.equal(still.status, 1);
+      assert.ok(
+        still.stderr.endsWith(
+          'jukecord: jukecord is still starting, and said what it waits for: this jukecord’s own earlier connection to the database still holds it (cut on the way; the server ends it once it has heard nothing on it for a while); jukecord waits for that, then starts; ./jukecord status says once it is up\n',
+        ),
+        still.stderr,
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it("says the last start's reason when Docker held the container between two starts all through the wait", {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    // Docker's restart policy waits longer between starts each time: the console since the wait began holds nothing
+    // (docker logs --since), the last start's reason is further back (docker logs --tail).
+    const bin = starting(
+      ['jukecord cannot start with these settings:', '- JUKECORD_QUEUE_MAX: "lots" is not a whole number', ''].join(
+        '\n',
+      ),
+    );
+    fs.writeFileSync(
+      path.join(bin, 'docker'),
+      fs
+        .readFileSync(path.join(bin, 'docker'), 'utf8')
+        .replace(
+          '  logs) cat "$(dirname "$0")/console" ;;',
+          '  logs) [ "$2" = --since ] || cat "$(dirname "$0")/console" ;;',
+        ),
+    );
+    try {
+      const up = door('bash', bin, ['up'], { folder, env: { FAILS: '100', STATE: 'restarting 4' } });
+      assert.equal(up.status, 1);
+      // It said "jukecord stopped at its start:" over a blank line.
+      assert.ok(
+        up.stderr.endsWith(
+          [
+            'jukecord: jukecord stopped at its start:',
+            '  jukecord cannot start with these settings:',
+            '  - JUKECORD_QUEUE_MAX: "lots" is not a whole number',
+            'jukecord: Docker starts it again and again until ./jukecord down; ./jukecord logs -f follows its console',
+            '',
+          ].join('\n'),
+        ),
+        up.stderr,
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
 
   it('stops waiting when jukecord ends at its start, and says why in its words', {
     skip: process.platform === 'win32',
@@ -2142,6 +2225,29 @@ function whichDatabase(): string {
 }
 
 describe('the front door restoring before the first start', () => {
+  it('refuses a file that is no backup as a refusal (1), the code the jukecord command gives it', {
+    skip: process.platform === 'win32',
+  }, () => {
+    const folder = checkout();
+    const notes = path.join(folder, 'notes.txt');
+    fs.writeFileSync(notes, 'not a backup');
+    // Docker answers; nothing of it is needed before the file is refused.
+    const bin = stubDocker('      ps | config) ;;');
+    try {
+      const refused = door('bash', bin, ['restore', notes], { folder });
+      // It was 2, a typing mistake's, for a file that was there; one not there still is.
+      assert.equal(refused.status, 1, refused.stderr);
+      assert.equal(
+        refused.stderr,
+        `jukecord: ${notes} is not a jukecord backup (not an SQLite database); nothing was changed\n`,
+      );
+      assert.equal(door('bash', bin, ['restore', path.join(folder, 'none.db')], { folder }).status, 2);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it('makes the image first, saying so, and names a database before it only when there was one', {
     skip: process.platform === 'win32',
   }, () => {

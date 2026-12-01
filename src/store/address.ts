@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hostAndPort } from '../reach.ts';
 import { shellPath } from '../settings/paths.ts';
+import type { DatabaseServer } from './sql.ts';
 
 /** How a connection to a database server is encrypted and what of the server is checked (libpq's sslmode). */
 export type TlsMode = 'disable' | 'require' | 'verify-ca' | 'verify-full';
@@ -296,6 +297,15 @@ export function sameDatabase(a: DatabaseAddress, b: DatabaseAddress): boolean {
     // the same as a schema named only when the server says so.
     a.schema === b.schema
   );
+}
+
+/**
+ * An address named as its server says what it is, once it answers: a MariaDB reached by mysql:// was MariaDB in db
+ * status and MySQL in db copy and restore. A SQLite file is named by its address alone.
+ */
+export function namedByServer(address: DatabaseAddress, server: DatabaseServer): DatabaseAddress {
+  if (address.kind === 'sqlite' || server.product === 'SQLite') return address;
+  return { ...address, product: server.product };
 }
 
 /**

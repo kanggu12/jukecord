@@ -13,14 +13,20 @@
  * database it reads would empty it first. A SQLite target the copy made is removed again when the copy fails, with its
  * log files and the hold's file: no half-made database is left behind (one that was there stays as it was, since the
  * copy is one transaction).
+ *
+ * The target is named as its server says it is once it answers (address.ts namedByServer: a MariaDB reached by
+ * mysql:// is MariaDB), in what a failure says and in what the copy reports. A SQLite file copied into holds the data
+ * again: the note that its data went elsewhere is taken away (store/note.ts). And whoever copies hears of a copy that
+ * went through, with the target named so (`copied`): `jukecord db copy` of the database in use leaves the note beside
+ * the file it copied from.
  */
 import fs from 'node:fs';
-import type { DatabaseAddress } from './address.ts';
-import { describeAddress } from './address.ts';
+import { type DatabaseAddress, describeAddress, namedByServer } from './address.ts';
 import { type CopyOptions, type CopyReport, copyStore } from './copy.ts';
 import { lockFileOf, takeDatabase } from './hold.ts';
 import { identityOf } from './identity.ts';
 import { ConnectionError, pause } from './network.ts';
+import { clearCopiedOut } from './note.ts';
 import { openExecutor } from './open.ts';
 import { databaseRefusal } from './refusals.ts';
 import { StoreError } from './sql.ts';
@@ -32,6 +38,13 @@ export interface CopyIntoOptions extends CopyOptions {
   readonly pool: number;
   /** How long a server that does not answer yet is waited for (a target's hold and connections alike). */
   readonly waitMs: number;
+  /** Heard once the copy went through (before the target is given back), with the target named by its server. */
+  readonly copied?: (to: DatabaseAddress) => void;
+}
+
+/** What a copy into a database did, and the target as its server named it. */
+export interface CopyIntoReport extends CopyReport {
+  readonly to: DatabaseAddress;
 }
 
 /** The store a copy reads, opened once the target is had, and what closes it after. */
@@ -55,7 +68,7 @@ export async function copyInto(
   to: DatabaseAddress,
   open: () => Promise<CopySource>,
   options: CopyIntoOptions,
-): Promise<CopyReport> {
+): Promise<CopyIntoReport> {
   const made = to.kind === 'sqlite' && !fs.existsSync(to.file) ? to.file : null;
   const hold = await takeTarget(to, options.waitMs);
   try {
@@ -99,10 +112,12 @@ async function takeTarget(to: DatabaseAddress, waitMs: number) {
 // The copy itself, once the target is had (see copyInto).
 async function copyHeld(
   source: Store,
-  to: DatabaseAddress,
+  asked: DatabaseAddress,
   made: string | null,
   options: CopyIntoOptions,
-): Promise<CopyReport> {
+): Promise<CopyIntoReport> {
+  // The target as the address names it, then as its server says it is once it answers.
+  let to = asked;
   // A SQLite target this copy made, with its log files: removed when the copy fails.
   const unmake = () => {
     if (made !== null)
@@ -111,6 +126,8 @@ async function copyHeld(
   let opened: Store | null = null;
   try {
     const sql = await openExecutor(to, { waitMs: options.waitMs, pool: options.pool });
+    // Named from here on as its server says it is (see namedByServer).
+    to = namedByServer(to, sql.server);
     // What each server says it is, before anything is made in the target: emptying it for the copy would empty the
     // source. (A SQLite file is told apart by the caller before this, by its device and inode.)
     const theirs = to.kind === 'sqlite' || sql.dialect !== source.sql.dialect ? null : await identityOf(sql);
@@ -125,11 +142,16 @@ async function copyHeld(
   const target = opened;
   try {
     // Every row, in the target's one transaction; what it held is emptied first only when it is to be replaced.
-    return await copyStore(source, target, options).catch(async (error: unknown) => {
+    const report = await copyStore(source, target, options).catch(async (error: unknown) => {
       await target.close();
       unmake();
       throw about(`copying into ${describeAddress(to)}`, error);
     });
+    // A SQLite file copied into holds the data again: a note of its data gone elsewhere is no longer so.
+    if (to.kind === 'sqlite') clearCopiedOut(to.file);
+    // What the caller does once a copy went through, with the target as its server says it is (a note of leaving).
+    options.copied?.(to);
+    return { ...report, to };
   } finally {
     await target.close();
   }

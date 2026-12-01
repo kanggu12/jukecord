@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import { busiestHour, busiestWeekday, hasSong, hourSpan } from '../core/facts.ts';
 import { type Length, withLongest } from '../core/lengths.ts';
 import { sayFailure, sayNotice } from '../core/say.ts';
+import { type LoginTrouble, troubleWords } from '../discord/trouble.ts';
 import { commandWord } from '../reach.ts';
 import type { SettingDefinition } from '../settings/definitions.ts';
 import { inUseWords, writtenWords } from '../settings/words.ts';
@@ -1000,11 +1001,18 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
         version: string;
         mode: string;
         discord: boolean;
+        discordTrouble?: LoginTrouble | null;
         uptimeMs: number;
         database?: string;
       };
+      // Not connected after a login that failed: why, in Discord's terms (out of reach, or the token refused).
+      const trouble = status.discordTrouble ? ` (${troubleWords(status.discordTrouble)})` : '';
       const discord =
-        status.mode === 'browser-only' ? 'browser-only (no bot)' : status.discord ? 'connected' : 'not connected';
+        status.mode === 'browser-only'
+          ? 'browser-only (no bot)'
+          : status.discord
+            ? 'connected'
+            : `not connected${trouble}`;
       // Past a day, days and hours ("9 d 0 h"); a clock's hours ran to "216:00:00".
       const day = 86_400_000;
       const up =
@@ -1531,7 +1539,16 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       return { body: { name, content: readFilled(file) } };
     },
     show: (answer) => {
-      const result = answer as { playlist: { name: string }; tracks: number; leftOut: number };
+      const result = answer as {
+        playlist: { name: string };
+        tracks: number;
+        leftOut: number;
+        cut?: number;
+        most?: number;
+      };
+      // A file cut at the most a playlist holds says so, with how many it had (it was "500 tracks, 501 left out").
+      if ((result.cut ?? 0) > 0)
+        return `Imported ${result.playlist.name}: ${result.tracks} of ${result.tracks + result.leftOut} tracks; a playlist holds at most ${result.most}`;
       const left = result.leftOut > 0 ? `, ${result.leftOut} left out` : '';
       return `Imported ${result.playlist.name}: ${counted(result.tracks, 'track', 'tracks')}${left}`;
     },
@@ -1557,6 +1574,15 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     usage: '<name> <value> [<name> <value> ...]',
     summary: 'Change jukecord settings, all or nothing (-: a value from stdin)',
     request: (words) => {
+      // A setting written as an .env line has it one word where a name goes, which reads as a name with no value (or
+      // the next setting as its value): said how to write it. A value may hold "=" (an address's query); a name never.
+      const joined = words.args.find((word, index) => index % 2 === 0 && /^[A-Za-z][\w-]*=/.test(word));
+      if (joined) {
+        const at = joined.indexOf('=');
+        throw new UsageError(
+          `write each setting and its value apart, with a space: ${joined.slice(0, at)} ${joined.slice(at + 1)}`,
+        );
+      }
       if (words.args.length === 0 || words.args.length % 2 !== 0)
         throw new UsageError('say each setting and its value');
       // The standard input is read once, whole: a second "-" was saved as an empty value (the setting's default), with

@@ -386,7 +386,7 @@ export const API = {
   'playlist-save': op({
     method: 'POST',
     path: '/guilds/{guild}/playlists',
-    summary: 'Save the current track and the queue under a name (replacing a list of that name)',
+    summary: 'Save the current track and the queue under a name (replacing a list of that name); 2000 tracks at most',
     tag: 'playlists',
     access: 'control',
     params: InGuild,
@@ -1087,7 +1087,8 @@ export const API = {
   'playlist-import': op({
     method: 'POST',
     path: '/guilds/{guild}/playlists/import',
-    summary: 'Make a playlist from a file (addresses, M3U or jukecord JSON) or a pasted list, under a new name',
+    summary:
+      'Make a playlist from a file (addresses, M3U or jukecord JSON) or a pasted list, under a new name; its first 2000 tracks',
     tag: 'playlists',
     access: 'control',
     params: InGuild,
@@ -1099,7 +1100,7 @@ export const API = {
       strict,
     ),
     response: ImportResultSchema,
-    // A file of 500 tracks with their titles, written as JSON inside JSON.
+    // A file of up to 1 MiB (a playlist's 2000 tracks with their titles fit), written as JSON inside JSON.
     bodyLimit: 2 * 1024 * 1024,
   }),
 } satisfies Record<OperationName, OperationSpec>;

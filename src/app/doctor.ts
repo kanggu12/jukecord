@@ -11,12 +11,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AuthSettings } from '../auth/settings.ts';
 import { type Config, describeConfig, timeOfDay } from '../config.ts';
+import { troubleWords } from '../discord/trouble.ts';
 import type { MediaCache } from '../media/cache.ts';
 import type { PublicFetch } from '../media/fetch.ts';
 import type { Ffmpeg } from '../media/ffmpeg.ts';
 import { type ProxyRules, shownProxy, tunnel } from '../media/proxy.ts';
 import { tooOldForYouTube, type YtDlp } from '../media/ytdlp.ts';
 import { LATEST_SCHEMA, type Store } from '../store/store.ts';
+import { clockZone, timeZoneProblem } from '../time-zone.ts';
 import { formatSize } from '../util/units.ts';
 import type { Directory } from './actions.ts';
 import { listBackups } from './backups.ts';
@@ -63,6 +65,10 @@ export interface DoctorOptions {
   readonly proxies?: ProxyRules;
   /** How long the proxy may take to carry a connection (five seconds; tests shorten it). */
   readonly proxyMs?: number;
+  /** The environment (its TZ), this process's by default. */
+  readonly env?: NodeJS.ProcessEnv;
+  /** This process's clock's offsets from UTC in January and July (time-zone.ts; tests give their own). */
+  readonly offsets?: readonly [number, number];
 }
 
 // Where the proxy is asked to carry a connection to: YouTube's, the site yt-dlp reaches most (no byte is sent there).
@@ -314,7 +320,15 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
 
   await check('discord', () => {
     if (!config.discord.token) return { status: 'ok', detail: 'no bot token: browser-only mode' };
-    if (!options.discordReady()) return { status: 'fail', detail: 'the bot is not connected to Discord' };
+    // Not connected: why, in Discord's terms, after a login that failed (jukecord runs browser-only meanwhile).
+    const trouble = options.directory()?.trouble?.() ?? null;
+    if (!options.discordReady())
+      return {
+        status: 'fail',
+        detail: trouble
+          ? `${troubleWords(trouble)}; the panel and the API run browser-only meanwhile`
+          : 'the bot is not connected to Discord',
+      };
     const servers = options.directory()?.guilds().length ?? 0;
     return { status: 'ok', detail: `connected, in ${servers} server${servers === 1 ? '' : 's'}` };
   });
@@ -331,8 +345,9 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
 
   await check('backups', () => {
     const backups = listBackups(path.join(config.dataDir, 'backups'));
+    // The time of day in the zone the clock keeps (it said "daily at 04:30" of a clock on UTC, a TZ not taken).
     const schedule = config.backups.at
-      ? `daily at ${timeOfDay(config.backups.at)}, keeping ${config.backups.keep}`
+      ? `daily at ${timeOfDay(config.backups.at)} ${clockZone(options.env, options.offsets)}, keeping ${config.backups.keep}`
       : 'no daily backup (JUKECORD_BACKUP_AT)';
     const newest = backups[0];
     // The daily backup failed after the newest one there is (or before any was made): the data has no fresh copy, said
@@ -356,6 +371,10 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
       detail: `the newest ${ago(age)} (${formatSize(newest.bytes)}), ${backups.length} kept; ${schedule}`,
     };
   });
+
+  // A TZ the clock does not take: the time is UTC, said with the zone to write (time-zone.ts).
+  const zone = timeZoneProblem((options.env ?? process.env).TZ, options.offsets);
+  if (zone) checks.push({ name: 'time zone', status: 'warn', detail: zone });
 
   return { ok: checks.every((entry) => entry.status !== 'fail'), checks, settings: describeConfig(config) };
 }

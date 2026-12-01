@@ -19,6 +19,7 @@ import type { Config, ConfigFiles, Supervisor } from '../config.ts';
 import type { Logger } from '../log.ts';
 import { commandWord } from '../reach.ts';
 import { ConnectionError, DATABASE_DOWN, DATABASE_RETRY_MS } from '../store/network.ts';
+import { type CopiedOut, copiedOut, noteCopiedOut } from '../store/note.ts';
 import { RevisionConflict, type SavedSetting, type SettingWrite, type Store } from '../store/store.ts';
 import { Lock } from '../util/lock.ts';
 import {
@@ -205,6 +206,17 @@ export interface HostSettingsView {
    * server's, which may hold a password, as the word `configured`). Null where a move can be done from the page.
    */
   readonly byHand?: { readonly command: string; readonly database: string } | null;
+  /**
+   * Where the data of the SQLite database in use was copied to be used, and when (store/note.ts): a start on the file
+   * after its data went elsewhere (the new address dropped) went on without a word. Null when it was not.
+   */
+  readonly copiedTo?: CopiedOut | null;
+  /**
+   * The address the Discord login sends people back to, `<public address>/auth/callback`, as the settings read now (a
+   * restart's): the application's OAuth2 redirects at Discord must list it, which the page shows while the login is set
+   * up (the host learnt it only from the check once it had failed).
+   */
+  readonly discordRedirect: string;
 }
 
 /** The host's certificate authorities as the page, the API and the command show them. */
@@ -390,7 +402,17 @@ export class HostSettings {
     }
     const services = (await this.options.services?.()) ?? [];
     const shown = this.viewOf(layers);
-    return { ...shown, services, authorities: this.authoritiesOf(shown), edge: null, published: this.published() };
+    // The SQLite database in use, when its data went to another one (a note beside it).
+    const address = this.current.database.address;
+    const copiedTo = address.kind === 'sqlite' ? copiedOut(address.file) : null;
+    return {
+      ...shown,
+      services,
+      authorities: this.authoritiesOf(shown),
+      edge: null,
+      published: this.published(),
+      copiedTo,
+    };
   }
 
   // Where Compose publishes this process (see HostSettingsView.published): Docker's supervisor, with the address
@@ -560,6 +582,7 @@ export class HostSettings {
       strays: strays(layers),
       move: { state: this.options.move?.current ?? null, lastFailure: this.options.move?.lastFailure() ?? null },
       byHand: this.byHand(),
+      discordRedirect: discordRedirectOf(next),
     };
   }
 
@@ -1008,11 +1031,10 @@ export class HostSettings {
     // Settings that do not read (a malformed ID, say): their own problems, as a save would say them.
     if (!read.config) throw new SettingsRefused(problemsOf(read.problems));
     const config = read.config;
-    const publicUrl = config.publicUrl ?? `http://localhost:${config.publishedPort}`;
     return testDiscordLogin({
       clientId: config.discord.clientId,
       clientSecret: config.discord.clientSecret,
-      redirectUri: `${publicUrl}/auth/callback`,
+      redirectUri: discordRedirectOf(config),
       ...(this.options.discord ?? {}),
     });
   }
@@ -1113,6 +1135,9 @@ export class HostSettings {
         const url = await move.finalCopy();
         await this.options.file.write([{ name: 'JUKECORD_DATABASE_URL', value: url }]);
         move.clearFailure();
+        // The SQLite file it leaves keeps a note of where its data went, which a start on it later says (store/note.ts).
+        const left = this.current.database.address;
+        if (left.kind === 'sqlite') noteCopiedOut(left.file, where);
         // What runs jukecord starts it again a moment after this (the switch is refused where nothing would).
         this.options.log.info('moved to another database; jukecord starts again on it', { to: where });
       } catch (error) {
@@ -1294,6 +1319,12 @@ const DISCORD_LOGIN = [
   'JUKECORD_PUBLIC_URL',
   'JUKECORD_PUBLISHED_PORT',
 ];
+
+// The address the Discord login sends people back to with a config: its public address's /auth/callback, or, with no
+// public address, localhost on the published port, as the start makes it (main.ts).
+function discordRedirectOf(config: Config): string {
+  return `${config.publicUrl ?? `http://localhost:${config.publishedPort}`}/auth/callback`;
+}
 
 // The layers with a change in them.
 function withChanges(

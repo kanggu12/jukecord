@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { type ActionContext, ActionError } from '../../src/app/actions.ts';
 import { COMMANDS } from '../../src/cli/commands.ts';
 import { parseLine, run } from '../../src/cli/main.ts';
+import { sayError } from '../../src/core/say.ts';
 import { AUTOPLAY } from '../../src/core/types.ts';
 import { relativePeriod, wrappedCard } from '../../src/discord/cards.ts';
 import { HISTORY_KEEP } from '../../src/store/store.ts';
@@ -176,6 +177,58 @@ describe('Wrapped', () => {
       await assert.rejects(
         () => actions.wrapped(look, '2026', 900, NOW),
         (error: unknown) => error instanceof ActionError,
+      );
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('names the years there are where a period is before any play could be (1900 is a year all the same)', async () => {
+    const server = await testServer();
+    try {
+      const { store, actions } = server;
+      const refused = async (period: string) => {
+        try {
+          await actions.wrapped(look, period, 540, NOW);
+        } catch (error) {
+          if (error instanceof ActionError) return `${error.code}: ${error.message}`;
+          throw error;
+        }
+        return 'done';
+      };
+      // No plays at all: said so.
+      assert.equal(await refused('1900'), 'invalid: there is no Wrapped for 1900: this server has no plays yet');
+      // Plays of two years: from the first to the last, for a year and for a month alike.
+      const [a] = await addTracks(store, 1);
+      assert.ok(a);
+      for (const playedAt of [NOW - 400 * DAY, NOW - 300 * DAY, NOW]) {
+        await store.history.add({ guildId: GUILD, trackId: a.id, addedBy: null, playedAt, playedMs: 60_000 });
+      }
+      assert.equal(
+        await refused('1900'),
+        'invalid: there is no Wrapped for 1900: this server has plays from 2025 to 2026',
+      );
+      assert.equal(
+        await refused('1969-12'),
+        'invalid: there is no Wrapped for 1969-12: this server has plays from 2025 to 2026',
+      );
+      // Over HTTP, in the same words (the pattern takes 1900: it is a year).
+      const answer = await server.web.app.inject({
+        method: 'GET',
+        url: `${API_PREFIX}/guilds/${GUILD}/wrapped?period=1900`,
+        headers: asHost,
+      });
+      assert.deepEqual(
+        [answer.statusCode, answer.json().error.message],
+        [400, 'there is no Wrapped for 1900: this server has plays from 2025 to 2026'],
+      );
+      // And in Korean.
+      assert.equal(
+        sayError('there is no Wrapped for 1900: this server has plays from 2025 to 2026', 'ko').replaceAll(
+          String.fromCharCode(0xa0),
+          ' ',
+        ),
+        '1900의 Wrapped는 없음: 이 서버에는 2025년부터 2026년까지 들은 곡이 있음',
       );
     } finally {
       await server.close();

@@ -46,6 +46,7 @@ import { applyLook, menuSheet, serversSheet, shortcutsDialog } from './views/men
 import { loginPage, logsPage, statsPage, waitingPage } from './views/pages.ts';
 import { act, addCard, historyCard, nowCard, queueCard, refreshLikes, skipOrVote, voiceCard } from './views/player.ts';
 import { settingsPage } from './views/settings.ts';
+import { troubleSentence } from './views/settings-model.ts';
 import { addPage } from './views/shared.ts';
 import { wrappedPage } from './views/wrapped.ts';
 
@@ -391,7 +392,10 @@ function frame(): void {
             ? voter
               ? words.skipByVoteHint
               : lookOnlyWhy()
-            : '';
+            : // The bot not connected after a login that failed: why, in Discord's terms.
+              label === words.discordDown && state.status?.discordTrouble
+              ? troubleSentence(state.status.discordTrouble, words)
+              : '';
     // Its word cut short on a phone's bar, where the version beside the mark and the server's name share its room (the
     // whole word is its title).
     refill(

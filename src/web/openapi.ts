@@ -63,6 +63,12 @@ const ERRORS: Readonly<Record<string, string>> = {
     'A part jukecord needs is missing (no bot, a yt-dlp too old), or a moment\'s trouble with Retry-After: a lookup past its time limit, the network, Discord (code "unavailable"); jukecord behind (code "busy")',
 };
 
+// The answers an operation that takes a body can give besides those: a body too large for it, or one that is no JSON.
+const BODY_ERRORS: Readonly<Record<string, string>> = {
+  '413': 'The body is larger than the operation takes: 64 KiB, or 2 MiB for playlist-import (code "invalid")',
+  '415': 'The body is not JSON (Content-Type: application/json) (code "invalid")',
+};
+
 /** The OpenAPI document. `serverUrl` is where the API is reached (the public address, or a relative one). */
 export function openApiDocument(serverUrl = API_PREFIX): Json {
   const components = new Map<string, Json>();
@@ -81,7 +87,8 @@ export function openApiDocument(serverUrl = API_PREFIX): Json {
           content: { 'application/json': { schema: referenced(spec.response, components) } },
         },
         ...Object.fromEntries(
-          Object.entries(ERRORS).map(([status, description]) => [
+          // The body's own refusals only where there is a body to refuse.
+          Object.entries({ ...ERRORS, ...(spec.body ? BODY_ERRORS : {}) }).map(([status, description]) => [
             status,
             { description, content: { 'application/json': { schema: referenced(ErrorSchema, components) } } },
           ]),

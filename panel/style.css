@@ -4060,10 +4060,9 @@ kbd {
   margin: 0;
   color: var(--ink-2);
 }
-/* A command to type, in a field's face and line (a chip in a sentence: its own corner, the smallest): the login page's,
-   and the one a database move by hand is done with. */
-.login code,
-.set-by-hand code {
+/* A command to type, in a field's face and line (a chip in a sentence: its own corner, the smallest): the login page's.
+   (The one a database move by hand is done with is a value to copy: .set-copy-text.) */
+.login code {
   font: var(--fs-sm) / var(--lh-sm) var(--mono);
   /* A command on one line, as it is typed (the longest, "node src/cli/main.ts link", is under 200 px). */
   white-space: nowrap;
@@ -4083,14 +4082,42 @@ kbd {
   padding-left: var(--s-20);
   color: var(--ink-2);
 }
-.set-by-hand code {
-  display: block;
+.set-by-hand .set-copy {
   margin-top: var(--s-6);
-  padding: var(--s-6) var(--s-8);
+}
+/* The command's lines of about one length where it wraps: filled first, the new address's place stood alone on the
+   last. */
+.set-by-hand .set-copy-text {
+  text-wrap-style: balance;
+}
+/* A value to copy out of a sheet (views/settings-copy.ts: the Discord login's return address, the command of a move by
+   hand): its words whole in a field's face and line, in the code face, wrapping where the sheet is narrow (an address,
+   which has no spaces, breaks where the line ends), as tall as a field for one line; its Copy key beside it, on its
+   middle. */
+.set-copy {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  min-width: 0;
+}
+.set-copy-text {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--control);
+  display: flex;
+  align-items: center;
+  padding: var(--s-6) var(--s-12);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: var(--sunk);
+  box-shadow: var(--set-sunk);
+  color: var(--ink);
+  font: var(--fs-sm) / var(--lh-sm) var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  /* Its lines of about one length where it wraps: filled first, the new address's place stood alone on the last. */
-  text-wrap-style: balance;
+}
+.set-copy-key {
+  flex: none;
 }
 /* The host's own way: under the others it is the plate's quiet end, apart from them by a line. */
 .login-host {
@@ -4717,8 +4744,13 @@ kbd {
     order: 2;
     flex: 1 1 100%;
   }
+  /* Each level's words whole, with less room at their sides: "Warnings and up" (each level says it keeps the ones above
+     it) ran over "Errors" on a phone, its key squeezed to an even share of the line narrower than its words (the page's
+     words may break anywhere, which let its least width fall below them). */
   .page-head:has(.log-filter) .seg button {
     flex: 1;
+    min-width: max-content;
+    padding: 0 var(--s-6);
   }
   .page-tools .log-filter {
     order: 3;
@@ -5804,6 +5836,16 @@ button.lyric {
   background: var(--layer);
   --pad: 20px;
 }
+/* The page under it holds still where it was: a wheel or a swipe over the scrim, or over a sheet too short to scroll,
+   moved it, and the restart's line under the title slid under the bar. Where the page had a scrollbar that takes room,
+   that room stays (views/settings.ts says so), so nothing under the scrim moves sideways. Tied to the sheet being
+   there, the page scrolls again the moment it goes, however it went. */
+html:has(> body > .set-sheet) {
+  overflow: hidden;
+}
+html.still-gutter:has(> body > .set-sheet) {
+  scrollbar-gutter: stable;
+}
 .set-flow {
   display: flex;
   flex-direction: column;
@@ -5852,8 +5894,8 @@ button.lyric {
   line-height: var(--lh-lg);
   font-weight: 650;
 }
-/* The steps: a numbered mark and a name each, along one line; done ones a check in the play colour, the one shown in
-   the brand's blue, those to come quiet. */
+/* The steps: a numbered mark and a name each, along one line; done ones a check in the play colour, the one shown on
+   the lighter face of what is current with the accent as its ring and its number, those to come quiet. */
 .set-steps {
   list-style: none;
   margin: 0;
@@ -5902,10 +5944,26 @@ button.lyric {
   color: var(--ink);
   font-weight: 600;
 }
+/* The step shown is what is current, marked as every current thing is: the lighter neutral face, the accent as its
+   ring and its number (a blue-filled dot read as a key to press, and no chosen thing is filled with the blue). */
 .set-steps li[aria-current="step"] .set-step-mark {
+  box-shadow: inset 0 0 0 1.5px var(--chosen-line);
+  background: var(--chosen);
+  color: var(--accent);
+}
+/* A step whose value a check refused: never the done check beside a failure, but the problem's mark in the problem's
+   colour, so the bar says where to go back to (the token's step had its green check while its check failed). */
+.set-steps li.failed {
+  color: var(--ink-2);
+}
+.set-steps li.failed .set-step-mark {
   box-shadow: none;
-  background: var(--key);
-  color: var(--key-ink);
+  color: var(--bad);
+}
+/* The problem's mark is the failure's icon of the checks' list, as wide as the mark's circle it takes the place of. */
+.set-step-alert {
+  width: 20px;
+  height: 20px;
 }
 /* The page: what it holds stacked at the sheet's inset, scrolling between the head and the foot. */
 .set-sheet-page {
@@ -6462,8 +6520,13 @@ button.set-row:only-child {
 .set-check-mark {
   color: var(--tone, var(--ink-3));
 }
+/* The key back to the field a failure is about, under the failure's words at their start: on their line it made that
+   line as tall as a key, and the mark beside the words stood off their middle (in Korean the words and the key fit one
+   line). */
 .set-fix {
-  margin-left: var(--s-6);
+  display: flex;
+  width: fit-content;
+  margin-top: var(--s-6);
 }
 .set-check-name {
   color: var(--ink);

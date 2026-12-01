@@ -12,7 +12,6 @@ describe('plainReason when this machine reaches nothing', () => {
       // yt-dlp on its own (private addresses allowed): Python's words.
       'ERROR: Unable to download webpage: <urlopen error [Errno -3] Temporary failure in name resolution>',
       'ERROR: Unable to download API page: <urlopen error [Errno 101] Network is unreachable>',
-      'ERROR: [youtube:search] Unable to download webpage: [Errno 111] Connection refused',
       // Node's own.
       'getaddrinfo EAI_AGAIN www.youtube.com',
       'connect EHOSTUNREACH 142.250.196.110:443',
@@ -24,6 +23,57 @@ describe('plainReason when this machine reaches nothing', () => {
     assert.equal(plainReason('getaddrinfo ENOTFOUND nowhere.example'), REASONS.noSuchSite);
     // And it is a moment, not the track: a looping queue keeps it.
     assert.equal(permanentFailure('[Errno 101] Network is unreachable'), false);
+  });
+});
+
+describe('plainReason for a direct link to a file that is no audio', () => {
+  it('says there is nothing to play at that address, a failure that stays (a looping queue lets it go)', () => {
+    // FFmpeg's words, as the player logs them for a link to a page or a picture.
+    const message = 'ffmpeg failed: pipe:0: Invalid data found when processing input';
+    assert.equal(plainReason(message), REASONS.nothingToPlay);
+    assert.equal(permanentFailure(message), true);
+    assert.equal(momentaryFailure(message), false);
+    // In both languages, as the reason after a title and as the cause of a track that could not be played.
+    assert.equal(
+      saidError(plainReason(message), 'ko').replaceAll(String.fromCharCode(0xa0), ' '),
+      '그 주소에는 재생할 수 있는 것이 없음',
+    );
+    assert.equal(
+      saidFailure(`notaudio: ${plainReason(message)}`, 'en'),
+      'Could not play notaudio because there is nothing to play at its address',
+    );
+  });
+});
+
+describe('plainReason for one site that does not take the connection', () => {
+  it("says that site refused, not that jukecord reaches no internet, and not as a moment's trouble", () => {
+    for (const message of [
+      // yt-dlp's words for a media server at home that is off, or a port typed wrong.
+      "yt-dlp failed: ERROR: [generic] Unable to download webpage: [Errno 111] Connection refused (caused by TransportError('[Errno 111] Connection refused'))",
+      'ERROR: [youtube:search] Unable to download webpage: [Errno 111] Connection refused',
+      // Node's own.
+      'connect ECONNREFUSED 192.168.1.20:8096',
+    ]) {
+      assert.equal(plainReason(message), REASONS.refused, message);
+    }
+    // The address guard's words when the whole internet is away stay those, whatever the connection said after.
+    assert.equal(
+      plainReason(
+        'Tunnel connection failed: 502 jukecord cannot reach the internet: connect ECONNREFUSED 10.0.0.1:3128',
+      ),
+      REASONS.offline,
+    );
+    // Not a moment's trouble (no 503 with a time to ask again, no exit 4), and the track may work once the site is up.
+    const refused = '[Errno 111] Connection refused';
+    assert.equal(momentaryFailure(refused), false);
+    assert.equal(permanentFailure(refused), false);
+    // Said in both languages, as a reason and as the cause of a track that could not be played.
+    assert.equal(saidError(REASONS.refused, 'ko'), '사이트가 연결을 받지 않음');
+    assert.equal(
+      saidFailure(`Home tune: ${REASONS.refused}`, 'en'),
+      'Could not play Home tune because the site did not take the connection',
+    );
+    assert.match(saidFailure(`Home tune: ${REASONS.refused}`, 'ko'), /사이트가 연결을 받지 않아/);
   });
 });
 

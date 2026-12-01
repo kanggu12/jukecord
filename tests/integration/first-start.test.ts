@@ -567,7 +567,8 @@ describe('putting a backup back without Docker', () => {
     const other = path.join(dataDir, 'notes.txt');
     fs.writeFileSync(other, 'not a backup');
     const wrong = launch(CLI, ['restore', other], env);
-    assert.equal(await wrong.exited, 2);
+    // Refused (1), as every command's refusal: it was said as a typing mistake (2).
+    assert.equal(await wrong.exited, 1);
     assert.match(wrong.output(), /is not a whole jukecord backup \(not an SQLite database\); nothing was changed/);
     // jukecord starts on what was put back.
     const again = jukecord(dataDir, port);
