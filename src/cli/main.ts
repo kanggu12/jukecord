@@ -499,6 +499,8 @@ export async function run(
   const dataDir = path.resolve(env.JUKECORD_DATA_DIR?.trim() || 'data');
   const until = Date.now() + startingMs;
   let waited = false;
+  // Whether a start a moment old was given its moment to take its data folder (see the refusal below), once.
+  let graced = false;
   for (;;) {
     const code = await attempt();
     if (code !== null) return code;
@@ -625,6 +627,19 @@ export async function run(
           const trouble = lastTrouble(dataDir, null);
           message = `jukecord stopped before it answered${trouble ? `: ${trouble}` : ''} (its log: ${log})`;
         } else if (error.refused && local(url) && holderOf(dataDir) === null) {
+          // A start a moment old holds no data folder yet (its Node still loading, a third of a second or so): typed
+          // at the same instant as start, the command said jukecord was not running. Given a second, the folder asked
+          // again every fifth of one, once; held meanwhile, it is a start under way, waited for as any other.
+          if (!graced && Date.now() < until) {
+            graced = true;
+            for (let tries = 0; tries < 5 && holderOf(dataDir) === null; tries += 1)
+              await new Promise((resolve) => setTimeout(resolve, 200));
+            const starting = holderOf(dataDir);
+            if (starting?.what === 'jukecord') {
+              if (!waited) print(`jukecord is starting (pid ${starting.pid}); waiting for it to answer`, true);
+              return null;
+            }
+          }
           // Nothing listens on this machine's port and nothing holds its data folder: no jukecord runs here, not even
           // one starting. Said so, with how its host starts it where this command runs (it was "not answering" alone,
           // before the first start too); nothing to say in a pod, which its cluster starts. A connection that failed

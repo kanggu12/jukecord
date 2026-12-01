@@ -488,6 +488,48 @@ describe('a jukecord that is starting here', () => {
     }
   });
 
+  it('is waited for when its start has not taken its data folder yet, the instant it was started', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
+    const port = await freePort();
+    // A start a moment old: its Node still loading, its data folder not held yet. It holds it 300 ms later, and its
+    // port opens a second after that.
+    let hold: { release(): void } | null = null;
+    const holding = setTimeout(() => {
+      void holdDataFolder(dataDir, { what: 'jukecord', listen: '127.0.0.1:0' }).then((held) => {
+        hold = held;
+      });
+    }, 300);
+    const server = http.createServer((_request, response) => {
+      response.setHeader('content-type', 'application/json');
+      response.end('[]');
+    });
+    const opening = setTimeout(() => server.listen(port, '127.0.0.1'), 1300);
+    try {
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await run(
+        ['servers'],
+        {
+          JUKECORD_URL: `http://127.0.0.1:${port}`,
+          JUKECORD_DATA_DIR: dataDir,
+          JUKECORD_TOKEN: 'jkc_not-a-real-token',
+        },
+        (text, error) => (error ? err : out).push(text),
+        20_000,
+      );
+      // It said at once that jukecord was not running here (and how to start it, which was under way).
+      assert.equal(code, 0, err.join('\n'));
+      assert.deepEqual(out, ['No servers']);
+      assert.deepEqual(err, [`jukecord is starting (pid ${process.pid}); waiting for it to answer`]);
+    } finally {
+      clearTimeout(holding);
+      clearTimeout(opening);
+      server.close();
+      (hold as { release(): void } | null)?.release();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it('is sent what the standard input gave, read once however many tries it took', async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
     // Held by this test's process, as a jukecord holds it from its start, before its port is open.
