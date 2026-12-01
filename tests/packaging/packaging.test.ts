@@ -1243,6 +1243,35 @@ describe("the front door and the checkout's own image", () => {
       'ghcr.io/example/jukecord:9.9.9',
     ]);
   });
+
+  it('says the image a container runs by its name, where Docker gives its sha256 alone', {
+    skip: process.platform === 'win32',
+  }, () => {
+    // After an update with nothing new, the name went to the same build made again, and the running container's image
+    // was shown as a sha256.
+    const sha = `sha256:${'a'.repeat(64)}`;
+    const bin = stubDocker(
+      [
+        '      config) [ "$2" = --images ] && echo jukecord-jukecord:local ;;',
+        `      ps) case "$*" in *-q*) echo 0123456789ab ;; *) printf 'NAME                  IMAGE   STATUS\\njukecord-jukecord-1   ${sha}   Up 12 seconds (healthy)\\n' ;; esac ;;`,
+        '      exec) shift 6; echo "inside: $*" ;;',
+      ].join('\n'),
+    );
+    try {
+      const status = door('bash', bin, ['status']);
+      assert.equal(status.status, 0, status.stderr);
+      assert.doesNotMatch(status.stdout, /sha256:/);
+      // In the sha256's place and width, so that the columns stay in line.
+      assert.ok(
+        status.stdout.includes(
+          `jukecord-jukecord-1   ${'jukecord-jukecord:local'.padEnd(71)}   Up 12 seconds (healthy)\n`,
+        ),
+        status.stdout,
+      );
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the front door with BusyBox', () => {

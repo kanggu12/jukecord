@@ -765,8 +765,18 @@ case "$command" in
     ;;
   status)
     if running; then
-      # The container's line first, unless the answer is JSON, which a script reads whole.
-      if [[ " ${*:2} " != *' --json '* ]]; then compose ps "$service"; fi
+      # The container's line first, unless the answer is JSON, which a script reads whole. Its image by the name it
+      # runs under here, where Docker names it by its sha256 alone: once the same build is made again (an update with
+      # nothing new), the name goes to the new copy and the running container keeps the old one.
+      if [[ " ${*:2} " != *' --json '* ]]; then
+        table=$(compose ps "$service")
+        if [[ $table == *'  sha256:'* ]]; then
+          name=$(local_image)
+          [ -n "$name" ] || name=$(jukecord_image)
+          if [ -n "$name" ]; then table=$(sed "s|  sha256:[0-9a-f]\{64\}|  $(printf '%-71s' "$name")|" <<<"$table"); fi
+        fi
+        printf '%s\n' "$table"
+      fi
       # The words after status (--json, --guild ...) are the command's.
       inside status "${@:2}"
     else
