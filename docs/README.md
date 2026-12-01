@@ -17,11 +17,14 @@ with a name and a password, or a login link from the host ([who may do what](#wh
 
 - **⋯** in the player's head lists what else there is for the track playing. **Stop after this track**: the player
   stops for everyone when the track ends, and the queue stays; the player says so under the track, with **Keep
-  playing** beside it. **Remove this track** skips it without counting it as played.
+  playing** beside it. **Remove this track** skips it without counting it as played. **Open the source** opens the
+  track's page where it plays from, as each queued and played track's **⋯** does (on a touch screen a track's title is
+  its row's words, not a link).
 - **Lyrics** in the player's head shows the track's words from LRCLIB. If you may change the music, choose a line to
   play from there. When LRCLIB has none, a short message says so.
 - **Listen here**, at the bottom, plays the music in this browser in step with the voice channel, at this browser's
-  own volume. The media keys and the lock screen control it.
+  own volume. The media keys and the lock screen control it. Whoever has no keys to change the music (a guest, a login
+  that may only look) has the same key in the player while a track plays, until this browser listens.
 - **The sleep timer**, beside **Listen here**, stops this browser alone after 15, 30 or 60 minutes or at the end of the
   track, fading out.
 
@@ -340,13 +343,14 @@ level does not see it.
   choice needs, left empty, is said at the field, and the step does not go on without it.
   Under it, what will happen: each change from what it was to what it becomes, in words and units, and whether it
   applies at once or after a restart. **Save** saves it all or none; a value jukecord refuses is said at its field,
-  and a setting someone changed meanwhile is refused too, the page reading the new values. Enter in a field goes on to
-  the next step. Leaving with changes not saved (the sheet's close key, Escape, Back, a page of the bar) asks first
-  whether to keep editing or discard them.
+  one no field holds as a failed check (with the key that puts back together what goes back only together), and a
+  setting someone changed meanwhile is refused too, the page reading the new values. Enter in a field goes on to the
+  next step. Leaving with changes not saved (the sheet's close key, Escape, Back, a page of the bar, the keyboard's
+  reload) asks first whether to keep editing or discard them.
 - **The bot**: **Set up the bot** takes the bot's token, asks Discord whether it takes it (and which bot it is), gives
   the link that adds the bot to a server with the permissions it needs (View Channels, Connect and Speak), and restarts
   jukecord, waiting until the bot is connected. The token goes to Discord's own address only, and nothing is saved by
-  the check.
+  the check. On the player, the voice channel's card offers the host the same **Set up the bot** while there is none.
 - **Secrets** show as set or not set, never as their value, with **Set** (**Change** once set) and **Remove**.
 - **Logins** has three ways, Discord, an identity provider (SSO through OpenID Connect) and a directory (LDAP, Active
   Directory), each tested before it is saved, logging nobody in. A test that finds a certificate signed by an authority
@@ -364,7 +368,9 @@ level does not see it.
   while jukecord plays on, with the copy's progress, which can be stopped and started again; closing the sheet leaves
   the copy going, and **Continue the move** comes back to it. **Switch**: jukecord stops, copies what changed since,
   saves the new address and starts again on it, the music pausing meanwhile; the old database stays as it was. Where
-  nothing would start jukecord again, the switch is refused, as a restart is.
+  nothing would start jukecord again (jukecord run by hand), the tile and the move's first step say so before
+  anything is copied: the move is then done by hand, jukecord stopped, with `jukecord db copy`
+  ([moving to another database](INSTALL.md#moving-to-another-database)).
 - **Certificate authorities**: where the ones jukecord trusts besides the built-in ones come from (built in only, saved
   here, or the environment's file) and each certificate (whom it names, who signed it, until when). A PEM pasted or
   picked is checked (it holds certificates and no private key), kept as a file of the data folder (0600) and applied
