@@ -427,7 +427,9 @@ All notable changes to jukecord are documented here. The format is based on
   does not answer yet, and why). Asked where none runs, before the first start too, it said the same: it says that
   jukecord is not running here and how to start it where the command runs (`./jukecord start` for the release's
   programs, `./jukecord up` with Compose, `npm start` from source). Typed at the same instant as `start`, before
-  jukecord held its data folder, a command was told the same: a start is given a second to take its folder first.
+  jukecord held its data folder, a command was told the same: a start is given a second to take its folder first. A
+  command given no token, waited through a first start, went out without the host token that start made meanwhile
+  and was told the folder held none: it reads the host token again on each try.
 - In Kubernetes, a database that never answered was said to be behind "a firewall, or the wrong address". It names the
   chart's NetworkPolicy first, which lets jukecord out only to what `networkPolicy.egressTo` names.
 - `JUKECORD_CA_FILE` naming a file that is not there was said as one that "cannot be read", and in Compose's

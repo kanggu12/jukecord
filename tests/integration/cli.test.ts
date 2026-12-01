@@ -530,6 +530,50 @@ describe('a jukecord that is starting here', () => {
     }
   });
 
+  it('is sent the host token its first start makes meanwhile, when the command was given none', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
+    // A first start: its data folder held, no host token in it yet (made once the database is open), its port closed.
+    const hold = await holdDataFolder(dataDir, { what: 'jukecord', listen: '127.0.0.1:0' });
+    const port = await freePort();
+    // The host token made 800 ms later, and the port opened 500 ms after that, answering that token alone.
+    const token = 'jkc_made-by-this-first-start';
+    const making = setTimeout(() => fs.writeFileSync(path.join(dataDir, 'host-token'), `${token}\n`), 800);
+    const sent: (string | undefined)[] = [];
+    const server = http.createServer((request, response) => {
+      sent.push(request.headers.authorization);
+      response.setHeader('content-type', 'application/json');
+      if (request.headers.authorization === `Bearer ${token}`) {
+        response.end('[]');
+        return;
+      }
+      response.statusCode = 401;
+      response.end(JSON.stringify({ error: { code: 'unauthorized', message: 'a login is needed' } }));
+    });
+    const opening = setTimeout(() => server.listen(port, '127.0.0.1'), 1300);
+    try {
+      const out: string[] = [];
+      const err: string[] = [];
+      // No token given: the command looks in the data folder for the host token.
+      const code = await run(
+        ['servers'],
+        { JUKECORD_URL: `http://127.0.0.1:${port}`, JUKECORD_DATA_DIR: dataDir },
+        (text, error) => (error ? err : out).push(text),
+        20_000,
+      );
+      // It was sent with none (read once, before the start made it), refused, and told the folder held none.
+      assert.equal(code, 0, err.join('\n'));
+      assert.deepEqual(out, ['No servers']);
+      assert.deepEqual(err, [`jukecord is starting (pid ${process.pid}); waiting for it to answer`]);
+      assert.deepEqual(sent, [`Bearer ${token}`]);
+    } finally {
+      clearTimeout(making);
+      clearTimeout(opening);
+      server.close();
+      hold.release();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it('is sent what the standard input gave, read once however many tries it took', async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
     // Held by this test's process, as a jukecord holds it from its start, before its port is open.

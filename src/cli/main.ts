@@ -484,8 +484,8 @@ export async function run(
     return mistake(`there is no command "${words.args.join(' ')}" (see ${helpCommand(env)})`);
   }
   const { operation, command, rest } = found;
-  const { url, token, folder } = connection(words.flags, env);
-  const client = new Client(url, token);
+  // Where the command connects; what it logs in with is read on each try (see attempt).
+  const { url } = connection(words.flags, env);
   // Under --json a failure is said as JSON as well, with its code, on stderr; the exit code is the same.
   const json = words.flags.has('json');
   const failed = (code: string, message: string, text: string): void => {
@@ -510,6 +510,11 @@ export async function run(
 
   // One run of the command: its exit code, or null to run it again once a starting jukecord has had a moment.
   async function attempt(): Promise<number | null> {
+    // The token of this try. With none given, the host token is read again each time: a first start makes it once its
+    // database is open, after a command that waited for that start had looked (and found none), and the try that
+    // followed the wait went out with no token and was refused.
+    const { token, folder } = connection(words.flags, env);
+    const client = new Client(url, token);
     try {
       // Words after a command that takes none were left out, and the command did what it does alone.
       if (command.usage === '' && rest.length > 0) throw noWords(operation, rest, word);
