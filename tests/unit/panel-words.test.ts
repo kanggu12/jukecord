@@ -207,6 +207,23 @@ describe('one name for one thing', () => {
   });
 });
 
+describe("the log's levels", () => {
+  // What is said, with no-break spaces read as spaces.
+  const plain = (text: string) => text.replaceAll(NBSP, ' ');
+
+  it("names the log's levels as the least each keeps, as its filter keeps the ones above too", () => {
+    // "Info" chosen showed the warnings and errors too: each but the first and the last says so.
+    assert.deepEqual(
+      ['levelAll', 'levelInfo', 'levelWarn', 'levelError'].map((key) => plain(String(words('en')[key as 'levelAll']))),
+      ['All', 'Info and up', 'Warnings and up', 'Errors'],
+    );
+    assert.deepEqual(
+      ['levelAll', 'levelInfo', 'levelWarn', 'levelError'].map((key) => plain(String(words('ko')[key as 'levelAll']))),
+      ['전체', '정보 이상', '경고 이상', '오류'],
+    );
+  });
+});
+
 describe("a sentence's last words, kept together", () => {
   it('keeps the last two words of a sentence together, the last three of a long one, and leaves short lines alone', () => {
     // The panel's paragraphs fill their lines and keep one word off a last line: kept together, the words count as one

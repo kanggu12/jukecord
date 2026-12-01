@@ -276,8 +276,9 @@ const EN = {
   underMinute: 'under a minute',
   // Log.
   levelAll: 'All',
-  levelInfo: 'Info',
-  levelWarn: 'Warnings',
+  // The log's filter keeps a level and the ones above it: said so ("Info" chosen showed the warnings too).
+  levelInfo: 'Info and up',
+  levelWarn: 'Warnings and up',
   levelError: 'Errors',
   logLevel: 'Level',
   recordDebug: 'Debug',
@@ -1333,8 +1334,8 @@ const KO: Strings = {
   lengthWords: (number: string, rest: string) => `${number}${rest}`,
   underMinute: '1분 미만',
   levelAll: '전체',
-  levelInfo: '정보',
-  levelWarn: '경고',
+  levelInfo: '정보 이상',
+  levelWarn: '경고 이상',
   levelError: '오류',
   logLevel: '로그 수준',
   recordDebug: '디버그',

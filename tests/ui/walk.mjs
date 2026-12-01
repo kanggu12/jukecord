@@ -1979,6 +1979,10 @@ await sweep('logs', FEW, async (page) => {
     ),
   }));
   if (look.tinted > 0) problems.push(`${look.tinted} log levels coloured though they are neither warnings nor errors`);
+  // Each level says it keeps the ones above it too ("Info" chosen showed the warnings).
+  const named = await page.$$eval('.page-head .seg button', (keys) => keys.map((key) => key.textContent ?? ''));
+  if (!named.some((word) => /Info and up|정보 이상/.test(word.replaceAll('\u00a0', ' '))))
+    problems.push(`the levels read as exact ones: ${named.join(' / ')}`);
   if (!look.refresh) problems.push('Refresh shows its icon alone');
   // On a phone the levels take the line across, as the statistics' range does (they stopped short of the filter's
   // width under them).

@@ -4744,8 +4744,13 @@ kbd {
     order: 2;
     flex: 1 1 100%;
   }
+  /* Each level's words whole, with less room at their sides: "Warnings and up" (each level says it keeps the ones above
+     it) ran over "Errors" on a phone, its key squeezed to an even share of the line narrower than its words (the page's
+     words may break anywhere, which let its least width fall below them). */
   .page-head:has(.log-filter) .seg button {
     flex: 1;
+    min-width: max-content;
+    padding: 0 var(--s-6);
   }
   .page-tools .log-filter {
     order: 3;
