@@ -2278,6 +2278,53 @@ await sweep('settings-save', SET_SIZES, async (page) => {
   if (!/1000 → 250/.test(said) || !/2\s?GiB → 512\s?MiB/.test(said) || /true|false|\d{6,}/.test(said))
     throw new Error(`the summary: ${said}`);
 });
+// A change that waits for a restart where nothing would start jukecord again: the walk's own server runs as one in a
+// terminal does, with nothing to restart it, and its refusal is its own (the other restart states make up Docker). The
+// save is the walk's own answer (nothing is saved): the time to get a track, a setting that applies after a restart,
+// as jukecord answers its save (the value typed; the one in use and the change's ends as its config holds them, in
+// milliseconds). The change's end page says that it waits and why nothing here restarts jukecord, with Done alone;
+// the page's line under its title says the same, with no Restart.
+await sweep('settings-restart-none', SET_SIZES, async (page) => {
+  page.saveAnswer = async () => {
+    const view = await api('GET', '/settings');
+    for (const edit of page.viewEdits ?? []) edit(view);
+    const fetch = view.settings.find((setting) => setting.name === 'JUKECORD_FETCH_TIMEOUT');
+    Object.assign(fetch, { value: '90s', set: true, source: 'saved', revision: 1, pending: true, running: '60000' });
+    view.restart = { ...view.restart, pending: ['JUKECORD_FETCH_TIMEOUT'] };
+    return {
+      json: { changed: [{ name: 'JUKECORD_FETCH_TIMEOUT', from: '60000', to: '90000', applies: 'restart' }], view },
+    };
+  };
+  await settingsPage(page);
+  await openArea(page, 'media');
+  await choose(page, 'limits');
+  await sheetNext(page);
+  // The time to get a track is among the step's further settings, behind its key.
+  await page.click('.set-sheet .set-toggle');
+  await page.waitForSelector('.set-sheet .set-fields-more:not([hidden])');
+  await page.fill('.set-sheet [data-name="JUKECORD_FETCH_TIMEOUT"] input', '90');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="done"]');
+  const end = await page.evaluate(() => ({
+    restart: Boolean(document.querySelector('.set-sheet [data-key="restart-now"]')),
+    why: document.querySelector('.set-sheet .set-sheet-page')?.textContent ?? '',
+    // When the change applies, as its line says it (each of the page's own words: after a restart, at once).
+    when: [...document.querySelectorAll('.set-sheet .set-changes .set-when')].map((when) => when.className),
+    line: Boolean(document.querySelector('.set-restart:not([hidden]) .set-restart-why')),
+    key: Boolean(document.querySelector('.set-restart [data-key="restart"]:not([hidden])')),
+  }));
+  const problems = [];
+  // The change saved waits for the restart, as the line under the title says one does (a change said "At once" there
+  // was made-up data no jukecord answers).
+  if (end.when.length !== 1 || !end.when[0].includes('tone-pause'))
+    problems.push(`the change's line does not say it applies after a restart: ${end.when.join(', ')}`);
+  if (end.restart) problems.push('the end page offers a restart');
+  if (!/(supervisor|terminal|감독|터미널)/.test(end.why)) problems.push(`the end page does not say why: ${end.why}`);
+  if (!end.line || end.key) problems.push("the page's line under its title offers a restart or says no reason");
+  if (problems.length > 0) throw new Error(problems.join('; '));
+});
 // A save taken: its end page, each change and when it applies; a switch said as On and Off (put back after).
 await sweep('settings-saved', SET_SIZES, async (page) => {
   await api('PATCH', '/settings', { values: { JUKECORD_LYRICS: null } });
