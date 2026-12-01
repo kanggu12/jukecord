@@ -20,7 +20,8 @@ databases.
   `POST /api/v1/settings/test-bot` and `jukecord settings test-bot` name the bot, or say that Discord does not take the
   token and where to get a new one, or that Discord could not be reached.
 - A guest of a listening link, or someone who may only look, gets **Listen here** in the playing card while a track
-  plays and the browser is not listening yet (the bar's key in the far corner was the only way to hear it).
+  plays and the browser is not listening yet (the bar's key in the far corner was the only way to hear it); the bar's
+  own key steps aside meanwhile, so one **Listen here** shows at a time.
 - The host's player page offers **Set up the bot** beside "No Discord bot here".
 - A track's menu has **Open the source**; on touch screens the title is plain text, so a tap on it no longer leaves
   jukecord.
@@ -56,7 +57,8 @@ databases.
 - What a playlist file says of an address jukecord does not know stays with that playlist: the track is looked up on
   its site when it is added or played, and its real length is held to the longest track allowed.
 - A database move where nothing would start jukecord again (run by hand) is refused before it copies a row; the
-  Database tile and the move's first step say so, with `jukecord db copy`.
+  Database tile says so, and the move's page gives the whole `db copy` command as this jukecord is run, the database
+  in use filled in, then the address to set (the settings view's new `byHand`).
 - Settings: a step's **Next** no longer goes on with a required field empty; a failed check never stands beside a blue
   **Done**; a save the server refuses shows as a failed check, and **Put all N back** becomes the main key where
   settings go back only together; after a restart from a sheet its progress and result replace the waiting lines;
@@ -89,7 +91,9 @@ databases.
   timed out).
 - A hold on the database lost with its connection is taken again at once; if a copy took the database meanwhile,
   jukecord restarts and waits for it, and if another jukecord acts on it now, this one stops without writing. Kept
-  connections are kept alive (MySQL's eight-hour timeout dropped them).
+  connections are kept alive (MySQL's eight-hour timeout dropped them). A connection cut on jukecord's side alone (a
+  proxy, a load balancer, a NAT) no longer leaves a session that blocks `db copy --replace` and `restore` for hours:
+  jukecord takes its hold back from its own old session, and the server ends a silent one within a minute.
 - Stop in a repeating queue keeps the track in the loop, as Skip does.
 - A track added with **Play now** from a direct link has the length its file measured in the player's answers (it had
   none).
