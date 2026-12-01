@@ -726,6 +726,17 @@ export const SettingStateSchema = Type.Object(
     pending: Type.Boolean({ description: 'Its value waits for a restart' }),
     running: Nullable(Type.String({ description: 'The value in use while one waits for a restart' })),
     refused: Nullable(Type.String({ description: 'Why its saved value was refused when jukecord started' })),
+    // Named here, or the answer's serializer leaves it out: the page's "saved …, hidden by the environment" and its
+    // Remove key read it (src/settings/service.ts fills it in).
+    savedUnder: Nullable(
+      Type.Object(
+        { value: Nullable(Type.String({ description: 'The value saved; null for a secret, which is never shown' })) },
+        {
+          description:
+            "A value saved under the environment's, which the environment hides and which applies again once it no longer sets the setting; null when none is",
+        },
+      ),
+    ),
     service: Nullable(
       Type.Union([Type.Literal('core'), Type.Literal('edge')], {
         description:
