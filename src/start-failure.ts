@@ -10,13 +10,14 @@ import path from 'node:path';
 import { hostAndPort } from './reach.ts';
 import { freeSpace, thisUser } from './store/refusals.ts';
 
-// A system error's own fields: its code, the call, the path or the address and port it was about.
+// A system error's own fields: its code, the call, the path or the address and port it was about, the name looked up.
 type SystemError = Error & {
   readonly code?: unknown;
   readonly syscall?: unknown;
   readonly path?: unknown;
   readonly address?: unknown;
   readonly port?: unknown;
+  readonly hostname?: unknown;
 };
 
 // The deepest folder on the way to `dir` that is there: where a folder that cannot be made would have been made.
@@ -212,6 +213,12 @@ export function startFailure(error: unknown, context: StartContext | null): stri
       case 'EPERM':
         return `port ${port} is one only the system's administrator may open (below 1024); set ${setting} to 1024 or above`;
     }
+  }
+  // A JUKECORD_HOST that is a name nothing can look up (a typing mistake, no name server answering): listen asked for
+  // its addresses first. It ended on Node's stack trace.
+  if (fields.syscall === 'getaddrinfo' && (fields.code === 'ENOTFOUND' || fields.code === 'EAI_AGAIN')) {
+    const name = typeof fields.hostname === 'string' ? fields.hostname : 'its name';
+    return `JUKECORD_HOST ${name} names nothing this machine can look up; write one of its addresses (0.0.0.0 listens on all of them, 127.0.0.1 on this machine alone)`;
   }
   const file = typeof fields.path === 'string' ? fields.path : null;
   switch (fields.code) {

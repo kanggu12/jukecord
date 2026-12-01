@@ -349,8 +349,8 @@ All notable changes to jukecord are documented here. The format is based on
 - The commonest failed first starts end on a sentence that says what to do, where they ended on Node's stack trace: a
   data folder this user may not make, open or write (a volume another user made, say), or a file in its place (said as
   the data folder, not as settings.json that cannot be read), a full disk, a `jukecord.db` that is no SQLite database
-  or is damaged, a port another program holds, a `JUKECORD_HOST` this machine does not have, a port below 1024.
-  `JUKECORD_LOG_LEVEL=debug` adds the trace.
+  or is damaged, a port another program holds, a `JUKECORD_HOST` this machine does not have or a name it cannot look
+  up, a port below 1024. `JUKECORD_LOG_LEVEL=debug` adds the trace.
 - A start whose port was taken (by another program, or a jukecord still running) found it so only once it had opened
   its database and brought it up to date: this release, started on the port of a 0.4.0 still running on the same
   data folder, made SQLite's queue table again under it, then stopped. Each role tries its ports first now (a split's
