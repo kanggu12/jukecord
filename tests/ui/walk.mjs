@@ -4983,26 +4983,32 @@ for (const theme of ONLY && !ONLY.has('readme') ? [] : ['light', 'dark']) {
 }
 
 // ---- the cover's light ---------------------------------------------------------------------------------------------
-// The light behind the glass is the cover's, saturated and dimmed: the field carries the music's colour, and what holds
-// is that everything on the glass stays readable. With the brightest covers playing (the dark theme's hardest: a mint
-// on white, its like), the darkest (the light theme's: a plum near black) and the boldest (a green, an amber, and the
-// seed's most saturated, a purple), every ink reads at 4.5:1 and every mark of colour at 3:1 on every pane and bar,
-// measured on the page's picture over a grid of each pane's face, its insides hidden for the moment of the picture (the
-// pane as it is drawn over the light, with nothing on it). The boldest covers' light must still be seen in the field.
+// The light behind the glass is the cover's, falling on the page from its top left: the field carries the music's
+// colour there, and what holds is that everything on the glass stays readable. With the brightest covers playing (the
+// dark theme's hardest: a mint on white, its like), the darkest (the light theme's: a plum near black) and the boldest
+// (two greens, a red, a yellow sun, an amber, a blue, and the seed's most saturated, a purple), every ink reads at 4.5:1
+// and every mark of colour at 3:1 on every pane and bar, measured on the page's picture over a grid of each pane's face,
+// its insides hidden for the moment of the picture (the pane as it is drawn over the light, with nothing on it). The
+// boldest covers' light must still be seen in the field. Each cover's page is photographed where pages are, to look at.
 const COVER_LIGHT = {
   covers: [
     { id: 'demo027', bold: false },
     { id: 'demo003', bold: false },
     { id: 'demo021', bold: false },
+    { id: 'demo001', bold: false },
+    { id: 'demo002', bold: true },
     { id: 'demo022', bold: true },
+    { id: 'demo018', bold: true },
     { id: 'demo014', bold: true },
+    { id: 'demo010', bold: true },
     { id: 'demo006', bold: true },
   ],
   // The inks of words, and the colours of marks (a check, a lamp, an icon of a state).
   words: ['--ink', '--ink-2', '--ink-3', '--bad'],
   marks: ['--accent', '--play', '--pause'],
-  // How far a bold cover's light moves the field's colour (in OKLab, lightness with it), at the least.
-  lift: 0.02,
+  // How far a bold cover's light moves the field's colour (in OKLab, lightness with it), at the least: a dark blue
+  // cover's light on the dark field is faint, and rightly so.
+  lift: 0.01,
 };
 // A colour (0 to 255 each) in OKLab: lightness and the two axes, whose length is the chroma.
 function oklab([r, g, b]) {
@@ -5181,6 +5187,26 @@ await sweep(
       });
       const lift = Math.max(...lit.map((colour, at) => Math.hypot(...colour.map((value, c) => value - bare[at][c]))));
       if (lift < COVER_LIGHT.lift) problems.push(`${cover.id}: the light shows ${lift.toFixed(3)} in the field`);
+    }
+    // The last cover's page is the state's own picture; the others are photographed here, on the same widths.
+    if (SHOOT.has(page.viewportSize().width)) {
+      const [theme, lang] = await page.evaluate(() => [
+        matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+        document.documentElement.lang || 'en',
+      ]);
+      for (const cover of COVER_LIGHT.covers.slice(0, -1)) {
+        const played = await api('POST', '/guilds/local/player/play', { input: `https://media.example/${cover.id}` });
+        await page.waitForFunction((title) => document.title.startsWith(title), played.items[0]?.track.title ?? '');
+        await page.waitForTimeout(300);
+        await page.screenshot({
+          path: path.join(OUT, `cover-light-${cover.id}-${theme}-${lang}-${page.viewportSize().width}.png`),
+        });
+      }
+      // The boldest last again, for the state's own picture and its measures.
+      await api('POST', '/guilds/local/player/play', {
+        input: `https://media.example/${COVER_LIGHT.covers.at(-1).id}`,
+      });
+      await page.waitForTimeout(300);
     }
     if (problems.length > 0) throw new Error(`the glass over the cover's light: ${problems.join('; ')}`);
   },

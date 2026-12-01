@@ -71,8 +71,9 @@ function currentPage(): string {
   return '/';
 }
 
-// The bars' colour of each theme (style.css's --bg), for the browser's own bar and an installed app's title bar.
-const THEME_COLOURS = { dark: '#0d0e12', light: '#eef0f4' } as const;
+// The bars' colour of each theme (their glass over the top of the field, style.css's --bar-glass over --bg-top), for
+// the browser's own bar and an installed app's title bar.
+const THEME_COLOURS = { dark: '#1b1b1d', light: '#f8f8f9' } as const;
 
 /** Applies the theme and motion choices to the page. */
 export function applyLook(): void {

@@ -1,13 +1,13 @@
 /*
- * jukecord's panel. Frosted glass over the music: the field behind everything takes its colour from the cover of the
- * track playing, blurred far out of shape, saturated as glass makes what is behind it richer, and dimmed until every
- * word over it reads; with nothing playing, the last track's cover at half the strength, and before anything has
- * played, a soft white light from the top left on a neutral grey. The surfaces have no hue of their own. The cards are
- * panes of white at a low alpha over the field, each with a 1px edge of light, a brighter line along its top inside
- * edge and one deep soft shadow; the bars are a frosted glass across the window's top and foot, and the sheets and
- * dialogs a thicker one, nearly opaque for reading; a toast is the thinnest. Keys are flat glass, a translucent face
- * and a thin line, the main key a flat fill of the blue; fields and rows of choices are sunk into the glass. Every box
- * has the same small corner; only what is round by nature is round.
+ * jukecord's panel. Frosted glass over the music: the cover of the track playing, blurred far out of shape, falls on
+ * the field as a light from the window's top left, near its own colours and dimmed until every word in it reads, and
+ * the field is a neutral grey where it does not reach; with nothing playing, the last track's cover at half the
+ * strength, and before anything has played, a soft white light from the top left. The surfaces have no hue of their
+ * own. The cards are panes of white at a low alpha over the field, each with a 1px edge of light, a brighter line along
+ * its top inside edge and one deep soft shadow; the bars are a frosted glass across the window's top and foot, and the
+ * sheets and dialogs a thicker one, nearly opaque for reading; a toast is the thinnest. Keys are flat glass, a
+ * translucent face and a thin line, the main key a flat fill of the blue; fields and rows of choices are sunk into the
+ * glass. Every box has the same small corner; only what is round by nature is round.
  * Colour means something: the music's own (the field), the blue of what you act on, the state of the player and the
  * connection, and removing. The rainbow means "playing now": it rims the turning disc and runs along the progress bar;
  * paused, it rests white.
@@ -31,11 +31,12 @@
   --bg: #141416;
   --bg-top: #18181a;
   --field-light: rgba(255, 255, 255, 0.06);
-  /* The cover's light: saturated, as glass makes the colour behind it richer rather than greyer, and dimmed until every
-     word on the panes over it reads at 4.5:1 with the brightest covers (tests/ui/walk.mjs, cover-light). At rest, with
-     nothing playing, the last track's cover at half this strength. */
-  --ambient: 0.8;
-  --ambient-tone: saturate(1.8) brightness(0.24);
+  /* The cover's light where it is strongest (the window's top left): near its own saturation, as glass lets the colour
+     behind it through rather than greying it, and dimmed until every word on the panes in it reads at 4.5:1 with the
+     brightest covers (tests/ui/walk.mjs, cover-light). At rest, with nothing playing, the last track's cover at half
+     this strength. */
+  --ambient: 0.9;
+  --ambient-tone: saturate(1.25) brightness(0.24);
   /* The panes: white at a low alpha over the field, so a card lifts the field a little and lets its colour through. */
   --panel: rgba(255, 255, 255, 0.07);
   /* A pane that reads the same over any light (the add card while its results show, a badge's ground). */
@@ -118,8 +119,8 @@
   --bg: #ededf0;
   --bg-top: #f5f5f7;
   --field-light: rgba(255, 255, 255, 0.9);
-  --ambient: 0.32;
-  --ambient-tone: saturate(1.6) brightness(1.12);
+  --ambient: 0.55;
+  --ambient-tone: saturate(1.25) brightness(1.08);
   --panel: rgba(255, 255, 255, 0.6);
   --panel-solid: rgba(255, 255, 255, 0.96);
   --panel-opaque: #ffffff;
@@ -167,8 +168,8 @@
     --bg: #ededf0;
     --bg-top: #f5f5f7;
     --field-light: rgba(255, 255, 255, 0.9);
-    --ambient: 0.32;
-    --ambient-tone: saturate(1.6) brightness(1.12);
+    --ambient: 0.55;
+    --ambient-tone: saturate(1.25) brightness(1.08);
     --panel: rgba(255, 255, 255, 0.6);
     --panel-solid: rgba(255, 255, 255, 0.96);
     --panel-opaque: #ffffff;
@@ -361,29 +362,37 @@ textarea {
 }
 /* The light behind the glass: the cover of the track playing, blurred far out of shape and toned for the theme,
    fading in and out as tracks change. Two layers take turns. Each is drawn at a tenth of the window and scaled up:
-   blurring a small picture costs far less than a large one. The colour behind the glass is the music's: the cover's
-   own colours, saturated as glass makes what is behind it richer, and dimmed on the dark field (brightened on the pale
-   one) until the words on the panes over it read at 4.5:1 with the brightest covers (tests/ui/walk.mjs, cover-light).
-   A soft vignette keeps it calm at the window's edges. */
+   blurring a small picture costs far less than a large one. The cover lights the page as a light falls on it, rather
+   than dyeing it: strongest at the window's top left, behind the bar's start and the playing card, it falls off to the
+   neutral field by about the middle of the window and is gone by the bottom right, so the queue, the history and the
+   side cards stand mostly on the neutral field with a hint of the light (a field all of the cover's colour was the
+   page's colour, and the glass on it did not show). */
 .ambient {
   position: fixed;
   inset: 0;
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
-  mask-image: radial-gradient(130% 110% at 50% 40%, #000 40%, rgb(0 0 0 / 0.45));
+  mask-image: radial-gradient(
+    ellipse 100% 100% at 0 0,
+    #000 12%,
+    rgb(0 0 0 / 0.55) 38%,
+    rgb(0 0 0 / 0.14) 66%,
+    transparent 92%
+  );
 }
 .ambient > div {
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: 24%;
+  top: 18%;
   width: 10vw;
   height: 10vh;
-  /* Its middle on the window's middle, where the scale below grows it from. */
+  /* Its middle behind the playing card, where the scale below grows it from (wide enough to reach every edge the
+     light falls on). */
   translate: -50% -50%;
   background: center / cover no-repeat;
   filter: blur(1.1vw) var(--ambient-tone);
-  transform: scale(12);
+  transform: scale(16);
   opacity: 0;
   transition: opacity 1.4s ease;
   will-change: opacity;
