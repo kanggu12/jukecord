@@ -3965,18 +3965,24 @@ kbd {
   margin-top: var(--s-8);
 }
 /* Which command gives a login link, by how jukecord runs. */
+/* Each command under its label, whole. Beside the labels (three now, the longest a line of words) a command had the
+   room they left, and broke mid-word ("./jukecor / d open", one or two letters a line on a phone): a command broken
+   so cannot be read off and typed. A label and its command stand close, the pairs apart. */
 .login-commands {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--s-8) var(--s-12);
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
-  align-items: baseline;
 }
 .login-commands dt {
   color: var(--ink-3);
 }
+/* The pairs apart: the room above a label that follows a command. */
+.login-commands dt:not(:first-child) {
+  margin-top: var(--s-8);
+}
+/* A command close under its label. */
 .login-commands dd {
-  margin: 0;
+  margin: var(--s-4) 0 0;
 }
 .login p {
   margin: 0;
@@ -3985,6 +3991,8 @@ kbd {
 /* A command to type, in a field's face and line (a chip in a sentence: its own corner, the smallest). */
 .login code {
   font: var(--fs-sm) / var(--lh-sm) var(--mono);
+  /* A command on one line, as it is typed (the longest, "node src/cli/main.ts link", is under 200 px). */
+  white-space: nowrap;
   padding: 0 var(--s-6);
   border: 1px solid var(--line-2);
   border-radius: var(--r-sm);

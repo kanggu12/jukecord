@@ -60,6 +60,10 @@ describe('lines that wrap keep what reads as one', () => {
     // "중복" and a count of tracks ("곡 수") are words of their own.
     assert.equal(together('중복 제거'), '중복 제거');
     assert.equal(together('한 사람당 곡 수'), '한 사람당 곡 수');
+    // 등 with what it lists, as 0.4.0's empty queue kept "SoundCloud 등의"; a word that starts with it stays apart.
+    assert.equal(together('YouTube, SoundCloud 등의 링크'), kept('YouTube, SoundCloud⍽등의 링크'));
+    assert.equal(together('사이트 등록'), '사이트 등록');
+    assert.equal(together('높은 등급'), '높은 등급');
   });
 
   it('keeps English\'s "a" and "an" with the word they come before, never "is a / vote"', () => {

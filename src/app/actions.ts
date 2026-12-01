@@ -430,7 +430,7 @@ export const REPEAT_MODES: readonly RepeatMode[] = ['off', 'track', 'queue'];
  * which the host may change (it said only "longer than the 180 minute limit", with no track and no setting).
  */
 function tooLongWords(tracks: readonly { readonly title: string }[] | number, limitMs: number): string {
-  const limit = `the ${Math.round(limitMs / 60_000)} minute limit (Settings › Longest track, JUKECORD_TRACK_MAX)`;
+  const limit = `the ${Math.round(limitMs / 60_000)} minute limit (Settings › Longest track)`;
   if (typeof tracks !== 'number' && tracks.length === 1) return `"${tracks[0]?.title ?? ''}" is longer than ${limit}`;
   return `all ${typeof tracks === 'number' ? tracks : tracks.length} tracks are longer than ${limit}`;
 }

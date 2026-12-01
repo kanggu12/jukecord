@@ -793,27 +793,33 @@ function fillTokens(
 /** The keyboard shortcuts. */
 export function shortcutsDialog(): void {
   const words = t();
-  const rows: [string[], string][] = [
+  // The keys that work anywhere on the player's page.
+  const anywhere: [string[], string][] = [
     [['Space'], words.keyPlayPause],
     [['←', '→'], words.keySeek],
     [['N'], words.keyNext],
     [['Alt', '↑', '↓'], words.keyMove],
     [['/'], words.keySearch],
-    // The add field's keys, after "/" (said on the card's keys too, in their titles): the line of them under a search's
-    // results told everyone how to use the card.
+    [['?'], words.keyHelp],
+  ];
+  // The add field's keys, after "/" (said on the card's keys too, in their titles): the line of them under a search's
+  // results told everyone how to use the card. Under a line that says where they work: among the others, "Add it to
+  // the queue" on Enter read as a key that works anywhere.
+  const inAddField: [string[], string][] = [
     [['Enter'], words.keyAddEnd],
     [['Shift', 'Enter'], words.keyAddNext],
     [['Ctrl', 'Enter'], words.keyAddNow],
-    [['?'], words.keyHelp],
   ];
+  const row = ([keys, label]: [string[], string]) =>
+    h('div', { class: 'line' }, h('span', { class: 'grow' }, label), ...keys.map((key) => h('kbd', null, key)));
   showDialog(
     words.shortcuts,
     h(
       'div',
       null,
-      ...rows.map(([keys, label]) =>
-        h('div', { class: 'line' }, h('span', { class: 'grow' }, label), ...keys.map((key) => h('kbd', null, key))),
-      ),
+      ...anywhere.map(row),
+      h('p', { class: 'faint section-hint keys-where' }, words.keysInAddField),
+      ...inAddField.map(row),
     ),
   );
 }

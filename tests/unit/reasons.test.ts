@@ -42,7 +42,7 @@ describe('permanentFailure', () => {
     // Said with the setting that allows such addresses, which the host may turn on.
     assert.equal(
       plainReason('192.168.1.5 is on a private network, which jukecord does not fetch from'),
-      'that address is on a private network, which the host allows in Settings › Private network addresses (JUKECORD_ALLOW_PRIVATE_ADDRESSES)',
+      'that address is on a private network, which the host allows in Settings › Private network addresses',
     );
     // What the moment is: the network, the site's servers, a refusal for now, a time limit.
     for (const message of [

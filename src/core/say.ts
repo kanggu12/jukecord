@@ -30,12 +30,12 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['the position must be 0 or more', '재생 위치는 0초 이상이어야 함'],
   ['there is nothing to save: the queue is empty', '저장할 곡 없음: 대기열이 비어 있음'],
   [
-    /^"(.+)" is longer than the (\d+) minute limit \(Settings › Longest track, JUKECORD_TRACK_MAX\)$/s,
-    '"$1": $2분 제한보다 긴 곡(설정 › 가장 긴 곡, JUKECORD_TRACK_MAX)',
+    /^"(.+)" is longer than the (\d+) minute limit \(Settings › Longest track\)$/s,
+    '"$1": $2분 제한보다 긴 곡(설정 › 가장 긴 곡)',
   ],
   [
-    /^all (\d+) tracks are longer than the (\d+) minute limit \(Settings › Longest track, JUKECORD_TRACK_MAX\)$/,
-    '$1곡 모두 $2분 제한보다 긴 곡(설정 › 가장 긴 곡, JUKECORD_TRACK_MAX)',
+    /^all (\d+) tracks are longer than the (\d+) minute limit \(Settings › Longest track\)$/,
+    '$1곡 모두 $2분 제한보다 긴 곡(설정 › 가장 긴 곡)',
   ],
   ['that role is not in this server', '이 서버에 없는 역할'],
   ['that track is no longer in the queue', '대기열에 없는 곡'],
@@ -185,10 +185,7 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ],
   // The reasons a track could not be got (core/reasons.ts).
   [REASONS.botCheck, '지금은 YouTube가 이 jukecord를 막고 있음'],
-  [
-    REASONS.privateNetwork,
-    '사설망 주소라 가져오지 않음(호스트가 설정 › 사설망 주소에서 허용할 수 있음, JUKECORD_ALLOW_PRIVATE_ADDRESSES)',
-  ],
+  [REASONS.privateNetwork, '사설망 주소라 가져오지 않음(호스트가 설정 › 사설망 주소에서 허용할 수 있음)'],
   [REASONS.unavailable, '볼 수 없는 영상'],
   [REASONS.notYet, '아직 시작하지 않음'],
   [REASONS.nothingToPlay, '그 주소에는 재생할 수 있는 것이 없음'],
@@ -841,9 +838,12 @@ const TOGETHER: readonly (readonly [RegExp, string])[] = [
   [/ 수 (?=[있없])/g, `${NBSP}수${NBSP}`],
   // ... 님 after a name ("Mina 님이 추가"), ...
   [/ (?=님(?:[이의께을은도]|\s|$))/g, NBSP],
-  // ... and 중 of a thing under way or among others ("찾는 중", "재생 중인", "곡 중에서"), not a word that starts with
-  // it ("중복 제거").
+  // ... 중 of a thing under way or among others ("찾는 중", "재생 중인", "곡 중에서"), not a word that starts with
+  // it ("중복 제거"), ...
   [/ (?=중(?:[이인에]|[\s:.,·)]|$))/g, NBSP],
+  // ... and 등 of "and the like" after what it lists ("SoundCloud 등의 링크", "YouTube 등"), not a word that starts with
+  // it ("등록", "등급").
+  [/ (?=등(?:[의이을은도]|[\s:.,·)]|$))/g, NBSP],
   // A time and what it counts from or up to: "5분 전", "10초 뒤로", "10분 안에", "1분 미만", "0초 이상", "잠시 뒤".
   [/(\d(?:초|분|시간|일|주|개월|년)|잠시) (?=전|뒤|후|안에|미만|이상|이하)/g, `$1${NBSP}`],
   // A total and its figure ("총 39분"), and a date's year and month and day ("2025년 11월 14일").

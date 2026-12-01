@@ -167,8 +167,8 @@ All notable changes to jukecord are documented here. The format is based on
 - A track added while nothing played was said to be "Added at 1" by the command line and numbered 1 on the bot's card,
   though it played at once and was in no queue; the rest of a list added so were numbered one place too far. An add's
   answer says `started` (the first item began playing at once): the command says "Playing now", the card "Playing now"
-  with no number, and the other tracks by their places in the queue. The panel's toast said "Added 1 track" for it: it
-  says "Playing now", and how many more went into the queue.
+  with no number, and the other tracks by their places in the queue. The panel's toast said "Added 1 track" for it,
+  in the player and on the share page: it says "Playing now", and how many more went into the queue.
 - `/playlist load` had no choice of where, and always added at the end; it takes `where` (at the end, or next), as
   `/add` and `/likes add` do and as the panel, the API and the command line can.
 - `/move` to a number past the end of the queue moved the track to the end and said so with the end's number. It is
@@ -179,7 +179,7 @@ All notable changes to jukecord are documented here. The format is based on
   (revoked, or made for another jukecord), a browser whose login ended that it has ended, and a guest whose listening
   link ended that it has; only a request with no login at all is told to log in. The panel, sent to the login page when its
   login ended (the host ended it, or every other login), showed the page with no word of why: the page says the login
-  has ended.
+  has ended (and nothing after the panel's own Log out).
 - A control token the host made is the host's (`GET /api/v1/me` says `kind: "host"`), and the host's operations refused
   it with "this needs the host". They say what it lacks: "this needs an admin token".
 - The command line said "Sound: off" for the track as it is, which the panel calls Original: it says "original", and
@@ -324,8 +324,8 @@ All notable changes to jukecord are documented here. The format is based on
   folder's), which changes with jukecord, is no warning.
 - An address on a private network was refused with only "that address is on a private network", and a track over the
   length limit with "longer than the 180 minute limit". The first names the setting that allows such addresses
-  (Settings › Private network addresses, `JUKECORD_ALLOW_PRIVATE_ADDRESSES`), the second the track (or how many) and
-  its setting (Settings › Longest track, `JUKECORD_TRACK_MAX`).
+  (Settings › Private network addresses), the second the track (or how many) and
+  its setting (Settings › Longest track).
 - A `jukecord` command asked of a jukecord that was starting on this machine (a split's edge just after `up -d`, one
   waiting for its database) said only "not answering ... ECONNREFUSED". It waits up to half a minute for it, saying so
   once, and runs once it answers; one still starting is said to be, with what its log said last (the database that
@@ -375,6 +375,8 @@ All notable changes to jukecord are documented here. The format is based on
 - The Lyrics key looked held down after a lookup that found none; it is on only while the lyrics are open.
 - On a phone the Invite dialog's Copy stood at the QR code's foot, apart from the words over it.
 - A search result's focus ring ran 9 pixels from the card's edge on a phone; it lines up with the field.
+- The shortcuts list had the add field's Enter keys among the keys that work anywhere ("Add it to the queue: Enter"):
+  they stand under "In the add field".
 - Settings: a change typed and not saved was lost without a word when the host left the page, and its Save was at the
   foot of a long section, out of sight; Enter saved nothing. The sheet's main key is always in sight, Enter in a field
   goes on to the next step, and leaving with changes (the sheet's close key, Escape, Back, a page of the bar) asks first

@@ -9,8 +9,7 @@
 import { api } from '../api.ts';
 import { fill, h, icon } from '../dom.ts';
 import { lookOnlyWhy, mayControl, state, t, watch } from '../state.ts';
-import { toast } from '../ui/layers.ts';
-import { act } from './player.ts';
+import { act, added } from './player.ts';
 
 // An address in shared text: http(s) up to the first space, without the punctuation a sentence puts after it.
 const ADDRESS = /https?:\/\/[^\s<>"]+/i;
@@ -88,7 +87,8 @@ export function addPage(navigate: (path: string) => void, chooseServer: () => vo
                 at === 'now' ? api['play-now'](server.id, input) : api.add(server.id, input, at),
               );
               if (!result) return;
-              toast(words.added(result.items.length));
+              // As the add field says it: "Playing now" for a track that began at once, and what was left out.
+              added(result);
               navigate('/');
             };
             return key;

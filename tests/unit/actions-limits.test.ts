@@ -75,12 +75,12 @@ describe('Actions limits', () => {
   it('refuses a single track that is too long, naming it, the limit and the setting that sets it', async () => {
     const { actions } = await setup([5 * 3_600_000], { queueMax: 100, trackMaxMs: 3_600_000 });
     await assert.rejects(actions.add(DJ, 'a long mix'), {
-      message: '"T0" is longer than the 60 minute limit (Settings › Longest track, JUKECORD_TRACK_MAX)',
+      message: '"T0" is longer than the 60 minute limit (Settings › Longest track)',
     });
     // A list whose every track is too long: how many, and the same limit and setting.
     const list = await setup([5 * 3_600_000, 4 * 3_600_000], { queueMax: 100, trackMaxMs: 3_600_000 });
     await assert.rejects(list.actions.add(DJ, 'two long mixes'), {
-      message: 'all 2 tracks are longer than the 60 minute limit (Settings › Longest track, JUKECORD_TRACK_MAX)',
+      message: 'all 2 tracks are longer than the 60 minute limit (Settings › Longest track)',
     });
   });
 

@@ -87,17 +87,18 @@ describe('sayError', () => {
 
   it('says a track over the length limit and a private address with the settings to change, in both languages', () => {
     assert.equal(
-      sayError('"Long Mix" is longer than the 180 minute limit (Settings › Longest track, JUKECORD_TRACK_MAX)', 'ko'),
-      '"Long Mix": 180분 제한보다 긴 곡(설정 › 가장 긴 곡, JUKECORD_TRACK_MAX)',
+      sayError('"Long Mix" is longer than the 180 minute limit (Settings › Longest track)', 'ko'),
+      '"Long Mix": 180분 제한보다 긴 곡(설정 › 가장 긴 곡)',
     );
     assert.equal(
-      sayError(
-        'all 12 tracks are longer than the 180 minute limit (Settings › Longest track, JUKECORD_TRACK_MAX)',
-        'ko',
-      ),
-      '12곡 모두 180분 제한보다 긴 곡(설정 › 가장 긴 곡, JUKECORD_TRACK_MAX)',
+      sayError('all 12 tracks are longer than the 180 minute limit (Settings › Longest track)', 'ko'),
+      '12곡 모두 180분 제한보다 긴 곡(설정 › 가장 긴 곡)',
     );
-    assert.match(sayError(REASONS.privateNetwork, 'ko'), /설정 › 사설망 주소.*JUKECORD_ALLOW_PRIVATE_ADDRESSES/);
+    // The setting by its place in Settings, and no variable's name: people adding a track read it (the page names the
+    // variable where the environment sets it).
+    assert.match(sayError(REASONS.privateNetwork, 'ko'), /설정 › 사설망 주소/);
+    assert.doesNotMatch(sayError(REASONS.privateNetwork, 'ko'), /JUKECORD_/);
+    assert.doesNotMatch(REASONS.privateNetwork, /JUKECORD_/);
     // A player's failure on such a track keeps its title whole (no ": " in the reason to split it at).
     assert.equal(
       sayFailure(`Neon Rain: ${REASONS.privateNetwork}`, 'en'),

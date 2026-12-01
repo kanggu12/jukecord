@@ -159,6 +159,14 @@ export function setCsrf(token: string | null): void {
   csrf = token;
 }
 
+// Whether this page has asked to log out (logOut): the end of its login that follows is its own.
+let leaving = false;
+
+/** Whether this page has asked to log out, so the login it loses is not one that ended under it. */
+export function loggingOut(): boolean {
+  return leaving;
+}
+
 /** Called when a request finds the login gone (the panel shows the login page). */
 let onLoggedOut: () => void = () => {};
 export function whenLoggedOut(fn: () => void): void {
@@ -753,12 +761,26 @@ export const api = {
  * SSO when the provider offers one (it sends the browser back to the login page), or null for the login page.
  */
 export async function logOut(): Promise<string | null> {
-  const response = await fetch('/auth/logout', {
-    method: 'POST',
-    headers: csrf ? { 'x-jukecord-csrf': csrf } : {},
-    credentials: 'same-origin',
-  });
-  if (response.status !== 200) return null;
+  // From here the live connection's close (4401) and any request's 401 are this logout's own, not a login that ended:
+  // jukecord closes the connection before it answers, and the login page said "Your login has ended" to a log out.
+  leaving = true;
+  let response: Response;
+  try {
+    response = await fetch('/auth/logout', {
+      method: 'POST',
+      headers: csrf ? { 'x-jukecord-csrf': csrf } : {},
+      credentials: 'same-origin',
+    });
+  } catch (error) {
+    // Not sent: still logged in, so a later 401 is a login that ended again.
+    leaving = false;
+    throw error;
+  }
+  if (response.status !== 200) {
+    // Refused: still logged in.
+    leaving = false;
+    return null;
+  }
   const answer = (await response.json().catch(() => null)) as { next?: unknown } | null;
   // Only an address of the web: anything else in the answer is not followed.
   return typeof answer?.next === 'string' && /^https?:\/\//.test(answer.next) ? answer.next : null;

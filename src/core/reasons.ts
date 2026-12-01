@@ -13,8 +13,7 @@ export const BOT_CHECK = /confirm you.?re not a bot|prove it is not a bot/i;
 export const REASONS = {
   botCheck: 'YouTube is refusing this server for now',
   // Without ": " in it: a player's failure is its track's title, ": ", and one of these (core/say.ts splits there).
-  privateNetwork:
-    'that address is on a private network, which the host allows in Settings › Private network addresses (JUKECORD_ALLOW_PRIVATE_ADDRESSES)',
+  privateNetwork: 'that address is on a private network, which the host allows in Settings › Private network addresses',
   unavailable: 'the video is unavailable',
   notYet: 'it has not started yet',
   nothingToPlay: 'there is nothing to play at that address',

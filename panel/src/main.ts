@@ -5,7 +5,17 @@
  * Pages: / (the player), /stats, /stats/wrapped, /logs (the host only) and /login. Moving between them keeps the player screen and
  * the listening bar alive, so the music in this browser does not stop when someone looks at the statistics.
  */
-import { ApiError, api, authMethods, coverUrl, joinListen, type Player, setCsrf, whenLoggedOut } from './api.ts';
+import {
+  ApiError,
+  api,
+  authMethods,
+  coverUrl,
+  joinListen,
+  loggingOut,
+  type Player,
+  setCsrf,
+  whenLoggedOut,
+} from './api.ts';
 import { avatarUrl, cssUrl, face, fill, guildIconUrl, h, icon, refill } from './dom.ts';
 import { Live } from './live.ts';
 import { logoMark } from './logo.ts';
@@ -64,7 +74,9 @@ function routeOf(path: string): Route {
  */
 function toLogin(error?: string): void {
   const next = location.pathname === '/login' ? '/' : `${location.pathname}${location.search}`;
-  const why = error ?? (state.me?.kind === 'guest' ? 'listen-ended' : state.me ? 'ended' : undefined);
+  // A logout of this page's own says nothing on the login page: the 4401 and the 401s it brings are expected.
+  const lost = state.me?.kind === 'guest' ? 'listen-ended' : state.me ? 'ended' : undefined;
+  const why = error ?? (loggingOut() ? undefined : lost);
   location.assign(`/login?${new URLSearchParams({ ...(why ? { error: why } : {}), next })}`);
 }
 

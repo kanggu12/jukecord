@@ -179,8 +179,8 @@ const EN = {
   endOthersTitle: (n: number) => `End the ${n} other logins?`,
   endOthersText: 'Their browsers are logged out at once. This browser stays logged in.',
   endedLogins: (n: number) => (n === 0 ? 'No other login to end' : n === 1 ? 'Ended 1 login' : `Ended ${n} logins`),
-  // A login whose way in (SSO, the directory) is not set up now: it stays, and lets nobody in until it is again.
-  loginWayOff: 'Its way of logging in is not set up now: it lets nobody in until it is',
+  // A login whose way in (SSO, the directory) is not set up now: listed, and of no use until it is set up again.
+  loginWayOff: 'Not usable: its way of logging in is off',
   thisBrowser: 'this browser',
   seenAgo: (ago: string) => `seen ${ago}`,
   shortcuts: 'Keyboard shortcuts',
@@ -219,6 +219,8 @@ const EN = {
   keyNext: 'Next track',
   keySearch: 'Add a track',
   // In the add field, after "/" took the keyboard there: what is typed or chosen, as the card's three keys do.
+  // Over the add field's keys in the list: they work there, after "/" or a click put the keyboard in it.
+  keysInAddField: 'In the add field',
   keyAddEnd: 'Add it to the queue',
   keyAddNext: 'Play it next',
   keyAddNow: 'Play it now',
@@ -1217,7 +1219,7 @@ const KO: Strings = {
   endOthersTitle: (n: number) => `다른 로그인 ${n}개를 끝낼까요?`,
   endOthersText: '그 브라우저들이 바로 로그아웃됨. 이 브라우저는 로그인된 채로 남음.',
   endedLogins: (n: number) => (n === 0 ? '끝낼 다른 로그인 없음' : `로그인 ${n}개를 끝냄`),
-  loginWayOff: '이 로그인 방법이 지금 설정되어 있지 않음: 다시 설정될 때까지 아무도 들어오지 못함',
+  loginWayOff: '쓸 수 없음: 이 로그인 방법이 꺼져 있음',
   thisBrowser: '이 브라우저',
   seenAgo: (ago: string) => `마지막 접속 ${ago}`,
   shortcuts: '단축키',
@@ -1251,6 +1253,7 @@ const KO: Strings = {
   keySeek: '10초 뒤로 또는 앞으로',
   keyNext: '다음 곡',
   keySearch: '곡 추가',
+  keysInAddField: '추가 칸에서',
   keyAddEnd: '대기열에 추가',
   keyAddNext: '다음에 재생',
   keyAddNow: '바로 재생',
