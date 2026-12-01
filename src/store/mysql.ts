@@ -112,7 +112,7 @@ export function splitStatements(sql: string): string[] {
 export function binlogRefusal(logBin: unknown, format: unknown, mariadb: boolean): string | null {
   // log_bin answers 1 or 0 (a number, or the text of one); the format in any case.
   if (Number(logBin) !== 1 || String(format).toUpperCase() !== 'STATEMENT') return null;
-  return `${mariadb ? 'MariaDB' : 'MySQL'} writes its binary log as STATEMENT, which refuses jukecord's writes: set binlog_format to ROW or MIXED (the default) on the server`;
+  return `${mariadb ? 'MariaDB' : 'MySQL'} writes its binary log as STATEMENT, which refuses jukecord's writes: set binlog_format to ROW (MySQL's default) or MIXED (MariaDB's) on the server`;
 }
 
 export class MysqlExecutor extends PooledExecutor<PoolConnection> {

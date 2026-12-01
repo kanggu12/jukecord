@@ -208,6 +208,8 @@ const SECRET_MIN = definition('JUKECORD_INTERNAL_SECRET').minLength ?? 0;
 export interface ConfigFiles {
   read(file: string): string;
   readable(file: string): boolean;
+  /** Whether a file is there at all (one that is not is said apart from one that cannot be read). */
+  exists?(file: string): boolean;
 }
 
 /** The files on this machine, as loadConfig reads them by default (the login settings' test reads them so too). */
@@ -221,6 +223,7 @@ export const diskFiles: ConfigFiles = {
       return false;
     }
   },
+  exists: (file) => fs.existsSync(file),
 };
 
 const LOG_LEVELS: readonly LogLevel[] = ['debug', 'info', 'warn', 'error'];
@@ -516,7 +519,18 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
   // The host's own certificate authorities: read now, so a wrong path or a file without a certificate stops the start
   // with its reason, as a secret's file does. They are trusted by the start itself (src/main.ts), before any connection.
   const authorities = readAuthorities(get('JUKECORD_CA_FILE'), cwd, files);
-  if (authorities.problem) problems.push(authorities.problem);
+  if (authorities.problem) {
+    // In Compose's container a file of the volume is copied in from the machine, before the first start too (the
+    // guide's order ended in "no container found"): how, with the path the setting names.
+    const docker = get('JUKECORD_SUPERVISOR')?.trim().toLowerCase() === 'docker';
+    const missing = authorities.problem.endsWith(' is not there');
+    const full = path.resolve(cwd, get('JUKECORD_CA_FILE') ?? '');
+    problems.push(
+      docker && missing
+        ? `${authorities.problem} (with Docker Compose: docker compose create jukecord, then docker compose cp <the PEM file> jukecord:${full}, then ./jukecord up)`
+        : authorities.problem,
+    );
+  }
 
   // The metrics token: a secret like the others (or its file), long enough that guessing it is hopeless, and one word,
   // as a bearer token is.

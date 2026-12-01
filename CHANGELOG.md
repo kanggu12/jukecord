@@ -128,6 +128,15 @@ All notable changes to jukecord are documented here. The format is based on
   does not answer yet, and why).
 - In Kubernetes, a database that never answered was said to be behind "a firewall, or the wrong address". It names the
   chart's NetworkPolicy first, which lets jukecord out only to what `networkPolicy.egressTo` names.
+- `JUKECORD_CA_FILE` naming a file that is not there was said as one that "cannot be read", and in Compose's
+  container nothing said how the file gets into the volume; the guide's `docker compose cp` failed before the first
+  start ("no container found"). A missing file is said as not there, with Compose's steps
+  (`docker compose create jukecord`, then the `cp`), and the guide and `.env.example` give them in that order.
+- A database address that does not read, with a user's part in it, says how a password with `@ : / ? # %` is written
+  (percent-encoded); a binary log at `STATEMENT` is answered with `ROW` (MySQL's default) or `MIXED` (MariaDB's), as
+  the guide has it; a PostgreSQL database in LATIN1 is said as one jukecord cannot use, not one it cannot reach; and
+  `jukecord db status` names a MariaDB reached by `mysql://` as MariaDB on its first line too.
+- Starting over had no guide: `./jukecord down -v` removes the data volume too, and the next `up` starts empty.
 
 ## [0.4.0] - 2026-11-26
 

@@ -737,9 +737,10 @@ trusts the same file, wherever it was set (the environment, or the page's `setti
   as a file of the data folder that only its user may read (0600), names that file in `settings.json` and trusts it
   after a restart. `jukecord settings ca import ca.pem` does the same, `jukecord settings ca` shows what is trusted,
   and `jukecord settings ca remove` puts it away.
-- **Docker Compose**: the file goes into the volume, readable:
-  `chmod 644 ca.pem && docker compose cp ca.pem jukecord:/data/ca.pem`, then `JUKECORD_CA_FILE=/data/ca.pem` in
-  `.env` and `./jukecord up`.
+- **Docker Compose**: the file goes into the volume, readable, before the first start too (`docker compose create`
+  makes jukecord's container and its volume without starting it, and changes nothing after a start):
+  `chmod 644 ca.pem && docker compose create jukecord && docker compose cp ca.pem jukecord:/data/ca.pem`, then
+  `JUKECORD_CA_FILE=/data/ca.pem` in `.env` and `./jukecord up`.
 - **The Compose split**: the file goes in `deploy/split/ca/`, which the core and every edge mount at
   `/run/jukecord-ca` (an edge's data folder lasts only as long as its container), and
   `JUKECORD_CA_FILE=/run/jukecord-ca/ca.pem` in the checkout's `.env`.
@@ -941,6 +942,7 @@ PrometheusRule for the Prometheus Operator:
 | Back up the database | `./jukecord backup`, into `./backups`                                      |
 | Update               | `./jukecord backup && git pull && ./jukecord update`                       |
 | Stop                 | `./jukecord down`; the data stays                                          |
+| Start over           | `./jukecord down -v`: the data volume goes too; the next `up` starts empty |
 
 Any other word goes to the `jukecord` command inside: `./jukecord np`, `./jukecord add <address or words>`
 ([the jukecord command](README.md#the-jukecord-command)). On Kubernetes it runs through `kubectl exec`.

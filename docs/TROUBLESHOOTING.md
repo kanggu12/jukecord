@@ -120,7 +120,8 @@ again. The reason names the database without its user or password:
   ([the NetworkPolicy](KUBERNETES.md#the-networkpolicy)).
 - **the user name or password was refused**: a password with `@ : / ? # %` in it must be percent-encoded in the
   address ([the address](INSTALL.md#the-address)).
-- **has no database** or **is in LATIN1, not UTF8**: make the database as [installing](INSTALL.md#the-database) says.
+- **has no database**: make the database as [installing](INSTALL.md#the-database) says. One **in LATIN1, not UTF8**
+  is reached and refused ("jukecord cannot use its database"): make it in UTF-8, as installing says.
 - **TLS ... failed**: `verify-full` wants the address's host name to be the certificate's. A certificate signed by an
   authority jukecord does not trust ends with "to trust the authority that signed it, name its certificate in
   JUKECORD_CA_FILE": put that authority in `JUKECORD_CA_FILE`

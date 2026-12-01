@@ -311,6 +311,9 @@ eachDatabase('jukecord db on a database', (database) => {
     assert.equal(status.code, 0, status.err);
     assert.match(status.out, new RegExp(`Schema: ${MIGRATIONS.at(-1)?.version}, this jukecord's`));
     assert.doesNotMatch(status.out, /:jukecord@/);
+    // The server named as it says it is, in both lines: a MariaDB reached by mysql:// was "Database: MySQL".
+    const product = /^Server: (\S+)/m.exec(status.out)?.[1];
+    assert.match(status.out, new RegExp(`^Database: ${product} \\(`, 'm'));
     const back = path.join(dir, `back-${tag}.db`);
     assert.equal((await db(['copy', url, `sqlite:${back}`])).code, 0);
     const a = await Store.open(from);

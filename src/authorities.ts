@@ -58,20 +58,26 @@ const DISK = {
       return false;
     }
   },
+  exists: (file: string) => fs.existsSync(file),
 };
 
 /**
- * Reads JUKECORD_CA_FILE as the settings do (a path from the working folder), or says what is wrong with it. Nothing
- * is trusted here; see trustAuthorities.
+ * Reads JUKECORD_CA_FILE as the settings do (a path from the working folder), or says what is wrong with it: a file
+ * that is not there apart from one that cannot be read (its user, its mode). Nothing is trusted here; see
+ * trustAuthorities.
  */
 export function readAuthorities(
   file: string | null,
   cwd: string,
-  files: { read(file: string): string; readable(file: string): boolean } = DISK,
+  files: { read(file: string): string; readable(file: string): boolean; exists?(file: string): boolean } = DISK,
 ): { authorities: Authorities | null; problem: string | null } {
   if (file === null) return { authorities: null, problem: null };
   const full = path.resolve(cwd, file);
-  if (!files.readable(full)) return { authorities: null, problem: `JUKECORD_CA_FILE: ${full} cannot be read` };
+  if (!files.readable(full)) {
+    // Not there at all (a first start that names a file not copied in yet), or there but not readable by jukecord.
+    const there = files.exists ? files.exists(full) : true;
+    return { authorities: null, problem: `JUKECORD_CA_FILE: ${full} ${there ? 'cannot be read' : 'is not there'}` };
+  }
   const read = certificatesIn(files.read(full));
   if ('problem' in read) return { authorities: null, problem: `JUKECORD_CA_FILE: ${full} ${read.problem}` };
   return { authorities: { file: full, certificates: read.certificates }, problem: null };

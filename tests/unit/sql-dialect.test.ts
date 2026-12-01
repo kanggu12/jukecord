@@ -131,7 +131,10 @@ describe('a migration’s statements for MySQL', () => {
 describe('a MySQL or MariaDB binary log', () => {
   it('kept statement by statement is refused at the open, with what to set, and every other one is taken', () => {
     // log_bin on and STATEMENT: refused, the product named, binlog_format and its two good values said.
-    assert.match(binlogRefusal(1, 'STATEMENT', false) ?? '', /^MySQL writes its binary log as STATEMENT.*ROW or MIXED/);
+    assert.match(
+      binlogRefusal(1, 'STATEMENT', false) ?? '',
+      /^MySQL writes its binary log as STATEMENT.*ROW \(MySQL's default\) or MIXED \(MariaDB's\)/,
+    );
     assert.match(binlogRefusal('1', 'statement', true) ?? '', /^MariaDB writes its binary log as STATEMENT/);
     // ROW and MIXED, or no binary log at all: nothing to say.
     for (const [logBin, format] of [

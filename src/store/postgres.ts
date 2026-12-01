@@ -9,7 +9,7 @@
  */
 import type { Pool, PoolClient, PoolConfig, QueryResult } from 'pg';
 import type { ServerAddress } from './address.ts';
-import { ConnectionError, connectionFailure, tlsOptions } from './network.ts';
+import { connectionFailure, tlsOptions } from './network.ts';
 import {
   type Answer,
   DEFAULT_POOL,
@@ -20,7 +20,7 @@ import {
   STATEMENT_TIMEOUT_MS,
   type Turn,
 } from './pooled.ts';
-import type { DatabaseServer, SqlRow, SqlValue } from './sql.ts';
+import { type DatabaseServer, type SqlRow, type SqlValue, StoreError } from './sql.ts';
 
 // How long a transaction may sit idle on its connection before the server ends it: no transaction of jukecord's waits
 // for anything but the database, so one that does is stuck (and holds rows others need).
@@ -194,10 +194,10 @@ export class PostgresExecutor extends PooledExecutor<PoolClient> {
       const version = String(row?.version ?? 'unknown').split(' ')[0] ?? 'unknown';
       // Emoji and every other character need UTF-8; a LATIN1 or SQL_ASCII database would refuse them (or keep them
       // as something else), and a track's hash is of its UTF-8 bytes.
+      // Reached, and refused for what it is: said as jukecord cannot use it (it said "cannot reach").
       if (row?.encoding !== 'UTF8') {
-        throw new ConnectionError(
+        throw new StoreError(
           `the database "${address.database}" is in ${String(row?.encoding)}, not UTF8; make it with ENCODING 'UTF8'`,
-          false,
         );
       }
       // Made when missing, but on a database only read: a schema that is not there reads as one with no tables.

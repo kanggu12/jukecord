@@ -650,6 +650,10 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     'JUKECORD_DATABASE_URL: postgres://사용자:암호@호스트/데이터베이스, mysql://…, sqlite: 꼴의 주소가 아님',
   ],
   [
+    'JUKECORD_DATABASE_URL is not an address like postgres://user:password@host/database (a password with @ : / ? # % in it is written percent-encoded: %40 %3A %2F %3F %23 %25)',
+    'JUKECORD_DATABASE_URL: postgres://사용자:암호@호스트/데이터베이스 꼴의 주소가 아님(암호에 든 @ : / ? # %는 %40 %3A %2F %3F %23 %25로 씀)',
+  ],
+  [
     /^JUKECORD_DATABASE_URL starts with (\S+), not sqlite:, postgres:\/\/, postgresql:\/\/, mysql:\/\/ or mariadb:\/\/$/,
     'JUKECORD_DATABASE_URL: sqlite:, postgres://, postgresql://, mysql://, mariadb:// 가운데 하나로 시작해야 함($1)',
   ],

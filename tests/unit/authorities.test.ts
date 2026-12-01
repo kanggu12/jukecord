@@ -148,9 +148,16 @@ describe("the host's certificate authorities (JUKECORD_CA_FILE)", {
       'problem' in cut && /^has a certificate that cannot be read \(the first: /.test(cut.problem),
       JSON.stringify(cut),
     );
+    // Not there, apart from there but not readable (a file this user may not read; not on Windows, which has no
+    // such mode).
     assert.equal(
       readAuthorities('missing.pem', authority.dir).problem,
-      `JUKECORD_CA_FILE: ${path.join(authority.dir, 'missing.pem')} cannot be read`,
+      `JUKECORD_CA_FILE: ${path.join(authority.dir, 'missing.pem')} is not there`,
+    );
+    const files = { read: () => '', readable: () => false, exists: () => true };
+    assert.equal(
+      readAuthorities('locked.pem', authority.dir, files).problem,
+      `JUKECORD_CA_FILE: ${path.join(authority.dir, 'locked.pem')} cannot be read`,
     );
     assert.deepEqual(readAuthorities(null, authority.dir), { authorities: null, problem: null });
   });
@@ -170,7 +177,21 @@ describe("the host's certificate authorities (JUKECORD_CA_FILE)", {
     // The path as the settings resolve it: /nowhere/ca.pem here, D:\nowhere\ca.pem on Windows.
     assert.match(
       problems('/nowhere/ca.pem'),
-      new RegExp(`JUKECORD_CA_FILE: ${literal(path.resolve('/nowhere/ca.pem'))} cannot be read`),
+      new RegExp(`JUKECORD_CA_FILE: ${literal(path.resolve('/nowhere/ca.pem'))} is not there$`),
+    );
+    // In Compose's container, how the file gets into the volume, before the first start too.
+    assert.match(
+      (() => {
+        try {
+          loadConfig({ JUKECORD_CA_FILE: '/data/ca.pem', JUKECORD_SUPERVISOR: 'docker' }, '/srv');
+          return 'accepted';
+        } catch (error) {
+          return error instanceof ConfigError ? error.message : String(error);
+        }
+      })(),
+      new RegExp(
+        `is not there \\(with Docker Compose: docker compose create jukecord, then docker compose cp <the PEM file> jukecord:${literal(path.resolve('/data/ca.pem'))}, then \\./jukecord up\\)`,
+      ),
     );
     assert.match(problems(empty), /JUKECORD_CA_FILE: .*empty\.pem has no certificate in PEM form/);
     const config = loadConfig({ JUKECORD_CA_FILE: authority.caFile }, '/srv');
@@ -232,7 +253,7 @@ describe("the host's certificate authorities (JUKECORD_CA_FILE)", {
     assert.equal(wrong.code, 2);
     assert.match(
       wrong.stderr,
-      new RegExp(`^jukecord: JUKECORD_CA_FILE: ${literal(path.resolve('/nowhere/ca.pem'))} cannot be read`),
+      new RegExp(`^jukecord: JUKECORD_CA_FILE: ${literal(path.resolve('/nowhere/ca.pem'))} is not there`),
     );
   });
 

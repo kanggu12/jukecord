@@ -99,6 +99,11 @@ describe('a server address', () => {
     refused('postgres://:secret@db.example.com/j', /no user name/);
     refused('redis://user:secret@db.example.com/0', /not sqlite:, postgres:\/\//);
     refused('/var/lib/jukecord.db', /not an address/);
+    // A password with characters an address keeps for itself, written as it is: how to write it.
+    refused(
+      'postgres://weird:p@ss:w/rd#1%x@database:5432/weirddb',
+      /^is not an address like postgres:\/\/user:password@host\/database \(a password with @ : \/ \? # % in it is written percent-encoded: %40 %3A %2F %3F %23 %25\)$/,
+    );
     refused('postgres://user:secret@db.example.com/j?sslmod=require', /does not take the parameter "sslmod"/);
     refused('mysql://user:secret@db.example.com/j?schema=music', /does not take the parameter "schema"/);
     refused('postgres://user:secret@db.example.com/j?schema=music;drop', /not a plain name/);

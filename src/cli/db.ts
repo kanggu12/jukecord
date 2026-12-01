@@ -180,11 +180,18 @@ async function status(address: DatabaseAddress, json: boolean): Promise<string> 
   });
 }
 
-// The status of one database that is there, in words or as JSON.
-async function described(address: DatabaseAddress, json: boolean): Promise<string> {
-  const sql = await openExecutor(address, { waitMs: WAIT_MS, pool: 1, readOnly: true });
+// The status of one database that is there, in words or as JSON (the address's product as its server says it is).
+async function described(asked: DatabaseAddress, json: boolean): Promise<string> {
+  let address = asked;
+  const sql = await openExecutor(asked, { waitMs: WAIT_MS, pool: 1, readOnly: true });
   try {
     const health = await healthOf(sql);
+    // The server as it says it is: a MariaDB reached by mysql:// was named MySQL here, and MariaDB by the status.
+    const products = { postgres: 'PostgreSQL', mysql: 'MySQL', mariadb: 'MariaDB' } as const;
+    address =
+      address.kind === 'sqlite' || health.backend === 'sqlite'
+        ? address
+        : { ...address, product: products[health.backend] };
     const schema = health.schema ?? (await schemaVersionOf(sql));
     const bytes = await sizeOf(sql);
     // The rows of each table, for a schema this jukecord knows (a copy is checked by them).

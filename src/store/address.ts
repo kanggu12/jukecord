@@ -128,7 +128,13 @@ export function parseDatabaseAddress(text: string, dataDir: string): DatabaseAdd
     // URL cannot hold: a host that cannot be one is put in to read it, and taken out again below.
     url = new URL(address.replace(/^([a-z]+:\/\/[^/?#@]*@)(?=\/)/i, `$1${NO_HOST}`));
   } catch {
-    throw new AddressError('is not an address like postgres://user:password@host/database, mysql://... or sqlite:');
+    // An address with a user's part that does not read: most often a password with a character an address keeps for
+    // itself, written as it is.
+    throw new AddressError(
+      address.includes('@')
+        ? 'is not an address like postgres://user:password@host/database (a password with @ : / ? # % in it is written percent-encoded: %40 %3A %2F %3F %23 %25)'
+        : 'is not an address like postgres://user:password@host/database, mysql://... or sqlite:',
+    );
   }
   const server = SERVERS[url.protocol.toLowerCase()];
   if (!server) {
