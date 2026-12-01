@@ -1081,7 +1081,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'session-end': {
     name: 'session end',
     usage: '<login ID | --all>',
-    summary: 'End a panel login (its browser is logged out); --all: every one but this',
+    summary: 'End a panel login (its browser is logged out); --all: every one',
     // --all: every login at once (one by one, each said "Done", was the way).
     operation: (words) => (words.flags.has('all') ? 'sessions-end' : null),
     request: (words) => {
@@ -1099,7 +1099,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'sessions-end': {
     name: 'session end --all',
     usage: '',
-    summary: 'End every panel login but this one (their browsers are logged out)',
+    summary: 'End every panel login (their browsers are logged out)',
     request: () => ({}),
     show: (answer) => showEnded(answer),
   },

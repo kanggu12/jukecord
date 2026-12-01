@@ -217,11 +217,11 @@ All notable changes to jukecord are documented here. The format is based on
   (JUKECORD_LOG_LEVEL)", the name twice: it says where it is set and what to do. A reset of a change that waited for a
   restart said "true -> false, after a restart" though nothing waited: the command says it is back to the value in use,
   with nothing waiting.
-- Ending every panel login took one `session end` per login. `jukecord session end --all` (and `DELETE
-  /api/v1/sessions`) ends every one but the host's own. A login through SSO or a directory that has since been turned
-  off was refused but listed for its eight hours as any other: `session list` says it logs nobody in (`wayOff`), and it
-  lets in again once its way is back. The panel's menu lists such a login with the same words, and ends the other
-  logins at once from the foot of its list (End the others).
+- Ending every panel login took one `session end` per login. `DELETE /api/v1/sessions` ends every one but the one
+  asking, and `jukecord session end --all`, which asks with a token, every one. A login through SSO or a directory that
+  has since been turned off was refused but listed for its eight hours as any other: `session list` says it logs nobody
+  in (`wayOff`), and it lets in again once its way is back. The panel's menu lists such a login with the same words,
+  and ends the other logins at once from the foot of its list (End the others).
 - `./jukecord db status` and `db copy` in a terminal stopped at "tty[@]: unbound variable" under macOS's bash 3.2
   while jukecord was stopped. `sh ./jukecord` stopped at bash's first line on Debian and Ubuntu, whose sh is dash: the
   front door now runs itself with bash, or says that bash is missing.
