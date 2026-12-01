@@ -10,7 +10,7 @@ chart test).
 
 ```bash
 npm ci
-npm run build      # the panel, into panel/dist
+npm run build      # the panel, into panel/dist (npm run build -- --maps: with source maps, for the browser's tools)
 npm run check      # lint, types, unit and integration tests
 npm start          # browser-only, with its data in ./data
 ```

@@ -2,7 +2,12 @@
  * Builds the panel into panel/dist: the TypeScript bundled into one script, the CSS into one stylesheet, the font's
  * pieces into fonts/, the page and the icon copied over, and a Brotli and a gzip copy of each text file.
  *
- *   npm run build
+ *   npm run build                   the panel as the image, the programs and a checkout's install serve it
+ *   npm run build -- --maps         the same with source maps, for a browser's developer tools while working on it
+ *   node scripts/build-panel.ts [--maps] <empty folder>     into another folder than panel/dist
+ *
+ * Source maps are left out unless asked for: 1.9 MB (app.js.map, style.css.map) that every image and program carried
+ * and every jukecord served to anyone who asked, for the developer tools of the person changing the panel alone.
  *
  * The script and the stylesheet keep their names: the server sends them with "no-cache", so browsers check for a new
  * version (a cheap 304) and never run an old script against a new API. The font's pieces carry a hash of their content
@@ -16,10 +21,23 @@ import zlib from 'node:zlib';
 import { build } from 'esbuild';
 
 const root = fileURLToPath(new URL('../panel', import.meta.url));
-const out = path.join(root, 'dist');
+// What was asked: --maps for source maps, and a folder of its own to build into (the tests build into theirs).
+const words = process.argv.slice(2);
+const maps = words.includes('--maps');
+const folder = words.find((word) => !word.startsWith('--'));
+const out = folder ? path.resolve(folder) : path.join(root, 'dist');
 
-// A clean folder, so a file removed from the panel does not linger in the build.
-fs.rmSync(out, { recursive: true, force: true });
+if (folder) {
+  // A folder given is built into only when it is empty (or not there yet): it is emptied first otherwise, and a folder
+  // given by mistake (the checkout itself) must not be.
+  if (fs.existsSync(out) && fs.readdirSync(out).length > 0) {
+    process.stderr.write(`build-panel: ${out} is not empty; give an empty folder (or none, for panel/dist)\n`);
+    process.exit(2);
+  }
+} else {
+  // panel/dist made afresh, so a file removed from the panel (or a source map of a build that had them) does not linger.
+  fs.rmSync(out, { recursive: true, force: true });
+}
 fs.mkdirSync(out, { recursive: true });
 
 await build({
@@ -27,8 +45,9 @@ await build({
   outdir: out,
   bundle: true,
   minify: true,
-  // Line numbers in a browser's error point at the source, which is what a bug report should quote.
-  sourcemap: 'linked',
+  // Asked for (--maps): a browser's errors and developer tools point at the source, linked from the script and the
+  // stylesheet. Otherwise none, and no link to one.
+  sourcemap: maps ? 'linked' : false,
   format: 'esm',
   // Every browser the panel supports (the last two years of Chrome, Edge, Firefox and Safari).
   target: ['chrome120', 'edge120', 'firefox121', 'safari17'],
