@@ -16,7 +16,10 @@ export function copyLine(text: string, key: string): HTMLElement {
   const words = t();
   // The words as they are copied, in the code face: selectable by hand as well, and what Copy selects where the
   // browser gives no clipboard (plain http at a home address).
-  const shown = h('code', { class: 'set-copy-text' }, text);
+  // An address, which has no spaces, may also break after each of its slashes (a <wbr> is no character: it is not
+  // copied): broken where the line ended, it left its last letter alone on the next.
+  const parts = text.split(/(?<=\/)(?!\/)/).flatMap((part, at) => (at === 0 ? [part] : [h('wbr'), part]));
+  const shown = h('code', { class: 'set-copy-text' }, h('span', null, ...parts));
   // The key's two faces in one place, the one shown on top: Copy, and for a moment after a press Copied. On the key
   // itself, where the eye is: a message over the sheet covered its Back and Next on a phone.
   const faces = {

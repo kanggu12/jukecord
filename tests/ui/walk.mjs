@@ -2706,13 +2706,15 @@ await sweep('settings-discord-login', SET_SIZES, async (page) => {
   // Copy says on its key what it did (the walk's page is plain http, with no clipboard: by the selection): no message
   // over the sheet, which covered Back and Next on a phone. The key keeps its width, and is Copy again after a moment.
   const key = page.locator('.set-sheet [data-key="copy-return"]');
-  const said = () => key.evaluate((element) => element.querySelector('.face:not([aria-hidden="true"])').textContent);
+  const said = () =>
+    key.evaluate((element) => element.querySelector('.face:not([aria-hidden="true"])').textContent.trim());
   const before = { words: await said(), width: (await key.boundingBox()).width };
   await key.click();
   await page.waitForFunction(
     (words) =>
-      document.querySelector('.set-sheet [data-key="copy-return"] .face:not([aria-hidden="true"])').textContent !==
-      words,
+      document
+        .querySelector('.set-sheet [data-key="copy-return"] .face:not([aria-hidden="true"])')
+        .textContent.trim() !== words,
     before.words,
   );
   const after = {
@@ -2724,8 +2726,9 @@ await sweep('settings-discord-login', SET_SIZES, async (page) => {
     throw new Error(`copied, the key says ${JSON.stringify(after)} (before: ${JSON.stringify(before)})`);
   await page.waitForFunction(
     (words) =>
-      document.querySelector('.set-sheet [data-key="copy-return"] .face:not([aria-hidden="true"])').textContent ===
-      words,
+      document
+        .querySelector('.set-sheet [data-key="copy-return"] .face:not([aria-hidden="true"])')
+        .textContent.trim() === words,
     before.words,
   );
 });
