@@ -214,6 +214,8 @@ export function parseLine(argv: readonly string[]): Words {
  */
 export function afterTrack(words: Words): Words {
   if (words.args[0] !== 'stop' || !words.flags.has('after-track')) return words;
+  // A switch takes no value ("--after-track=off" turned the stop on): left in place, for the check of options to say.
+  if (words.flags.get('after-track') !== true) return words;
   const flags = new Map(words.flags);
   flags.delete('after-track');
   return { args: ['stop-after', ...words.args.slice(1)], flags };
@@ -291,10 +293,22 @@ function listing(operations: readonly OperationName[]): string[] {
   return lines;
 }
 
-// The refusal of words after a command that takes none, with what was likely meant where a word reads as an
-// argument: "stop after" stopped the music at once, and "skip 3" skipped one track instead of playing the third. The
-// commands named as `word` types them (see commandHelp).
-function noWords(operation: OperationName, rest: readonly string[], word: string): UsageError {
+// How many words a command takes after its name: as many as its usage names (its options are not words), or any number
+// where they are one text or it says so ("...").
+function mostWords(command: Command): number {
+  if (command.joined || command.usage.includes('...')) return Number.POSITIVE_INFINITY;
+  return command.usage.replace(/\[--[^\]]*\]/g, '').match(/<[^>]*>|\[[^\]]*\]/g)?.length ?? 0;
+}
+
+// The refusal of more words than a command takes, with what was likely meant where a word reads as an argument: "stop
+// after" stopped the music at once, "skip 3" skipped one track instead of playing the third, "link read" made a link
+// that logs its browser in as the host, and "remove 1 2" removed one track. The commands named as `word` types them
+// (see commandHelp).
+function tooManyWords(operation: OperationName, rest: readonly string[], most: number, word: string): UsageError {
+  if (most > 0) {
+    const left = rest.slice(most).join(' ');
+    return new UsageError(`takes ${most === 1 ? 'one word' : `${most} words`}: "${left}" is left over`);
+  }
   const hint =
     operation === 'stop' && rest[0] === 'after'
       ? ` (to stop when this track ends: ${word} stop-after)`
@@ -302,8 +316,12 @@ function noWords(operation: OperationName, rest: readonly string[], word: string
         ? ` (to play number ${rest[0]} now: ${word} jump ${rest[0]})`
         : operation === 'settings'
           ? ` (${word} settings shows the server’s; the host’s are ${word} settings list, get, set and reset)`
-          : '';
-  return new UsageError(`takes nothing after it${hint}`);
+          : operation === 'login-link' && /^(read|control|admin)$/.test(rest[0] ?? '')
+            ? ` (${word} link --scope ${rest[0]})`
+            : operation === 'listen-link-create' && /^\d+$/.test(rest[0] ?? '')
+              ? ` (${word} share --days ${rest[0]})`
+              : '';
+  return new UsageError(`takes ${COMMANDS[operation].usage ? 'options only' : 'nothing after it'}${hint}`);
 }
 
 // Checks the options typed for a command against what the API takes for them, so a wrong one is said in the option's
@@ -391,10 +409,14 @@ export class Client {
       });
     } catch (error) {
       // The cause (fetch wraps it), with a certificate from an authority of the host's own said in jukecord's setting.
-      const reason =
+      const said =
         error instanceof Error
           ? withAuthorityHint(error.cause instanceof Error ? error.cause.message : error.message, error)
           : String(error);
+      // https:// to a port that speaks plain HTTP: OpenSSL's own line ("...:wrong version number:...") said nothing.
+      const reason = /wrong version number|packet length too long/i.test(said)
+        ? 'it speaks plain HTTP there: write the address with http://'
+        : said;
       // Nothing listening there (refused): a jukecord that is starting looks like that until its port is open.
       const refused = (error as { cause?: { code?: unknown } } | null)?.cause?.code === 'ECONNREFUSED';
       throw new Unreachable(`jukecord is not answering at ${this.base} (${reason})`, refused, reason);
@@ -711,18 +733,21 @@ export async function run(
     );
     return 0;
   }
-  if (words.flags.has('help') || words.args.length === 0 || words.args[0] === 'help') {
+  // Nothing typed, or help asked for.
+  if (words.flags.has('help') || words.args[0] === 'help' || (words.args.length === 0 && words.flags.size === 0)) {
     print(helpText(word));
     return words.args.length === 0 && !words.flags.has('help') ? 2 : 0;
   }
   // A mistyped option is said at once, not silently left out ("--jsno"); so is one that needs a value and has none.
   for (const [name, value] of words.flags) {
     // --after-track belongs to "stop" alone (afterTrack took it from there); anywhere else it is a mistake.
-    if (!VALUED.has(name) && (!SWITCHES.has(name) || name === 'after-track'))
+    if (!VALUED.has(name) && (!SWITCHES.has(name) || (name === 'after-track' && words.args[0] !== 'stop')))
       return mistake(`there is no option --${name} (see ${helpCommand(env)})`);
     if (VALUED.has(name) && (value === true || value === '')) return mistake(`--${name} needs a value`);
     if (SWITCHES.has(name) && value !== true) return mistake(`--${name} takes no value`);
   }
+  // Options alone ("--guild 1000..."): what is missing, where the whole help came with no word of why.
+  if (words.args.length === 0) return mistake(`say which command (see ${helpCommand(env)})`);
   const found = findCommand(words.args);
   if (!found) {
     // A group's name with no command of it ("jukecord token"): which ones there are, as the mistake it is.
@@ -822,7 +847,8 @@ export async function run(
     const client = new Client(url, token, absent);
     try {
       // Words after a command that takes none were left out, and the command did what it does alone.
-      if (command.usage === '' && rest.length > 0) throw noWords(operation, rest, word);
+      const most = mostWords(command);
+      if (rest.length > most) throw tooManyWords(operation, rest, most, word);
       // The server is asked for only when something needs it, so a typing mistake is said before any connection.
       let guild: string | null = null;
       const guildOf = async (): Promise<string> => {

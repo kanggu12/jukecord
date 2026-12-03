@@ -271,6 +271,32 @@ function unfit(error: Unfit, request: FastifyRequest): string {
   return `${name} ${first.message ?? 'is not right'}`;
 }
 
+// A body's schema as far as untyped reads it: its type or the types it may be, its fields, what a list holds.
+interface BodySchema {
+  readonly type?: string;
+  readonly anyOf?: readonly BodySchema[];
+  readonly properties?: Readonly<Record<string, BodySchema>>;
+  readonly items?: BodySchema;
+}
+
+// The first null, or yes or no, in a body where its field takes neither, as the request is told; null when there is none.
+function untyped(schema: BodySchema | undefined, value: unknown, name: string): string | null {
+  if (!schema) return null;
+  if (value === null || typeof value === 'boolean') {
+    const types = (schema.anyOf ?? [schema]).map((each) => each.type);
+    // Types not said (a list of words) are the validator's to check.
+    if (types.some((type) => type === undefined || type === (value === null ? 'null' : 'boolean'))) return null;
+    return value === null ? `${name} cannot be null` : `${name} cannot be ${value}`;
+  }
+  if (typeof value !== 'object') return null;
+  for (const [key, part] of Object.entries(value)) {
+    const inside = Array.isArray(value) ? schema.items : schema.properties?.[key];
+    const problem = untyped(inside, part, Array.isArray(value) ? name : key);
+    if (problem) return problem;
+  }
+  return null;
+}
+
 // What a request is told whose body Fastify refused before it reached its operation, in jukecord's words, by Fastify's
 // code: a body that is no JSON, one larger than the operation takes (with the limit, which the answer did not say), one
 // of another type, or one shorter or longer than its Content-Length; null for any other refusal, said as it is.
@@ -431,6 +457,11 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
   const app = Fastify({
     logger: false,
     trustProxy,
+    // An address Fastify cannot read (a broken %-escape): answered in jukecord's shape, as every refusal is.
+    frameworkErrors: (error, _request, reply) => {
+      const misspelt = error.code === 'FST_ERR_BAD_URL';
+      void failure(reply, 'invalid', misspelt ? 'the address has a broken % in it' : 'the address is too long');
+    },
     // Requests are small JSON; a megabyte body is a mistake or an attack.
     bodyLimit: BODY_LIMIT,
     // A request must have arrived whole within 30 s, its headers within 15 s, or it is answered 408 and its connection
@@ -454,6 +485,14 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       // let a typo or a field in the wrong place pass as set. Query strings become numbers.
       customOptions: { removeAdditional: false, coerceTypes: 'array', useDefaults: true, allErrors: false },
     },
+  });
+  // A JSON body says its own types: a null or a yes or no where the field takes neither is refused, before it is read as
+  // a number or a text (a null volume was 0, which muted the voice channel).
+  app.addHook('preValidation', async (request) => {
+    // The body as a whole is the validator's: it says that it must be an object.
+    if (typeof request.body !== 'object' || request.body === null) return;
+    const problem = untyped(request.routeOptions.schema?.body as BodySchema | undefined, request.body, 'body');
+    if (problem) throw new ActionError('invalid', problem);
   });
   // A body that is empty carries no field, whatever type its Content-Type names: many clients send
   // "Content-Type: application/json" with every request, and an empty one was refused ("Body cannot be empty ..."),
@@ -934,6 +973,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
             deps,
             signal: gone.signal,
             live: hub,
+            databaseAnswers: async () => (await options.health.read()).parts.database?.state !== 'down',
           });
         } catch (error) {
           if ((error instanceof ActionError && !error.spent) || error instanceof StoreError) await giveBack?.();
@@ -1146,7 +1186,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
   );
   // Logging in through the host's identity provider (OIDC): off to the provider, and back. Where the person wanted to
   // go travels with the login on the cache, checked to be a path on this site.
-  app.get<{ Querystring: { next?: string } }>('/auth/sso', async (request, reply) => {
+  app.get<{ Querystring: { next?: string; another?: string } }>('/auth/sso', async (request, reply) => {
     const oidc = auth.oidc;
     if (!oidc) return reply.redirect('/login?error=no-sso');
     // Held to a rate per address: each start keeps a login's state on the cache for ten minutes.
@@ -1155,7 +1195,11 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       return reply.redirect('/login?error=sso-too-fast');
     }
     try {
-      const started = await oidc.start(safeNext(typeof request.query.next === 'string' ? request.query.next : '/'));
+      const started = await oidc.start(
+        safeNext(typeof request.query.next === 'string' ? request.query.next : '/'),
+        // After an account jukecord does not let in: the provider asks for another.
+        request.query.another !== undefined,
+      );
       const tie = cookie(started.cookie.name, started.cookie.value, {
         maxAgeSeconds: started.cookie.maxAgeMs / 1000,
         secure: auth.secure,
@@ -1345,21 +1389,24 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     },
   );
 
-  // A one-time login link from `jukecord open`: the browser becomes the host, or the host's friend with the view or
-  // control the link was made for.
-  app.get<{ Params: { code: string } }>('/auth/link/:code', async (request, reply) => {
+  // A one-time login link from `jukecord open`: /auth/link/<code> is the panel's own page, which sends the code here,
+  // and the browser becomes the host, or the host's friend with the view or control the link was made for. Opening the
+  // address alone uses nothing up: a chat shows a preview of a link sent in it by opening it itself, and the friend it
+  // was for found it used. JSON only, which another site's page cannot send.
+  app.post<{ Body: { code?: unknown } }>('/auth/link', async (request, reply) => {
     // A link that works logs in even from a blocked address (it was made by the host a moment ago); one that does not
     // counts as a failure, and from a blocked address says so.
-    const scope = await auth.useLink(request.params.code);
+    const scope = await auth.useLink(typeof request.body?.code === 'string' ? request.body.code : '');
     if (scope === null) {
       const blocked = await auth.limiter.fail([addressFailures(request.ip)]);
       auth.counted('link', blocked ? 'blocked' : 'failed');
-      if (blocked) return reply.redirect(tooManyPage(await auth.limiter.wait([addressFailures(request.ip)])));
-      return reply.redirect('/login?error=link');
+      return blocked
+        ? tooMany(reply, await auth.limiter.wait([addressFailures(request.ip)]))
+        : failure(reply, 'not-found', 'this login link was used already or has expired');
     }
     auth.counted('link', 'ok');
     log.info(scope === 'admin' ? 'logged in with a login link' : 'a friend logged in with a login link', { scope });
-    return reply.header('set-cookie', await auth.startLinkSession(scope)).redirect('/');
+    return reply.header('set-cookie', await auth.startLinkSession(scope)).send({ ok: true });
   });
   // A listening link: /listen#<code> is the panel's own page, which sends the code here (the part after "#" never
   // reaches a server, so no log or proxy sees it). The browser comes in as a guest of the link, unless it is logged
@@ -1440,11 +1487,13 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
   });
 
   // Anything else: the panel's page for a browser asking for a page (the panel draws /stats, /login ... itself), and
-  // for / whatever it asks for (the panel's address itself); a JSON 404 for the rest.
+  // for / and a login link whatever asks for them (the panel's address itself; a chat's preview, which then has the
+  // panel's name to show); a JSON 404 for the rest.
   app.setNotFoundHandler(async (request, reply) => {
     const route = request.url.split('?')[0];
     const wantsPage =
-      request.method === 'GET' && (route === '/' || String(request.headers.accept ?? '').includes('text/html'));
+      request.method === 'GET' &&
+      (route === '/' || route?.startsWith('/auth/link/') || String(request.headers.accept ?? '').includes('text/html'));
     if (wantsPage && !request.url.startsWith('/api/')) {
       if (panelDir) return reply.header('cache-control', 'no-cache').sendFile('index.html', panelDir);
       // Not built (or built from an older source): what to do, in a plain page, where it said "no such address".

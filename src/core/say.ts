@@ -19,6 +19,7 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [/^the queue is full \((\d+) tracks\)$/, '대기열이 가득 참($1곡)'],
   ['the queue is empty', '대기열이 비어 있음'],
   ['it is already playing', '이미 재생 중'],
+  ['add one address at a time', '주소는 하나씩 추가하세요'],
   ['only members with the DJ role can change the music here', '이 서버에서는 DJ 역할이 있어야 음악을 바꿀 수 있음'],
   ['only people who can manage the server can set the DJ role', '서버 관리 권한이 있어야 DJ 역할을 정할 수 있음'],
   ['you cannot join that channel yourself', '본인이 들어갈 수 없는 채널'],
@@ -173,8 +174,8 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['there is no such login', '그런 로그인이 없음'],
   // The directory form's refusals (the login page says them in its own words; the API says these).
   ['logging in with a directory account is not set up here', '여기는 디렉터리 계정 로그인이 설정되지 않음'],
-  ['type your name and your password', '이름과 암호를 입력하세요'],
-  ['wrong name or password', '이름이나 암호가 틀림'],
+  ['type your name and your password', '이름과 비밀번호를 입력하세요'],
+  ['wrong name or password', '이름이나 비밀번호가 틀림'],
   ['the directory has more than one account by that name', '디렉터리에 그 이름의 계정이 둘 이상 있음'],
   ['the directory did not answer; try again in a moment', '디렉터리가 응답하지 않음: 잠시 뒤 다시 시도하세요'],
   ['your account is in none of the groups jukecord lets in', 'jukecord에 들어올 수 있는 그룹에 속해 있지 않음'],
@@ -218,6 +219,8 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   [REASONS.failed, '가져오지 못함'],
   [REASONS.offline, 'jukecord가 인터넷에 연결하지 못함'],
   [REASONS.refused, '사이트가 연결을 받지 않음'],
+  [REASONS.ytdlpMissing, 'jukecord가 실행되는 곳에 yt-dlp가 없음: 설치하거나 JUKECORD_YTDLP에 위치를 지정하세요'],
+  [REASONS.ffmpegMissing, 'jukecord가 실행되는 곳에 FFmpeg가 없음: 설치하거나 JUKECORD_FFMPEG에 위치를 지정하세요'],
   [
     REASONS.ytdlpTooOld,
     '이 yt-dlp는 YouTube에 쓰기에는 너무 오래됨: 업데이트하거나 JUKECORD_YTDLP에 새 버전을 지정하세요',
@@ -242,8 +245,9 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   // A voice channel at its member limit.
   [/^the voice channel (.+) is full$/, '$1 음성 채널이 가득 참'],
   // A player that paused by itself with nobody hearing it anywhere (app/rest.ts): why, beside the state that says it
-  // is paused ("일시정지" over "듣는 사람이 없어 일시정지함" said it twice).
-  ['paused with nobody listening', '듣는 사람이 없었음'],
+  // is paused ("일시정지" over "듣는 사람이 없어 일시정지함" said it twice), and as a reason ("듣는 사람이 없었음" alone did not
+  // say what came of it).
+  ['paused with nobody listening', '듣는 사람이 없어 멈춤'],
   // Choosing the alerts channel (app/alerts.ts).
   [
     'only people who can manage the server can choose the alerts channel',
@@ -477,6 +481,31 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     '이 jukecord(스키마 $2)보다 오래된 스키마 $1: 먼저 그 위에서 jukecord를 한 번 시작하세요',
   ],
   ['it does not answer', '응답하지 않음'],
+  // Why a connection did not get through (src/unreached.ts): Discord's, the identity provider's, the directory's.
+  ['it did not answer', '응답하지 않음'],
+  ['the directory did not answer in time', '디렉터리가 제시간에 응답하지 않음'],
+  ['the provider did not answer in time', '공급자가 제시간에 응답하지 않음'],
+  ['the connection to the directory was cut', '디렉터리와 연결이 끊김'],
+  ['the connection to the provider was cut', '공급자와 연결이 끊김'],
+  ['the directory refused the connection', '디렉터리가 연결을 거부함'],
+  ['the provider refused the connection', '공급자가 연결을 거부함'],
+  [/^this machine cannot look up (\S+)$/, '이 컴퓨터에서 $1 주소를 찾지 못함'],
+  [/^this machine has no route to (\S+)$/, '이 컴퓨터에서 $1까지 가는 길이 없음'],
+  [/^(\S+) refused the connection$/, '$1에서 연결을 거부함'],
+  [/^the connection to (\S+) was cut$/, '$1 연결이 끊김'],
+  [/^(\S+) did not answer in time$/, '$1에서 제시간에 응답이 없음'],
+  [/^Discord answered (\d+)$/, '디스코드 응답: $1'],
+  [/^the gateway closed the connection \((\d+)\)$/, '게이트웨이가 연결을 닫음($1)'],
+  // What a directory's code means (src/auth/ldap.ts), and a provider that is not as its address says (src/auth/oidc.ts).
+  ['the name or the password is wrong', '이름이나 비밀번호가 틀림'],
+  ['the account is expired', '만료된 계정'],
+  ['the account is disabled', '사용 중지된 계정'],
+  ['it is not in the directory', '디렉터리에 없음'],
+  ['it is not written as a DN (dc=example,dc=com)', 'DN 형식이 아님(예: dc=example,dc=com)'],
+  ['the account may not read it', '서비스 계정에 읽을 권한이 없음'],
+  [/^the directory answered with code (.+)$/, '디렉터리의 응답 코드: $1'],
+  [/^the provider names itself (\S+); write the issuer exactly so$/, '공급자가 밝힌 발급자는 $1: 그대로 쓰세요'],
+  [/^it answered (\d+), not as a provider does$/, '공급자의 응답이 아님($1)'],
   // The settings page's tests of a login (src/auth/oidc.ts, src/auth/ldap.ts, src/auth/check.ts), finding by finding:
   // the page shows each in the panel's language. A finding that starts with an address keeps it as it is.
   [
@@ -771,11 +800,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   // The database's address (src/store/address.ts): what is wrong with it, never the address itself (a password).
   [
     'JUKECORD_DATABASE_URL is not an address like postgres://user:password@host/database, mysql://... or sqlite:',
-    'JUKECORD_DATABASE_URL: postgres://사용자:암호@호스트/데이터베이스, mysql://…, sqlite: 꼴의 주소가 아님',
+    'JUKECORD_DATABASE_URL: postgres://사용자:비밀번호@호스트/데이터베이스, mysql://…, sqlite: 꼴의 주소가 아님',
   ],
   [
     'JUKECORD_DATABASE_URL is not an address like postgres://user:password@host/database (a password with @ : / ? # % in it is written percent-encoded: %40 %3A %2F %3F %23 %25)',
-    'JUKECORD_DATABASE_URL: postgres://사용자:암호@호스트/데이터베이스 꼴의 주소가 아님(암호에 든 @ : / ? # %는 %40 %3A %2F %3F %23 %25로 씀)',
+    'JUKECORD_DATABASE_URL: postgres://사용자:비밀번호@호스트/데이터베이스 꼴의 주소가 아님(비밀번호에 든 @ : / ? # %는 %40 %3A %2F %3F %23 %25로 씀)',
   ],
   [
     /^JUKECORD_DATABASE_URL starts with (\S+), not sqlite:, postgres:\/\/, postgresql:\/\/, mysql:\/\/ or mariadb:\/\/$/,
@@ -816,6 +845,10 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ],
   // A request that does not fit its operation (src/web/server.ts unfit, src/web/schemas.ts misfit), by the field it
   // names: last, so a message above that says the same of one field in its own words is the one taken.
+  ['the address has a broken % in it', '주소에 잘못 쓴 %가 있음'],
+  ['the address is too long', '주소가 너무 김'],
+  [/^(\S+) cannot be null$/, '$1: null은 쓸 수 없음'],
+  [/^(\S+) cannot be (true|false)$/, '$1: $2는 쓸 수 없음'],
   ['the body must be a JSON object', '요청 본문은 JSON 객체여야 함'],
   // A body the web server refused before its operation looked at it (src/web/server.ts bodyRefusal).
   ['the body is not valid JSON', '요청 본문이 올바른 JSON이 아님'],
@@ -921,6 +954,8 @@ const CAUSES: ReadonlyMap<string, { readonly en: string; readonly ko: string }> 
   [REASONS.failed, { en: 'the download failed', ko: '다운로드에 실패해' }],
   [REASONS.offline, { en: 'jukecord cannot reach the internet', ko: 'jukecord가 인터넷에 연결되지 않아' }],
   [REASONS.refused, { en: 'the site did not take the connection', ko: '사이트가 연결을 받지 않아' }],
+  [REASONS.ytdlpMissing, { en: 'yt-dlp is not installed where jukecord runs', ko: 'yt-dlp가 설치되지 않아' }],
+  [REASONS.ffmpegMissing, { en: 'FFmpeg is not installed where jukecord runs', ko: 'FFmpeg가 설치되지 않아' }],
   [
     REASONS.ytdlpTooOld,
     { en: 'this yt-dlp is too old for YouTube', ko: '이 yt-dlp가 YouTube에 쓰기에는 너무 오래돼서' },
@@ -1019,7 +1054,28 @@ export function translate(message: string, lang: Lang): string {
       return together(typeof english === 'string' ? said : message.replace(english, said));
     }
   }
-  return message;
+  return (lang === 'ko' ? nested(message) : null) ?? message;
+}
+
+// A finding with another inside it: what it is about, kept as it is or said in Korean, and the reason, which the table
+// above has on its own ("PostgreSQL (db:5432/jukecord): nothing answers at ...").
+const NESTED: readonly (readonly [RegExp, string])[] = [
+  [/^((?:SQLite|PostgreSQL|MySQL|MariaDB) \([^)]*\)|\S+:\/\/\S+|\S*=.*?): (.+)$/, '$1: '],
+  [/^(the directory refused jukecord's service account): (.+)$/, '디렉터리가 서비스 계정을 거절함: '],
+  [/^(the directory could not be reached): (.+)$/, '디렉터리에 연결하지 못함: '],
+  [/^(the directory did not answer the (?:group )?search): (.+)$/, '디렉터리가 검색에 응답하지 않음: '],
+  [/^(Discord could not be reached): (.+)$/, '디스코드에 연결하지 못함: '],
+];
+
+// Such a finding in Korean, or null when it is none or its reason is in no table (then it stays whole, in its own words).
+function nested(message: string): string | null {
+  for (const [english, head] of NESTED) {
+    const [, first = '', reason] = english.exec(message) ?? [];
+    if (!reason) continue;
+    const said = translate(reason, 'ko');
+    if (said !== reason) return `${head.replace('$1', () => first)}${said}`;
+  }
+  return null;
 }
 
 /**

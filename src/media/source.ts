@@ -15,6 +15,11 @@ const TRACKING = /^(utm_[a-z]+|si|feature|fbclid|gclid|ref|ref_src|igshid|pp)$/i
 // the first slash, no spaces anywhere.
 const BARE_ADDRESS = /^[a-z0-9-]+(\.[a-z0-9-]+)+\/\S*$/i;
 
+/** Whether a text is several addresses (two links pasted one after another), which as one are an address no site knows. */
+export function severalAddresses(text: string): boolean {
+  return /^https?:\/\/\S+(?:\s+https?:\/\/\S+)+$/i.test(text.trim());
+}
+
 /** Reads one line: an http(s) address (with or without the scheme), or else words to search for. */
 export function parseInput(text: string): Input {
   const trimmed = text.trim();

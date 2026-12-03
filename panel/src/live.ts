@@ -7,6 +7,10 @@
  * off the page's thread, so messages are handled strictly one after another in the order they arrived: a small one
  * that came after a big one waits for it.
  *
+ * A connection can be gone without either end being told (a laptop taken to another network, a router restarted): the
+ * browser keeps it open for minutes, and the panel went on saying "Playing" over music long over. So each ping is waited
+ * for, and a connection that says nothing for that long is given up and made again.
+ *
  * It reconnects by itself (about 1 s, then doubling up to about 10 s, each wait spread at random) and subscribes again
  * after each reconnect, so a laptop waking up or jukecord restarting needs nothing from the person. When jukecord asks
  * to be tried again later (1013: it has as many connections as it allows), it says why and waits longer (15 to 30 s
@@ -16,6 +20,11 @@
  * the one that counts: the difference to this browser's clock is measured with pings and the fastest round trip of the
  * last few wins, because a slow answer says more about the network than about the clocks.
  */
+
+// How often the connection is asked whether it is there, and how long it has to say anything at all: long enough for a
+// long queue to come down a slow phone's line in front of the answer.
+const PING_MS = 15_000;
+const ANSWER_MS = 20_000;
 
 /** The protocol version this panel understands (src/web/events.ts). */
 const PROTOCOL = 1;
@@ -45,6 +54,9 @@ export class Live {
   // Whether the last close was a 1013 ("try again later"), so the reason is said once, not at every refusal.
   private told = false;
   private pingTimer = 0;
+  // The wait for a word from jukecord after a ping (0: none), and when it ends by this browser's steady clock.
+  private answerTimer = 0;
+  private answerBy = 0;
   private closedByUs = false;
   // Whether the server shown has sent its state on this socket, and the wait before asking again when it was not ready.
   private subscribed = false;
@@ -112,8 +124,14 @@ export class Live {
     window.clearTimeout(this.retryTimer);
     window.clearTimeout(this.resubscribeTimer);
     window.clearInterval(this.pingTimer);
+    this.heard();
     this.socket?.close();
     this.socket = null;
+  }
+
+  /** Asks whether the connection is still there: as the page comes back into view, or the network returns. */
+  check(): void {
+    this.ping();
   }
 
   private connect(): void {
@@ -144,15 +162,17 @@ export class Live {
       // With no server to show there is no state to wait for.
       if (!this.guild) this.handlers.status('open');
       if (this.listeningOn) this.send({ type: 'listening', on: true });
-      // Three quick pings for a first estimate, then one every half minute to follow drift.
+      // Three quick pings for a first estimate, then one at a time: to follow drift, and to see that it is there.
       this.samples = [];
       for (const delay of [0, 400, 800]) window.setTimeout(() => this.ping(), delay);
       window.clearInterval(this.pingTimer);
-      this.pingTimer = window.setInterval(() => this.ping(), 30_000);
+      this.pingTimer = window.setInterval(() => this.ping(), PING_MS);
     };
     socket.onmessage = (event) => {
       // When it arrived, for the clock: a pong waiting behind a big message must not count the wait as network time.
       const arrived = Date.now();
+      // Anything that comes says the connection is there.
+      if (this.socket === socket) this.heard();
       const data = event.data as string | ArrayBuffer;
       this.inbox = this.inbox.then(async () => {
         let message: Record<string, unknown>;
@@ -174,38 +194,42 @@ export class Live {
         }
       });
     };
-    socket.onclose = (event) => {
-      // A socket replaced by a newer one says nothing about the connection any more, and the timers are the new one's.
-      if (this.socket !== socket) return;
-      window.clearInterval(this.pingTimer);
-      window.clearTimeout(this.resubscribeTimer);
-      this.socket = null;
-      if (this.closedByUs) return;
-      this.handlers.status('closed');
-      // 4401 (the login is gone), 4403 (this page's address is refused) and 4410 (the server shown is closed to this
-      // login now): retrying would not help.
-      if (event.code === 4401 || event.code === 4403 || event.code === 4410) {
-        this.handlers.ended(event.code, event.reason);
-        return;
-      }
-      // 1013: jukecord is full (as many live connections as it allows, in all, from this login or from this address)
-      // or this address failed to log in too often. The panel says why, once, and waits longer than after a drop (15 s,
-      // doubling up to a minute) so that refused panels do not knock again all together.
-      const later = event.code === 1013;
-      if (later) {
-        // The reason as jukecord gave it (the panel says it in the person's language), or '' for none.
-        if (!this.told) this.handlers.waiting(event.reason);
-        this.told = true;
-        this.retry = Math.max(this.retry, 15_000);
-      }
-      // Each panel waits a different share of the delay (half to one and a half times it): after a restart of jukecord
-      // a crowd of panels comes back spread over the seconds, not all in the same instant. Turned away, one to two
-      // times it: jukecord frees the places of tabs that went away by asking them whether they are there and closing
-      // the ones silent after fifteen seconds (src/web/events.ts), and a knock before that found no room again.
-      const share = later ? 1 + Math.random() : 0.5 + Math.random();
-      this.retryTimer = window.setTimeout(() => this.connect(), this.retry * share);
-      this.retry = Math.min(later ? 60_000 : 10_000, this.retry * 2);
-    };
+    socket.onclose = (event) => this.lost(socket, event.code, event.reason);
+  }
+
+  // The connection is over: closed by jukecord or the network, or given up here (see wait).
+  private lost(socket: WebSocket, code: number, reason: string): void {
+    // A socket replaced by a newer one says nothing about the connection any more, and the timers are the new one's.
+    if (this.socket !== socket) return;
+    window.clearInterval(this.pingTimer);
+    window.clearTimeout(this.resubscribeTimer);
+    this.heard();
+    this.socket = null;
+    if (this.closedByUs) return;
+    this.handlers.status('closed');
+    // 4401 (the login is gone), 4403 (this page's address is refused) and 4410 (the server shown is closed to this
+    // login now): retrying would not help.
+    if (code === 4401 || code === 4403 || code === 4410) {
+      this.handlers.ended(code, reason);
+      return;
+    }
+    // 1013: jukecord is full (as many live connections as it allows, in all, from this login or from this address)
+    // or this address failed to log in too often. The panel says why, once, and waits longer than after a drop (15 s,
+    // doubling up to a minute) so that refused panels do not knock again all together.
+    const later = code === 1013;
+    if (later) {
+      // The reason as jukecord gave it (the panel says it in the person's language), or '' for none.
+      if (!this.told) this.handlers.waiting(reason);
+      this.told = true;
+      this.retry = Math.max(this.retry, 15_000);
+    }
+    // Each panel waits a different share of the delay (half to one and a half times it): after a restart of jukecord
+    // a crowd of panels comes back spread over the seconds, not all in the same instant. Turned away, one to two
+    // times it: jukecord frees the places of tabs that went away by asking them whether they are there and closing
+    // the ones silent after fifteen seconds (src/web/events.ts), and a knock before that found no room again.
+    const share = later ? 1 + Math.random() : 0.5 + Math.random();
+    this.retryTimer = window.setTimeout(() => this.connect(), this.retry * share);
+    this.retry = Math.min(later ? 60_000 : 10_000, this.retry * 2);
   }
 
   // One message, in its turn.
@@ -252,7 +276,35 @@ export class Live {
   }
 
   private ping(): void {
+    if (this.socket?.readyState !== WebSocket.OPEN) return;
     this.send({ type: 'ping', t: Date.now() });
+    // One wait at a time, from the first ping not answered.
+    if (!this.answerTimer) this.wait();
+  }
+
+  // Waits for a word from jukecord, and gives the connection up when none comes.
+  private wait(): void {
+    this.answerBy = performance.now() + ANSWER_MS;
+    this.answerTimer = window.setTimeout(() => {
+      this.answerTimer = 0;
+      const socket = this.socket;
+      if (!socket) return;
+      // Far past its time: the page itself slept (a laptop's lid, a phone's tab in the background), and the answer may
+      // be here already, not handed over yet. It is asked again rather than given up.
+      if (performance.now() > this.answerBy + 5000) {
+        this.ping();
+        return;
+      }
+      // Closing it waits for the other end's word too, which is what does not come: it is over here as of now.
+      socket.close();
+      this.lost(socket, 1006, '');
+    }, ANSWER_MS);
+  }
+
+  // A word came, or there is nothing to wait for any more.
+  private heard(): void {
+    window.clearTimeout(this.answerTimer);
+    this.answerTimer = 0;
   }
 
   private pong(message: Record<string, unknown>, arrived: number): void {

@@ -101,14 +101,18 @@ async function main(): Promise<void> {
   says('a login link made in edge 1 logs a browser in at edge 2, once (the links are on the shared cache)');
   const code = loginLink.split('/auth/link/')[1] ?? '';
   assert.ok(code, `a login link: ${loginLink}`);
-  const opened = await fetch(`${edges[1]}/auth/link/${code}`, { redirect: 'manual' });
-  assert.equal(opened.status, 302);
-  assert.equal(opened.headers.get('location'), '/');
+  const open = (edge: string | undefined) =>
+    fetch(`${edge}/auth/link`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+  const opened = await open(edges[1]);
+  assert.equal(opened.status, 200);
   const cookie = (opened.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
   const me = await fetch(`${front}/api/v1/me`, { headers: { cookie } });
   assert.equal(me.status, 200, 'the session works through the front');
-  const spent = await fetch(`${edges[0]}/auth/link/${code}`, { redirect: 'manual' });
-  assert.equal(spent.headers.get('location'), '/login?error=link');
+  assert.equal((await open(edges[0])).status, 404);
 
   says('the front answers for the edges, the same answers as one process');
   const status = (await json(`${front}/api/v1/status`)).body as { mode: string };

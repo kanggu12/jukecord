@@ -494,6 +494,41 @@ describe('the settings service', () => {
     assert.equal((await set.settings.view()).discordRedirect, 'https://jukebox.example.org/auth/callback');
   });
 
+  it('says the bot’s ID as its token does, and where single sign-on sends people back to', async () => {
+    const id = '123456789012345678';
+    const token = [Buffer.from(id).toString('base64url'), 'made', 'up'].join('.');
+    const { settings } = await setup();
+    assert.equal((await settings.view()).discordBot, null);
+    await settings.change({ JUKECORD_DISCORD_TOKEN: token, JUKECORD_PUBLIC_URL: 'https://music.example.net' });
+    const view = await settings.view();
+    assert.equal(view.discordBot, id);
+    assert.equal(view.ssoRedirect, 'https://music.example.net/auth/sso/callback');
+  });
+
+  it('takes the same secret typed again for a new place, and counts only what was changed', async () => {
+    const { settings } = await setup();
+    const secret = ['made', 'up'].join('-');
+    await settings.change({
+      JUKECORD_OIDC_ISSUER: 'https://sso.example.net',
+      JUKECORD_OIDC_CLIENT_ID: 'jukecord',
+      JUKECORD_OIDC_CLIENT_SECRET: secret,
+      JUKECORD_OIDC_READ_GROUPS: '*',
+    });
+    // Single sign-on comes on with its other settings at their defaults: four changes, not all of them.
+    assert.deepEqual((await settings.view()).restart.pending.toSorted(), [
+      'JUKECORD_OIDC_CLIENT_ID',
+      'JUKECORD_OIDC_CLIENT_SECRET',
+      'JUKECORD_OIDC_ISSUER',
+      'JUKECORD_OIDC_READ_GROUPS',
+    ]);
+    // The saved secret is not sent to another provider by itself, and is once it is given again, the same or not.
+    const moved = { JUKECORD_OIDC_ISSUER: 'https://sso.example.net/realms/home' };
+    assert.equal((await refusal(settings.change(moved))).code, 'invalid');
+    await settings.change({ ...moved, JUKECORD_OIDC_CLIENT_SECRET: secret });
+    const issuer = (await settings.view()).settings.find((setting) => setting.name === 'JUKECORD_OIDC_ISSUER');
+    assert.equal(issuer?.value, moved.JUKECORD_OIDC_ISSUER);
+  });
+
   it('refuses a restart where nothing would start jukecord again, and restarts where something does', async () => {
     const alone = await setup({ supervisor: 'none' });
     const refused = await refusal(Promise.resolve().then(() => alone.settings.restartNow()));

@@ -369,6 +369,9 @@ export const StatusSchema = Type.Object(
         description: 'The kind of database jukecord keeps its data in (JUKECORD_DATABASE_URL)',
       },
     ),
+    databaseAnswers: Type.Optional(
+      Type.Boolean({ description: 'Whether that database answers now, as /readyz says (absent before 0.7.1)' }),
+    ),
   },
   { title: 'Status' },
 );
@@ -964,6 +967,16 @@ export const SettingsViewSchema = Type.Object(
         description:
           'Where the Discord login sends people back to (<public address>/auth/callback), as the settings read now: the application’s OAuth2 redirects must list it',
       }),
+    ),
+    // The same for single sign-on, and the bot's ID: left out by an older release's core too.
+    ssoRedirect: Type.Optional(
+      Type.String({
+        description:
+          'Where the identity provider sends people back to (<public address>/auth/sso/callback), as the settings read now: its client must list it',
+      }),
+    ),
+    discordBot: Type.Optional(
+      Nullable(Type.String({ description: 'The bot’s ID, as its token says it; null without a token' })),
     ),
   },
   { title: 'HostSettings' },

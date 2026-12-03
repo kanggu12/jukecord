@@ -46,6 +46,7 @@ import { Fence } from './core/fence.ts';
 import { GuildLanes, throwFromTimer } from './core/lanes.ts';
 import { Players } from './core/players.ts';
 import { QueueService } from './core/queue.ts';
+import { plainReason, programMissing } from './core/reasons.ts';
 import { Bot } from './discord/bot.ts';
 import { FolderHeld, type FolderHold, HOLD_FILE, holdDataFolder } from './folder-hold.ts';
 import { watchLauncher } from './launched.ts';
@@ -581,6 +582,13 @@ async function main(): Promise<number> {
     const old = version === null ? null : tooOldForYouTube(version);
     if (old) log.warn(old);
   });
+  // A program that is not there at all is said at the start too: nothing can be added or played without them, and the
+  // start was silent about it.
+  for (const asked of [ytdlp.version(), ffmpeg.about()])
+    void asked.catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      if (programMissing(message)) log.warn(plainReason(message));
+    });
   const media = new Media({
     cache,
     ytdlp,

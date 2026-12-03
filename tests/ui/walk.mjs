@@ -956,30 +956,30 @@ async function repeatInWords(page) {
   });
   if (off) throw new Error(off);
 }
-// The playing card's disc beside its words wherever the card is 700 px wide or more (a tablet held upright too), over
-// them only on a narrower one: over them in a 736 px card, it left about 580 px of empty glass beside it.
+// The playing card's disc beside the track's name at every width, and its keys on one row: over the name on a phone, the
+// disc left 200 px of empty glass beside it, and with the keys on two rows a phone's first screen showed no queued track.
 async function discBeside(page) {
   const off = await page.evaluate(() => {
     const card = document.querySelector('.card[aria-labelledby="now-h"]');
     const art = card?.querySelector('.now .art')?.getBoundingClientRect();
-    const info = card?.querySelector('.now .info')?.getBoundingClientRect();
-    if (!art || !info) return null;
-    const wide = card.getBoundingClientRect().width >= 700;
-    const beside = art.right <= info.left && art.top < info.bottom && info.top < art.bottom;
-    // One column of cards (900 px or less): over the words only on a card under 700 px; two columns keep it beside.
-    const oneColumn = matchMedia('(max-width: 900px)').matches;
-    if (wide && !beside)
-      return `a card ${Math.round(card.getBoundingClientRect().width)} px wide has its disc over the words`;
-    if (oneColumn && !wide && beside)
-      return `a card ${Math.round(card.getBoundingClientRect().width)} px wide has its disc beside the words`;
-    return null;
+    const name = card?.querySelector('.now .title')?.getBoundingClientRect();
+    if (!art || !name?.width) return null;
+    const width = Math.round(card.getBoundingClientRect().width);
+    if (!(art.right <= name.left && art.top < name.bottom && name.top < art.bottom))
+      return `a card ${width} px wide has its disc over the track's name`;
+    const tops = new Set(
+      [...card.querySelectorAll('.now .keys > .key')]
+        .filter((key) => key.getClientRects().length > 0)
+        .map((key) => Math.round(key.getBoundingClientRect().top)),
+    );
+    return tops.size > 1 ? `a card ${width} px wide has its keys on ${tops.size} rows` : null;
   });
   if (off) throw new Error(off);
 }
 // A track playing, at every width: the queue's head steady with its longest words, every row's line whole with who
 // added the track, the lists faded at their edges, the content in the middle past its widest; the history's rows with
 // their heart and list key, the voice card's words in one column, the heart after the title, Repeat in words beside
-// keys with words, the disc beside the words on a card of 700 px or more, the titles' links by the pointer. A tablet
+// keys with words, the disc beside the track's name, the titles' links by the pointer. A tablet
 // held upright (768) and a laptop's 1024 are photographed too.
 await sweep(
   'playing',
@@ -2291,7 +2291,22 @@ async function discordPage(page, step) {
   const link = await page.getAttribute('.set-sheet .set-invite', 'href');
   if (!/client_id=100000000000000009/.test(link) || !/permissions=3146752/.test(link))
     throw new Error(`the invitation's link: ${link}`);
+  // The page's one main key is the invitation until it is pressed, then Next.
+  const mains = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.set-sheet .key.primary')].map((key) =>
+        key.classList.contains('set-invite') ? 'invite' : 'next',
+      ),
+    );
+  if ((await mains()).join() !== 'invite') throw new Error(`the invitation's main key: ${await mains()}`);
   if (step === 'invite') return;
+  // Pressed, without the page it opens (the walk reaches no site).
+  await page.evaluate(() => {
+    const link = document.querySelector('.set-sheet .set-invite');
+    link.addEventListener('click', (event) => event.preventDefault());
+    link.click();
+  });
+  if ((await mains()).join() !== 'next') throw new Error(`the main key after the invitation: ${await mains()}`);
   await sheetNext(page);
   await page.waitForSelector('.set-sheet [data-key="restart-now"]');
   if (step === 'restart') return;
@@ -4083,8 +4098,10 @@ async function heartAfterTitle(page) {
     const heart = document.querySelector('.now .title-row .like-key');
     const title = document.querySelector('.now .title');
     if (!heart?.getClientRects().length || !title?.getClientRects().length) return null;
-    // The title's lines, one box each (it runs inline with the heart).
-    const last = [...title.getClientRects()].at(-1);
+    // The lines of the title's words, one box each (its own last box holds the heart's room too).
+    const words = document.createRange();
+    words.selectNodeContents(title);
+    const last = [...words.getClientRects()].at(-1);
     const key = heart.getBoundingClientRect();
     const middle = (key.top + key.bottom) / 2;
     if (middle < last.top || middle > last.bottom) return "the heart is not on the title's last line";
@@ -4644,11 +4661,11 @@ async function playingHere(page) {
   };
   tell({ status: 'playing', track, positionMs: 30_000, durationMs: 180_000 });
   await page.waitForTimeout(200);
-  return { now, tell };
+  return { now, track, tell };
 }
 // A shortcut is the key as typed: B on a Dvorak keyboard, at N's place, skips nothing; N in Hangul input mode skips.
 await sweep('keys-typed', [[1440, 900]], async (page) => {
-  const { now } = await playingHere(page);
+  const { now, track: shownTrack, tell } = await playingHere(page);
   const skips = [];
   // A skip names the track it is meant for (?track=), so the address may end in a query.
   await page.route(/\/api\/v1\/guilds\/[^/]+\/player\/skip(\?.*)?$/, (route) => {
@@ -4671,6 +4688,40 @@ await sweep('keys-typed', [[1440, 900]], async (page) => {
   await press('ㅜ', 'KeyN');
   await page.waitForTimeout(300);
   if (skips.length !== 1) throw new Error('N in Hangul input mode did not skip the track');
+  // Held down, N is one skip (it repeats some thirty times a second, which emptied the queue).
+  for (let i = 0; i < 10; i += 1) await page.keyboard.down('n');
+  await page.keyboard.up('n');
+  await page.waitForTimeout(300);
+  if (skips.length !== 2) throw new Error(`N held down skipped ${skips.length - 1} tracks`);
+  // After a press of the mouse on a key or a slider, Space plays or pauses: it pressed Skip again, or nothing.
+  const pauses = [];
+  await page.route(/\/api\/v1\/guilds\/[^/]+\/player\/pause$/, (route) => {
+    pauses.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(now) });
+  });
+  for (const at of ['.now [data-act="skip"]', '.listen .volume input', '.now [role="slider"]']) {
+    const before = [skips.length, pauses.length];
+    await page.click(at);
+    await page.waitForTimeout(300);
+    const clicked = skips.length;
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(300);
+    if (skips.length !== clicked || pauses.length !== before[1] + 1)
+      throw new Error(`Space after a click on ${at} did not pause`);
+  }
+  // Four quick presses of an arrow go 40 seconds on, shown at once, in a few requests at most.
+  const seeks = [];
+  await page.route(/\/api\/v1\/guilds\/[^/]+\/player\/seek$/, (route) => {
+    seeks.push(route.request().postDataJSON().positionMs);
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(now) });
+  });
+  tell({ status: 'paused', positionMs: 60_000, durationMs: 180_000, track: shownTrack });
+  await page.waitForTimeout(1500);
+  for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowRight');
+  const shown = await page.textContent('.now .times span');
+  await page.waitForTimeout(700);
+  if (shown?.trim() !== '1:40' || seeks.at(-1) !== 100_000 || seeks.length > 2)
+    throw new Error(`four presses of Right from 1:00 showed ${shown} and asked for ${seeks.join(', ')}`);
 });
 // A key turned off with the focus on it hands the focus on: Stop has it, and the player stops; the focus goes to the
 // main key (Play, the queue waiting), not to the page.
@@ -4681,6 +4732,86 @@ await sweep('keys-focus', [[1440, 900]], async (page) => {
   await page.waitForTimeout(300);
   const focused = await page.evaluate(() => document.activeElement?.closest('[data-act]')?.dataset.act ?? 'the page');
   if (focused !== 'pause') throw new Error(`Stop turned off left the focus on ${focused}`);
+});
+
+// What a person presses twice, or leaves empty: the menu opened by a double click stays open, a token without a name
+// says what is missing, words typed while a track is added stay, and a login link opened again by the browser it logged
+// in shows the panel.
+await sweep('keys-twice', [[1440, 900]], async (page) => {
+  await page.dblclick('[data-act="menu"]');
+  await page.waitForTimeout(500);
+  if ((await page.locator('.sheet').count()) !== 1) throw new Error('a double click on the menu opened and closed it');
+  const name = page.locator('.sheet input').last();
+  await name.press('Enter');
+  const missing = await page.locator('.sheet').textContent();
+  if (!/Required|필수/.test(missing)) throw new Error('a token without a name said nothing');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  // An add that takes a moment, with the next words typed meanwhile.
+  await page.route(/\/api\/v1\/guilds\/[^/]+\/queue$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return route.fulfill({ status: 404, json: { error: { code: 'not-found', message: 'nothing was found' } } });
+  });
+  page.expectedErrors = [/404/];
+  const field = page.locator('.add input').first();
+  await field.fill('one song');
+  await field.press('Enter');
+  await field.fill('another');
+  await page.waitForTimeout(1200);
+  if ((await field.inputValue()) !== 'another') throw new Error('an add that ended took the words typed after it');
+  await field.fill('');
+  const link = await api('POST', '/login-links');
+  for (let i = 0; i < 2; i += 1) {
+    await page.goto(link.url.replace(new URL(link.url).origin, BASE));
+    await page.waitForSelector('.now', { timeout: 15000 });
+  }
+});
+// The panel with no server to show: Discord out of reach, where the host still gets to the settings, and a bot that is
+// in no server yet, with the way to invite it.
+for (const [name, trouble, guilds] of [
+  ['no-server-away', { kind: 'unreachable', why: 'this machine cannot look up discord.com' }, null],
+  ['no-server-none', null, []],
+])
+  await sweep(name, FEW, async (page) => {
+    page.expectedErrors = [/503/];
+    await page.route(/\/api\/v1\/(status|me|guilds)$/, async (route) => {
+      const what = new URL(route.request().url()).pathname.split('/').pop();
+      if (what === 'guilds')
+        return guilds
+          ? route.fulfill({ json: guilds })
+          : route.fulfill({
+              status: 503,
+              json: {
+                error: {
+                  code: 'unavailable',
+                  message: 'jukecord is still connecting to Discord; try again in a moment',
+                },
+              },
+            });
+      const body = await (await route.fetch()).json();
+      return route.fulfill({
+        json:
+          what === 'me'
+            ? { ...body, bot: trouble ? null : MADE_UP.bot }
+            : { ...body, mode: 'discord', discord: !trouble, discordTrouble: trouble },
+      });
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('.no-server', { timeout: 15000 });
+    if (!(await page.locator('.no-server a').count())) throw new Error('no way on from a panel with no server');
+  });
+// A bot's token saved, its restart not done yet: the player's card says so, with the restart.
+await sweep('bot-waits', FEW, async (page) => {
+  await page.route(/\/api\/v1\/settings$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const body = await (await route.fetch()).json();
+    return route.fulfill({
+      json: { ...body, restart: { ...body.restart, pending: ['JUKECORD_DISCORD_TOKEN'] } },
+    });
+  });
+  await page.goto(BASE);
+  await page.waitForSelector('.voice-now.waits', { timeout: 15000 });
 });
 
 // ---- listening together -------------------------------------------------------------------------------------------

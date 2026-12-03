@@ -493,7 +493,8 @@ describe('a friend the host lets in with a login link', () => {
       headers: asHost,
     });
     assert.equal(link.json().scope, scope);
-    const used = await server.web.app.inject({ method: 'GET', url: new URL(link.json().url as string).pathname });
+    const code = new URL(link.json().url as string).pathname.split('/').at(-1);
+    const used = await server.web.app.inject({ method: 'POST', url: '/auth/link', payload: { code } });
     const cookie = String(used.headers['set-cookie']).split(';')[0] ?? '';
     const me = await server.web.app.inject({ method: 'GET', url: api('/me'), headers: { cookie } });
     return { cookie, csrf: me.json().csrf as string, me: me.json() };

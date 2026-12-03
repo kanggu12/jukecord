@@ -302,7 +302,7 @@ describe('Korean written for the page', () => {
     // The restart's question: the panel connects again once jukecord is back ("패널도 함께 돌아옴" read as translated).
     assert.equal(
       plain(ko.setRestartText('Docker')),
-      'jukecord가 멈춘 뒤 Docker가 다시 시작함. 그동안 음악이 몇 초 멈추고, 패널은 jukecord가 돌아오면 다시 연결됨.',
+      'jukecord가 멈춘 뒤 Docker가 다시 시작함. 음악은 듣던 자리에서 일시정지된 채 돌아오고, 패널은 저절로 다시 연결됨.',
     );
     // What the host does in Discord, as a Korean page says it (Discord "asked the server to put" read as translated).
     assert.equal(plain(ko.inviteText), '디스코드에서 봇을 넣을 서버를 고르고 채널 보기, 연결, 말하기 권한을 허용함.');

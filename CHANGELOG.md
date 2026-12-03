@@ -6,6 +6,68 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-03
+
+Fixes for the first setup, the logins and the panel's everyday use: a host whose bot cannot reach Discord still gets to
+the settings, a login link survives a chat's preview, held keys and quick presses do what was meant, and failures say
+their reason. The database stays at schema 11: 0.5.x, 0.6.0, 0.7.0 and this release open each other's databases.
+
+### Added
+
+- The SSO sheet shows the return address the identity provider's client must list, with **Copy**. The settings API has
+  it as `ssoRedirect`, and the bot a saved token belongs to as `discordBot`.
+- `status` says when the database does not answer, and the status API has `databaseAnswers`.
+- `np` says when the music stops after this track.
+
+### Changed
+
+- Opening a login link shows the panel's page, and that page logs in. A chat's preview of the link no longer uses it up,
+  and a link opened again by the browser it logged in goes to the panel.
+- API: a null, or a true or false, where a body's field takes neither is refused (400, naming it). It was read as 0 or
+  1: a null volume muted the voice channel. A number written as text is still read.
+- The command line refuses words a command does not take. `jukecord link read` made a login link for the host,
+  `share 30` a link of seven days, and `remove 1 2` removed one track.
+- `JUKECORD_PUBLIC_URL` with a path, as copied from the address bar, keeps its address alone: links made with the path
+  opened no page.
+- Phones: the playing card has its disc beside the title and all its keys in one row, so the queue shows on the first
+  screen.
+
+### Fixed
+
+- A database address that names a folder (`sqlite:/data`) is refused. The folder was given a file's mode, and nothing
+  could enter it after that, with the setting taken out again too.
+- With Discord out of reach, the token refused, or the bot in no server yet, the panel opens for the host, with the
+  reason and the way to the settings or to the bot's invitation. It said "connecting" for ever, the settings included.
+- The bot's setup goes on after its token is saved: the invitation and the restart are there when the sheet is opened
+  again, and the player's card says the bot joins after a restart. A panel left open over that restart starts again with
+  the bot's servers; it stayed at "Reconnecting".
+- Changing the issuer or the directory's address with the same secret typed again is saved; it asked for the secret
+  again each time.
+- SSO: after an account without a group, the next press asks which account to use, where the provider gave the same one
+  again.
+- Logging out says nothing about an ended login.
+- The reasons of a directory, an identity provider, a database and Discord are said in words and in the panel's
+  language (a wrong service password was "Code: 0x31").
+- Run from source without yt-dlp or FFmpeg, the start says so, and an add or a search names the missing program.
+- Panel: Space after a click on Skip plays or pauses (it skipped again), N held down skips once (it emptied the queue),
+  and the shortcuts work after a click on a slider.
+- Panel: quick presses of the arrows and of Alt with an arrow all count, words typed while a track is added stay, and a
+  second press of a double click no longer closes what the first one opened.
+- Panel: a connection that died without a word is noticed within 35 seconds, and at once when the tab comes back.
+- Panel: a toast stays with the page it is about instead of showing in the next dialog, a refused new name stays in its
+  dialog, and an empty name says it is required.
+- Panel: the line being sung stays in sight when a phone is turned, and the year's saved picture has the panel's square
+  corners.
+- Statistics: a seek no longer counts as time listened.
+- Two quick seeks: the second one's answer gives its own place.
+- `./jukecord restart --help`, and `--help` after the other words of the front door and the launchers, says what they do
+  instead of doing it. `./jukecord` works through a symbolic link, and `./jukecord db` builds a missing image with the
+  usual line.
+- Discord: titles, names and lyrics are shown as written ("f\*\*k" lost its stars), and the card of a listening link
+  says until when it works.
+- An address with a broken `%` in it is refused in the API's own shape, and two addresses added at once are refused with
+  "add one address at a time".
+
 ## [0.7.0] - 2026-12-03
 
 jukecord that stays up and says what it waits for, and a lighter panel: a bot that cannot log in no longer ends
@@ -1560,6 +1622,7 @@ Hardened before the release, after a review of the web side, the fetching and th
 - Everything jukecord writes is readable by its own user only, and a database copied in with a looser mode is made so
   again when it is opened.
 
-[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/kanggu12/jukecord/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/kanggu12/jukecord/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/kanggu12/jukecord/releases/tag/v0.6.0

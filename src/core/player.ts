@@ -210,6 +210,8 @@ interface Current {
    */
   recorded: boolean;
   looped: boolean;
+  /** How far seeks moved its place in all, on and back: its place less this is how long it has really played. */
+  jumpedMs: number;
 }
 
 // A failure being handled (see Player.failed): what was decided about it, once, and how far its database work got, so
@@ -350,7 +352,8 @@ export class Player {
       status: this.status,
       track: this.current?.track ?? null,
       addedBy: this.current?.addedBy ?? null,
-      positionMs: Math.round(this.position()),
+      // A seek waiting out the cooldown is where it will be in a moment: its answer said the place before it.
+      positionMs: Math.round(this.pendingSeekMs ?? this.position()),
       at: this.options.clock.now(),
       durationMs: this.media?.durationMs ?? this.current?.track.durationMs ?? null,
       error: this.error,
@@ -484,7 +487,7 @@ export class Player {
         return true;
       }
       // Inside the cooldown: remember the newest target and run it when the cooldown is over.
-      this.pendingSeekMs = targetMs;
+      this.pendingSeekMs = this.within(targetMs);
       if (this.seekTimer === null) {
         const timer = this.options.clock.setTimeout(() => {
           void this.fromTimer(async () => {
@@ -681,7 +684,7 @@ export class Player {
       if (!track) return;
       this.failedInRow = [];
       this.notice = null;
-      this.current = { track, addedBy, startedAt: null, recorded: false, looped: false };
+      this.current = { track, addedBy, startedAt: null, recorded: false, looped: false, jumpedMs: 0 };
       await this.load(positionMs, true);
     });
   }
@@ -756,7 +759,14 @@ export class Player {
       await this.goIdle();
       return true;
     }
-    this.current = { track: next.track, addedBy: next.addedBy, startedAt: null, recorded: false, looped: false };
+    this.current = {
+      track: next.track,
+      addedBy: next.addedBy,
+      startedAt: null,
+      recorded: false,
+      looped: false,
+      jumpedMs: 0,
+    };
     await this.load(0, paused);
     return true;
   }
@@ -809,6 +819,7 @@ export class Player {
       this.plays += 1;
       current.startedAt = this.options.clock.now();
       current.recorded = false;
+      current.jumpedMs = 0;
       this.status = 'playing';
       this.offsetMs = 0;
       this.anchor = this.options.clock.steady();
@@ -833,12 +844,13 @@ export class Player {
   }
 
   // Writes the current track into the history if it was listened to (see listened); once for its play (see Current).
-  // How far it played is its place in the track, which a play brought back after a restart keeps: the listen before
-  // the restart counts, and the play is one row, written when it ends (nothing is written at jukecord's stop).
+  // How long it played is its place in the track less what seeks moved it: a track put at 1:30 and skipped a second
+  // later was counted as heard for a minute and a half. A play brought back after a restart keeps its place: the listen
+  // before the restart counts, and the play is one row, written when it ends (nothing is written at jukecord's stop).
   private async record(): Promise<void> {
     const current = this.current;
     if (!current || current.startedAt === null || current.recorded) return;
-    const playedMs = Math.round(this.position());
+    const playedMs = Math.max(0, Math.round(this.position() - current.jumpedMs));
     // Against the length of the file it plays, or the site's figure while there is none.
     if (!listened(playedMs, this.media?.durationMs ?? current.track.durationMs)) return;
     // Only by a jukecord that may still act (core/fence.ts): the play is not written, and the change stops here.
@@ -1019,8 +1031,11 @@ export class Player {
     const measured = Math.round(media.durationMs);
     if (this.current && this.current.track.durationMs !== measured)
       this.current.track = { ...this.current.track, durationMs: measured };
-    // A restored position past the end of the file (the file changed) starts from the top instead.
+    // A restored position past the end of the file (the file changed) starts from the top instead, and so does a place
+    // sought while the track got ready, whose length was not known or too long: nothing was jumped over then (its play
+    // would miss the history).
     this.offsetMs = this.startAtMs < media.durationMs ? this.startAtMs : 0;
+    if (this.current && this.offsetMs !== this.startAtMs) this.current.jumpedMs = 0;
     this.error = null;
     if (this.current && this.current.startedAt === null) this.current.startedAt = this.options.clock.now();
     if (this.startPaused) {
@@ -1154,16 +1169,21 @@ export class Player {
     return `${failing.track.title}: taken out of the looping queue`;
   }
 
+  // A place to seek to, kept inside the track (see SEEK_END_MARGIN_MS).
+  private within(targetMs: number): number {
+    const duration = this.media?.durationMs ?? this.current?.track.durationMs ?? null;
+    const max = duration === null ? Number.POSITIVE_INFINITY : Math.max(0, duration - SEEK_END_MARGIN_MS);
+    return Math.min(Math.max(0, Math.round(targetMs)), max);
+  }
+
   // Runs a seek: restarts the sound at the new place while playing, or just moves the place otherwise.
   private async applySeek(targetMs: number): Promise<void> {
     this.lastSeekAt = this.options.clock.steady();
     // Held at the end of the track for the database: moved away from the end, the track is not over any more, and it
     // plays on from there when someone presses play (a failure held stays held: its track is still not ready).
     if (this.held?.kind === 'end') this.letGoOfHold();
-    const duration = this.media?.durationMs ?? this.current?.track.durationMs ?? null;
-    // Keep the target inside the track (see SEEK_END_MARGIN_MS).
-    const max = duration === null ? Number.POSITIVE_INFINITY : Math.max(0, duration - SEEK_END_MARGIN_MS);
-    const target = Math.min(Math.max(0, Math.round(targetMs)), max);
+    const target = this.within(targetMs);
+    if (this.current) this.current.jumpedMs += target - this.position();
     if (this.status === 'loading') {
       // Not ready yet: start there when it is.
       this.startAtMs = target;

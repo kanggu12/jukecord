@@ -260,6 +260,9 @@ class Ink {
   }
 }
 
+// The panel's corner (2 px, of its cards and covers alike) at the picture's scale, about two and a half times a phone's.
+const CORNER = 5;
+
 // A rounded rectangle's path (drawn by hand: the canvas's own roundRect is newer than the browsers the panel serves).
 function rounded(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath();
@@ -351,8 +354,7 @@ function field(
 // A card of the panel's glass: its long soft shadow, the tinted pane, the sheen falling from its top, the bright line
 // along its top edge, and its edge.
 function glass(ctx: CanvasRenderingContext2D, look: Look, x: number, y: number, w: number, h: number): void {
-  // The panel's card corner (18 pixels) at the picture's scale, about two and a half times a phone's.
-  const r = 44;
+  const r = CORNER;
   ctx.save();
   // The shadow falls long and soft under the card, as --shadow has it.
   ctx.shadowColor = look.shadow;
@@ -541,12 +543,12 @@ function album(
   ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
   ctx.shadowBlur = 36;
   ctx.shadowOffsetY = 14;
-  rounded(ctx, x, y, size, size, size * 0.08);
+  rounded(ctx, x, y, size, size, CORNER);
   ctx.fillStyle = look.disc;
   ctx.fill();
   ctx.restore();
   // The cover in the case, over it.
-  cover(ctx, look, image, x, y, size, size * 0.08);
+  cover(ctx, look, image, x, y, size, CORNER);
 }
 
 // A face's colours as the panel's stylesheet paints them (.avatar: a colour of the person's own, from their name, with
@@ -987,8 +989,7 @@ function trackRows(ink: Ink, content: PictureContent, covers: readonly (HTMLImag
     text: track.title,
     count: track.plays,
     rank: track.rank,
-    draw: (x: number, y: number, size: number) =>
-      cover(ink.ctx, ink.look, covers[index] ?? null, x, y, size, size * 0.18),
+    draw: (x: number, y: number, size: number) => cover(ink.ctx, ink.look, covers[index] ?? null, x, y, size, CORNER),
   }));
 }
 

@@ -247,6 +247,18 @@ export function lyricsView(live: Live): HTMLElement {
     pace();
   };
 
+  // Keeps a line in sight, put in place at once or gliding there.
+  const keepInSight = (now: HTMLElement, jump: boolean) => {
+    // Kept in sight a third of the way down, unless the person is reading elsewhere in the lines.
+    if (Date.now() < handsOffUntil) return;
+    const top = now.offsetTop - body.clientHeight * 0.35 + now.offsetHeight / 2;
+    body.scrollTo({ top: Math.max(0, top), behavior: jump || !moving() ? 'auto' : 'smooth' });
+  };
+  // Again as the box changes its size: with a phone turned on its side the line sung was out of sight until the next.
+  new ResizeObserver(() => {
+    const now = lines[lit]?.element;
+    if (now) keepInSight(now, true);
+  }).observe(body);
   // Finds the line being sung and lights it, keeping it in sight; `jump` puts it in place at once (a new track, the
   // view just opened) instead of gliding there.
   const tick = (jump = false) => {
@@ -276,10 +288,7 @@ export function lyricsView(live: Live): HTMLElement {
     if (!now) return;
     now.classList.add('lit');
     now.setAttribute('aria-current', 'true');
-    // Kept in sight a third of the way down, unless the person is reading elsewhere in the lines.
-    if (Date.now() < handsOffUntil) return;
-    const top = now.offsetTop - body.clientHeight * 0.35 + now.offsetHeight / 2;
-    body.scrollTo({ top: Math.max(0, top), behavior: jump || !moving() ? 'auto' : 'smooth' });
+    keepInSight(now, jump);
   };
 
   // The timer runs only while the lyrics are open, timed and playing.

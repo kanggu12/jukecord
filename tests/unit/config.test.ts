@@ -51,6 +51,16 @@ describe('loadConfig', () => {
     assert.equal(config.log.level, 'debug');
   });
 
+  it('keeps the address alone of a public URL copied with a page of the panel', () => {
+    // The address bar's, as people copy it: every link went to "/stats/auth/link/...", which is no page.
+    for (const copied of ['https://music.example.com/stats', 'https://music.example.com/settings?change=server#top'])
+      assert.equal(loadConfig({ JUKECORD_PUBLIC_URL: copied }, '/srv').publicUrl, 'https://music.example.com', copied);
+    assert.equal(
+      loadConfig({ JUKECORD_PUBLIC_URL: 'http://nas.local:8795/' }, '/srv').publicUrl,
+      'http://nas.local:8795',
+    );
+  });
+
   it('refuses private addresses unless JUKECORD_ALLOW_PRIVATE_ADDRESSES says otherwise', () => {
     assert.equal(loadConfig({}, '/srv').media.allowPrivate, false);
     assert.equal(loadConfig({ JUKECORD_ALLOW_PRIVATE_ADDRESSES: 'yes' }, '/srv').media.allowPrivate, true);

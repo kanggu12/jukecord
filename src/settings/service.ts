@@ -217,6 +217,13 @@ export interface HostSettingsView {
    * up (the host learnt it only from the check once it had failed).
    */
   readonly discordRedirect: string;
+  /** The address the identity provider sends people back to, `<public address>/auth/sso/callback`, for its client. */
+  readonly ssoRedirect: string;
+  /**
+   * The bot's ID, as its token says it (a token's first part is the ID, which Discord shows to anyone): the page's link
+   * that adds the bot to a server needs it, and a saved token never comes back. Null without a token written as one.
+   */
+  readonly discordBot: string | null;
 }
 
 /** The host's certificate authorities as the page, the API and the command show them. */
@@ -526,7 +533,14 @@ export class HostSettings {
           : source.kind === 'saved'
             ? (saved?.value ?? null)
             : setting.default;
-      const pending = setting.applies === 'restart' && !sameValue(started, next, setting.name);
+      // A login that comes on, or goes off, brings its other settings with it, each at its default: nothing the host
+      // changed ("8 changes wait" after four).
+      const came = loginOff(started, setting.part) && source.kind === 'default';
+      const went =
+        loginOff(next, setting.part) &&
+        source.kind === 'default' &&
+        (shownValue(started, setting.name) ?? setting.default) === setting.default;
+      const pending = setting.applies === 'restart' && !came && !went && !sameValue(started, next, setting.name);
       const secret = setting.secret === true;
       const refused = this.options.refused?.get(setting.name);
       return {
@@ -583,6 +597,8 @@ export class HostSettings {
       move: { state: this.options.move?.current ?? null, lastFailure: this.options.move?.lastFailure() ?? null },
       byHand: this.byHand(),
       discordRedirect: discordRedirectOf(next),
+      ssoRedirect: `${addressOf(next)}/auth/sso/callback`,
+      discordBot: botIdOf(next.discord.token),
     };
   }
 
@@ -746,6 +762,8 @@ export class HostSettings {
       changes.push({ name, value: text });
     }
     if (changes.length === 0) return [];
+    // What was given a value, the same as before too: a password typed again for a new server is usually the old one.
+    const given = entries.filter(([, value]) => value !== null && value.trim() !== '').map(([name]) => name);
     // settings.json's revisions are this process's to check (only this jukecord writes its data folder's file).
     const fileChanges = changes.filter(
       (change) => storedIn(findDefinition(change.name) as SettingDefinition) === 'file',
@@ -757,7 +775,7 @@ export class HostSettings {
     if (staleInFile.length > 0) throw conflict(staleInFile);
     // A saved secret is never sent to a place the change moves its way to (another directory, another provider, the
     // same directory unencrypted): the host types it again for the new place, or puts it away.
-    const moved = secretsMoved(layers, changes);
+    const moved = secretsMoved(layers, changes, given);
     if (moved.length > 0) throw this.refusedWithWayOut(layers, changes, moved);
     // Authorities named by hand (a path typed, not a PEM given to the page) are held to what an import is: an
     // authority's certificate at least, never a key, nothing else in the file.
@@ -1251,11 +1269,14 @@ export const DESTINATIONS: readonly { readonly secret: string; readonly to: read
 
 /**
  * The problems of a change that would send a saved secret to a new place: one of the settings that say where the
- * secret goes changes (and its way stays on), the secret is saved, and the change gives no new one for it.
+ * secret goes changes (and its way stays on), the secret is saved, and the change does not give it again. `given` are
+ * the settings the host typed a value for, the saved one again included (which `changes` leaves out, as it changes
+ * nothing): typed again for the new place, it goes there, or the change was refused over and over for want of it.
  */
 export function secretsMoved(
   layers: SavedLayers,
   changes: readonly SettingWrite[],
+  given: readonly string[] = [],
 ): { names: string[]; message: string }[] {
   const problems: { names: string[]; message: string }[] = [];
   const changed = new Map(changes.map((change) => [change.name, change.value]));
@@ -1268,7 +1289,7 @@ export function secretsMoved(
     if (changed.has(address) && changed.get(address) === null) continue;
     // Saved (in settings.json, where secrets are kept), and not given again or put away by this change.
     const saved = layers.file.get(secret)?.value ?? null;
-    if (saved === null || changed.has(secret)) continue;
+    if (saved === null || changed.has(secret) || given.includes(secret)) continue;
     problems.push({
       names: [secret, ...moving],
       message: `${secret}: type it again for the new ${moving.join(', ')}; a saved secret is not sent to another place`,
@@ -1320,10 +1341,28 @@ const DISCORD_LOGIN = [
   'JUKECORD_PUBLISHED_PORT',
 ];
 
-// The address the Discord login sends people back to with a config: its public address's /auth/callback, or, with no
-// public address, localhost on the published port, as the start makes it (main.ts).
+// Where people reach jukecord with a config: its public address, or, with none, localhost on the published port, as the
+// start makes it (main.ts).
+function addressOf(config: Config): string {
+  return config.publicUrl ?? `http://localhost:${config.publishedPort}`;
+}
+
+// The address the Discord login sends people back to with a config.
 function discordRedirectOf(config: Config): string {
-  return `${config.publicUrl ?? `http://localhost:${config.publishedPort}`}/auth/callback`;
+  return `${addressOf(config)}/auth/callback`;
+}
+
+// Whether a way of logging in, named by its settings' part, is off in a config (its settings then hold nothing).
+function loginOff(config: Config, part: string | undefined): boolean {
+  if (part === 'sso') return config.auth.oidc === null;
+  if (part === 'directory') return config.auth.ldap === null;
+  return false;
+}
+
+// The ID in a bot's token: its first part, in base 64, is a Discord ID (17 to 20 digits). Null for anything else.
+function botIdOf(token: string | null): string | null {
+  const id = Buffer.from(token?.split('.')[0] ?? '', 'base64url').toString('latin1');
+  return /^\d{17,20}$/.test(id) ? id : null;
 }
 
 // The layers with a change in them.

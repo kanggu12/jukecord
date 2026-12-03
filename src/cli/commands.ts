@@ -48,6 +48,8 @@ export interface Command {
   readonly name: string;
   /** The arguments in the help text. */
   readonly usage: string;
+  /** Whether every word after it is one text ("add never gonna give you up"); else it takes as many as its usage names. */
+  readonly joined?: boolean;
   readonly summary: string;
   request(words: Words, lookups: Lookups): Request | Promise<Request>;
   /** The answer for people, as the options typed ask for it (none given: as plain as it comes); --json prints the JSON
@@ -135,6 +137,8 @@ interface PlayerJson {
   notice: string | null;
   waiting: boolean;
   autoplay?: string;
+  // Absent from a jukecord before it.
+  stopAfter?: boolean;
 }
 interface AddJson {
   items: ItemJson[];
@@ -232,6 +236,8 @@ function showPlayer(answer: unknown): string {
     (player.autoplay && player.autoplay !== 'off'
       ? `\nAutoplay: ${player.autoplay === 'history' ? 'past plays' : 'related to the last track'}`
       : '');
+  // That the music stops when this track ends, as the panel says it under the track.
+  const stops = player.track && player.stopAfter ? '\nStops after this track' : '';
   // What the player did by itself (a track taken out of the loop), on a line of its own.
   const notice = player.notice ? `\n${sayNotice(player.notice, 'en')}` : '';
   if (!player.track)
@@ -256,7 +262,7 @@ function showPlayer(answer: unknown): string {
         ? 'Paused'
         : 'Playing';
   // The colon only before what follows it.
-  return `${state}${where ? `:${where}` : ''}\n${trackLine(player.track, player.addedByName)}${repeat}${notice}`;
+  return `${state}${where ? `:${where}` : ''}\n${trackLine(player.track, player.addedByName)}${repeat}${stops}${notice}`;
 }
 
 function showAdded(answer: unknown): string {
@@ -738,6 +744,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'play-now': {
     name: 'play',
     usage: '<address or words>',
+    joined: true,
     summary: 'Play now (the current track is skipped)',
     request: (words) => ({ body: { input: rest(words, 'what to play') } }),
     show: showAdded,
@@ -765,6 +772,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   seek: {
     name: 'seek',
     usage: '<time: 83, 1:23 or 1m23s>',
+    joined: true,
     summary: 'Go to a place in the current track',
     request: (words) => {
       try {
@@ -808,6 +816,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   add: {
     name: 'add',
     usage: '<address or words> [--next]',
+    joined: true,
     summary: 'Add to the queue (plays if nothing is)',
     request: (words) => ({ body: { input: rest(words, 'what to add'), at: words.flags.has('next') ? 'next' : 'end' } }),
     show: showAdded,
@@ -883,7 +892,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
         topPeople: { name: string | null; plays: number }[];
       };
       const lines = [
-        `The last ${stats.span} days: ${counted(stats.plays, 'play', 'plays')}, ${hoursMinutes(stats.playedMs)}, ${counted(stats.tracks, 'track', 'tracks')}`,
+        `${stats.span === 1 ? 'The last day' : `The last ${stats.span} days`}: ${counted(stats.plays, 'play', 'plays')}, ${hoursMinutes(stats.playedMs)}, ${counted(stats.tracks, 'track', 'tracks')}`,
       ];
       // The counts with their word: they are plays, of a track or of what a person added (not tracks added).
       const plays = (count: number) => counted(count, 'play', 'plays').padStart(10);
@@ -909,6 +918,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'playlist-save': {
     name: 'playlist save',
     usage: '<name>',
+    joined: true,
     summary: 'Save the current track and the queue',
     request: (words) => ({ body: { name: rest(words, 'a name') } }),
     show: showPlaylist,
@@ -916,6 +926,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'playlist-load': {
     name: 'playlist load',
     usage: '<name> [--next]',
+    joined: true,
     summary: 'Add a saved playlist to the queue',
     request: (words) => ({
       params: { name: rest(words, 'which playlist') },
@@ -937,6 +948,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'playlist-delete': {
     name: 'playlist delete',
     usage: '<name>',
+    joined: true,
     summary: 'Delete a saved playlist',
     request: (words) => ({ params: { name: rest(words, 'which playlist') } }),
     show: showOk,
@@ -1004,6 +1016,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
         discordTrouble?: LoginTrouble | null;
         uptimeMs: number;
         database?: string;
+        databaseAnswers?: boolean;
       };
       // Not connected after a login that failed: why, in Discord's terms (out of reach, or the token refused).
       const trouble = status.discordTrouble ? ` (${troubleWords(status.discordTrouble)})` : '';
@@ -1020,7 +1033,11 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
           ? `${Math.floor(status.uptimeMs / day)} d ${Math.floor((status.uptimeMs % day) / 3_600_000)} h`
           : formatDuration(status.uptimeMs);
       // The kind of database, by its name (a jukecord from before 0.4 does not say it).
-      const database = status.database ? `\nDatabase: ${DATABASE_NAMES[status.database] ?? status.database}` : '';
+      // One that does not answer says so: its name alone read as if all was well.
+      const silent = status.databaseAnswers === false ? ' (not answering)' : '';
+      const database = status.database
+        ? `\nDatabase: ${DATABASE_NAMES[status.database] ?? status.database}${silent}`
+        : '';
       return `jukecord ${status.version}\nDiscord: ${discord}${database}\nUp for ${up}`;
     },
   },
@@ -1065,6 +1082,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'token-create': {
     name: 'token create',
     usage: '<name> [--scope read|control|admin]',
+    joined: true,
     summary: 'Make an API token (shown once)',
     request: (words) => {
       const scope = words.flags.get('scope') ?? 'control';
@@ -1266,6 +1284,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'auth-test-ldap': {
     name: 'auth test-ldap',
     usage: '[username] [--ca <file>]',
+    joined: true,
     summary: 'Test logging in with a directory account (LDAP), and look a name up (no password)',
     request: (words) => {
       const username = words.args.join(' ').trim();
@@ -1334,10 +1353,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
       if (choice !== 'on' && choice !== 'off') throw new UsageError('stop-after on or off');
       return { body: { on: choice === 'on' } };
     },
-    show: (answer) =>
-      (answer as PlayerJson & { stopAfter?: boolean }).stopAfter
-        ? 'Stops after this track'
-        : 'Plays on after this track',
+    show: (answer) => ((answer as PlayerJson).stopAfter ? 'Stops after this track' : 'Plays on after this track'),
   },
   'listen-links': {
     name: 'shares',
@@ -1519,6 +1535,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'playlist-export': {
     name: 'playlist export',
     usage: '<name> [--format text|m3u|json]',
+    joined: true,
     summary: 'A saved playlist as a file, printed (redirect it into one)',
     request: (words) => {
       const format = words.flags.get('format') ?? 'text';
@@ -1617,6 +1634,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'settings-test-database': {
     name: 'settings test-database',
     usage: '<address> [--password -] [--ca <file>]',
+    joined: true,
     summary: 'Try a database’s address without saving it',
     request: (words) => ({
       body: {
@@ -1653,6 +1671,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'settings-test-cache': {
     name: 'settings test-cache',
     usage: '<address> [--ca <file>]',
+    joined: true,
     summary: 'Try an address for the shared cache without saving it (memory, or redis://...)',
     request: (words) => ({
       body: {
@@ -1665,6 +1684,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'settings-test-bus': {
     name: 'settings test-bus',
     usage: '<address> [--ca <file>]',
+    joined: true,
     summary: 'Try an address for the bus without saving it (redis://...)',
     request: (words) => ({
       body: { url: rest(words, 'an address for the bus (redis://..., rediss://...)'), ...authoritiesOf(words) },
@@ -1706,6 +1726,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'settings-authorities-import': {
     name: 'settings ca import',
     usage: '<file>',
+    joined: true,
     summary: 'Save certificate authorities from a PEM file (- reads the standard input); a restart applies them',
     request: (words) => ({ body: { pem: readFilled(rest(words, 'a PEM file of certificate authorities')) } }),
     show: (answer) => showChanged(answer),
@@ -1720,6 +1741,7 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
   'database-move': {
     name: 'settings move-database',
     usage: '<address> [--replace] [--password -]',
+    joined: true,
     summary: 'Copy every row into another database while jukecord runs',
     request: (words) => ({
       body: {
@@ -1769,12 +1791,18 @@ export const COMMANDS: Readonly<Record<OperationName, Command>> = {
     usage: '',
     summary: 'Restart jukecord (what runs it starts it again)',
     request: () => ({}),
-    show: (answer) => `Restarting: ${(answer as { supervisor: string }).supervisor} starts jukecord again`,
+    show: (answer) => {
+      const { supervisor } = answer as { supervisor: string };
+      // Named as people know it: "launcher starts jukecord again" named a part of the program.
+      const who = { docker: 'Docker', kubernetes: 'Kubernetes', launcher: 'its launcher' }[supervisor] ?? supervisor;
+      return `Restarting: ${who} starts jukecord again`;
+    },
   },
 
   search: {
     name: 'search',
     usage: '<words> [--limit 8]',
+    joined: true,
     summary: 'What YouTube finds, each with the address that adds it',
     request: (words) => ({ query: { q: rest(words, 'what to search for'), limit: option(words, 'limit', 8) } }),
     show: (answer) => {

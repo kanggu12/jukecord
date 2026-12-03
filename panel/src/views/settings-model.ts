@@ -610,6 +610,11 @@ export function setNameOf(view: HostSettingsView, names: readonly string[], lang
   return part?.label[lang] ?? group?.label[lang] ?? null;
 }
 
+// Whether an address is a machine's own loopback, which nothing else reaches.
+function loopback(host: string): boolean {
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1';
+}
+
 // A host name out of an address, for a fact ("sso.example.com"), or the address as it is.
 function hostOf(address: string): string {
   try {
@@ -677,7 +682,7 @@ export function summaryOf(
         ? { host: view.published.address, port: String(view.published.port) }
         : { host, port };
       // This machine's own loopback: nothing else reaches it there.
-      const alone = reach.host === '127.0.0.1' || reach.host === 'localhost' || reach.host === '::1';
+      const alone = loopback(reach.host);
       // Where it listens, in words: every network, this machine alone, or the address it was given.
       const listens =
         reach.host === '0.0.0.0' || reach.host === '::'
@@ -721,7 +726,14 @@ export function summaryOf(
       return {
         ...base,
         lamp: lamp ?? state,
-        sentence: connected ? words.areaDiscordOn : token?.set ? down : words.areaDiscordOff,
+        // A token saved and waiting for its restart is not a bot that cannot connect.
+        sentence: connected
+          ? words.areaDiscordOn
+          : token?.set && token.pending
+            ? words.botWaits
+            : token?.set
+              ? down
+              : words.areaDiscordOff,
         facts: [
           [words.factToken, token?.set ? words.setIsSet : words.setNotSet],
           [words.factIdle, off ? words.idleStays : words.idleAfter(said('JUKECORD_VOICE_IDLE'))],
@@ -1091,6 +1103,7 @@ export function flowOf(
       const address = textOf(named, 'JUKECORD_PUBLIC_URL');
       const proxy = (textOf(named, 'JUKECORD_TRUST_PROXY') ?? 'false').trim();
       const behind = !/^(false)?$/i.test(proxy);
+      const alone = loopback(view.published?.address ?? textOf(named, 'JUKECORD_HOST') ?? '');
       const local = { JUKECORD_PUBLIC_URL: null, JUKECORD_TRUST_PROXY: 'false' };
       const open = { JUKECORD_TRUST_PROXY: 'false' };
       return {
@@ -1100,8 +1113,10 @@ export function flowOf(
         choices: [
           choice({
             id: 'local',
-            name: words.chooseLocal,
-            hint: words.chooseLocalHint,
+            // Where Docker Compose publishes it on this machine alone (its default), it says so, and what opens it: no
+            // setting of this page does.
+            name: alone ? words.chooseHere : words.chooseLocal,
+            hint: alone && view.published ? words.chooseHereHint : words.chooseLocalHint,
             sets: local,
             pages: [{ step: words.stepNetwork, fields: ['JUKECORD_PORT'], more: network }],
             current: !address && !behind,
@@ -1288,7 +1303,7 @@ export function flowOf(
       const back = { JUKECORD_CACHE_URL: null };
       return {
         area,
-        step: words.stepWhere,
+        step: words.stepKept,
         question: words.askCache,
         choices: [
           choice({

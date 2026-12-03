@@ -114,15 +114,15 @@ describe('jukecord lyrics', () => {
 describe('the Discord lyrics card', () => {
   it('pages the words by whole lines, credits LRCLIB, and says when there are none', () => {
     const line = 'Fold the morning into paper, set it down where the water bends';
-    const text = Array.from({ length: 80 }, (_, index) => `${index + 1}. ${line}`).join('\n');
+    const text = Array.from({ length: 80 }, (_, index) => `(${index + 1}) ${line}`).join('\n');
     const lyrics = { trackId: 1, kind: 'plain' as const, lines: [], text };
     const first = lyricsCard(lyrics, 'Paper Boats', 1, 'en').data;
     assert.match(first.footer?.text ?? '', /^page 1\/4 · Lyrics from LRCLIB$/);
     assert.ok((first.description ?? '').length <= 1800);
-    assert.ok(first.description?.startsWith('1. Fold'));
+    assert.ok(first.description?.startsWith('(1) Fold'));
     // No line is split between two pages.
     const second = lyricsCard(lyrics, 'Paper Boats', 2, 'en').data.description ?? '';
-    assert.match(second, /^\d+\. Fold the morning/);
+    assert.match(second, /^\(\d+\) Fold the morning/);
     // A page past the last shows the last.
     assert.match(
       lyricsCard(lyrics, 'Paper Boats', 9, 'ko').data.footer?.text ?? '',
@@ -134,15 +134,24 @@ describe('the Discord lyrics card', () => {
     );
   });
 
+  it("shows the words as written, not as Discord's marks", () => {
+    const lyrics = { trackId: 1, kind: 'plain' as const, lines: [], text: '# chorus\n- la la\nf**k _this_\n1. one' };
+    assert.equal(
+      lyricsCard(lyrics, 'A *b*', 1, 'en').data.description,
+      '\\# chorus\n\\- la la\nf\\*\\*k \\_this\\_\n1\\. one',
+    );
+    assert.equal(lyricsCard(lyrics, 'A *b*', 1, 'en').data.title, 'Lyrics · A \\*b\\*');
+  });
+
   it('says a page past the last is not there before the last one, as the queue card does', () => {
-    const text = Array.from({ length: 80 }, (_, index) => `${index + 1}. Fold the morning into paper`).join('\n');
+    const text = Array.from({ length: 80 }, (_, index) => `(${index + 1}) Fold the morning into paper`).join('\n');
     const lyrics = { trackId: 1, kind: 'plain' as const, lines: [], text };
     // Two pages of words; the third asked for shows the second, and says so first.
     const english = lyricsCard(lyrics, 'Paper Boats', 3, 'en').data;
-    assert.match(english.description ?? '', /^There is no page 3: the lyrics have 2 pages\n\d+\. Fold the morning/);
+    assert.match(english.description ?? '', /^There is no page 3: the lyrics have 2 pages\n\(\d+\) Fold the morning/);
     assert.equal(english.footer?.text, 'page 2/2 · Lyrics from LRCLIB');
     const korean = lyricsCard(lyrics, 'Paper Boats', 3, 'ko').data;
-    assert.match(korean.description ?? '', /^3페이지는 없음: 가사는 2페이지까지 있음\n\d+\. Fold/);
+    assert.match(korean.description ?? '', /^3페이지는 없음: 가사는 2페이지까지 있음\n\(\d+\) Fold/);
     // One page: "1 page"; the last page asked for is shown as it is.
     const short = { ...lyrics, text: 'Fold the morning into paper' };
     assert.equal(

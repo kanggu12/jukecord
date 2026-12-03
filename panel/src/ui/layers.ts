@@ -30,8 +30,9 @@ import { fadeEdges } from './fade.ts';
 type Tone = 'done' | 'pause' | 'bad';
 
 let toastTimer = 0;
-// The toast shown now, and when its time ends.
-let shown: { element: HTMLElement; ends: number } | null = null;
+// The toast shown now, and when its time ends. Put by while a dialog opened after it is over it: the place it was said in
+// and the time it had left.
+let shown: { element: HTMLElement; ends: number; by?: { place: Element; left: number } } | null = null;
 
 /**
  * Shows a short message in the bar: what happened, in a few words. While a dialog is open the bar is under its shade,
@@ -60,10 +61,12 @@ export function toast(said: string, tone: Tone = 'done', name: IconName = 'check
   box.replaceChildren(element);
   const mine = { element, ends: Date.now() + lasts };
   shown = mine;
-  toastTimer = window.setTimeout(() => {
-    element.remove();
-    if (shown === mine) shown = null;
-  }, lasts);
+  toastTimer = window.setTimeout(() => endToast(mine), lasts);
+}
+
+function endToast(which: NonNullable<typeof shown>): void {
+  which.element.remove();
+  if (shown === which) shown = null;
 }
 
 // Where a toast goes: the dialog on top, when one is open (its shade covers the bar), else the bar.
@@ -86,15 +89,27 @@ function handOver(from: HTMLElement): void {
   box.replaceChildren(shown.element);
 }
 
-// A dialog opening while a toast shows: the toast goes on in the dialog for the rest of its time, its line running out
-// there (left in the bar, it lay under the dialog's shade, where it could not be read).
-function bringToast(): void {
-  if (!shown) return;
-  const left = shown.ends - Date.now();
-  const box = toastBox();
-  if (!box || box.contains(shown.element) || left < 300) return;
+// A dialog opening while a toast shows: the toast is put by, and goes on where it was said once the dialog is closed. It
+// is about what was done before: shown in the dialog, the sleep timer said in red that a playlist's name was taken.
+function putToastBy(): void {
+  const place = shown?.element.parentElement;
+  const left = (shown?.ends ?? 0) - Date.now();
+  if (!shown || shown.by || !place || left < 300) return;
+  window.clearTimeout(toastTimer);
+  shown.by = { place, left };
+  shown.element.remove();
+}
+
+// The toast put by, back in its place for the time it had left (two seconds at least, to be read at all).
+function bringToastBack(): void {
+  if (!shown?.by || toastBox() !== shown.by.place) return;
+  const mine = shown;
+  const left = Math.max(2000, shown.by.left);
+  shown.by.place.replaceChildren(shown.element);
+  delete shown.by;
+  shown.ends = Date.now() + left;
   shown.element.style.setProperty('--toast-ms', `${left}ms`);
-  box.replaceChildren(shown.element);
+  toastTimer = window.setTimeout(() => endToast(mine), left);
 }
 
 /** Shows an error from an action as a toast, in the panel's language. */
@@ -242,6 +257,16 @@ export function goTo(path: string): void {
   history.pushState(null, '', path);
 }
 
+// A click on the shade closes its layer, but not the second press of a double click on the key that opened it: the layer
+// opened and closed at once, and the key seemed to do nothing.
+function shadeClick(close: () => void): (event: MouseEvent) => void {
+  const opened = performance.now();
+  return (event) => {
+    if (event.detail > 1 && performance.now() - opened < 600) return;
+    close();
+  };
+}
+
 // Puts a layer on top (with its shade, for a dialog); returns the function that takes it off again.
 function push(element: HTMLElement, close: () => void, shade?: HTMLElement): () => void {
   const entry = { element, close, ...(shade ? { shade } : {}) };
@@ -334,7 +359,7 @@ export function sheet(options: {
   };
   const off = push(panel, leave);
   shut.onclick = leave;
-  scrim.onclick = leave;
+  scrim.onclick = shadeClick(leave);
   document.body.append(scrim, panel);
   closeSheet = close;
   // The first thing to press that is shown gets the focus (the close key comes last), so the keyboard continues
@@ -382,6 +407,7 @@ function dialog<T>(
       if (under) stepAside(under, false);
       // A toast said in this dialog goes on where the next one is said (the bar, or the dialog below).
       handOver(box);
+      bringToastBack();
       refocus(previous);
       resolve(value);
     };
@@ -405,12 +431,11 @@ function dialog<T>(
       h('div', { class: 'dialog-notes' }),
       h('div', { class: 'dialog-keys' }, ...parts.keys),
     );
+    putToastBy();
     off = push(box, () => finish(cancel), scrim);
-    scrim.onclick = () => finish(cancel);
+    scrim.onclick = shadeClick(() => finish(cancel));
     if (under) stepAside(under, true);
     document.body.append(scrim, box);
-    // A toast showing in the bar goes on over the shade, in this dialog.
-    bringToast();
     // The input, else the first choice of a list or key of what the dialog holds, else among its own keys the main one
     // of a dialog that shows something (Copy of a token shown once: Close comes first now, and Enter on it lost the
     // token), or the first (Cancel, in a question): the first one that can take the focus (a list's first choice can be
@@ -490,15 +515,26 @@ export function confirmDialog(options: {
   );
 }
 
-/** Asks for a short text (a playlist name). */
-export function askDialog(options: {
+/** Says under a field left empty that it is needed, and goes to it: a press that only moved the focus said nothing. */
+export function missing(why: HTMLElement, field: HTMLElement): void {
+  why.textContent = t().flowTypeIt;
+  why.hidden = false;
+  field.focus();
+}
+
+/**
+ * Asks for a short text (a playlist name) and does with it what `send` does. Refused (a name another playlist has), the
+ * dialog stays with the words and says why under them: closed first, the name typed was lost with it.
+ */
+export function askDialog<T>(options: {
   title: string;
   text?: string;
   placeholder: string;
   value?: string;
   ok: string;
-}): Promise<string | null> {
-  return dialog<string | null>((finish) => {
+  send: (value: string) => Promise<T>;
+}): Promise<T | null> {
+  return dialog<T | null>((finish) => {
     const input = h('input', {
       type: 'text',
       value: options.value ?? '',
@@ -506,25 +542,47 @@ export function askDialog(options: {
       maxlength: '100',
       'aria-label': options.placeholder,
     });
-    const submit = () => {
+    const why = h('p', { class: 'add-failed', role: 'alert', hidden: true });
+    const key = h('button', { class: 'key primary', type: 'button' }, options.ok);
+    const submit = async () => {
       const value = input.value.trim();
-      if (value) finish(value);
+      // A second press while the first is under way asks nothing more.
+      if (key.classList.contains('busy')) return;
+      if (!value) {
+        missing(why, input);
+        return;
+      }
+      key.classList.add('busy');
+      key.setAttribute('aria-disabled', 'true');
+      why.hidden = true;
+      try {
+        finish(await options.send(value));
+      } catch (error) {
+        why.textContent = messageOf(error);
+        why.hidden = false;
+        input.focus();
+      } finally {
+        key.classList.remove('busy');
+        key.removeAttribute('aria-disabled');
+      }
+    };
+    key.onclick = () => void submit();
+    // Typing again takes the refusal away.
+    input.oninput = () => {
+      why.hidden = true;
     };
     input.onkeydown = (event) => {
       if (event.key !== 'Enter') return;
       // Taken here: the dialog closes on it and the focus goes back to the key that opened it, which the same press
       // would otherwise press again (a second rename dialog over the first).
       event.preventDefault();
-      submit();
+      void submit();
     };
     return {
       title: options.title,
       ...(options.text ? { text: options.text } : {}),
-      content: h('label', { class: 'field' }, input),
-      keys: [
-        h('button', { class: 'key', type: 'button', onclick: () => finish(null) }, t().cancel),
-        h('button', { class: 'key primary', type: 'button', onclick: submit }, options.ok),
-      ],
+      content: h('div', null, h('label', { class: 'field' }, input), why),
+      keys: [h('button', { class: 'key', type: 'button', onclick: () => finish(null) }, t().cancel), key],
     };
   }, null);
 }

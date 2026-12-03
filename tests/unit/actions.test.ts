@@ -64,6 +64,18 @@ async function code(fn: () => unknown): Promise<string> {
 }
 
 describe('Actions', () => {
+  it('takes one address at a time, and says so of two pasted together', async () => {
+    const { actions } = await setup();
+    const two = 'https://site.example/a https://site.example/b';
+    // As one, they were an address the site answered 404 for.
+    for (const add of [() => actions.add(DJ, two), () => actions.playNow(DJ, two)])
+      await assert.rejects(
+        add,
+        (error: unknown) =>
+          error instanceof ActionError && error.code === 'invalid' && error.message === 'add one address at a time',
+      );
+  });
+
   it('adds and starts playing when idle; a playlist adds all of its tracks', async () => {
     const { actions, media, queue } = await setup();
     const {

@@ -8,7 +8,8 @@ and the Discord bot calls the same actions inside the process, so the four alway
 - Requests and answers are JSON. A change's options are fields of a JSON object in its body; a field the operation
   does not take is refused (`400`, "positon is not a field of this operation"), and nothing is done, as is a query
   parameter it does not take ("year is not a parameter of this operation"). A change sent with no body sets no field:
-  it is taken as `{}`, and so is an empty body with `Content-Type: application/json`.
+  it is taken as `{}`, and so is an empty body with `Content-Type: application/json`. A null, or a true or false, is
+  refused where its field takes neither ("percent cannot be null").
 
 ## Logging in
 
@@ -70,7 +71,7 @@ These are the panel's own pages, outside `/api/v1` and the OpenAPI document:
 | `GET /auth/login?next=/`       | to Discord, and back at `/auth/callback`                                                      |
 | `GET /auth/sso?next=/`         | to the host's identity provider (OIDC, with PKCE), and back at `/auth/sso/callback`           |
 | `POST /auth/directory`         | a directory account: `{"username", "password", "next"}` as JSON, from the panel's own pages   |
-| `GET /auth/link/{code}`        | a one-time login link from `jukecord link`                                                    |
+| `POST /auth/link`              | a one-time login link's code, `{"code"}`: the panel's page at `/auth/link/{code}` sends it    |
 | `POST /auth/listen`            | a listening link's code, `{"code"}`, from the panel's own pages: a guest of that link         |
 | `POST /auth/logout`            | ends the session; `{"next"}` for a login through SSO, the provider's logout to go to          |
 
@@ -118,7 +119,7 @@ that met its time limit, no network, a proxy's refusal, YouTube's check for bots
 `5xx`). A `playlist-import` that meets no name server answering is refused as a whole then, nothing saved, rather than
 its entries left out; it asks about each site of a file once. Nothing found, no such site, a site that did not take the
 connection (nothing listens at its port) or a video unavailable is `404`, and a yt-dlp too old for YouTube is `503`
-with no `Retry-After`: it waits for the host to update it.
+with no `Retry-After`: it waits for the host to update it. So is a yt-dlp or FFmpeg that is not installed.
 
 ### Rates and busy moments
 
@@ -155,10 +156,10 @@ Developer Mode in Discord, then right-click the server: Copy Server ID). `GET /a
 can use. Without a bot, jukecord has one queue of its own, called `local`.
 
 `GET /api/v1/status`, which anyone may ask, says the version, whether Discord is connected, the mode (`discord` or
-`browser-only`), how long jukecord has run, whether Discord login and lyrics are on, and `database`: `sqlite`,
-`postgres`, `mysql` or `mariadb`. While the bot cannot log in, `discordTrouble` says why: `{"kind": "unreachable",
-"why": "this machine cannot look up discord.com"}` (tried again) or `{"kind": "refused", "why": null}` (the token);
-jukecord runs browser-only meanwhile.
+`browser-only`), how long jukecord has run, whether Discord login and lyrics are on, `database` (`sqlite`, `postgres`,
+`mysql` or `mariadb`) and `databaseAnswers`, whether that database answers now. While the bot cannot log in,
+`discordTrouble` says why: `{"kind": "unreachable", "why": "this machine cannot look up discord.com"}` (tried again) or
+`{"kind": "refused", "why": null}` (the token); jukecord runs browser-only meanwhile.
 
 ## Operations
 
@@ -350,7 +351,9 @@ logged in with `jukecord open`); a member at the admin level gets `403` there.
   `<command> db copy <database> <the new address>`; null where the page moves the database itself.
 - `discordRedirect`: where the Discord login sends people back to, `https://music.example.net/auth/callback` (the
   public address's `/auth/callback`, or `http://localhost:<published port>/auth/callback` with none), as the settings
-  read now; the application's OAuth2 redirects at Discord must list it.
+  read now; the application's OAuth2 redirects at Discord must list it. `ssoRedirect`: the same for single sign-on,
+  `https://music.example.net/auth/sso/callback`, which the identity provider's client must list.
+- `discordBot`: the bot's ID, as its token says it (the link that adds the bot to a server needs it); null without one.
 - In a split, each setting's `service` says whose value it is: `edge` for the answering edge's own (what each edge
   reads from its own environment: everything `settings.json` would hold, and any edge setting its environment sets,
   such as `JUKECORD_PUBLISHED_PORT`), locked; `core` for the rest. `edge` names the edge that answered. Both are null

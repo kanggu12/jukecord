@@ -37,6 +37,8 @@ export interface State {
   sound: Sound;
   /** The tracks this login liked, newest first; null until they are known. */
   liked: Liked[] | null;
+  /** The host's alone: whether a bot's token is saved and waits for a restart (read with the settings). */
+  botWaits: boolean;
 }
 
 type Key = keyof State;
@@ -90,6 +92,7 @@ export const state: State = {
   votes: NO_VOTES,
   sound: PLAIN,
   liked: null,
+  botWaits: false,
 };
 
 const listeners = new Set<Listener>();

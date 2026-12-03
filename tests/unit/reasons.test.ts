@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { momentaryFailure, permanentFailure, plainReason, REASONS, ytdlpTooOld } from '../../src/core/reasons.ts';
+import {
+  momentaryFailure,
+  permanentFailure,
+  plainReason,
+  programMissing,
+  REASONS,
+  ytdlpTooOld,
+} from '../../src/core/reasons.ts';
 import { sayError as saidError, sayFailure as saidFailure } from '../../src/core/say.ts';
 import { ytdlpFailure } from '../../src/media/ytdlp.ts';
 
@@ -23,6 +30,24 @@ describe('plainReason when this machine reaches nothing', () => {
     assert.equal(plainReason('getaddrinfo ENOTFOUND nowhere.example'), REASONS.noSuchSite);
     // And it is a moment, not the track: a looping queue keeps it.
     assert.equal(permanentFailure('[Errno 101] Network is unreachable'), false);
+  });
+});
+
+describe('plainReason when a program is not there', () => {
+  it('names the program and where to name it, in both languages, as nothing of the track', () => {
+    for (const [message, reason, korean] of [
+      ['yt-dlp was not found', REASONS.ytdlpMissing, 'Neon Rain: yt-dlp가 설치되지 않아 재생하지 못함'],
+      ['ffmpeg was not found', REASONS.ffmpegMissing, 'Neon Rain: FFmpeg가 설치되지 않아 재생하지 못함'],
+    ] as const) {
+      assert.equal(plainReason(message), reason);
+      assert.equal(programMissing(message), true);
+      assert.equal(permanentFailure(message), false);
+      assert.equal(momentaryFailure(message), false);
+      assert.equal(saidFailure(`Neon Rain: ${reason}`, 'ko').replaceAll(String.fromCharCode(0xa0), ' '), korean);
+      assert.notEqual(saidError(reason, 'ko'), saidError(reason, 'en'));
+    }
+    // A site's own words that something was not found are the site's.
+    assert.equal(programMissing('yt-dlp failed: ERROR: [site] 1: the album was not found'), false);
   });
 });
 

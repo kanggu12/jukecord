@@ -30,6 +30,10 @@ export const REASONS = {
   refused: 'the site did not take the connection',
   // A yt-dlp too old for YouTube whose version is not known (one that is, is named by it: YTDLP_TOO_OLD).
   ytdlpTooOld: 'this yt-dlp is too old for YouTube; update it, or name a newer one in JUKECORD_YTDLP',
+  // The program that fetches or converts is not where jukecord runs (from source, before it was installed), with the
+  // way on: every add and every search said "it could not be downloaded", and only the log knew why.
+  ytdlpMissing: 'yt-dlp is not installed where jukecord runs; install it, or name it in JUKECORD_YTDLP',
+  ffmpegMissing: 'FFmpeg is not installed where jukecord runs; install it, or name it in JUKECORD_FFMPEG',
   // A track a playlist file described, longer than the limit once its site said its real length (it is held to the
   // limit as every track added is, by the real length rather than the file's).
   overLimit: 'it is longer than Settings › Longest track allows',
@@ -82,6 +86,9 @@ export function plainReason(message: string): string {
   if (old)
     return `yt-dlp ${old[1]} is too old for YouTube, which needs ${old[2]} or newer; update it (yt-dlp -U, pipx upgrade yt-dlp or the system's package), or name a newer one in JUKECORD_YTDLP`;
   if (/too old for YouTube/i.test(message)) return REASONS.ytdlpTooOld;
+  // The program itself is not there (media/process.ts says it so, by its file's name); not a site's own "was not found".
+  const missing = /^\S*(yt-dlp|ffmpeg)\S* was not found\b/i.exec(message)?.[1]?.toLowerCase();
+  if (missing) return missing === 'ffmpeg' ? REASONS.ffmpegMissing : REASONS.ytdlpMissing;
   // Longer than the limit of tracks, by the length its site says (jukecord's own words, see REASONS.overLimit).
   if (message.includes(REASONS.overLimit)) return REASONS.overLimit;
   if (BOT_CHECK.test(message)) return REASONS.botCheck;
@@ -151,6 +158,12 @@ export function momentaryFailure(message: string): boolean {
 export function ytdlpTooOld(message: string): boolean {
   const reason = plainReason(message);
   return reason === REASONS.ytdlpTooOld || YTDLP_TOO_OLD.test(reason);
+}
+
+/** Whether a failure is a program that is not there (yt-dlp, FFmpeg): the host's to install, not the address's fault. */
+export function programMissing(message: string): boolean {
+  const reason = plainReason(message);
+  return reason === REASONS.ytdlpMissing || reason === REASONS.ffmpegMissing;
 }
 
 /**
