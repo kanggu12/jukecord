@@ -70,7 +70,7 @@ These are the panel's own pages, outside `/api/v1` and the OpenAPI document:
 | `GET /auth/login?next=/`       | to Discord, and back at `/auth/callback`                                                      |
 | `GET /auth/sso?next=/`         | to the host's identity provider (OIDC, with PKCE), and back at `/auth/sso/callback`           |
 | `POST /auth/directory`         | a directory account: `{"username", "password", "next"}` as JSON, from the panel's own pages   |
-| `GET /auth/link/{code}`        | a one-time login link from `jukecord link`                                                    |
+| `POST /auth/link`              | a one-time login link's code, `{"code"}`: the panel's page at `/auth/link/{code}` sends it    |
 | `POST /auth/listen`            | a listening link's code, `{"code"}`, from the panel's own pages: a guest of that link         |
 | `POST /auth/logout`            | ends the session; `{"next"}` for a login through SSO, the provider's logout to go to          |
 
@@ -350,7 +350,9 @@ logged in with `jukecord open`); a member at the admin level gets `403` there.
   `<command> db copy <database> <the new address>`; null where the page moves the database itself.
 - `discordRedirect`: where the Discord login sends people back to, `https://music.example.net/auth/callback` (the
   public address's `/auth/callback`, or `http://localhost:<published port>/auth/callback` with none), as the settings
-  read now; the application's OAuth2 redirects at Discord must list it.
+  read now; the application's OAuth2 redirects at Discord must list it. `ssoRedirect`: the same for single sign-on,
+  `https://music.example.net/auth/sso/callback`, which the identity provider's client must list.
+- `discordBot`: the bot's ID, as its token says it (the link that adds the bot to a server needs it); null without one.
 - In a split, each setting's `service` says whose value it is: `edge` for the answering edge's own (what each edge
   reads from its own environment: everything `settings.json` would hold, and any edge setting its environment sets,
   such as `JUKECORD_PUBLISHED_PORT`), locked; `core` for the rest. `edge` names the edge that answered. Both are null

@@ -148,7 +148,7 @@ describe('the rates of changes and shedding when behind', () => {
       behind = false;
       for (let i = 0; i < 100; i += 1) assert.equal((await read(asHost)).statusCode, 200);
       const link = await server.auth.createLink();
-      const used = await inject({ method: 'GET', url: `/auth/link/${link.code}` });
+      const used = await inject({ method: 'POST', url: '/auth/link', payload: { code: link.code } });
       const cookie = String(used.headers['set-cookie']).split(';')[0] ?? '';
       for (let i = 0; i < 100; i += 1) assert.equal((await read({ cookie })).statusCode, 200);
     } finally {
@@ -294,7 +294,8 @@ describe('the rates of changes and shedding when behind', () => {
       assert.equal((await inject({ method: 'GET', url: '/healthz' })).statusCode, 200);
       assert.equal((await inject({ method: 'GET', url: '/readyz' })).statusCode, 200);
       const link = await server.auth.createLink();
-      assert.equal((await inject({ method: 'GET', url: `/auth/link/${link.code}` })).headers.location, '/');
+      const used = await inject({ method: 'POST', url: '/auth/link', payload: { code: link.code } });
+      assert.equal(used.statusCode, 200);
     } finally {
       await server.close();
     }

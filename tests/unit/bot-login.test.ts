@@ -234,7 +234,7 @@ describe('the trouble of a login, in words', () => {
     );
     assert.equal(
       plain(summaryOf(view, 'discord', status, words('ko'), 'ko').sentence),
-      '디스코드에 연결하지 못함: this machine cannot look up discord.com',
+      '디스코드에 연결하지 못함: 이 컴퓨터에서 discord.com 주소를 찾지 못함',
     );
     // A start that ends on a name nothing can look up: JUKECORD_HOST when it is that name, anything else as itself.
     const lookup = (hostname: string) =>

@@ -269,17 +269,21 @@ for (const { name, make } of testBuses()) {
       assert.equal(made.status, 200);
       const code = String(made.body.url).split('/auth/link/')[1] ?? '';
       assert.ok(code.length > 0, 'a link with its code');
-      const opened = await fetch(`${two.url}/auth/link/${code}`, { redirect: 'manual' });
-      assert.equal(opened.status, 302);
-      assert.equal(opened.headers.get('location'), '/');
+      const open = (edge: { readonly url: string }) =>
+        fetch(`${edge.url}/auth/link`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ code }),
+        });
+      const opened = await open(two);
+      assert.equal(opened.status, 200);
       const cookie = (opened.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
       assert.match(cookie, /=/);
       // The browser is the host now, on either edge (a session is a database row).
       const me = await fetch(`${one.url}/api/v1/me`, { headers: { cookie } });
       assert.equal(me.status, 200);
       // One use: the same link at the first edge is spent.
-      const again = await fetch(`${one.url}/auth/link/${code}`, { redirect: 'manual' });
-      assert.equal(again.headers.get('location'), '/login?error=link');
+      assert.equal((await open(one)).status, 404);
     });
 
     it("ends a revoked listening link's guests on every edge, whichever edge revoked it", async () => {

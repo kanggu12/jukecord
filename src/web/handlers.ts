@@ -78,6 +78,8 @@ export interface HandlerInput<S extends OperationSpec> {
   readonly signal: AbortSignal;
   /** The live connections of the panel, to end those of a login that ends (on every edge of a split jukecord). */
   readonly live: { endSession(sessionHash: string, reason?: string): void };
+  /** Whether the database answers now, as /readyz says (asked at most once a second). */
+  readonly databaseAnswers: () => Promise<boolean>;
 }
 
 export type Handler<S extends OperationSpec> = (
@@ -201,7 +203,7 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
 
   settings: async ({ context, deps }) => settingsAnswer(await deps.actions.settings(context)),
   'dj-role': async ({ context, body, deps }) => settingsAnswer(await deps.actions.djRole(context, body.roleId)),
-  status: async ({ deps }) => {
+  status: async ({ deps, databaseAnswers }) => {
     const status = await deps.actions.status();
     return {
       version: status.version,
@@ -214,6 +216,7 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
       lyrics: status.lyrics,
       // Which kind of database, never where it is or who logs in to it.
       database: deps.store.backend,
+      databaseAnswers: await databaseAnswers(),
     };
   },
 

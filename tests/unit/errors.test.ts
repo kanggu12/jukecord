@@ -49,9 +49,27 @@ describe('sayError', () => {
   it('says what the player did by itself as a sentence, or after the title of the track it is about', () => {
     // Why it paused, beside the state that says "Paused": the word not said twice.
     assert.equal(sayNotice('paused with nobody listening', 'en'), 'Nobody was listening');
-    assert.equal(sayNotice('paused with nobody listening', 'ko'), '듣는 사람이 없었음');
+    assert.equal(sayNotice('paused with nobody listening', 'ko'), '듣는 사람이 없어 멈춤');
     // The notice's message as it is, for the API.
-    assert.equal(translate('paused with nobody listening', 'ko'), '듣는 사람이 없었음');
+    // A finding with another inside it: what it is about stays, the reason is said in Korean; a reason no table has
+    // leaves the whole as it came.
+    assert.equal(
+      translate(
+        'PostgreSQL (db:5432/jukecord): nothing answers at db:5432 (is the database running, and is that its port?)',
+        'ko',
+      ),
+      'PostgreSQL (db:5432/jukecord): 응답이 없음: db:5432(데이터베이스가 켜져 있는지, 그 포트가 맞는지 보세요)',
+    );
+    assert.equal(
+      translate('ldap://dir.example.net: this machine cannot look up dir.example.net', 'ko'),
+      'ldap://dir.example.net: 이 컴퓨터에서 dir.example.net 주소를 찾지 못함',
+    );
+    assert.equal(
+      translate("the directory refused jukecord's service account: the name or the password is wrong", 'ko'),
+      '디렉터리가 서비스 계정을 거절함: 이름이나 비밀번호가 틀림',
+    );
+    assert.equal(translate('MySQL (db:3306/x): something new', 'ko'), 'MySQL (db:3306/x): something new');
+    assert.equal(translate('paused with nobody listening', 'ko'), '듣는 사람이 없어 멈춤');
     assert.equal(
       sayNotice('Neon Rain: taken out of the looping queue', 'en'),
       'Neon Rain: taken out of the looping queue',

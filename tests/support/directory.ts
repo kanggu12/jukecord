@@ -53,7 +53,12 @@ export class FakeDirectoryServer {
   private client(): DirectoryClient {
     // The first request of a connection that cannot be made: a socket's error, not a directory's answer.
     const reach = () => {
-      if (this.unreachable) throw new Error('connect ECONNREFUSED 127.0.0.1:636');
+      if (this.unreachable)
+        throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:636'), {
+          code: 'ECONNREFUSED',
+          address: '127.0.0.1',
+          port: 636,
+        });
     };
     // Whether this connection was upgraded with StartTLS.
     let tls = false;

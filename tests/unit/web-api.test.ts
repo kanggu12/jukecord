@@ -45,6 +45,7 @@ describe('the HTTP API', () => {
     assert.equal(status.statusCode, 200);
     assert.deepEqual(Object.keys(status.json()).sort(), [
       'database',
+      'databaseAnswers',
       'discord',
       'discordTrouble',
       'login',
@@ -310,7 +311,7 @@ describe('the HTTP API', () => {
   });
 
   it('refuses a field an operation does not take, and names the body when it is no object', async () => {
-    const said = async (method: 'POST' | 'DELETE', url: string, payload?: unknown) => {
+    const said = async (method: 'POST' | 'PUT' | 'DELETE', url: string, payload?: unknown) => {
       const answer = await inject({
         method,
         url: api(url),
@@ -340,6 +341,17 @@ describe('the HTTP API', () => {
     // A body that is not an object has no field to name: it is said to be no object, not " must be object".
     assert.deepEqual(await said('POST', `/guilds/${GUILD}/queue`, []), [400, 'the body must be a JSON object']);
     assert.deepEqual(await said('POST', `/guilds/${GUILD}/queue`, 'one'), [400, 'the body must be a JSON object']);
+    // A null, or a yes or no, where the field takes neither: refused, not read as 0 (a null volume muted the channel).
+    for (const [method, url, body, message] of [
+      ['PUT', '/voice/volume', { percent: null }, 'percent cannot be null'],
+      ['PUT', '/voice/volume', { percent: true }, 'percent cannot be true'],
+      ['POST', '/player/seek', { positionMs: null }, 'positionMs cannot be null'],
+      ['POST', '/queue/1/move', { index: false }, 'index cannot be false'],
+    ] as const)
+      assert.deepEqual(await said(method, `/guilds/${GUILD}${url}`, body), [400, message], `${url} ${message}`);
+    // A number written as text is read, as it was, and a null where the field takes one (the DJ role, taken away).
+    assert.deepEqual((await said('PUT', `/guilds/${GUILD}/settings/dj-role`, { roleId: null }))[0], 200);
+    assert.deepEqual((await said('POST', `/guilds/${GUILD}/queue/99999/move`, { index: '0' }))[0], 404);
     // A number that is not whole, and a path's item that is no number: what kind of number, with its range.
     assert.deepEqual(await said('POST', `/guilds/${GUILD}/queue/1/move`, { index: 1.5 }), [
       400,
@@ -352,12 +364,20 @@ describe('the HTTP API', () => {
     assert.equal(document.paths['/guilds/{guild}/playlists/{name}/load'].post.requestBody.required, false);
   });
 
+  it('answers an address with a broken % in it in its own shape, as every refusal', async () => {
+    const answer = await inject({ method: 'GET', url: api(`/guilds/${GUILD}/playlists/%ZZ/export`), headers: asHost });
+    assert.equal(answer.statusCode, 400);
+    assert.deepEqual(answer.json(), { error: { code: 'invalid', message: 'the address has a broken % in it' } });
+  });
+
   it('has Korean for what a request that does not fit is told, the field kept as the API names it', () => {
     // The panel shows these in Korean too: "Item is 1 or more" and "Name is empty" were shown in English.
     const korean = (message: string) => sayError(message, 'ko').replaceAll(String.fromCharCode(0xa0), ' ');
     assert.equal(korean('the body must be a JSON object'), '요청 본문은 JSON 객체여야 함');
     assert.equal(korean('positon is not a field of this operation'), 'positon: 이 요청에는 없는 필드');
     assert.equal(korean('input is missing'), 'input: 값이 없음');
+    assert.equal(korean('percent cannot be null'), 'percent: null은 쓸 수 없음');
+    assert.equal(korean('the address has a broken % in it'), '주소에 잘못 쓴 %가 있음');
     assert.equal(korean('name is empty'), 'name: 비어 있음');
     assert.equal(korean('name is at most 100 characters'), 'name: 최대 100자');
     assert.equal(korean('item is a whole number, 1 or more'), 'item: 1 이상의 정수');
@@ -381,7 +401,8 @@ describe('the HTTP API', () => {
       });
       assert.equal(answer.statusCode, 200, url);
       // Whom the link logs in, as the browser that follows it is told by /me.
-      const used = await inject({ method: 'GET', url: new URL(answer.json().url as string).pathname });
+      const code = new URL(answer.json().url as string).pathname.split('/').at(-1);
+      const used = await inject({ method: 'POST', url: '/auth/link', payload: { code } });
       const cookie = String(used.headers['set-cookie']).split(';')[0] ?? '';
       const me = (await inject({ method: 'GET', url: api('/me'), headers: { cookie } })).json();
       return [answer.json().scope, me.kind, me.scope];
@@ -589,15 +610,22 @@ describe('the HTTP API', () => {
     const link = await inject({ method: 'POST', url: api('/login-links'), headers: asHost });
     const url = new URL(link.json().url as string);
     assert.equal(url.origin, 'http://localhost:8795');
-    const used = await inject({ method: 'GET', url: url.pathname });
-    assert.equal(used.statusCode, 302);
-    assert.equal(used.headers.location, '/');
+    // The link's address is the panel's page, which sends its code.
+    const code = /^\/auth\/link\/([\w-]+)$/.exec(url.pathname)?.[1];
+    const used = await inject({ method: 'POST', url: '/auth/link', payload: { code } });
+    assert.equal(used.statusCode, 200);
     const setCookie = String(used.headers['set-cookie']);
     assert.match(setCookie, new RegExp(`^${SESSION_COOKIE}=`));
     const me = await inject({ method: 'GET', url: api('/me'), headers: { cookie: setCookie.split(';')[0] } });
     assert.equal(me.json().kind, 'host');
-    const again = await inject({ method: 'GET', url: url.pathname });
-    assert.equal(again.headers.location, '/login?error=link');
+    const again = await inject({ method: 'POST', url: '/auth/link', payload: { code } });
+    assert.deepEqual(
+      [again.statusCode, again.json().error.message],
+      [404, 'this login link was used already or has expired'],
+    );
+    // Nothing that is no code is taken for one.
+    for (const payload of [{}, { code: 7 }, { code: '' }])
+      assert.equal((await inject({ method: 'POST', url: '/auth/link', payload })).statusCode, 404);
   });
 
   it('removes a session cookie that no longer logs in', async () => {
@@ -634,12 +662,20 @@ describe('the HTTP API', () => {
     assert.equal((await from('10.0.0.7')).statusCode, 401);
     // A login link the host just made works from there too; a used one says the address is blocked.
     const link = await server.auth.createLink();
-    const used = await inject({ method: 'GET', url: `/auth/link/${link.code}`, remoteAddress: '10.0.0.7' });
-    assert.equal(used.headers.location, '/');
+    const open = () =>
+      inject({ method: 'POST', url: '/auth/link', payload: { code: link.code }, remoteAddress: '10.0.0.7' });
+    // Its address opened by a chat that shows a preview of it uses nothing up: the panel's page sends the code.
+    for (const method of ['GET', 'HEAD'] as const) {
+      const seen = await inject({ method, url: `/auth/link/${link.code}`, remoteAddress: '10.0.0.9' });
+      assert.equal(seen.headers['set-cookie'], undefined);
+    }
+    const used = await open();
+    assert.deepEqual(used.json(), { ok: true });
     assert.match(String(used.headers['set-cookie']), new RegExp(`${SESSION_COOKIE}=`));
-    const again = await inject({ method: 'GET', url: `/auth/link/${link.code}`, remoteAddress: '10.0.0.7' });
+    const again = await open();
     // The login page is told how long, in seconds, for its words.
-    assert.match(String(again.headers.location), /^\/login\?error=too-many&retry=(59\d|600)$/);
+    assert.equal(again.statusCode, 429);
+    assert.match(String(again.headers['retry-after']), /^(59\d|600)$/);
     // Other addresses are not affected.
     assert.equal((await from('10.0.0.8', { authorization: 'Bearer jkc_wrong' })).statusCode, 401);
   });
