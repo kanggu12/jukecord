@@ -63,7 +63,7 @@ import type { Logger } from '../log.ts';
 import { type DatabaseAddress, describeAddress, realFile, type ServerAddress } from './address.ts';
 import { identityFrom, MYSQL_IDENTITY, POSTGRES_IDENTITY, type ServerIdentity } from './identity.ts';
 import { mysqlSsl } from './mysql.ts';
-import { connectionFailure, pause, tlsOptions } from './network.ts';
+import { ConnectionError, connectionFailure, pause, tlsOptions } from './network.ts';
 import { StoreError } from './sql.ts';
 
 /** A hold on a database, given back by release (or by the process ending, whichever comes first). */
@@ -92,6 +92,8 @@ const KEEP_ALIVE_MS = 15_000;
 const CHECK_EVERY_MS = 1000;
 const SURE_FOR_MS = 3000;
 const ANSWER_WAIT_MS = 10_000;
+// The same for a copy's hold: a server busy with the copy's own rows may answer late, and a hold given up ends the copy.
+const COPY_ANSWER_WAIT_MS = 60_000;
 // How long the server waits for a word on a hold's connection before it ends it (and the hold with it), unless its
 // own limit is shorter: well past a few missed words, and past nothing a running jukecord does, whose main thread a
 // watchdog ends after half a minute of silence.
@@ -215,8 +217,9 @@ interface Kind {
   share(watch: Watch): Promise<Try>;
   // The acting hold, or null while another jukecord has it.
   act(watch: Watch): Promise<Try>;
-  // Both alone, for a copy, or null while a service holds or acts on the database.
-  alone(): Promise<Try>;
+  // Both alone, for a copy, or null while a service holds or acts on the database. With `lost`, the connection is kept
+  // and watched for as long as the copy takes, and its loss is heard.
+  alone(lost?: (how: Loss) => void): Promise<Try>;
   // Who holds the acting hold now (null: not a server, whose sessions a lock could outlive).
   holder(): Promise<Holder | null>;
   // Ends a session of the server's (one of this jukecord's own that was cut on the way); nothing if it is gone.
@@ -609,15 +612,29 @@ export async function usedBy(address: DatabaseAddress): Promise<'acting' | 'runn
   }
 }
 
+/** A copy's hold on its target: `lost` is aborted, with the reason to say, when the hold went with its connection. */
+export interface AloneHold extends DatabaseHold {
+  readonly lost: AbortSignal;
+}
+
 /**
  * Takes a database alone, for a copy into it (store/copy-into.ts), until release: refused, with the database named,
- * while a running jukecord holds it or acts on it.
+ * while a running jukecord holds it or acts on it. Its connection says something often enough that the server's idle
+ * limit never ends it: said nothing on, a copy longer than that limit went on without its hold, and a jukecord that
+ * started meanwhile had the copy's rows written under it. One lost all the same ends the copy.
  */
-export async function takeDatabase(address: DatabaseAddress): Promise<DatabaseHold> {
-  const taken = await kindOf(address).alone();
+export async function takeDatabase(address: DatabaseAddress): Promise<AloneHold> {
+  const gone = new AbortController();
+  const taken = await kindOf(address).alone(() =>
+    gone.abort(
+      new ConnectionError(
+        `the hold on ${describeAddress(address)} was lost with its connection, so a jukecord could have started on it during the copy; the copy was stopped, try again`,
+        true,
+      ),
+    ),
+  );
   if (!taken) throw held(address);
-  // A copy's hold is sure for as long as its connection lasts: the copy's own statements fail with it.
-  return { sure: () => true, release: taken.release };
+  return { sure: () => !gone.signal.aborted, release: taken.release, lost: gone.signal };
 }
 
 // The holds' way for each kind of database.
@@ -710,7 +727,7 @@ function checkEvery(watch: Watch, limitMs: number): number {
 
 // Asks `mine` every `everyMs` until stopped: whether the hold's lock is still on its connection's own session. A yes
 // confirms the hold as of the moment it was asked (the steady clock); a no is the lock found elsewhere (strayed); an
-// answer that fails, or does not come within ANSWER_WAIT_MS, is a connection gone (its own events would say so only
+// answer that fails, or does not come within `answerWaitMs`, is a connection gone (its own events would say so only
 // once the system gives up on it, minutes later). Each question is also the word that keeps a server's idle timeout
 // from ending the session.
 function watchLock(
@@ -718,13 +735,14 @@ function watchLock(
   everyMs: number,
   confirm: (at: number) => void,
   went: (how: Loss) => void,
+  answerWaitMs = ANSWER_WAIT_MS,
 ): () => void {
   // When the question under way was asked (null: none is): never two at once on one connection.
   let asked: number | null = null;
   const timer = setInterval(() => {
     const now = performance.now();
     if (asked !== null) {
-      if (now - asked > ANSWER_WAIT_MS) went('gone');
+      if (now - asked > answerWaitMs) went('gone');
       return;
     }
     asked = now;
@@ -918,25 +936,52 @@ function postgresKind(address: ServerAddress): ServerKind {
           [session.id, session.since],
         );
       }),
-    alone: async () => {
+    alone: async (lost) => {
       const client = await connect();
-      client.on('error', () => {});
+      let gone = false;
+      let quiet = (): void => {};
+      // Its loss is heard once by the copy; given back, or refused below, it is no loss.
+      const went = (how: Loss) => {
+        if (gone) return;
+        gone = true;
+        quiet();
+        client.end().catch(() => {});
+        lost?.(how);
+      };
+      client.on('error', () => went('gone'));
+      client.on('end', () => went('gone'));
       try {
-        const { identity } = await identify(client);
+        const { identity, idleMs } = await identify(client);
         // Both, or none: a lock had so far goes back with the session.
         if (
           (await take(client, 'pg_try_advisory_lock', postgresKey('running', identity.key))) &&
           (await take(client, 'pg_try_advisory_lock', postgresKey('acting', identity.key)))
-        )
+        ) {
+          // For a copy, its lock is looked for as a service's is, which keeps the session from its idle limit too.
+          if (lost)
+            quiet = watchLock(
+              () => mine(client, postgresKey('acting', identity.key)),
+              checkEvery({ lost, silentForS: SILENT_FOR_S }, sessionLimitMs(idleMs, SILENT_FOR_S)),
+              () => {},
+              went,
+              COPY_ANSWER_WAIT_MS,
+            );
           // Closing the session gives the locks back.
           return {
-            release: () => client.end().catch(() => {}),
+            release: async () => {
+              gone = true;
+              quiet();
+              await client.end().catch(() => {});
+            },
             session: null,
             database: identity.id,
             confirmed: () => null,
-            alive: () => true,
+            alive: () => !gone,
           };
+        }
+        gone = true;
       } catch (error) {
+        gone = true;
         await client.end().catch(() => {});
         throw connectionFailure(error, address) ?? error;
       }
@@ -1103,28 +1148,57 @@ function mysqlKind(address: ServerAddress, holders = HOLDERS): ServerKind {
         if (sameSession(await holderOn(connection, told.identity), session))
           await connection.query(`KILL ${Math.floor(session.id)}`);
       }),
-    alone: async (): Promise<Try> => {
+    alone: async (lost): Promise<Try> => {
       const connection = await connect();
-      connection.on('error', () => {});
+      let gone = false;
+      let quiet = (): void => {};
+      // Its loss is heard once by the copy; given back, or refused below, it is no loss.
+      const went = (how: Loss) => {
+        if (gone) return;
+        gone = true;
+        quiet();
+        connection.destroy();
+        lost?.(how);
+      };
+      connection.on('error', () => went('gone'));
+      connection.on('end', () => went('gone'));
       try {
-        const { identity } = await identify(connection);
+        const { identity, idleS } = await identify(connection);
         // Every name and the acting one, or none, whatever number of them the services try: a name a service holds
         // refuses the copy, and the names had so far go back with the session.
         const names = mysqlNames(identity.key);
         for (const name of [...names.running, names.acting]) {
           if (!(await take(connection, name))) {
+            gone = true;
             await connection.end().catch(() => connection.destroy());
             return null;
           }
         }
+        // For a copy, one of its names is looked for as a service's is, which keeps the session from its idle limit too.
+        if (lost)
+          quiet = watchLock(
+            () => mine(connection, names.acting),
+            checkEvery(
+              { lost, silentForS: SILENT_FOR_S },
+              sessionLimitMs(idleS === null ? null : idleS * 1000, SILENT_FOR_S),
+            ),
+            () => {},
+            went,
+            COPY_ANSWER_WAIT_MS,
+          );
         return {
-          release: () => connection.end().catch(() => connection.destroy()),
+          release: async () => {
+            gone = true;
+            quiet();
+            await connection.end().catch(() => connection.destroy());
+          },
           session: null,
           database: identity.id,
           confirmed: () => null,
-          alive: () => true,
+          alive: () => !gone,
         };
       } catch (error) {
+        gone = true;
         connection.destroy();
         throw connectionFailure(error, address) ?? error;
       }

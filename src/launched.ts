@@ -6,11 +6,15 @@
  * hand, in a container, by a service manager, by the Windows launcher) nothing changes.
  *
  * Watched from the start, before jukecord can stop: a launcher killed while jukecord starts is remembered, and
- * jukecord stops once it can (gone() is called as soon as onGone() gives it).
+ * jukecord stops once it can (gone() is called as soon as onGone() gives it). A start that waits for something that may
+ * take any time (another jukecord to stop) ends at once instead, through whileWaiting(): waiting on alone, it kept its
+ * port and its data folder from the next start for as long as the other ran.
  */
 export interface LauncherWatch {
   /** What to do when the launcher is gone; called at once when it is gone already. */
   onGone(gone: () => void): void;
+  /** What to do while a start waits, called at once when the launcher is gone already; returns what ends it. */
+  whileWaiting(gone: () => void): () => void;
 }
 
 /** The part of a process this needs: its channel to the process that started it, and that channel's events. */
@@ -35,6 +39,14 @@ export function watchLauncher(proc: Channelled = process): LauncherWatch {
     onGone(stop) {
       then = stop;
       if (gone) stop();
+    },
+    whileWaiting(end) {
+      then = end;
+      if (gone) end();
+      // The start goes on: a launcher gone from here on is remembered until jukecord can stop (onGone).
+      return () => {
+        if (then === end) then = null;
+      };
     },
   };
 }

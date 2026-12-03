@@ -67,6 +67,20 @@ export function createPrivate(file: string): boolean {
   }
 }
 
+/**
+ * Removes a copy that was not finished, with the journal SQLite keeps beside it while it writes: on a full disk the
+ * journal stays behind without its copy, one more for every try.
+ */
+export function removeCopy(file: string): void {
+  for (const part of ['', '-journal']) {
+    try {
+      fs.rmSync(`${file}${part}`, { force: true });
+    } catch {
+      // Not removable here: what went wrong with the copy is the error to say, not this.
+    }
+  }
+}
+
 // The outcome of synchronous work as a promise: its value, or its error as a rejection, never a throw at the call.
 function settled<T>(work: () => T): Promise<T> {
   try {
@@ -355,7 +369,7 @@ export class SqliteExecutor implements SqlExecutor {
     try {
       await this.run('VACUUM INTO ?', [target]);
     } catch (error) {
-      if (made) fs.rmSync(target, { force: true });
+      if (made) removeCopy(target);
       throw error;
     }
   }
@@ -372,7 +386,7 @@ export class SqliteExecutor implements SqlExecutor {
     // The copy this user's alone from its first byte, and not left behind empty when it fails, as vacuumInto()'s.
     const made = createPrivate(target);
     return vacuumInto(this.file, target).catch((error: unknown) => {
-      if (made) fs.rmSync(target, { force: true });
+      if (made) removeCopy(target);
       throw error;
     });
   }

@@ -2,19 +2,25 @@
  * Copying into a database the one way every copy goes (src/store/copy-into.ts: `jukecord db copy`, a restore into a
  * server, a move from the panel), on SQLite and each server of JUKECORD_TEST_DATABASES: the target named as its server
  * says it is (a MariaDB reached by mysql:// is MariaDB), a SQLite target's note of its data gone elsewhere taken away
- * (it holds the data again), and whoever copies told once the copy went through, with the target named so.
+ * (it holds the data again), and whoever copies told once the copy went through, with the target named so. A copy that
+ * is refused for what the target holds changes nothing there, its schema neither, and one whose hold on the target goes
+ * on the way ends with nothing kept.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, it } from 'node:test';
-import { describeAddress } from '../../src/store/address.ts';
+import { describeAddress, type ServerAddress } from '../../src/store/address.ts';
 import { copyInto } from '../../src/store/copy-into.ts';
+import { takeDatabase } from '../../src/store/hold.ts';
 import { copiedOut, noteCopiedOut } from '../../src/store/note.ts';
-import { Store } from '../../src/store/store.ts';
+import { StoreError } from '../../src/store/sql.ts';
+import { Store, schemaVersionOf } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
 import { everyRow, fill } from '../support/fill.ts';
+import { cut } from '../support/holds.ts';
+import { quickIdleDatabase } from '../support/idle.ts';
 
 const folders: string[] = [];
 after(() => {
@@ -66,6 +72,74 @@ eachDatabase('copying into a database', (db) => {
       if (address.kind === 'sqlite') assert.equal(copiedOut(address.file), null);
     } finally {
       await reading.close();
+    }
+  });
+
+  it('leaves an older target that holds data as it was when it is refused, its schema too', async () => {
+    const from = await source();
+    // A database an older jukecord left, with its rows: the version it says is what a start brings it up from.
+    const held = await db.open();
+    await fill(held);
+    const rows = await everyRow(held);
+    const older = 10;
+    if (db.kind === 'sqlite') await held.sql.exec(`PRAGMA user_version = ${older}`);
+    else await held.sql.run('UPDATE jukecord_schema SET version = ?', [older]);
+    const address = await db.address();
+    if (address.kind === 'sqlite') await held.close();
+    const before = address.kind === 'sqlite' ? fs.readFileSync(address.file) : null;
+    await assert.rejects(copyInto(address, opening(from), { pool: 2, waitMs: 10_000 }), {
+      message: /the target already holds jukecord's data \(.+\); give --replace to empty it first/,
+    });
+    if (address.kind === 'sqlite') assert.ok(before?.equals(fs.readFileSync(address.file)), 'the file was changed');
+    const sql = await db.executor();
+    assert.equal(await schemaVersionOf(sql), older);
+    if (address.kind !== 'sqlite') assert.deepEqual(await everyRow(held), rows);
+  });
+
+  it('ends with nothing kept when its hold on the target is lost on the way, saying so', {
+    skip: db.kind === 'sqlite' && 'a file’s lock has no connection to lose',
+  }, async () => {
+    const from = await source();
+    const target = await db.open();
+    const address = (await db.address()) as ServerAddress;
+    const open = opening(from);
+    await assert.rejects(
+      copyInto(
+        address,
+        async () => {
+          // The target is had by now: its hold's session is ended by the server, as an idle limit ends it.
+          await cut(address, 'acting', false);
+          // Heard as the connection closes, long before the first row.
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          return open();
+        },
+        { pool: 2, waitMs: 10_000 },
+      ),
+      { message: /the hold on .+ was lost with its connection, .+; the copy was stopped, try again/ },
+    );
+    for (const [table, rows] of Object.entries(await everyRow(target)))
+      assert.equal((rows as unknown[]).length, 0, table);
+  });
+
+  it('keeps its hold past the server’s limit for a silent session', {
+    skip: db.kind === 'sqlite' && 'a file’s lock has no session',
+  }, async (t) => {
+    await db.open();
+    const quick = await quickIdleDatabase((await db.address()) as ServerAddress, await db.url(), 3);
+    if (!quick) return t.skip('the test server’s user may not make a database of its own');
+    try {
+      const hold = await takeDatabase(quick.address);
+      try {
+        // Longer than the server lets a session say nothing.
+        await new Promise((resolve) => setTimeout(resolve, 6000));
+        assert.ok(hold.sure(), 'the hold was lost');
+        // Still had: another copy is refused.
+        await assert.rejects(takeDatabase(quick.address), StoreError);
+      } finally {
+        await hold.release();
+      }
+    } finally {
+      await quick.drop();
     }
   });
 });

@@ -95,9 +95,10 @@ import {
   type StartContext,
   startFailure,
 } from './start-failure.ts';
-import { describeAddress } from './store/address.ts';
+import { describeAddress, namedByServer } from './store/address.ts';
 import { ACTING_RECORD, ActingElsewhere, type DatabaseHold, holdActing, holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
+import { settleCopy } from './store/note.ts';
 import { openStore } from './store/open.ts';
 import { DatabaseOutage } from './store/outage.ts';
 import { StoreError } from './store/sql.ts';
@@ -337,7 +338,17 @@ async function main(): Promise<number> {
   let heldElsewhere = (_by: 'copy' | 'acting'): void => process.exit(1);
   let transport: BusTransport | null = null;
   let beat: CoreBeat | null = null;
+  // The programs' launcher gone while this start waits for another jukecord (its lease, its hold on the database), which
+  // may take any time: the start ends here, a core giving its lease back first. The holds go with the process.
+  const endWaiting = (): void => {
+    log.info('stopping', { signal: 'the launcher is gone' });
+    const exit = () => process.exit(0);
+    // A bus that does not answer keeps nothing running: the lease runs out by itself.
+    setTimeout(exit, 2000);
+    (beat?.release() ?? Promise.resolve()).then(exit, exit);
+  };
   if (core) {
+    const waited = launcher.whileWaiting(endWaiting);
     const bus = await RedisTransport.open(boot.bus.url ?? '', { log: log.child('bus'), service: instance });
     transport = bus;
     beat = await CoreBeat.start({
@@ -349,6 +360,7 @@ async function main(): Promise<number> {
       log: log.child('core'),
       lost: () => lostLease(),
     });
+    waited();
     // Its two ports, now that it holds the lease, before its database is opened (as one process tries its port above).
     try {
       await portsFree(boot.host, ports.keys());
@@ -388,6 +400,7 @@ async function main(): Promise<number> {
       log: log.child('database'),
       report: databaseReport(registry),
       beforeSchema: async () => {
+        const waited = launcher.whileWaiting(endWaiting);
         hold = await holdDatabase(boot.database.address, log.child('database'), {
           taken: () => heldElsewhere('copy'),
         });
@@ -399,7 +412,9 @@ async function main(): Promise<number> {
           // on the way finds its own earlier session holding it, and waits for the server to end that one.
           record: path.join(boot.dataDir, ACTING_RECORD),
         });
-        // Had: the port is let go, for the panel and the API to take once the start is done.
+        // Had: from here on a start is soon done, or ends by itself, and nothing that changes the database is cut off.
+        waited();
+        // The port is let go, for the panel and the API to take once the start is done.
         await waiting.close();
       },
     });
@@ -433,6 +448,8 @@ async function main(): Promise<number> {
   if (boot.database.address.kind !== 'sqlite') {
     log.info('the database is open', { server: `${store.sql.server.product} ${store.sql.server.version}` });
   }
+  // The database a copy from a SQLite file went into, used now: that file keeps a note of where its data went.
+  settleCopy(boot.dataDir, namedByServer(boot.database.address, store.sql.server));
   // A new database (its schema made by this start) on a data folder jukecord ran on before: its data may be gone (a
   // database volume lost beside a kept data volume, a jukecord.db removed), and it started empty without a word. Said
   // once, with the newest backup and how to put it back; jukecord starts all the same.
@@ -1220,7 +1237,13 @@ async function runEdge(start: {
       log: log.child('database'),
       report: databaseReport(registry),
       beforeSchema: async () => {
+        // A copy into the database may take long: a launcher gone meanwhile ends the wait, as in main.
+        const waited = launcher.whileWaiting(() => {
+          log.info('stopping', { signal: 'the launcher is gone' });
+          process.exit(0);
+        });
         hold = await holdDatabase(boot.database.address, log.child('database'), { taken: () => copyTookIt() });
+        waited();
       },
     });
   } catch (error) {
