@@ -174,12 +174,12 @@ export function savedUnderWords(setting: HostSetting, words: Words, lang: Lang):
 }
 
 /**
- * Parts said one after another ("Saved here · default 1000 · applies at once"), joined as every such line is (a dot
- * never starts a line: it keeps to the part before it). The last part stays whole where it is short, so the last line
- * of a wrapped one is never a word or two alone; a long one (a list in use until a restart) keeps its last two words
+ * Parts said one after another ("Saved here · default 1000 · applies at once"), ready for a line that wraps between them
+ * (style.css, .set-parts, which draws the dots). The last part stays whole where it is short, so the last line of a
+ * wrapped one is never a word or two alone; a long one (a list in use until a restart) keeps its last two words
  * together, and wraps at its other spaces (made whole, it could only break inside a word: "Apple Mu / sic").
  */
-export function partsLine(parts: readonly string[]): string {
+export function lineParts(parts: readonly string[]): string[] {
   const space = String.fromCharCode(0xa0);
   const whole = parts.at(-1) ?? '';
   // The last two words of a long part, joined only where they are short together (a variable's name in brackets is
@@ -187,7 +187,7 @@ export function partsLine(parts: readonly string[]): string {
   const end = /\S+ \S+$/.exec(whole)?.[0] ?? '';
   const last =
     whole.length <= 24 ? whole.replaceAll(' ', space) : end.length <= 24 ? whole.replace(/ (?=\S+$)/, space) : whole;
-  return [...parts.slice(0, -1), last].join(`${space}· `);
+  return [...parts.slice(0, -1), last];
 }
 
 /** An address with its user and password left out (what may be said of a secret address). */

@@ -2571,16 +2571,19 @@ await sweep('settings-pending-list', SET_SIZES, async (page) => {
     const line = document.querySelector(
       '.set-sheet [data-name="JUKECORD_LINK_SERVICES"] .set-origin > span:last-child',
     );
-    const node = line?.firstChild;
-    if (!node) return ['no line'];
+    if (!line) return ['no line'];
     // Each word's letters on one line: a word with letters on two lines was broken inside.
     const split = [];
-    for (const word of node.textContent.matchAll(/[^\s\u00a0]+/g)) {
-      const range = document.createRange();
-      range.setStart(node, word.index);
-      range.setEnd(node, word.index + word[0].length);
-      const lines = new Set([...range.getClientRects()].map((box) => Math.round(box.top)));
-      if (lines.size > 1) split.push(word[0]);
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      for (const word of node.textContent.matchAll(/[^\s\u00a0]+/g)) {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        const lines = new Set([...range.getClientRects()].map((box) => Math.round(box.top)));
+        if (lines.size > 1) split.push(word[0]);
+      }
     }
     return split;
   });
