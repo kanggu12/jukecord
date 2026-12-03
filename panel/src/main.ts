@@ -17,10 +17,11 @@ import {
   setCsrf,
   whenLoggedOut,
 } from './api.ts';
-import { avatarUrl, cssUrl, face, fill, guildIconUrl, h, icon, refill } from './dom.ts';
+import { avatarUrl, face, fill, guildIconUrl, h, icon, refill } from './dom.ts';
 import { Live } from './live.ts';
 import { logoMark } from './logo.ts';
 import { applyQueuePatch, type QueuePatchMessage } from './queue-patch.ts';
+import { playerReady } from './ready.ts';
 import {
   collect,
   hostLike,
@@ -142,8 +143,12 @@ async function boot(): Promise<void> {
       // The request went to the login page itself, with jukecord's reason (a login whose way in is off is told so):
       // going again here, with no reason, took that page's place and its words.
       if (error instanceof ApiError && error.status === 401) return;
-      // A request that never got an answer is jukecord not answering; an answer that is a failure is its own.
-      fill(root, waitingPage(state.status, error instanceof ApiError ? t().startFailed : t().offline));
+      // A request that never got an answer (no connection, or none within the panel's time: status 0) is jukecord not
+      // answering; an answer that is a failure is its own.
+      fill(
+        root,
+        waitingPage(state.status, error instanceof ApiError && error.status > 0 ? t().startFailed : t().offline),
+      );
       await new Promise((resolve) => window.setTimeout(resolve, wait));
     }
   }
@@ -189,10 +194,18 @@ let live: Live;
 // Whether it has been open for the server shown: until then the bar says "Connecting", after that "Reconnecting" (a
 // server switch starts again from "Connecting", as the card does: nothing was lost).
 let everOpen = false;
+// Whether the history and the likes were asked for this server a moment ago (the panel's opening, a switch to it): the
+// first whole state after that asks nothing again. A first visit asked for each twice, the history's 17 KiB included.
+let justAsked = false;
 
 function frame(): void {
   live = new Live({
-    status: (status) => update({ live: status }),
+    status: (status) => {
+      // A connection lost before the first state came: that state is a reconnection's, after which the history and the
+      // likes are asked again (tracks may have played meanwhile).
+      if (status === 'closed') justAsked = false;
+      update({ live: status });
+    },
     outdated: () => toast(t().reload, 'pause', 'refresh-cw'),
     message: (message) => receive(message),
     // 1013, jukecord asks to be tried again later: why is said now (in the person's language), and stays in the
@@ -300,6 +313,8 @@ function frame(): void {
     leave?.();
     leave = null;
     playerScreen.hidden = route !== 'player';
+    // The cover's light at rest off the player's page (lightAway, below).
+    lightAway(route !== 'player');
     if (route === 'player') {
       fill(page);
     } else {
@@ -483,15 +498,83 @@ function frame(): void {
   watch(['status', 'guild', 'live', 'liveWaiting', 'lang', 'me', 'guilds', 'votes'], drawBar);
   // The light behind the glass: the cover of the track playing, in two layers that take turns, so the old cover fades
   // out while the new one fades in. Nothing playing: the last track played, at half the strength (the ambient's rest
-  // class), so the glass keeps a light behind it; with nothing played yet, the field's own white light alone.
-  const ambient = h('div', { class: 'ambient', 'aria-hidden': 'true' }, h('div'), h('div'));
+  // class), so the glass keeps a light behind it; with nothing played yet, the field's own white light alone. Each
+  // layer is a small picture, a tenth of the window, blurred and toned as it is drawn (paintLight), which the page
+  // scales up: a blur over the whole window, drawn at its full size, cost a phone's graphics most of what they had.
+  const ambient = h('div', { class: 'ambient', 'aria-hidden': 'true' }, h('canvas'), h('canvas'));
   document.body.prepend(ambient);
-  const layers = [...ambient.children] as HTMLElement[];
+  const layers = [...ambient.children] as HTMLCanvasElement[];
   // A third layer of the same cover, unseen at rest, that brightens with the music's low end while this browser
   // listens (light.ts).
-  const beat = h('div', { class: 'beat' });
+  const beat = h('canvas', { class: 'beat' });
   ambient.append(beat);
   lightField(beat);
+  // The picture each layer shows (the two that take turns, then the beat's), to draw again in another window's shape
+  // or another theme's tone.
+  const painted = new Map<HTMLCanvasElement, HTMLImageElement | null>();
+  // Draws a cover on a layer: a tenth of the window in its shape (64 points across: the blur leaves nothing finer to
+  // see), filled as a cover fills its box, blurred by a ninth of its width and toned for the theme, as the page drew it
+  // at the window's size before (style.css, --ambient-tone).
+  const paintLight = (layer: HTMLCanvasElement, picture: HTMLImageElement | null) => {
+    painted.set(layer, picture);
+    const width = 64;
+    const height = Math.max(1, Math.round((width * window.innerHeight) / Math.max(1, window.innerWidth)));
+    // Set again even when the same: a canvas's size set clears it, for the drawing below.
+    layer.width = width;
+    layer.height = height;
+    const pen = layer.getContext('2d');
+    if (!pen || !picture || picture.naturalWidth === 0) return;
+    const tone = getComputedStyle(document.documentElement).getPropertyValue('--ambient-tone').trim();
+    pen.filter = `blur(${(width * 0.11).toFixed(2)}px) ${tone}`;
+    const scale = Math.max(width / picture.naturalWidth, height / picture.naturalHeight);
+    const drawnWidth = picture.naturalWidth * scale;
+    const drawnHeight = picture.naturalHeight * scale;
+    pen.drawImage(picture, (width - drawnWidth) / 2, (height - drawnHeight) / 2, drawnWidth, drawnHeight);
+  };
+  // Every layer drawn again with its picture: the window's shape changed, or the theme's tone.
+  const repaintLight = () => {
+    for (const [layer, picture] of painted) paintLight(layer, picture);
+  };
+  let reshaped = 0;
+  window.addEventListener('resize', () => {
+    window.clearTimeout(reshaped);
+    reshaped = window.setTimeout(repaintLight, 200);
+  });
+  // Another theme's tone, once the page has it (the menu's choice, or the system's).
+  watch(['theme'], () => window.requestAnimationFrame(repaintLight));
+  window
+    .matchMedia('(prefers-color-scheme: dark)')
+    .addEventListener('change', () => window.requestAnimationFrame(repaintLight));
+  // A cover's picture to draw: one the page has already (the playing card's disc, a row's album) when there is one,
+  // so the light asks jukecord for nothing more (it asked for each cover again, twice); else loaded once. Null when it
+  // does not load.
+  const pictureOf = (address: string): Promise<HTMLImageElement | null> => {
+    const whole = new URL(address, location.href).href;
+    // Loaded here: what the page has none of yet.
+    const load = () => {
+      const picture = new Image();
+      picture.decoding = 'async';
+      picture.src = whole;
+      return picture.decode().then(
+        () => picture,
+        () => null,
+      );
+    };
+    const there = [...document.images].find((image) => image.src === whole);
+    if (!there) return load();
+    if (there.complete) return Promise.resolve(there.naturalWidth > 0 ? there : null);
+    // Still loading (the playing card's disc, as the panel opens): the light waits for it rather than asking again; a
+    // picture the page holds off on (out of sight, loaded lazily) is loaded here after a moment instead.
+    return new Promise((resolve) => {
+      const later = window.setTimeout(() => void load().then(resolve), 2000);
+      const done = (picture: HTMLImageElement | null) => {
+        window.clearTimeout(later);
+        resolve(picture);
+      };
+      there.addEventListener('load', () => done(there), { once: true });
+      there.addEventListener('error', () => done(null), { once: true });
+    });
+  };
   // The cover asked for (the track playing now, or the last one played), the one on the top layer, and which layer is
   // on top.
   let ambientCover: string | null = null;
@@ -519,20 +602,37 @@ function frame(): void {
       ambientWait = window.setTimeout(light, 150);
       return;
     }
-    free.style.backgroundImage = cssUrl(cover);
-    beat.style.backgroundImage = cssUrl(cover);
-    // The new cover fades in over the old one, which fades out.
-    free.classList.add('on');
-    top.classList.remove('on');
-    ambientTop = 1 - ambientTop;
+    // Taken now, so a second change meanwhile waits for this one's picture rather than starting another.
     shownCover = cover;
+    ambientWait = -1;
+    void pictureOf(cover).then((picture) => {
+      ambientWait = 0;
+      paintLight(free, picture);
+      paintLight(beat, picture);
+      // The new cover fades in over the old one, which fades out.
+      free.classList.add('on');
+      top.classList.remove('on');
+      ambientTop = 1 - ambientTop;
+      // A newer cover asked for while this one loaded takes its turn now.
+      if (ambientCover !== shownCover) light();
+    });
   };
+  // Off the player's page (the settings, the statistics, the log) the light rests, further than with nothing playing
+  // (style.css, .elsewhere), and the beat's layer is not seen: its tiles and a sheet's shade stood on the cover's colour
+  // (a green cover gave the Server tile a green face beside grey ones, and the shade a grey-green). The player's page
+  // has the music's light.
+  let elsewhere = false;
+  function lightAway(away: boolean): void {
+    elsewhere = away;
+    ambient.classList.toggle('rest', away || !state.player?.track);
+    ambient.classList.toggle('elsewhere', away);
+  }
   watch(['player', 'history'], () => {
     // The cover from jukecord's own address (see coverUrl): the track playing (or paused), else the newest played.
     const playing = state.player;
     const last = state.history[0];
     const guild = state.guild?.id;
-    const resting = !playing?.track;
+    const resting = !playing?.track || elsewhere;
     const cover = playing?.track
       ? coverUrl(playing.guildId, playing.track)
       : last && guild
@@ -555,6 +655,7 @@ function frame(): void {
   void refreshHistory(0);
   // This login's likes, for the hearts and the liked list.
   void refreshLikes();
+  justAsked = true;
   shortcuts();
   // Whether Discord is connected is asked again now and then (it is not part of the live updates).
   window.setInterval(async () => {
@@ -596,6 +697,7 @@ function choose(id: string): void {
   live.show(guild.id);
   void refreshHistory();
   void refreshLikes();
+  justAsked = true;
 }
 
 // Messages from the live connection.
@@ -618,9 +720,13 @@ function receive(message: Record<string, unknown>): void {
         sound: (message.sound as typeof state.sound | undefined) ?? PLAIN,
       });
       // A whole state comes after (re)connecting: tracks may have played while this page was away, and likes may have
-      // changed in another tab or in Discord.
-      void refreshHistory(0);
-      void refreshLikes();
+      // changed in another tab or in Discord. The first one after the panel opened, or after a switch of server, comes
+      // a moment after both were asked for: they are not asked again.
+      if (justAsked) justAsked = false;
+      else {
+        void refreshHistory(0);
+        void refreshLikes();
+      }
       return;
     case 'player': {
       const next = message.player as Player;
@@ -710,6 +816,9 @@ function shortcuts(): void {
       (document.getElementById('add-input') as HTMLInputElement | null)?.focus();
       return;
     }
+    // The keys below act on the player: not before its state has come, nor while the connection is away (the card's
+    // keys are off then, and a press went to a jukecord that did not answer).
+    if (!playerReady(player, state.live)) return;
     // N is Skip (read by its place too, see typed above), which someone without the DJ role may press as a vote where
     // Skip is one.
     if ((typed === 'n' || typed === 'N') && maySkip() && player?.track) {

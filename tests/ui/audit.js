@@ -407,6 +407,17 @@ window.__audit = () => {
       Math.abs(colour[0] - ground[0]) + Math.abs(colour[1] - ground[1]) + Math.abs(colour[2] - ground[2]) < 8;
     if (colour[3] < 0.05 || same) add('unmarked', element, `${what} is drawn in the canvas's colour`);
   }
+  // A state's lamp (the connection in the bar, the player in its card): every one shown keeps a mark, a fill that is
+  // not the canvas's or a line round it (a contrast theme dropped its fill and glow, and "Paused" stood beside a gap).
+  for (const dot of document.querySelectorAll('.dot')) {
+    if (!shown(dot)) continue;
+    const style = getComputedStyle(dot);
+    if (Number.parseFloat(style.borderTopWidth) > 0 && rgba(style.borderTopColor)[3] > 0.05) continue;
+    const colour = rgba(style.backgroundColor);
+    const same =
+      Math.abs(colour[0] - ground[0]) + Math.abs(colour[1] - ground[1]) + Math.abs(colour[2] - ground[2]) < 8;
+    if (colour[3] < 0.05 || same) add('unmarked', dot, "a state's lamp is drawn in the canvas's colour");
+  }
 
   // In a contrast theme the bars are solid, with nothing blurred behind them: their glass became the canvas thinned,
   // and on a phone the page under the listening bar showed through as a haze behind the track's boxed title.
@@ -481,19 +492,67 @@ window.__audit = () => {
 
   // Touch targets on touch screens.
   if (matchMedia('(pointer: coarse)').matches) {
+    // A field's input, for its height: its width is its field's (the add field's and a sheet's inputs were 42 px inside
+    // fields of 44, and a span round a sheet's input takes no tap for it).
+    const typed = 'input:not([type="range"], [type="file"], [type="hidden"], [type="checkbox"], [type="radio"])';
     // Every control a finger presses: keys, fields, the switch and the sliders (the seek bar too), and links that
-    // are not words in a sentence (the logo, the page links).
+    // are not words in a sentence (the logo, the page links, a sheet's link, a track's title standing alone in a row
+    // of the player's lists or on the playing card).
     for (const control of document.querySelectorAll(
-      'button, a.key, a.brand, .nav a, .field, input[type="range"], .switch, [role="slider"]',
+      `button, a.key, a.brand, .nav a, .field, input[type="range"], .switch, [role="slider"], ${typed}, a.set-link, :is(.queue-list, .history) .row .name a[href], .now .title a[href]`,
     )) {
       if (!shown(control) || !visibleRect(control)) continue;
       const box = control.getBoundingClientRect();
-      // A slider is wider than tall by nature: its height alone must reach a finger's.
-      const short = control.matches('input[type="range"], [role="slider"]')
+      // A slider is wider than tall by nature: its height alone must reach a finger's, as a field's input's must.
+      const short = control.matches(`input[type="range"], [role="slider"], ${typed}`)
         ? box.height < 43.5
         : box.width < 43.5 || box.height < 43.5;
       if (short) add('small-target', control, `${Math.round(box.width)}x${Math.round(box.height)}`);
     }
+    // A sheet's head: the area's mark at its start and the close key at its end are boxes of one size (a 32 px mark
+    // faced a 44 px key on a phone).
+    for (const head of document.querySelectorAll('.sheet-head')) {
+      const mark = head.querySelector('.set-sheet-mark');
+      const close = head.querySelector('.sheet-close');
+      // The mark is hidden from screen readers (aria-hidden), not from the eye: drawn is enough.
+      if (!shown(head) || !mark?.getClientRects().length || !shown(close)) continue;
+      const a = mark.getBoundingClientRect();
+      const b = close.getBoundingClientRect();
+      if (Math.abs(a.width - b.width) > 0.5 || Math.abs(a.height - b.height) > 0.5)
+        add(
+          'align',
+          mark,
+          `${Math.round(a.width)}x${Math.round(a.height)} beside a close key of ${Math.round(b.width)}x${Math.round(b.height)}`,
+        );
+    }
+  }
+
+  // The choice in use in a list keeps the list's inset: its frame in the column of the keys and the headings round
+  // it, never reaching out into the layer's margin (it stood 8 px from a phone's edge, out of the line of the key
+  // under it).
+  for (const choice of document.querySelectorAll(
+    '.choice:is([aria-checked="true"], [aria-current="true"], [aria-current="page"], [aria-pressed="true"])',
+  )) {
+    if (!shown(choice) || !choice.parentElement) continue;
+    const list = choice.parentElement;
+    const box = list.getBoundingClientRect();
+    const style = getComputedStyle(list);
+    const left = box.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft);
+    const right = box.right - Number.parseFloat(style.borderRightWidth) - Number.parseFloat(style.paddingRight);
+    const at = choice.getBoundingClientRect();
+    const out = Math.max(left - at.left, at.right - right);
+    if (out > 0.5) add('column', choice, `its frame reaches ${Math.round(out)} px out of its list's column`);
+  }
+
+  // A key that ends or takes back something (a login's End, End the rest, a token's or a listening link's Revoke) has a
+  // key's face and line: bare words in the colour of what cannot be undone read as a label beside a faced Create.
+  for (const key of document.querySelectorAll('[data-key="login-end"], [data-key="logins-end"], [data-key="revoke"]')) {
+    if (!shown(key)) continue;
+    const style = getComputedStyle(key);
+    const face = rgba(style.backgroundColor)[3] > 0.02 || style.backgroundImage !== 'none';
+    const line = Number.parseFloat(style.borderTopWidth) > 0 && rgba(style.borderTopColor)[3] > 0.05;
+    if (!face || !line)
+      add('unmarked', key, `drawn as bare words (${face ? 'a face' : 'no face'}, ${line ? 'a line' : 'no line'})`);
   }
 
   // On a screen without hover (a touch screen) no :hover rule may be in effect: the browser keeps :hover on what was

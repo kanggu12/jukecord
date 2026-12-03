@@ -9,10 +9,11 @@
  * Safari plays an element later only if play() ran during a press, so the Listen key calls it right there (muted for
  * a moment when the music is paused); the position is set once the file is known.
  */
-import { api, coverUrl, type Player } from '../api.ts';
+import { ANSWER_MS, api, coverUrl, type Player } from '../api.ts';
 import { fill, h, icon, refill, setOff } from '../dom.ts';
-import { onListenPress, restingSync, type Sync, syncText } from '../listening.ts';
+import { listenCalls, onListenPress, restingSync, type Sync, syncText } from '../listening.ts';
 import type { Live } from '../live.ts';
+import { liveAway, playerReady } from '../ready.ts';
 import { SoundGraph } from '../sound.ts';
 import { keep, mayControl, maySkip, positionNow, skipTitle, state, t, update, watch } from '../state.ts';
 import { followMusic } from './light.ts';
@@ -286,6 +287,10 @@ export function listenBar(live: Live): HTMLElement {
   const draw = () => {
     const words = t();
     const player = state.player;
+    // Whether the player's state has come and the connection is up: the keys that act on the player wait for both.
+    const ready = playerReady(player, state.live);
+    // The small disc stops turning while the connection is away, as the playing card's does (style.css, .away).
+    bar.classList.toggle('away', liveAway(player, state.live));
     // Blocked: the key asks for the sound again (listening stays on).
     const retry = state.listening && sync === 'blocked';
     toggle.setAttribute('aria-pressed', String(state.listening && !retry));
@@ -302,10 +307,29 @@ export function listenBar(live: Live): HTMLElement {
     // not listening yet), this one stands back: two blue "Listen here" keys a screen apart said one thing twice. Back
     // once this browser listens, saying so; left with the keyboard on it, the card's key takes the focus.
     setShown(toggle, !cardOffersListen(), document.querySelector<HTMLElement>('.now [data-act="listen-card"]'));
+    // The brand's blue only with something to hear (a track, or tracks waiting): with nothing playing and an empty
+    // queue it is a plain key, as a second blue key beside the add card's Add asked for a press that brought no sound
+    // (listening.ts, listenCalls). Listening, it has the face of a key that is on either way.
+    toggle.classList.toggle('plain', !listenCalls(player, state.queue?.items.length ?? 0));
+    // Off until the player's state has come, and while the connection is away for a browser not listening yet (the
+    // sound would be asked of a jukecord that does not answer); listening, it stays on, to stop the sound here.
+    setOff(toggle, !ready && !state.listening);
+    // The volume waits for the state too, as every part of the bar (it stood live beside a card that said it was
+    // connecting).
+    slider.disabled = player === null;
     // The sleep timer stops this browser's listening: there only while it listens.
     sleep.hidden = !state.listening;
     // Listening here: a phone's bar gives the small disc's room to the keys' words and the title (style.css).
     bar.classList.toggle('here', state.listening);
+    // While the playing card offers Listen here, the bar holds nothing of the track: the card shows the same disc and
+    // title, with the key (a guest's bar before listening was the card's title again, with nothing to press). Where the
+    // volume and the faces have no room either (a phone's bar), nothing is left, and the bar steps aside (style.css).
+    const bare = cardOffersListen();
+    status.hidden = bare;
+    bar.classList.toggle('bare', bare);
+    // Told to the whole page too, whose height for the bar it takes back (style.css: a class on the page's root, not a
+    // :has() rule there, which every change inside the bar would make the page look at again).
+    document.documentElement.classList.toggle('listen-bare', bare);
     // What plays, with this browser's state under it.
     // Not listening here, the line says nothing: the Listen key beside it says what it does (a line telling people to
     // press it was a hint nobody needed).
@@ -318,8 +342,10 @@ export function listenBar(live: Live): HTMLElement {
       player?.track ? `${player.track.id}|${player.track.thumbnail}|${mode}` : '',
       player?.track ? disc('sm', player.track, mode) : null,
     );
-    fill(
+    // Drawn again only when what it says changes (the bar is drawn at every change of the queue, several a second).
+    refill(
       what,
+      `${player?.track?.title ?? ''}|${message}|${sync}`,
       // One line, cut short with an ellipsis on a narrow bar; the whole title on hover and for screen readers.
       player?.track ? h('b', { title: player.track.title, 'data-clip': 'ok' }, player.track.title) : null,
       // How this browser plays along, while it does (a problem in the colour of one). Cut short on a narrow bar, with
@@ -369,8 +395,9 @@ export function listenBar(live: Live): HTMLElement {
     setShown(pauseKey, mayControl() && playable, skipKey, toggle);
     // A guest has no vote either (its Skip has nobody's name to count): as on the playing card, no keys at all.
     setShown(skipKey, maySkip() && state.me?.kind !== 'guest' && playable, pauseKey, toggle);
-    setOff(pauseKey, !player, toggle);
-    setOff(skipKey, !player?.track, pauseKey, toggle);
+    // Off until the state has come and while the connection is away, as the playing card's keys are.
+    setOff(pauseKey, !ready, toggle);
+    setOff(skipKey, !ready || !player?.track, pauseKey, toggle);
     // With neither (a guest, a login that may only look, nothing to play), the pair is not there at all.
     mini.hidden = pauseKey.hidden && skipKey.hidden;
     // Who else listens: the faces built again only when the people change (their pictures would load again).
@@ -446,7 +473,7 @@ export function listenBar(live: Live): HTMLElement {
     if (document.visibilityState === 'visible') sound.wake();
   });
   watch(
-    ['player', 'listeners', 'lang', 'listening', 'volume', 'me', 'guild', 'status', 'queue', 'voice', 'votes'],
+    ['player', 'listeners', 'lang', 'listening', 'volume', 'me', 'guild', 'status', 'queue', 'voice', 'votes', 'live'],
     draw,
   );
   // Drift is checked every two seconds while listening.
@@ -461,7 +488,12 @@ export function listenBar(live: Live): HTMLElement {
 async function notNow(source: string): Promise<boolean> {
   if (!source) return false;
   try {
-    const answer = await fetch(source, { headers: { range: 'bytes=0-0' }, credentials: 'same-origin' });
+    // Within the panel's time for an answer, as every request of its own: a jukecord gone away does not answer at all.
+    const answer = await fetch(source, {
+      headers: { range: 'bytes=0-0' },
+      credentials: 'same-origin',
+      signal: AbortSignal.timeout(ANSWER_MS),
+    });
     // Only the status is wanted; the one byte (or the refusal) is left unread.
     void answer.body?.cancel();
     return answer.status === 503 || answer.status === 409;

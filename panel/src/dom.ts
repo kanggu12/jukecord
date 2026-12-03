@@ -107,6 +107,24 @@ export function keepingFocus(list: HTMLElement, rebuild: () => void, empty?: () 
 }
 
 /**
+ * Sets an element's words, only when they differ: words set again are a change all the same, which the page lays out
+ * again (the queue's head is drawn at every change of the queue, several a second). Words alone in their element are
+ * changed in place: a new text node put in is a node inserted, which the stylesheet's :has() rules look at again for
+ * the element and every one round it (a row's place number, set so, restyled the whole list).
+ */
+export function setWords(element: HTMLElement, text: string): void {
+  const only = element.firstChild;
+  if (only && only.nodeType === Node.TEXT_NODE && !only.nextSibling) {
+    if ((only as Text).data !== text) (only as Text).data = text;
+  } else if (element.textContent !== text) element.textContent = text;
+}
+
+/** Sets an attribute, only when its value differs (see setWords). */
+export function setAttr(element: Element, name: string, value: string): void {
+  if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+}
+
+/**
  * fill(), but only when `sign` (what the children show, in a few words) differs from the last time. Views redraw on
  * every snapshot, several a second while a track loads; children replaced under a pointer lose the click, and a
  * focused key that is replaced loses the keyboard focus.

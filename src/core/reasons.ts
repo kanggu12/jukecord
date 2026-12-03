@@ -12,8 +12,11 @@ export const BOT_CHECK = /confirm you.?re not a bot|prove it is not a bot/i;
 /** The reasons a person can be shown; `the site answered N` carries the HTTP status. */
 export const REASONS = {
   botCheck: 'YouTube is refusing this server for now',
-  // Without ": " in it: a player's failure is its track's title, ": ", and one of these (core/say.ts splits there).
-  privateNetwork: 'that address is on a private network, which the host allows in Settings › Private network addresses',
+  // Without ": " in it: a player's failure is its track's title, ": ", and one of these (core/say.ts splits there). The
+  // way to the setting as the panel names it, step by step: its page, the tile, the sheet's choice and the setting
+  // (tests/unit/errors.test.ts holds it to the panel's own words).
+  privateNetwork:
+    'that address is on a private network, which the host allows in Settings › Media and limits › Fetching › Private network addresses',
   unavailable: 'the video is unavailable',
   notYet: 'it has not started yet',
   nothingToPlay: 'there is nothing to play at that address',

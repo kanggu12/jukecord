@@ -458,13 +458,18 @@ function reachableWhenLong(scroller: HTMLElement, inner: Element, name: string):
   return () => watcher.disconnect();
 }
 
-/** Asks before something that cannot be undone; `content` is what it will do, when words alone do not say it. */
+/**
+ * Asks before something that cannot be undone; `content` is what it will do, when words alone do not say it. `foot`:
+ * asked of what a list of choices holds (the queue's tools), it is a sheet at the window's foot on a phone as that list
+ * is (style.css, .dialog.menu), not a box at the top of the screen.
+ */
 export function confirmDialog(options: {
   title: string;
   text?: string;
   content?: Node;
   ok: string;
   danger?: boolean;
+  foot?: boolean;
 }): Promise<boolean> {
   return dialog<boolean>(
     (finish) => ({
@@ -481,6 +486,7 @@ export function confirmDialog(options: {
       ],
     }),
     false,
+    options.foot ?? false,
   );
 }
 

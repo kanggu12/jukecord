@@ -62,3 +62,38 @@ export function fadeEdges(box: HTMLElement): void {
   lookers.set(box, soon);
   soon();
 }
+
+/**
+ * Keeps a scrolling list within the keyboard's reach. It is reached through what it holds (a row's keys, a title's
+ * link); with nothing in it to stop on (its keys off until the player's state has come, or while the live connection is
+ * away, and its titles plain words on a touch screen) the list itself takes the focus, so Tab still reaches it and the
+ * arrows scroll it (the history's rows were a box the keyboard could not enter). Given back once something in it can
+ * take the focus again, unless the list has it then.
+ */
+export function keepReachable(box: HTMLElement): void {
+  // One look per frame at most, as the fade's.
+  let asked = 0;
+  const look = () => {
+    asked = 0;
+    const scrolls = box.scrollHeight > box.clientHeight + 1;
+    const stop = box.querySelector(
+      'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    );
+    if (scrolls && !stop) box.tabIndex = 0;
+    else if (document.activeElement !== box) box.removeAttribute('tabindex');
+  };
+  const soon = () => {
+    if (!asked) asked = window.requestAnimationFrame(look);
+  };
+  // Its size (the window, a card above it), what it holds (rows drawn), and its keys turned off or on in place.
+  new ResizeObserver(soon).observe(box);
+  new MutationObserver(soon).observe(box, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['disabled', 'href', 'hidden'],
+  });
+  // Given back once it is left, if what it holds can take the focus again by then.
+  box.addEventListener('blur', soon);
+  soon();
+}
