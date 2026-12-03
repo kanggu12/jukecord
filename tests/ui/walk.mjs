@@ -2291,7 +2291,22 @@ async function discordPage(page, step) {
   const link = await page.getAttribute('.set-sheet .set-invite', 'href');
   if (!/client_id=100000000000000009/.test(link) || !/permissions=3146752/.test(link))
     throw new Error(`the invitation's link: ${link}`);
+  // The page's one main key is the invitation until it is pressed, then Next.
+  const mains = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.set-sheet .key.primary')].map((key) =>
+        key.classList.contains('set-invite') ? 'invite' : 'next',
+      ),
+    );
+  if ((await mains()).join() !== 'invite') throw new Error(`the invitation's main key: ${await mains()}`);
   if (step === 'invite') return;
+  // Pressed, without the page it opens (the walk reaches no site).
+  await page.evaluate(() => {
+    const link = document.querySelector('.set-sheet .set-invite');
+    link.addEventListener('click', (event) => event.preventDefault());
+    link.click();
+  });
+  if ((await mains()).join() !== 'next') throw new Error(`the main key after the invitation: ${await mains()}`);
   await sheetNext(page);
   await page.waitForSelector('.set-sheet [data-key="restart-now"]');
   if (step === 'restart') return;
