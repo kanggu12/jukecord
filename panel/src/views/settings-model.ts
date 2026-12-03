@@ -726,7 +726,14 @@ export function summaryOf(
       return {
         ...base,
         lamp: lamp ?? state,
-        sentence: connected ? words.areaDiscordOn : token?.set ? down : words.areaDiscordOff,
+        // A token saved and waiting for its restart is not a bot that cannot connect.
+        sentence: connected
+          ? words.areaDiscordOn
+          : token?.set && token.pending
+            ? words.botWaits
+            : token?.set
+              ? down
+              : words.areaDiscordOff,
         facts: [
           [words.factToken, token?.set ? words.setIsSet : words.setNotSet],
           [words.factIdle, off ? words.idleStays : words.idleAfter(said('JUKECORD_VOICE_IDLE'))],
@@ -1162,7 +1169,7 @@ export function flowOf(
       if (!token?.set) return { area, step: null, question: null, choices: [bot] };
       return {
         area,
-        step: words.stepKept,
+        step: words.stepWhere,
         question: words.askDiscord,
         choices: [
           bot,
@@ -1296,7 +1303,7 @@ export function flowOf(
       const back = { JUKECORD_CACHE_URL: null };
       return {
         area,
-        step: words.stepWhere,
+        step: words.stepKept,
         question: words.askCache,
         choices: [
           choice({

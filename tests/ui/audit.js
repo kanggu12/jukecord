@@ -1368,7 +1368,10 @@ window.__audit = () => {
         used.paddings.add(px(padding));
       }
       const margin = lengthOf(map, `margin-${side}`);
-      if (margin && !device(Math.abs(margin))) {
+      // A key that takes its own width back (the heart after a title, which leaves the title its whole line) is its
+      // size, not a space.
+      const itself = margin !== null && Math.abs(margin + element.getBoundingClientRect().width) < 0.05;
+      if (margin && !itself && !device(Math.abs(margin))) {
         spaces.push(['margin', Math.abs(margin)]);
         used.gaps.add(px(Math.abs(margin)));
       }

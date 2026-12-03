@@ -2716,6 +2716,15 @@ img {
 .voice-now > [data-act="bot-set-up"] {
   margin-left: auto;
 }
+/* A bot that waits for the restart: few words, so the key stands beside them where both fit (it goes under them where
+   they do not, as above), as the sound's key beside its name. */
+.voice-now.waits:has(> [data-act="bot-set-up"]:not([hidden])) {
+  align-items: center;
+}
+.voice-now.waits:has(> [data-act="bot-set-up"]:not([hidden])) > .where {
+  flex: 0 1 auto;
+  max-width: calc(100% - var(--icon) - var(--s-8));
+}
 /* With the other channels under it, it is the first row of their list, as tall as theirs: Leave as far from the first
    Join as the Joins are from each other (16 px under Leave against 12 between the Joins; by touch, 16 against 8). */
 .voice-now:has(> .key:not([hidden])):has(+ .channels:not([hidden])) {
