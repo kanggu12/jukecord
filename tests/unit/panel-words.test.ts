@@ -271,3 +271,39 @@ describe('a login held back, and an add that started playing', () => {
     assert.equal(plain(words('ko').addedPlaying(3)), '바로 재생함 · 2곡은 대기열에 추가함');
   });
 });
+
+describe('the music screens in Korean, and the cards named for what they hold', () => {
+  it('ends its state lines in nouns, as the rest do, never in "~세요"', () => {
+    // Lines that say a state and what follows from it on the player's screens: the empty queue's, a toast's, the bar's,
+    // the invite's. Two of them ended "~세요" among lines that end in nouns ("대기열이 비어 있음").
+    const ko = words('ko');
+    const said = {
+      queueEmptyHint: ko.queueEmptyHint,
+      reload: ko.reload,
+      networkFailed: ko.networkFailed,
+      blocked: ko.blocked,
+      linkNotCopied: ko.linkNotCopied,
+      inviteShownOnce: ko.inviteShownOnce,
+      inviteShownOnceHere: ko.inviteShownOnceHere,
+    };
+    for (const [name, line] of Object.entries(said)) assert.doesNotMatch(line, /요\.?$/, `${name}: ${line}`);
+  });
+
+  it('asks whether to clear the queue in one plain sentence, not in notes', () => {
+    // "13곡이 대기열에서 빠짐. 현재 곡은 그대로." read as two notes, the second with no verb.
+    for (const n of [1, 13]) {
+      const said = words('ko').clearText(n);
+      assert.match(said, /^[^.]+\.$/, said);
+      assert.doesNotMatch(said, /그대로\.$/, said);
+    }
+  });
+
+  it('names the voice card for what it holds where there is no bot, in both languages', () => {
+    // "Voice channel" stood over "No Discord bot here: the music plays in browsers".
+    for (const lang of ['en', 'ko'] as const) {
+      const named = words(lang).listeningTogether;
+      assert.ok(named.trim(), lang);
+      assert.notEqual(named, words(lang).voice, lang);
+    }
+  });
+});

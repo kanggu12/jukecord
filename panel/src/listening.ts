@@ -66,6 +66,15 @@ export function listenInCard(
   return player.status === 'playing' || player.status === 'loading';
 }
 
+/**
+ * Whether the listening bar's Listen key is its call to act (the brand's blue): with something to hear, a track playing
+ * or tracks waiting to. With nothing playing and an empty queue it is a plain key: listening then waits for a track,
+ * and a second blue key beside the add card's Add asked for a press that brought no sound.
+ */
+export function listenCalls(player: Pick<Player, 'track'> | null, queued: number): boolean {
+  return Boolean(player?.track) || queued > 0;
+}
+
 // The listening bar's own press of its Listen key, set once the bar is made (views/listen.ts): the playing card's key
 // makes the same press, inside the person's tap, which is what lets a phone's browser start the sound.
 let listenPress: () => void = () => {};

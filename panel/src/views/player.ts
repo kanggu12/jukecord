@@ -22,10 +22,25 @@ import {
   type Track,
 } from '../api.ts';
 import { ONE_COLUMN } from '../columns.ts';
-import { avatarUrl, cssUrl, face, fill, h, icon, keepingFocus, refill, setOff, subLine } from '../dom.ts';
+import {
+  avatarUrl,
+  cssUrl,
+  face,
+  fill,
+  h,
+  icon,
+  keepingFocus,
+  refill,
+  setAttr,
+  setOff,
+  setWords,
+  subLine,
+} from '../dom.ts';
 import type { IconName } from '../icons.ts';
 import { listenInCard, pressListen, resumesForGuest } from '../listening.ts';
 import type { Live } from '../live.ts';
+import { browserPlatform, commandKey, headOf, liveAway, playerReady } from '../ready.ts';
+import { placeRows } from '../rows.ts';
 import {
   isLiked,
   keep,
@@ -42,7 +57,7 @@ import {
   watch,
 } from '../state.ts';
 import { clock, lengthText, rounded } from '../time.ts';
-import { fadeEdges } from '../ui/fade.ts';
+import { fadeEdges, keepReachable } from '../ui/fade.ts';
 import { askDialog, confirmDialog, menuDialog, messageOf, problem, showDialog, toast } from '../ui/layers.ts';
 import { inviteDialog, mayInvite } from './invite.ts';
 import { lightGlow } from './light.ts';
@@ -255,13 +270,12 @@ function touchScreen(): boolean {
 }
 
 /**
- * A track's title in a row or on the playing card: a link to where it plays from, but on a touch screen where its
- * menu has "Open the source" (`menu`): there the title is the row's words (a finger aiming at the row met a link 15
- * px high that left jukecord), and the menu's choice goes there instead. With no menu (a guest's row) it stays the
- * link: its only way to the source.
+ * A track's title in a row or on the playing card: a link to where it plays from, but on a touch screen the row's words
+ * (a finger aiming at the row met a link 15 px high that left jukecord), for every login: a row menu, where there is
+ * one, has "Open the source" instead. A guest's rows and a View link's have none, and their titles were those links.
  */
-function titleOf(track: Track, menu: boolean): HTMLElement {
-  if (menu && touchScreen()) return h('span', null, track.title);
+function titleOf(track: Track): HTMLElement {
+  if (touchScreen()) return h('span', null, track.title);
   return h('a', { href: track.url, target: '_blank', rel: 'noopener noreferrer' }, track.title);
 }
 
@@ -461,6 +475,9 @@ export function nowCard(live: Live): HTMLElement {
 
   // Where a drag on the bar would seek to, shown in the tip while dragging.
   let dragging: number | null = null;
+  // The server's time when the live connection went away while a state was shown: the clock stands there until the
+  // connection is back (it counted on from a state that may be old, 0:40 to 0:55 over a server that had stopped).
+  let frozenAt: number | null = null;
   // Brings the card back after Skip if no answer has done it by then.
   let skipTimer = 0;
   let drawnTrack: number | null | undefined;
@@ -470,15 +487,27 @@ export function nowCard(live: Live): HTMLElement {
     const player = state.player;
     const words = t();
     const playingTrack = player?.track ?? null;
+    // Whether the live connection is away while the state shown may be old, and whether the keys may act (a state has
+    // come, and the connection is up): away, the card says it reconnects, stands still and has its keys off.
+    const away = liveAway(player, state.live);
+    const ready = playerReady(player, state.live);
+    // The clock stops where it is when the connection goes, and counts from the state that comes once it is back.
+    if (away && frozenAt === null) frozenAt = live.now();
+    if (!away) frozenAt = null;
+    // The rainbow round the disc stops turning where it is meanwhile (style.css, .away).
+    card.classList.toggle('away', away);
     // The keys in the head are about the track playing: with none, neither is there (Lyrics for no track, and More
     // offering to stop after it, were keys that did nothing).
     // The Lyrics key says its name, and is there only where lyrics are looked up (JUKECORD_LYRICS).
     (lyricsKey.querySelector('.label') as HTMLElement).textContent = words.lyrics;
     lyricsKey.hidden = !state.status?.lyrics || !playingTrack;
+    // Off while the connection is away, as every key of the card: the lookup would go nowhere.
+    setOff(lyricsKey, !ready);
     // The More key holds what changes the music: there for whoever may.
     moreKey.title = words.nowMore;
     moreKey.setAttribute('aria-label', words.nowMore);
     moreKey.hidden = !mayControl() || !playingTrack;
+    setOff(moreKey, !ready);
     // To stop after this track: said under it while it is so, with the key that plays on after it for whoever may.
     stopNote.hidden = !player?.stopAfter || !playingTrack;
     stopWords.textContent = words.stopsAfter;
@@ -486,6 +515,7 @@ export function nowCard(live: Live): HTMLElement {
     keepPlaying.title = words.keepPlayingHint;
     keepPlaying.setAttribute('aria-label', words.keepPlayingHint);
     keepPlaying.hidden = !mayControl();
+    setOff(keepPlaying, !ready);
     const mode = discMode(player);
     card.classList.toggle('playing', mode === 'playing');
     card.classList.toggle('paused', mode === 'paused');
@@ -524,17 +554,19 @@ export function nowCard(live: Live): HTMLElement {
             : { playing: words.playing, paused: words.paused, loading: words.loading }[status];
     refill(pill, label, h('span', { class: 'dot' }), label);
     // Stopped, the head says so (its lamp unlit): "Now playing" over "Nothing is playing" said the opposite of the title
-    // under it. Before the first state the head says the connection's, as the bar's label does and in its colours:
-    // connecting (the colour of a wait), or no live updates (refused for good, the colour of a problem). It said "Now
-    // playing" there, over a body saying "Connecting" beside the bar's "Connecting".
-    const headWords = !player
-      ? state.live === 'refused'
-        ? words.refused
-        : words.connectingLive
-      : status === 'idle'
-        ? words.stopped
-        : label;
-    const headTone = !player ? (state.live === 'refused' ? 'bad' : 'pause') : tone;
+    // under it. Without a state, or with one that may be old (the connection away), the head says the connection's,
+    // as the bar's label does and in its colours (ready.ts, headOf): connecting, or reconnecting (the colour of a
+    // wait), or no live updates (refused for good, the colour of a problem). It said "Now playing" over a body saying
+    // "Connecting", and "Playing" with its clock running while the bar said "Reconnecting".
+    const head = headOf(player, state.live);
+    const headWords = {
+      refused: words.refused,
+      connecting: words.connectingLive,
+      reconnecting: words.reconnecting,
+      stopped: words.stopped,
+      player: label,
+    }[head.says];
+    const headTone = head.tone;
     refill(
       card.querySelector('#now-h') as HTMLElement,
       `${headTone}|${headWords}`,
@@ -550,9 +582,9 @@ export function nowCard(live: Live): HTMLElement {
     // name and the bar's label. An empty heading is no heading: left out.
     title.hidden = !player;
     if (track) {
-      // A link, but where More holds "Open the source" on a touch screen (titleOf).
-      const linked = !(mayControl() && touchScreen());
-      refill(title, `${track.id}|${track.title}|${linked}`, titleOf(track, mayControl()));
+      // A link, but on a touch screen, where it is the card's words (titleOf).
+      const linked = !touchScreen();
+      refill(title, `${track.id}|${track.title}|${linked}`, titleOf(track));
       refill(
         meta,
         `${track.uploader}|${by}`,
@@ -563,10 +595,12 @@ export function nowCard(live: Live): HTMLElement {
       refill(title, 'unknown');
       refill(meta, 'unknown');
     } else {
-      // Nothing playing: with tracks waiting, the Play key starts them; with none, adding one plays it.
-      const hint = (state.queue?.items.length ?? 0) > 0 ? words.idleQueued : words.idleHint;
+      // Nothing playing: with tracks waiting, the Play key starts them; with none, adding one plays it. Said to whoever
+      // may change the music (a guest, and a login that may only look, were told to add a track they could not add);
+      // the empty queue's own line under the add card leaves out the same advice (queueCard), so it is said once.
+      const hint = !mayControl() ? '' : (state.queue?.items.length ?? 0) > 0 ? words.idleQueued : words.idleHint;
       refill(title, `idle|${words.idle}`, h('span', { class: 'muted' }, words.idle));
-      refill(meta, `idle|${hint}`, h('span', null, hint));
+      refill(meta, `idle|${hint}`, hint ? h('span', null, hint) : null);
     }
     notice.hidden = !player?.notice;
     resumes.hidden = !resumesForGuest(state.me, player);
@@ -618,6 +652,8 @@ export function nowCard(live: Live): HTMLElement {
     // bar's own drawing of the same change shows again just after this one.
     const handing = !offered && listenKey.contains(document.activeElement);
     setShown(listenKey, offered);
+    // Off while the connection is away: the sound would be asked of a jukecord that does not answer.
+    setOff(listenKey, !ready);
     if (handing)
       queueMicrotask(() =>
         document.querySelector<HTMLElement>('.listen [data-act="listen"]')?.focus({ preventScroll: true }),
@@ -668,8 +704,9 @@ export function nowCard(live: Live): HTMLElement {
     }
     // A key turned off with the focus on it hands it to the main key, or with that off too, to the add field.
     const addField = document.getElementById('add-input');
-    // With nothing playing, the key starts the queue (when there is one); before the first state it waits.
-    setOff(pause, !player || !control || (!track && !queued), addField);
+    // With nothing playing, the key starts the queue (when there is one); before the first state, and while the
+    // connection is away, it waits.
+    setOff(pause, !ready || !control || (!track && !queued), addField);
     // Skip, or a vote to skip for someone without the DJ role where Skip is one. Beside the word the key says the vote
     // and its count ("votes 1/2", "voted 1/2" once the person's vote is in): always to the people it is a vote for,
     // and to everyone while one is under way. The count stays when a narrow row of keys shows their icons alone.
@@ -693,10 +730,10 @@ export function nowCard(live: Live): HTMLElement {
     // it stays cast until the track goes, a second press changing nothing. A Skip that is no vote has no such state.
     if (skipIsVote()) skip.setAttribute('aria-pressed', String(votes.voted));
     else skip.removeAttribute('aria-pressed');
-    setOff(skip, !maySkip() || !track, pause, addField);
+    setOff(skip, !ready || !maySkip() || !track, pause, addField);
     refill(stop, words.stop, icon('square'), h('span', { class: 'label' }, words.stop));
     stop.title = words.stop;
-    setOff(stop, !control || !track, pause, addField);
+    setOff(stop, !ready || !control || !track, pause, addField);
     const mode2 = player?.repeat ?? 'off';
     // Its three faces, the one in use shown: its icon (the "1" of one track) and its mode in short words, which a
     // narrow row of bare icons leaves out as it does the other keys' (style.css hides each .label).
@@ -717,14 +754,14 @@ export function nowCard(live: Live): HTMLElement {
     const repeatLabel = { off: words.repeatOff, track: words.repeatTrack, queue: words.repeatQueue }[mode2];
     repeat.title = repeatLabel;
     repeat.setAttribute('aria-label', repeatLabel);
-    setOff(repeat, !control || !player, pause, addField);
+    setOff(repeat, !ready || !control, pause, addField);
     // The key with the focus is not drawn any more (the queue ran out under Stop, say): the focus goes to the first key
     // still drawn and on, else to the add field, never to the page.
     if (focused && focused.getClientRects().length === 0) {
       const next = [pause, skip, stop, repeat].find((key) => !key.hidden && !key.disabled) ?? addField;
       next?.focus({ preventScroll: true });
     }
-    bar.setAttribute('aria-disabled', String(!control || !track || status === 'loading'));
+    bar.setAttribute('aria-disabled', String(!ready || !control || !track || status === 'loading'));
     bar.setAttribute('aria-label', words.seekLabel);
     // Only for a login that may like: a guest has no likes (as it has no keys), and a login that may only look (a View
     // link) had a dim heart it could not press.
@@ -732,6 +769,7 @@ export function nowCard(live: Live): HTMLElement {
     like.title = words.like;
     like.setAttribute('aria-label', words.like);
     like.setAttribute('aria-pressed', String(track !== null && isLiked(track.id)));
+    setOff(like, !ready);
     tick();
   };
 
@@ -740,7 +778,8 @@ export function nowCard(live: Live): HTMLElement {
     const player = state.player;
     if (!player?.track) return;
     const duration = player.durationMs ?? player.track.durationMs ?? 0;
-    const at = dragging ?? positionNow(player, live.now());
+    // Standing still while the connection is away (frozenAt), counting on from the snapshot otherwise.
+    const at = dragging ?? positionNow(player, frozenAt ?? live.now());
     const ratio = duration > 0 ? Math.min(1, at / duration) : 0;
     fillBar.style.width = `${ratio * 100}%`;
     knob.style.left = `${ratio * 100}%`;
@@ -902,6 +941,8 @@ export function queueCard(): HTMLElement {
   const list = h('ol', { class: 'list scroll queue-list', 'aria-live': 'off' });
   // Its rows fade out at an edge with more beyond it (a sliver of a cover at its foot read as a mistake).
   fadeEdges(list);
+  // Within the keyboard's reach while its rows' keys are off (the connection away) and their titles are words.
+  keepReachable(list);
   // The queue's tools: none for a guest, who can change nothing.
   const tools = h('div', { class: 'tools' }, shuffle, turns, dedupe, save, load, clear, toolsMore);
   // What happens when the queue runs out, beside its title: the mode in words, and a list of the three to choose from.
@@ -928,6 +969,8 @@ export function queueCard(): HTMLElement {
   );
   const drawAutoplay = () => {
     const words = t();
+    // Off while there is no state or the connection is away, as every key that acts on the player.
+    setOff(autoKey, !playerReady(state.player, state.live));
     const mode = state.player?.autoplay ?? 'off';
     const label = words.autoplayKey[mode] ?? words.autoplay;
     (autoKey.querySelector('.label') as HTMLElement).textContent = label;
@@ -939,7 +982,7 @@ export function queueCard(): HTMLElement {
     autoKey.hidden = !mayControl() || !state.player;
   };
   autoKey.onclick = () => autoplayDialog();
-  watch(['player', 'lang', 'guild', 'me'], drawAutoplay);
+  watch(['player', 'lang', 'guild', 'me', 'live'], drawAutoplay);
   drawAutoplay();
 
   // Long queues draw their first rows only, a hundred more at each press of the last row's key: a thousand rows
@@ -955,6 +998,15 @@ export function queueCard(): HTMLElement {
   // The search the rows were last drawn for: rows glide only from one unfiltered drawing to the next (the rows of a
   // search that ends are not where they were drawn, and would glide over each other).
   let drawnQuery = '';
+  // The rows drawn now, by item: each row, what it shows apart from its place (it is made again when that changes),
+  // and the item it is for as last drawn (its drag and Alt+arrow read its place from here: a move changes the places of
+  // rows that are not made again). Rows are kept and moved, never made again for a change that is not theirs.
+  const drawnRows = new Map<number, { element: HTMLElement; sign: string; item: QueueItem }>();
+  // What the list showed last, in a few words (its rows and their places, or its message): a queue message that changes
+  // nothing of it (a row moved past the hundred drawn) draws nothing.
+  let drawnList = '';
+  // The key that draws the next hundred rows, kept while what it says stays the same.
+  let moreRow: { element: HTMLElement; sign: string } | null = null;
   // Removals asked for and not refused, by item, with when: a redraw that comes before the queue message taking them
   // away (another change's, or one sent before the removal) draws them out of sight too, until the queue no longer
   // has them, or for a few seconds at most.
@@ -1001,6 +1053,8 @@ export function queueCard(): HTMLElement {
 
   const row = (item: QueueItem, control: boolean): HTMLElement => {
     const words = t();
+    // The item as drawn last: a move elsewhere in the queue changes its place without making this row again.
+    const now = () => drawnRows.get(item.id)?.item ?? item;
     const jump = h(
       'button',
       {
@@ -1057,6 +1111,8 @@ export function queueCard(): HTMLElement {
       remove.setAttribute('aria-disabled', 'true');
     };
     more.onclick = () => trackMenu(item.id);
+    // Off while the connection is away, as made: a redraw then (another language) keeps them so.
+    for (const key of [jump, next, remove, more]) key.disabled = !playerReady(state.player, state.live);
     // The first row is next already: its Play next holds the column without being a key.
     if (item.position === 0) {
       next.classList.add('ghost');
@@ -1079,12 +1135,8 @@ export function queueCard(): HTMLElement {
         'div',
         { class: 'text' },
         // Two lines at most (style.css), the whole title its tooltip. The title's link, but on a touch screen, where
-        // the row's menu opens the source (titleOf): the row has one for whoever may change the music or like.
-        h(
-          'div',
-          { class: 'name', title: item.track.title, 'data-clip': 'ok' },
-          titleOf(item.track, control || mayLike()),
-        ),
+        // the row's menu (for whoever may change the music or like) opens the source (titleOf).
+        h('div', { class: 'name', title: item.track.title, 'data-clip': 'ok' }, titleOf(item.track)),
         // Next, who added it, its length: the person before the length, so a narrow row leaves out the length.
         subLine(
           // A label, plain: the sky blue it wore is a track getting ready's.
@@ -1113,7 +1165,12 @@ export function queueCard(): HTMLElement {
         // A title link or a cover dragged out of the row is that link's or picture's own drag (it carries its address);
         // only the row itself, made draggable by its grip, is a move.
         if (event.target !== element) return;
-        dragged = item;
+        // No move while the connection is away: the row's keys are off then, and its grip with them.
+        if (!playerReady(state.player, state.live)) {
+          event.preventDefault();
+          return;
+        }
+        dragged = now();
         element.classList.add('dragging');
         event.dataTransfer?.setData('text/plain', String(item.id));
       };
@@ -1139,7 +1196,7 @@ export function queueCard(): HTMLElement {
         const before = element.classList.contains('drop-before');
         element.classList.remove('drop-before', 'drop-after');
         // The place it lands, counted without the dragged row itself.
-        let index = item.position + (before ? 0 : 1);
+        let index = now().position + (before ? 0 : 1);
         if (dragged.position < index) index -= 1;
         const moving = dragged;
         // Landing past the rows drawn: the next rows are drawn too, so it stays in sight.
@@ -1150,11 +1207,14 @@ export function queueCard(): HTMLElement {
       element.onkeydown = (event) => {
         if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
         event.preventDefault();
+        // No move while the connection is away (the row's keys are off then).
+        if (!playerReady(state.player, state.live)) return;
         const up = event.key === 'ArrowUp';
+        const position = now().position;
         // The first row has no place above it and the last none below: nothing to ask for (jukecord would refuse a
         // place past the end).
-        if (up ? item.position === 0 : item.position >= (state.queue?.items.length ?? 0) - 1) return;
-        const index = item.position + (up ? -1 : 1);
+        if (up ? position === 0 : position >= (state.queue?.items.length ?? 0) - 1) return;
+        const index = position + (up ? -1 : 1);
         // Moving past the rows drawn draws the next ones, so the row (and the focus on it) stays in sight.
         if (index >= shownLimit) shownLimit += PAGE;
         void act(null, () => api.move(guild(), item.id, index));
@@ -1171,6 +1231,8 @@ export function queueCard(): HTMLElement {
     const control = mayControl();
     const known = Boolean(state.queue);
     const items = state.queue?.items.length ?? 0;
+    // Off, every one of them, while the connection is away (they would ask a jukecord that does not answer).
+    const off = !playerReady(state.player, state.live);
     tools.hidden = state.me?.kind === 'guest' || !known;
     // A tool left out, or turned off, with the keyboard's focus on it (Clear, Remove duplicates with nothing left to
     // remove) hands it to the queue's search, Playlists, or the add field: the list may be empty now.
@@ -1179,9 +1241,10 @@ export function queueCard(): HTMLElement {
     // Save keeps the queue as a playlist, or the track playing alone when nothing waits.
     setShown(save, control && (items > 0 || Boolean(state.player?.track)), search, load, addField);
     // Drawn but off while they can do nothing with the tracks there are (one track to shuffle).
-    setOff(shuffle, items < 2, search, load, addField);
-    setOff(turns, items < 2, search, load, addField);
-    setOff(dedupe, items < 2, search, load, addField);
+    setOff(shuffle, off || items < 2, search, load, addField);
+    setOff(turns, off || items < 2, search, load, addField);
+    setOff(dedupe, off || items < 2, search, load, addField);
+    for (const key of [save, load, clear, toolsMore]) setOff(key, off, search, addField);
     // The key that lists the tools a narrow card has no room for, for whoever may change the music. For anyone else
     // Playlists is the one tool, and stands in its own place, with its words (style.css shows the narrow card's list
     // key only beside it).
@@ -1193,16 +1256,143 @@ export function queueCard(): HTMLElement {
     }
   };
 
+  // What a row shows apart from its place, in a few words: a row is made again only when these change (its track's
+  // words and picture, who added it, whether it is next, what this login may do with it, the language, whether a finger
+  // points). Its place's number is set in the row as it stands.
+  const rowSign = (item: QueueItem, control: boolean, like: boolean, touch: boolean) =>
+    JSON.stringify([
+      item.track.id,
+      item.track.title,
+      item.track.uploader,
+      item.track.durationMs,
+      item.track.thumbnail,
+      item.track.url,
+      item.addedBy,
+      item.addedByName,
+      item.position === 0,
+      control,
+      like,
+      state.lang,
+      touch,
+    ]);
+  // Whether an item is one the search's words find: in its title, its channel, or who added it.
+  const found = (item: QueueItem, query: string) =>
+    [item.track.title, item.track.uploader ?? '', item.addedByName ?? ''].some((text) =>
+      text.toLowerCase().includes(query),
+    );
+
+  // The rows of the list, in their order: those drawn already are kept (their places' numbers set as they stand) and
+  // moved where they now belong, the others made; the key for the next hundred after them. Only what moved is moved
+  // (rows.ts, placeRows): a row put back in the page is styled and laid out again with all it holds.
+  const drawRows = (slice: QueueItem[], total: number, control: boolean, like: boolean, query: string) => {
+    const words = t();
+    const touch = touchScreen();
+    const kept = new Map<number, { element: HTMLElement; sign: string; item: QueueItem }>();
+    const wanted: HTMLElement[] = [];
+    for (const item of slice) {
+      const sign = rowSign(item, control, like, touch);
+      const old = drawnRows.get(item.id);
+      let element: HTMLElement;
+      if (old && old.sign === sign) {
+        element = old.element;
+        const place = element.querySelector<HTMLElement>('.pos');
+        if (place) setWords(place, String(item.position + 1));
+      } else {
+        element = row(item, control);
+        // Added since the last drawing (by anyone): it slides in. Not on the first drawing, nor in a search. Its class
+        // goes once that is over: moved in the page while it still had it, the row would slide in again.
+        if (drawnIds && !query && !drawnIds.has(item.id) && moving()) {
+          element.classList.add('enter');
+          const entered = element;
+          entered.addEventListener('animationend', (event) => {
+            if (event.target === entered) entered.classList.remove('enter');
+          });
+        }
+      }
+      // Its removal is under way (this drawing is for another change): it stays out of sight, as it left, and its key
+      // stays done with.
+      const leaving = leavingIds.has(item.id) && moving();
+      element.classList.toggle('gone', leaving);
+      if (leaving) element.querySelector('[data-key="remove"]')?.setAttribute('aria-disabled', 'true');
+      kept.set(item.id, { element, sign, item });
+      wanted.push(element);
+    }
+    // The rest waits behind one key, which draws the next hundred.
+    const left = total - shownLimit;
+    if (left > 0) {
+      const sign = `${state.lang}|${left}`;
+      if (moreRow?.sign !== sign) {
+        const more = h('button', { class: 'key sm', type: 'button' }, words.showMore(Math.min(PAGE, left), left));
+        more.onclick = () => {
+          const first = shownLimit;
+          shownLimit += PAGE;
+          draw();
+          // The keyboard continues at the first row just drawn (the key itself is gone).
+          list.querySelectorAll<HTMLElement>('li.row')[first]?.querySelector<HTMLElement>('a')?.focus();
+        };
+        moreRow = { element: h('li', { class: 'more-rows' }, more), sign };
+      }
+      wanted.push(moreRow.element);
+    } else {
+      moreRow = null;
+    }
+    drawnRows.clear();
+    for (const [id, drawn] of kept) drawnRows.set(id, drawn);
+    placeRows<Element>(list, wanted);
+  };
+
   const draw = () => {
     const words = t();
     const items = state.queue?.items ?? [];
     const control = mayControl();
-    (card.querySelector('#queue-h .name') as HTMLElement).textContent = words.queue;
+    const like = mayLike();
     // With nothing queued there is nothing to search (a search field over an empty list was live and found nothing):
-    // left out, and a search typed before the queue ran out is let go with it, so the rows show whole when tracks
-    // come again. The keyboard on it goes on to the add field above.
+    // left out (below), and a search typed before the queue ran out is let go with it, so the rows show whole when
+    // tracks come again.
     const queued = items.length > 0;
-    if (!queued) search.value = '';
+    const query = queued ? search.value.trim().toLowerCase() : '';
+    // The rows, filtered by the search.
+    const shown = query ? items.filter((item) => found(item, query)) : items;
+    // Forgotten: removals of items the queue no longer has (done), and of ones it still has after a few seconds (the
+    // queue message that would take them away did not come; they show again).
+    for (const [id, asked] of leavingIds) {
+      if (Date.now() - asked > LEAVE_MS || !items.some((item) => item.id === id)) leavingIds.delete(id);
+    }
+    // What the list shows, in a few words: before the first state, the connection's message; then its rows (each one,
+    // what it shows, its place, whether it is on its way out, and how many wait behind the key for more), or its
+    // message for an empty queue or a search that finds nothing. Unchanged (a row moved past the hundred drawn, a
+    // track's place among those not drawn), the list is left as it is.
+    const slice = shown.slice(0, shownLimit);
+    // Whether a finger points, once for every row's sign.
+    const touch = touchScreen();
+    const kind = !state.queue
+      ? state.live === 'refused'
+        ? 'refused'
+        : 'connecting'
+      : items.length === 0
+        ? 'empty'
+        : shown.length === 0
+          ? 'none'
+          : 'rows';
+    const listSign = JSON.stringify(
+      kind === 'rows'
+        ? [
+            kind,
+            query,
+            shown.length - shownLimit,
+            slice.map((item) => [item.id, item.position, rowSign(item, control, like, touch), leavingIds.has(item.id)]),
+          ]
+        : [kind, state.lang, control, Boolean(state.player?.track)],
+    );
+    const changes = listSign !== drawnList;
+    // Rows glide from one unfiltered drawing of rows to the next, with motion on: not while searching, and not on the
+    // drawing that ends a search (its rows were drawn at their filtered places).
+    const glide = changes && kind === 'rows' && moving() && !query && drawnQuery === '' && drawnRows.size > 0;
+    // The changes, from here on. Each word and name is set only when it differs: set again, it is a change all the
+    // same, and the head is drawn at every change of the queue.
+    setWords(card.querySelector('#queue-h .name') as HTMLElement, words.queue);
+    if (!queued && search.value) search.value = '';
+    // The keyboard on the search goes on to the add field above when it is left out.
     setShown(searchField, queued, document.getElementById('add-input'));
     // The card ends at its message where its column may end, the head holding its title and the keys that still do
     // something (style.css).
@@ -1210,175 +1400,146 @@ export function queueCard(): HTMLElement {
     drawTools();
     const total = items.reduce((sum, item) => sum + (item.track.durationMs ?? 0), 0);
     // "13 tracks · 39 min in all": the number with its unit, and the length in words as every length of time is
-    // written (a track's own length stays a clock).
-    // While searching, how many of the tracks the search shows.
-    const searching = search.value.trim() !== '';
-    const matching = searching
-      ? items.filter((item) =>
-          [item.track.title, item.track.uploader ?? '', item.addedByName ?? ''].some((text) =>
-            text.toLowerCase().includes(search.value.trim().toLowerCase()),
-          ),
-        ).length
-      : items.length;
-    count.textContent =
+    // written (a track's own length stays a clock). While searching, how many of the tracks the search shows.
+    setWords(
+      count,
       items.length === 0
         ? ''
-        : searching
-          ? words.tracksOf(matching, items.length)
-          : `${words.tracks(items.length)} · ${words.total(lengthText(rounded(total), state.lang))}`;
-    fitSearchWords();
-    search.setAttribute('aria-label', words.searchQueue);
-    clearSearch.hidden = !searching;
-    clearSearch.title = words.clearSearch;
-    clearSearch.setAttribute('aria-label', words.clearSearch);
-    for (const [button, label] of [
-      [shuffle, words.shuffle],
-      [turns, words.takeTurnsKey],
-      [dedupe, words.dedupe],
-      [save, words.save],
+        : query
+          ? words.tracksOf(shown.length, items.length)
+          : `${words.tracks(items.length)} · ${words.total(lengthText(rounded(total), state.lang))}`,
+    );
+    setAttr(search, 'aria-label', words.searchQueue);
+    clearSearch.hidden = !query;
+    setAttr(clearSearch, 'title', words.clearSearch);
+    setAttr(clearSearch, 'aria-label', words.clearSearch);
+    for (const [button, label, whole] of [
+      [shuffle, words.shuffle, words.shuffle],
+      // Take turns says on its key what it does in a word or two (one more word would push the tools onto a second
+      // line of a laptop's card), and in whole to the pointer and to screen readers (below).
+      [turns, words.takeTurnsKey, words.takeTurnsNow],
+      [dedupe, words.dedupe, words.dedupe],
+      [save, words.save, words.save],
       // Named for what it opens, the saved playlists, which anyone may look at ("Load" stayed lit for someone who
       // could not load); their rows load.
-      [load, words.playlists],
-      [clear, words.clear],
+      [load, words.playlists, words.playlists],
+      [clear, words.clear, words.clear],
     ] as const) {
-      (button.querySelector('.label') as HTMLElement).textContent = label;
-      button.title = label;
+      setWords(button.querySelector('.label') as HTMLElement, label);
+      setAttr(button, 'title', whole);
     }
-    // Take turns says on its key what it does in a word or two (one more word would push the tools onto a second
-    // line of a laptop's card), and in whole to the pointer and to screen readers.
-    turns.title = words.takeTurnsNow;
-    turns.setAttribute('aria-label', words.takeTurnsNow);
-    toolsMore.title = words.queueTools;
-    toolsMore.setAttribute('aria-label', words.queueTools);
-    // The rows, filtered by the search; the scroll position survives the redraw.
-    const query = search.value.trim().toLowerCase();
-    const shown = query
-      ? items.filter((item) =>
-          [item.track.title, item.track.uploader ?? '', item.addedByName ?? ''].some((text) =>
-            text.toLowerCase().includes(query),
-          ),
-        )
-      : items;
-    const scroll = list.scrollTop;
-    // Rows glide from one unfiltered drawing to the next, with motion on: not while searching, and not on the drawing
-    // that ends a search (its rows were drawn at their filtered places).
-    const glide = moving() && !query && drawnQuery === '';
-    // Where each row stands on the screen now (with any glide still under way), to glide it from there to its new
-    // place after the redraw. Only reads: they take one layout between them.
-    const before = new Map<string, number>();
-    if (glide) {
-      for (const element of list.querySelectorAll<HTMLElement>('li.row'))
-        before.set(element.dataset.id ?? '', element.getBoundingClientRect().top);
-    }
-    // Forgotten: removals of items the queue no longer has (done), and of ones it still has after a few seconds (the
-    // queue message that would take them away did not come; they show again).
-    for (const [id, asked] of leavingIds) {
-      if (Date.now() - asked > LEAVE_MS || !items.some((item) => item.id === id)) leavingIds.delete(id);
-    }
-    // After the redraw (a move with Alt+arrow, a track added by someone else) the same key of the same row gets the
-    // keyboard focus back.
-    keepingFocus(list, () => {
-      if (!state.queue) {
-        // No state yet: while connecting, said where the rows will be (an empty box said nothing), not "the queue is
-        // empty"; refused for good, an empty list (the playing card says why).
-        fill(
-          list,
-          state.live === 'refused'
-            ? null
-            : h('li', { class: 'empty connecting' }, icon('loader-circle', 'spin'), words.connectingTo),
-        );
-      } else if (items.length === 0) {
-        // Empty: what to add, and where (the add card is right above), for someone who may add.
-        fill(
-          list,
-          h(
-            'li',
-            { class: 'empty' },
-            icon('list-music'),
+    setAttr(turns, 'aria-label', words.takeTurnsNow);
+    setAttr(toolsMore, 'title', words.queueTools);
+    setAttr(toolsMore, 'aria-label', words.queueTools);
+    if (changes) {
+      // After the redraw (a move with Alt+arrow, a track added by someone else) the same key of the same row gets the
+      // keyboard focus back.
+      keepingFocus(list, () => {
+        if (kind === 'rows') {
+          drawRows(slice, shown.length, control, like, query);
+          return;
+        }
+        drawnRows.clear();
+        moreRow = null;
+        if (kind === 'refused' || kind === 'connecting') {
+          // No state yet: while connecting, said where the rows will be (an empty box said nothing), not "the queue is
+          // empty"; refused for good, an empty list (the playing card says why).
+          fill(
+            list,
+            kind === 'refused'
+              ? null
+              : h('li', { class: 'empty connecting' }, icon('loader-circle', 'spin'), words.connectingTo),
+          );
+        } else if (kind === 'empty') {
+          // Empty: what to add, and where (the add card is right above), for someone who may add, while a track plays:
+          // with nothing playing the playing card says it already ("Add a track below..."), and the two lines a card
+          // apart said one thing twice, one pointing down and one up.
+          const advise = control && Boolean(state.player?.track);
+          fill(
+            list,
             h(
-              'div',
-              null,
-              h('div', null, words.queueEmpty),
-              control ? h('div', { class: 'faint' }, words.queueEmptyHint) : null,
+              'li',
+              { class: 'empty' },
+              icon('list-music'),
+              h(
+                'div',
+                null,
+                h('div', null, words.queueEmpty),
+                advise ? h('div', { class: 'faint' }, words.queueEmptyHint) : null,
+              ),
             ),
-          ),
-        );
-      } else if (shown.length === 0) {
-        fill(list, h('li', { class: 'empty' }, icon('search'), words.noMatch));
-      } else {
-        const rows = document.createDocumentFragment();
-        for (const item of shown.slice(0, shownLimit)) {
-          const element = row(item, control);
-          // Added since the last drawing (by anyone): it slides in. Not on the first drawing, nor in a search.
-          if (drawnIds && !query && !drawnIds.has(item.id) && moving()) element.classList.add('enter');
-          // Its removal is under way (this drawing is for another change): it stays out of sight, as it left, and
-          // its key stays done with.
-          if (leavingIds.has(item.id) && moving()) {
-            element.classList.add('gone');
-            element.querySelector('[data-key="remove"]')?.setAttribute('aria-disabled', 'true');
-          }
-          rows.append(element);
+          );
+        } else {
+          fill(list, h('li', { class: 'empty' }, icon('search'), words.noMatch));
         }
-        // The rest waits behind one key, which draws the next hundred.
-        const left = shown.length - shownLimit;
-        if (left > 0) {
-          const more = h('button', { class: 'key sm', type: 'button' }, words.showMore(Math.min(PAGE, left), left));
-          more.onclick = () => {
-            const first = shownLimit;
-            shownLimit += PAGE;
-            draw();
-            // The keyboard continues at the first row just drawn (the key itself is gone).
-            list.querySelectorAll<HTMLElement>('li.row')[first]?.querySelector<HTMLElement>('a')?.focus();
-          };
-          rows.append(h('li', { class: 'more-rows' }, more));
-        }
-        list.replaceChildren(rows);
-      }
-    });
-    list.scrollTop = scroll;
-    if (glide && before.size > 0) glideRows(before);
+      });
+      // Measured in the next frame, which glides what moved (glideSoon); a list of a message has no rows to measure.
+      if (kind === 'rows') glideSoon(glide);
+      else rowTops = new Map();
+      drawnList = listSign;
+    }
     if (state.queue) drawnIds = new Set(items.map((item) => item.id));
     drawnQuery = query;
   };
 
-  // Each row that was drawn before glides from its old place on the screen to its new one. Every position is read
-  // first and every animation started after: an animation started between two reads makes the next read lay the page
-  // out again, once per row (with a thousand queued and a hundred rows drawn, that held a phone still for most of a
-  // second at each track start). Rows out of sight before and after are left alone; a row coming from further away
-  // than the window is tall (a shuffle) fades in where it lands instead of streaking across the list.
-  const glideRows = (before: Map<string, number>) => {
-    // What of the list is seen: its box, inside the window (on a phone the page scrolls, and the list with it).
-    const frame = list.getBoundingClientRect();
-    const top = Math.max(frame.top, 0);
-    const bottom = Math.min(frame.bottom, window.innerHeight);
-    // The reads: where each row that was drawn before stands now, and how tall it is.
-    const moves: { element: HTMLElement; from: number; to: number; height: number }[] = [];
-    for (const element of list.querySelectorAll<HTMLElement>('li.row')) {
-      const from = before.get(element.dataset.id ?? '');
-      // New since the last drawing: it slides in by its own class instead.
-      if (from === undefined) continue;
-      const box = element.getBoundingClientRect();
-      moves.push({ element, from, to: box.top, height: box.height });
-    }
-    // Whether a row standing at `at` shows any of itself in the list's seen part.
-    const seen = (at: number, height: number) => at + height > top && at < bottom;
-    // The writes: the animations, with no read between them.
-    for (const { element, from, to, height } of moves) {
-      const shift = from - to;
-      // Not moved, or out of sight all the way: nothing anyone would see.
-      if (Math.abs(shift) < 0.5 || (!seen(from, height) && !seen(to, height))) continue;
-      if (Math.abs(shift) > window.innerHeight) {
-        // From (or to) further than a window away: it fades in where it lands; leaving for far away, it just goes.
-        if (seen(to, height)) element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
-        continue;
+  // Where each row stands in the list's own content (its top within the list as laid out, whatever is scrolled and
+  // whatever glide is under way), by item, as last measured: the place a row glides from when it moves.
+  let rowTops = new Map<string, number>();
+  // The frame that measures them next, when one is asked for.
+  let measuring = 0;
+  // A frame after rows were drawn (or the list changed its size), before it is painted: where each row stands now. The
+  // rows that moved since the last measure glide from their old place to their new one, when `glide` (motion on, no
+  // search under way), and the places are kept for the next drawing. Measured in that frame, whose layout it is, never
+  // in the drawing: read there, the page was laid out twice more for each change of the queue, with all its rows. Rows
+  // out of sight before and after are left alone; a row coming from further away than the window is tall (a shuffle)
+  // fades in where it lands instead of streaking across the list.
+  const glideSoon = (glide: boolean) => {
+    window.cancelAnimationFrame(measuring);
+    measuring = window.requestAnimationFrame(() => {
+      measuring = 0;
+      // What of the list is seen: its box, inside the window (on a phone the page scrolls, and the list with it), and
+      // where its content starts on the screen.
+      const frame = list.getBoundingClientRect();
+      const top = Math.max(frame.top, 0);
+      const bottom = Math.min(frame.bottom, window.innerHeight);
+      const content = frame.top + list.clientTop - list.scrollTop;
+      // The reads: where each row stands, in the content (as laid out: offsetTop has no glide in it) and how tall it is.
+      const now = new Map<string, number>();
+      const moves: { element: HTMLElement; from: number; to: number; height: number }[] = [];
+      for (const element of list.querySelectorAll<HTMLElement>('li.row')) {
+        const id = element.dataset.id ?? '';
+        const at = element.offsetTop;
+        now.set(id, at);
+        const was = rowTops.get(id);
+        // New since the last measure: it slides in by its own class instead.
+        if (!glide || was === undefined || Math.abs(was - at) < 0.5) continue;
+        moves.push({ element, from: content + was, to: content + at, height: element.offsetHeight });
       }
-      // From its old place to its new one, settling like the panel's other movements.
-      element.animate([{ transform: `translateY(${shift}px)` }, { transform: 'none' }], {
-        duration: 320,
-        easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
-      });
-    }
+      rowTops = now;
+      // Whether a row standing at `at` shows any of itself in the list's seen part.
+      const seen = (at: number, height: number) => at + height > top && at < bottom;
+      // The writes: the animations, with no read between them.
+      for (const { element, from, to, height } of moves) {
+        const shift = from - to;
+        // Out of sight all the way: nothing anyone would see.
+        if (!seen(from, height) && !seen(to, height)) continue;
+        if (Math.abs(shift) > window.innerHeight) {
+          // From (or to) further than a window away: it fades in where it lands; leaving for far away, it just goes.
+          if (seen(to, height))
+            element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
+          continue;
+        }
+        // From its old place to its new one, settling like the panel's other movements.
+        element.animate([{ transform: `translateY(${shift}px)` }, { transform: 'none' }], {
+          duration: 320,
+          easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+        });
+      }
+    });
   };
+  // The rows' places measured again when the list's width changes (a title wraps onto another line, and every row
+  // under it stands elsewhere, with nothing moved).
+  new ResizeObserver(() => glideSoon(false)).observe(list);
 
   search.oninput = draw;
   // Cleared: every row again, and the keyboard back in the field.
@@ -1444,6 +1605,9 @@ export function queueCard(): HTMLElement {
       text: words.clearText(state.queue?.items.length ?? 0),
       ok: words.clear,
       danger: true,
+      // On a phone at the window's foot, as the queue's tools that hold Clear there are, and the sound and the sleep
+      // timer's lists (it stood at the top of the screen).
+      foot: true,
     });
     // The rows sweep out to the right together, then the queue is cleared (refused, they come back with the reason).
     // Rows on their way out already are left to their own removal.
@@ -1474,9 +1638,30 @@ export function queueCard(): HTMLElement {
     // The new server's rows are not new to its queue: none slides in as if just added.
     drawnIds = null;
   });
-  watch(['queue', 'lang', 'guild', 'me', 'live'], draw);
-  // Whether there is anything to save (a track playing, with nothing queued) follows the player too.
-  watch(['player'], drawTools);
+  watch(['queue', 'lang', 'guild', 'me'], draw);
+  // The search's words fitted again in another language (its width's changes fit them by themselves: the observer
+  // above); measured there only, never at a change of the queue, where it laid the whole page out for nothing.
+  watch(['lang'], fitSearchWords);
+  // The connection alone draws no row again: rows drawn while jukecord is away asked it for their covers in vain, and
+  // every row lost its cover to a blank disc. Before the first state the list is the connection's to say (connecting,
+  // or nothing once refused); after it, a change of the connection turns the rows' keys off or on in place.
+  let rowsReady = playerReady(state.player, state.live);
+  const drawReady = () => {
+    const ready = playerReady(state.player, state.live);
+    if (ready === rowsReady) return;
+    rowsReady = ready;
+    // The first row's Play next is no key (a ghost holding its column): it stays off.
+    for (const key of list.querySelectorAll<HTMLButtonElement>('li.row .acts .key:not(.ghost)')) key.disabled = !ready;
+  };
+  watch(['live'], () => {
+    if (!state.queue) draw();
+    drawReady();
+  });
+  // A whole state after reconnecting comes as a queue too (drawn above) and a player: the keys follow both.
+  watch(['player'], drawReady);
+  // Whether there is anything to save (a track playing, with nothing queued) follows the player too, and every tool
+  // the connection.
+  watch(['player', 'live'], drawTools);
   draw();
   return card;
 }
@@ -1995,23 +2180,29 @@ export function addCard(): HTMLElement {
     input.placeholder = words.addPlaceholder;
     input.setAttribute('aria-label', words.addPlaceholder);
     card.setAttribute('aria-label', words.add);
-    if (busy !== add) fill(add, icon('list-plus'), words.add);
-    if (busy !== next) fill(next, icon('arrow-up-to-line'), words.playNext);
-    if (busy !== now) fill(now, icon('play'), words.playNow);
-    // Each key's key in the field (Enter, Shift+Enter, Ctrl+Enter or Cmd+Enter), in its title and for screen readers.
+    // Drawn again only when their words change, or a press is over: keys filled again at every change of the queue
+    // put nodes in, which the column's :has() rules look at again for all of it, the queue's hundred rows included.
+    if (busy !== add) refill(add, words.add, icon('list-plus'), words.add);
+    if (busy !== next) refill(next, words.playNext, icon('arrow-up-to-line'), words.playNext);
+    if (busy !== now) refill(now, words.playNow, icon('play'), words.playNow);
+    // Each key's key in the field (Enter, Shift+Enter, and Ctrl+Enter, or on a Mac Cmd+Enter, which is the key there),
+    // in its title and for screen readers (both of Play now's work everywhere).
     for (const [key, name, keys, aria] of [
       [add, words.add, 'Enter', 'Enter'],
       [next, words.playNext, 'Shift+Enter', 'Shift+Enter'],
-      [now, words.playNow, 'Ctrl+Enter', 'Control+Enter Meta+Enter'],
+      [now, words.playNow, `${commandKey(browserPlatform())}+Enter`, 'Control+Enter Meta+Enter'],
     ] as const) {
       key.title = `${name} (${keys})`;
       key.setAttribute('aria-keyshortcuts', aria);
     }
     const control = mayControl();
     // Before the first state (connecting) there is nothing to add to yet: the field and its keys are off until the
-    // player's state comes (they looked ready beside a card saying it was connecting).
-    const ready = state.player !== null;
-    input.disabled = !control || !ready;
+    // player's state comes (they looked ready beside a card saying it was connecting). While the connection is away
+    // the keys are off again (an add would go to a jukecord that does not answer); the field stays, so words being
+    // typed as a laptop wakes are not taken from under the fingers.
+    const known = state.player !== null;
+    const ready = playerReady(state.player, state.live);
+    input.disabled = !control || !known;
     // While an add runs the keys are busy, not disabled: a disabled key drops the keyboard focus.
     for (const key of [add, next, now]) {
       key.disabled = !control || !ready;
@@ -2039,8 +2230,10 @@ export function addCard(): HTMLElement {
   let asking: AbortController | null = null;
   let typing = 0;
 
-  // Words worth searching: two letters or more, not an address, from someone who may add.
-  const searchable = (text: string) => text.length >= 2 && !looksLikeAddress(text) && mayControl();
+  // Words worth searching: two letters or more, not an address, from someone who may add, while jukecord is there to
+  // ask (with the connection away a search waited for an answer that was not coming).
+  const searchable = (text: string) =>
+    text.length >= 2 && !looksLikeAddress(text) && mayControl() && playerReady(state.player, state.live);
 
   const setActive = (index: number) => {
     active = index;
@@ -2057,11 +2250,21 @@ export function addCard(): HTMLElement {
     }
   };
 
+  // The column the card stands in says whether its results share the column with the queue, and whether any show
+  // (style.css, .col.found-fit and .found-results): classes of its own, where :has() rules on the column were looked at
+  // again at every row the queue put in or took out, and the whole column, a hundred rows with it, styled again.
+  const markColumn = () => {
+    const fit = card.classList.contains('found-fit');
+    card.parentElement?.classList.toggle('found-fit', fit);
+    card.parentElement?.classList.toggle('found-results', fit && list.querySelector('.result') !== null);
+  };
+
   const close = () => {
     found.hidden = true;
     card.classList.remove('found-fit');
-    list.style.maxHeight = '';
-    list.style.marginBottom = '';
+    markColumn();
+    if (list.style.maxHeight) list.style.maxHeight = '';
+    if (list.style.marginBottom) list.style.marginBottom = '';
     input.setAttribute('aria-expanded', 'false');
     setActive(-1);
   };
@@ -2072,9 +2275,10 @@ export function addCard(): HTMLElement {
   // with the list's top at its start; asked again whenever the room may have changed (the results, the window, the
   // cards around it).
   const fitFound = () => {
+    // Nothing shown: nothing to fit (and nothing written, at the queue's every change).
+    if (found.hidden || results.length === 0) return;
     list.style.maxHeight = '';
     list.style.marginBottom = '';
-    if (found.hidden || results.length === 0) return;
     const room = list.clientHeight;
     if (list.scrollHeight <= room + 1) return;
     // Where the list's rows start when it is scrolled to its top, on the screen.
@@ -2101,6 +2305,7 @@ export function addCard(): HTMLElement {
     if (!found.hidden) return;
     const pageScrolls = document.documentElement.scrollHeight > window.innerHeight + 1;
     card.classList.toggle('found-fit', !pageScrolls && !window.matchMedia(ONE_COLUMN).matches);
+    markColumn();
     found.hidden = false;
     input.setAttribute('aria-expanded', 'true');
     fitFound();
@@ -2169,6 +2374,7 @@ export function addCard(): HTMLElement {
     results = shown;
     resultsFor = text;
     fill(list, ...results.map(option));
+    markColumn();
     list.removeAttribute('aria-busy');
     searchState.hidden = results.length > 0;
     fill(searchState, results.length > 0 ? null : words.foundNone);
@@ -2207,6 +2413,7 @@ export function addCard(): HTMLElement {
       const message = error instanceof ApiError ? sayError(error.message, state.lang) : words.networkFailed;
       results = [];
       fill(list);
+      markColumn();
       fill(searchState, icon('circle-alert'), message);
       searchState.hidden = false;
       said.textContent = message;
@@ -2294,6 +2501,8 @@ export function addCard(): HTMLElement {
       input.focus();
       return;
     }
+    // Enter in the field while the connection is away asks nothing, as its keys are off then (draw).
+    if (!playerReady(state.player, state.live)) return;
     if (busy) {
       // A link dropped meanwhile waits its turn; a second press of a key (Enter again, another key) is the first one's.
       if (!fromField && waiting.length < 10) waiting.push({ where, text: what, fromField });
@@ -2302,7 +2511,8 @@ export function addCard(): HTMLElement {
     const button = keyOf(where);
     busy = button;
     refused = null;
-    fill(button, icon('loader-circle', 'spin'), t().adding);
+    // As a sign of its own, so the key's words come back once the add is over (refill, in draw).
+    refill(button, 'adding', icon('loader-circle', 'spin'), t().adding);
     draw();
     let failure: unknown = null;
     let result: Awaited<ReturnType<typeof api.add>> | null = null;
@@ -2360,7 +2570,12 @@ export function addCard(): HTMLElement {
   // Only on the player's page, with nothing open over it, for someone who may add: the same add, busy state and
   // refusals as the field's.
   const welcome = () =>
-    mayControl() && !card.closest('[hidden]') && !document.querySelector('.dialog, .sheet') && Boolean(state.guild);
+    mayControl() &&
+    !card.closest('[hidden]') &&
+    !document.querySelector('.dialog, .sheet') &&
+    Boolean(state.guild) &&
+    // Not while there is nothing to add to yet, or the connection is away (the add card's keys are off then).
+    playerReady(state.player, state.live);
   document.addEventListener('paste', (event) => {
     const target = event.target as HTMLElement | null;
     // Pasting into a field is typing.
@@ -2421,7 +2636,7 @@ export function addCard(): HTMLElement {
     if (looksLikeAddress(text)) void submit('end', text, false);
   });
 
-  watch(['lang', 'guild', 'me', 'player', 'queue'], draw);
+  watch(['lang', 'guild', 'me', 'player', 'queue', 'live'], draw);
   // The cards above and below may change their height (a title of two lines, the queue's head), and with them the
   // results' room.
   watch(['player', 'queue'], fitFound);
@@ -2494,9 +2709,11 @@ export function voiceCard(): HTMLElement {
 
   const draw = () => {
     const words = t();
-    (card.querySelector('#voice-h') as HTMLElement).textContent = words.voice;
     const voice = state.voice;
     const browserOnly = state.status?.mode === 'browser-only';
+    // Named for what it holds: the voice channel where there is a bot; without one, where the music plays (browsers),
+    // its sound and who listens ("Voice channel" stood over "No Discord bot here").
+    (card.querySelector('#voice-h') as HTMLElement).textContent = browserOnly ? words.listeningTogether : words.voice;
     const current = voice?.current ?? null;
     pill.className = `pill ${current ? 'tone-play' : 'tone-idle'}`;
     top.classList.toggle('joined', Boolean(current) && !browserOnly);
@@ -2539,6 +2756,8 @@ export function voiceCard(): HTMLElement {
           ...list.map((channel) => {
             const here = channel.id === current?.channelId;
             const join = h('button', { class: 'key sm', type: 'button' }, words.join);
+            // Off while there is no state or the connection is away (drawReady turns it on in place).
+            join.disabled = !playerReady(state.player, state.live);
             join.onclick = () =>
               void act(join, async () => {
                 const id = guild();
@@ -2587,6 +2806,28 @@ export function voiceCard(): HTMLElement {
     presetWords.hidden = control;
     presetWords.textContent = words.presets[sound.preset] ?? sound.preset;
     drawListening();
+    drawReady();
+  };
+  // Every key of the card acts on the player or asks jukecord: off until the player's state has come (the sound and
+  // the volume it shows are not known before it), and while the connection is away. Turned on or off in place, never by
+  // drawing the card again (its faces would load their pictures again at every player snapshot).
+  const drawReady = () => {
+    const ready = playerReady(state.player, state.live);
+    // The bot's setup is a link: without its address it is no link, and its look says it is off (style.css).
+    if (ready) {
+      setUp.setAttribute('href', '/settings?change=discord');
+      setUp.dataset.route = 'settings';
+      setUp.removeAttribute('aria-disabled');
+    } else {
+      setUp.removeAttribute('href');
+      delete setUp.dataset.route;
+      setUp.setAttribute('aria-disabled', 'true');
+    }
+    setOff(presetKey, !ready);
+    setOff(leave, !ready);
+    setOff(invite, !ready);
+    volume.disabled = !ready;
+    for (const join of channels.querySelectorAll<HTMLButtonElement>('.key')) join.disabled = !ready;
   };
   // Who listens in browsers: the words, as many faces as the row holds with Invite at its end (six at most), and how
   // many listen, in words, as the channels above say theirs ("3 people": faces alone, with no count, said nothing of
@@ -2693,6 +2934,7 @@ export function voiceCard(): HTMLElement {
   };
   presetKey.onclick = () => soundDialog();
   watch(['voice', 'listeners', 'lang', 'status', 'guild', 'me', 'sound'], draw);
+  watch(['player', 'live'], drawReady);
   draw();
   return card;
 }
@@ -2766,6 +3008,12 @@ function libraryRow(track: Track, id: string, sub: (HTMLElement | null)[]): HTML
     icon('ellipsis'),
   );
   more.onclick = () => libraryMenu(track);
+  // The heart and the list are off until the player's state has come, and while the connection is away: a like and an
+  // add asked a jukecord that was not known to be there (historyCard turns them on in place).
+  const heart = heartKey(track);
+  const off = !playerReady(state.player, state.live);
+  more.disabled = off;
+  if (heart) heart.disabled = off;
   return h(
     'li',
     { class: 'row', dataset: { id } },
@@ -2774,13 +3022,13 @@ function libraryRow(track: Track, id: string, sub: (HTMLElement | null)[]): HTML
       'div',
       { class: 'text' },
       // Two lines at most (style.css); the whole title is its title.
-      // The title's link, but on a touch screen where the row's list (for whoever may change the music) opens the
+      // The title's link, but on a touch screen, where the row's list (for whoever may change the music) opens the
       // source (titleOf).
-      h('div', { class: 'name', title: track.title, 'data-clip': 'ok' }, titleOf(track, mayControl())),
+      h('div', { class: 'name', title: track.title, 'data-clip': 'ok' }, titleOf(track)),
       subLine(...sub),
     ),
     // The heart, then the key that lists the rest.
-    h('div', { class: 'acts' }, heartKey(track), mayControl() ? more : null),
+    h('div', { class: 'acts' }, heart, mayControl() ? more : null),
   );
 }
 
@@ -2820,6 +3068,9 @@ export function historyCard(): HTMLElement {
   const list = h('ol', { class: 'list scroll history' });
   // Its rows fade out at an edge with more beyond it, as the queue's.
   fadeEdges(list);
+  // Within the keyboard's reach while its rows' keys are off (no state yet, the connection away) and their titles are
+  // words (a touch screen).
+  keepReachable(list);
   // The two lists, as a row of two choices; the card's heading names both, for screen readers.
   let view = libraryView();
   const choices = h('div', { class: 'seg library-seg', role: 'group' });
@@ -2869,8 +3120,10 @@ export function historyCard(): HTMLElement {
     count.textContent = '';
     drawChoices();
     fill(addAll, icon('list-plus'), words.addAll);
-    // With the liked tracks shown, for whoever may add them, while there are some to add (a dim key otherwise).
+    // With the liked tracks shown, for whoever may add them, while there are some to add (a dim key otherwise); off
+    // until the player's state has come and while the connection is away, as the rows' keys.
     setShown(addAll, view === 'liked' && mayControl() && (state.liked?.length ?? 0) > 0);
+    setOff(addAll, !playerReady(state.player, state.live));
     keepingFocus(list, () => {
       if (view === 'liked') {
         const liked = state.liked ?? [];
@@ -2907,6 +3160,17 @@ export function historyCard(): HTMLElement {
       added(await api['likes-add'](guild()));
     });
   watch(['history', 'lang', 'me', 'guild', 'liked'], draw);
+  // The rows' hearts and lists turned on or off in place as the state comes and the connection goes and comes back,
+  // never by drawing the rows again (their covers would be asked of a jukecord away, and every player snapshot would
+  // draw them).
+  let rowsReady = playerReady(state.player, state.live);
+  watch(['player', 'live'], () => {
+    const ready = playerReady(state.player, state.live);
+    if (ready === rowsReady) return;
+    rowsReady = ready;
+    for (const key of list.querySelectorAll<HTMLButtonElement>('li.row .acts .key')) key.disabled = !ready;
+    setOff(addAll, !ready);
+  });
   draw();
   // "3 min ago" keeps up once a minute by changing those words only: rebuilt rows would drop the keyboard focus.
   window.setInterval(() => {
