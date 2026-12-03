@@ -15,7 +15,7 @@
  * target before the commit, against those read.
  */
 import { TABLES, type Table } from './schema.ts';
-import { type SqlRow, type SqlValue, StoreError } from './sql.ts';
+import { type SqlExecutor, type SqlRow, type SqlValue, StoreError } from './sql.ts';
 import type { Store } from './store.ts';
 
 export interface CopyOptions {
@@ -97,6 +97,8 @@ export async function copyStore(from: Store, to: Store, options: CopyOptions = {
         // Read last, outside the moment's view as counters are: an id given while the rows were read counts too.
         given = await highestGiven(from);
         await countersPast(to, given);
+        // Once more before any of it is kept: counting a large copy's rows takes a while too.
+        options.signal?.throwIfAborted();
         return copied;
       }),
     { snapshot: true },
@@ -110,18 +112,28 @@ export async function copyStore(from: Store, to: Store, options: CopyOptions = {
   };
 }
 
+/** Which of jukecord's tables named in `tables` hold a row (the tables themselves must be there). */
+export async function tablesWithRows(sql: SqlExecutor, tables: readonly string[]): Promise<string[]> {
+  const held: string[] = [];
+  for (const name of tables) if (await sql.get(`SELECT 1 AS found FROM ${name} LIMIT 1`)) held.push(name);
+  return held;
+}
+
+/** What a copy into a database that holds data is told, unless it is to replace it. */
+export function holdsData(held: readonly string[]): StoreError {
+  return new StoreError(
+    `the target already holds jukecord's data (${held.join(', ')}); give --replace to empty it first`,
+  );
+}
+
 // A target that holds data is refused, or emptied when it is to be replaced (the tables that refer to others first).
 async function clear(to: Store, replace: boolean): Promise<void> {
-  const held: string[] = [];
-  for (const table of TABLES) {
-    if (await to.sql.get(`SELECT 1 AS found FROM ${table.name} LIMIT 1`)) held.push(table.name);
-  }
+  const held = await tablesWithRows(
+    to.sql,
+    TABLES.map((table) => table.name),
+  );
   if (held.length === 0) return;
-  if (!replace) {
-    throw new StoreError(
-      `the target already holds jukecord's data (${held.join(', ')}); give --replace to empty it first`,
-    );
-  }
+  if (!replace) throw holdsData(held);
   // PostgreSQL empties them all in one statement, which the references among them allow, as part of the transaction.
   // Deleted row by row, every row of a table others refer to was checked against each of them, which took longer than
   // a statement may for a large library (300,000 tracks: over 30 s on PostgreSQL 14), and a database move's last copy,

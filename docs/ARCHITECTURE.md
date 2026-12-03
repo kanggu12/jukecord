@@ -205,7 +205,8 @@ core does for it and for the lease, and says so in its log, on `/readyz` and to 
 writes what only it writes (players, queues, history) only while it found it there within the last three seconds
 (`src/core/fence.ts`): a hold lost with its connection is taken again at once and then every second, nothing is written
 meanwhile, and one found taken by then (a copy, another jukecord) stops the service. Every copy into a database
-(`jukecord db copy`, a restore, a move from the panel) takes it alone first (`src/store/copy-into.ts`).
+(`jukecord db copy`, a restore, a move from the panel) takes it alone first (`src/store/copy-into.ts`), checks that hold
+on its own session while it copies, and keeps nothing when it was lost.
 
 A backup is a consistent copy of the whole database as a SQLite file, while jukecord runs: SQLite's own `VACUUM INTO`,
 or for a server a copy read as one moment's view. So any backup goes back into any kind of database, with

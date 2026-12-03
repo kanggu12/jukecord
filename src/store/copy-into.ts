@@ -14,6 +14,10 @@
  * log files and the hold's file: no half-made database is left behind (one that was there stays as it was, since the
  * copy is one transaction).
  *
+ * A target that will be refused for what it holds is refused before anything of it changes: opened to be copied into, an
+ * older jukecord's database moved to the newer schema first, one way, and was refused after. And a copy whose hold went
+ * with its connection ends with nothing kept, since a jukecord may have started on the target.
+ *
  * The target is named as its server says it is once it answers (address.ts namedByServer: a MariaDB reached by
  * mysql:// is MariaDB), in what a failure says and in what the copy reports. A SQLite file copied into holds the data
  * again: the note that its data went elsewhere is taken away (store/note.ts). And whoever copies hears of a copy that
@@ -22,15 +26,16 @@
  */
 import fs from 'node:fs';
 import { type DatabaseAddress, describeAddress, namedByServer } from './address.ts';
-import { type CopyOptions, type CopyReport, copyStore } from './copy.ts';
+import { type CopyOptions, type CopyReport, copyStore, holdsData, tablesWithRows } from './copy.ts';
 import { lockFileOf, takeDatabase } from './hold.ts';
 import { identityOf } from './identity.ts';
 import { ConnectionError, pause } from './network.ts';
 import { clearCopiedOut } from './note.ts';
 import { openExecutor } from './open.ts';
 import { databaseRefusal } from './refusals.ts';
-import { StoreError } from './sql.ts';
-import { Store } from './store.ts';
+import { TABLES } from './schema.ts';
+import { type SqlExecutor, StoreError } from './sql.ts';
+import { LATEST_SCHEMA, Store, schemaVersionOf, tablesIn } from './store.ts';
 
 /** How a copy into a database is made. */
 export interface CopyIntoOptions extends CopyOptions {
@@ -74,7 +79,9 @@ export async function copyInto(
   try {
     const source = await open();
     try {
-      return await copyHeld(source.store, to, made, options);
+      // Stopped by whoever copies, or by its hold lost on the way.
+      const signal = options.signal ? AbortSignal.any([options.signal, hold.lost]) : hold.lost;
+      return await copyHeld(source.store, to, made, { ...options, signal });
     } finally {
       await source.done();
     }
@@ -109,6 +116,26 @@ async function takeTarget(to: DatabaseAddress, waitMs: number) {
   }
 }
 
+// Refuses a target for what it holds, read before anything in it is changed: jukecord's own rows, unless the copy is to
+// replace them, and tables of the names jukecord gives its own in a database it never made.
+async function refuseHeld(sql: SqlExecutor, replace: boolean): Promise<void> {
+  const version = await schemaVersionOf(sql);
+  // An older schema has not every table: only those there are asked.
+  const there = new Set(await tablesIn(sql));
+  const ours = TABLES.map((table) => table.name).filter((name) => there.has(name));
+  // A newer jukecord's is refused for that as it is opened, whatever it holds: nothing is changed there either.
+  if (version > LATEST_SCHEMA) return;
+  if (version > 0 && !replace) {
+    const held = await tablesWithRows(sql, ours);
+    if (held.length > 0) throw holdsData(held);
+  }
+  // A server's is refused as its tables are made, where a start stopped halfway is told from another program's.
+  if (version === 0 && sql.dialect === 'sqlite' && ours.length > 0)
+    throw new StoreError(
+      `the database already has tables jukecord did not make (${ours.join(', ')}); give jukecord an empty database`,
+    );
+}
+
 // The copy itself, once the target is had (see copyInto).
 async function copyHeld(
   source: Store,
@@ -125,6 +152,16 @@ async function copyHeld(
   };
   let opened: Store | null = null;
   try {
+    // A SQLite file that is there is looked at through a connection that only reads: opened to be written, its journal
+    // and its mode are set before anything could refuse it.
+    if (to.kind === 'sqlite' && made === null) {
+      const reading = await openExecutor(to, { readOnly: true });
+      try {
+        await refuseHeld(reading, options.replace === true);
+      } finally {
+        await reading.close();
+      }
+    }
     const sql = await openExecutor(to, { waitMs: options.waitMs, pool: options.pool });
     // Named from here on as its server says it is (see namedByServer).
     to = namedByServer(to, sql.server);
@@ -132,7 +169,18 @@ async function copyHeld(
     // source. (A SQLite file is told apart by the caller before this, by its device and inode.)
     const theirs = to.kind === 'sqlite' || sql.dialect !== source.sql.dialect ? null : await identityOf(sql);
     if (theirs !== null && theirs === (await identityOf(source.sql))) await sql.close();
-    else opened = await Store.open(sql);
+    else {
+      if (to.kind !== 'sqlite') {
+        try {
+          await refuseHeld(sql, options.replace === true);
+        } catch (error) {
+          // Its connections are not left open behind the refusal.
+          await sql.close();
+          throw error;
+        }
+      }
+      opened = await Store.open(sql);
+    }
   } catch (error) {
     unmake();
     // A user that may not make jukecord's tables there, a full disk: said with what to do, as jukecord's start says it.

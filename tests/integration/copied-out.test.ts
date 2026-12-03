@@ -143,22 +143,65 @@ describe('a SQLite database moved from with the panel', () => {
 });
 
 eachDatabase('a SQLite database copied out with jukecord db copy', (database) => {
-  it('keeps a note when the database in use goes to a server, and none for an export to another file', async () => {
-    const url = await database.url();
-    const tag = database.name.replace(/[^a-z0-9]+/gi, '-');
-    const dataDir = path.join(root, `copy-${tag}`);
+  // A data folder whose own file jukecord ran on, and the target's address.
+  const ready = async (name: string) => {
+    const url = await database.anotherUrl();
+    const dataDir = path.join(root, `${name}-${database.name.replace(/[^a-z0-9]+/gi, '-')}`);
     fs.mkdirSync(dataDir, { recursive: true });
-    // The database in use, the data folder's own file.
-    await (await Store.open(path.join(dataDir, 'jukecord.db'))).close();
     const live = path.join(dataDir, 'jukecord.db');
-    // An export into another SQLite file is no move: no note.
-    assert.equal((await db(['copy', 'sqlite:', `sqlite:${path.join(dataDir, 'export.db')}`], dataDir)).code, 0);
+    await (await Store.open(live)).close();
+    return { url, dataDir, live };
+  };
+  const where = /^(SQLite|PostgreSQL|MySQL|MariaDB) \(/;
+
+  it('keeps a note when the new address was set first, as the install guide has it, and none for a backup put in', async () => {
+    const { url, dataDir, live } = await ready('set-first');
+    const env = { JUKECORD_DATABASE_URL: url };
+    // A backup put into the database in use: that file was never left.
+    const backup = path.join(dataDir, 'restore.db');
+    await (await Store.open(backup)).close();
+    const restored = await db(['copy', `sqlite:${backup}`], dataDir, env);
+    assert.equal(restored.code, 0, restored.err);
+    assert.equal(copiedOut(backup), null);
     assert.equal(copiedOut(live), null);
-    if (url.startsWith('sqlite:')) return;
-    // Into a server, as the install guide moves it: the file says where its data went.
-    const copied = await db(['copy', 'sqlite:', url, '--replace'], dataDir);
+    // The move: the data folder's file into the database jukecord is set to use.
+    const copied = await db(['copy', `sqlite:${live}`, '--replace'], dataDir, env);
     assert.equal(copied.code, 0, copied.err);
     assert.doesNotMatch(copiedOut(live)?.to ?? '', /:jukecord@|password/);
-    assert.match(copiedOut(live)?.to ?? '', /^(PostgreSQL|MySQL|MariaDB) \(/);
+    assert.match(copiedOut(live)?.to ?? '', where);
+  });
+
+  it('keeps a note of a copy made before the address was set once jukecord starts there, and none otherwise', {
+    timeout: 240_000,
+  }, async () => {
+    const { url, dataDir, live } = await ready('copied-first');
+    const run = async (env: Record<string, string>) => {
+      const jukecord = start(dataDir, await freePort(), env);
+      await jukecord.said('the panel and the API are up');
+      jukecord.child.kill('SIGTERM');
+      await jukecord.exited;
+      return jukecord.output();
+    };
+    const copy = async () => {
+      const copied = await db(['copy', 'sqlite:', url, '--replace'], dataDir);
+      assert.equal(copied.code, 0, copied.err);
+    };
+    // A copy kept somewhere, jukecord going on with its own database: nothing to say, then or later.
+    await copy();
+    assert.equal(copiedOut(live), null);
+    assert.doesNotMatch(await run({}), /was copied to another one/);
+    await run({ JUKECORD_DATABASE_URL: url });
+    assert.equal(copiedOut(live), null);
+    // The move by hand: the copy, then a start on its target.
+    await copy();
+    await run({ JUKECORD_DATABASE_URL: url });
+    assert.match(copiedOut(live)?.to ?? '', where);
+    // The address gone again: the start says where the data went.
+    assert.match(await run({}), /this database's data was copied to another one to be used there/);
+    // The file removed, to start afresh: the new database is not "as it was then", in the log or in db status.
+    for (const part of ['', '-wal', '-shm']) fs.rmSync(`${live}${part}`, { force: true });
+    assert.doesNotMatch(await run({}), /was copied to another one/);
+    assert.equal(fs.existsSync(noteOf(live)), false);
+    assert.doesNotMatch((await db(['status'], dataDir)).out, /Copied out/);
   });
 });

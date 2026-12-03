@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { after, afterEach, it } from 'node:test';
+import { after, afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { WAITING_WORDS } from '../../src/roles/waiting.ts';
 import type { ServerAddress } from '../../src/store/address.ts';
@@ -83,14 +83,14 @@ interface Run {
   readonly output: () => string;
   readonly exited: Promise<number | null>;
 }
-function service(env: Record<string, string>, dataDir = folder()): Run {
+function service(env: Record<string, string>, dataDir = folder(), channel = false): Run {
   const port = Number(env.JUKECORD_PORT);
   let output = '';
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', MAIN], {
     // A clean environment: no Discord token, no settings of the machine running the tests.
     env: { PATH: process.env.PATH ?? '', HOME: os.tmpdir(), JUKECORD_DATA_DIR: dataDir, ...env },
     cwd: ROOT,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', ...(channel ? (['ipc'] as const) : [])],
   });
   running.add(child);
   child.stdout?.on('data', (chunk) => {
@@ -306,6 +306,31 @@ eachDatabase('two jukecords on one database', (db) => {
     await said(again, 'the panel and the API are up');
     again.child.kill('SIGTERM');
     assert.equal(await again.exited, 0, again.output());
+  });
+});
+
+describe('a jukecord the launcher started, waiting for another', () => {
+  it('ends when its launcher is gone, rather than wait on alone', { timeout: LIMIT }, async () => {
+    const dataDir = folder();
+    const url = `sqlite:${path.join(dataDir, 'jukecord.db')}`;
+    const first = service({ JUKECORD_DATABASE_URL: url, JUKECORD_PORT: String(await freePort()) }, dataDir);
+    await said(first, 'the panel and the API are up');
+    // With the channel the launcher has to it (src/launched.ts).
+    const waiting = service(
+      { JUKECORD_DATABASE_URL: url, JUKECORD_PORT: String(await freePort()), JUKECORD_SUPERVISOR: 'launcher' },
+      folder(),
+      true,
+    );
+    await said(waiting, /waits until it stops/);
+    // What a killed launcher leaves: its end of the channel closed.
+    waiting.child.disconnect();
+    const ended = await Promise.race([
+      waiting.exited.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(resolve, 20_000, false).unref()),
+    ]);
+    assert.ok(ended, `it waits on alone:\n${waiting.output()}`);
+    first.child.kill('SIGTERM');
+    await first.exited;
   });
 });
 
