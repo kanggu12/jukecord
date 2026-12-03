@@ -38,6 +38,31 @@ describe('a jukecord the launcher started', () => {
     assert.equal(stops, 1);
   });
 
+  it('ends a wait at once when the launcher goes, or went before it', () => {
+    const proc = processWith(true);
+    const watch = watchLauncher(proc);
+    let ends = 0;
+    const waited = watch.whileWaiting(() => (ends += 1));
+    proc.emit('disconnect');
+    assert.equal(ends, 1);
+    waited();
+    watch.whileWaiting(() => (ends += 1));
+    assert.equal(ends, 2);
+  });
+
+  it('is not ended between a wait and the moment it can stop: it stops then', () => {
+    const proc = processWith(true);
+    const watch = watchLauncher(proc);
+    let ends = 0;
+    let stops = 0;
+    watch.whileWaiting(() => (ends += 1))();
+    // The launcher goes while the database is brought up to date, say.
+    proc.emit('disconnect');
+    assert.deepEqual([ends, stops], [0, 0]);
+    watch.onGone(() => (stops += 1));
+    assert.deepEqual([ends, stops], [0, 1]);
+  });
+
   it('changes nothing for a jukecord with no launcher channel', () => {
     // By hand, in a container, under a service manager, or the Windows launcher's loop.
     const proc = processWith(false);
