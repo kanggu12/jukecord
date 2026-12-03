@@ -102,6 +102,10 @@ const SILENT_FOR_S = 60;
 // go as that session ends, a moment later), and how long a start waits past the idle limit for it.
 const RECLAIM_MS = 5000;
 const OWN_WAIT_MARGIN_MS = 15_000;
+// How many more times a start tries a lock that was held when it tried and nobody's when it asked who holds it, and how
+// long it waits in between. A few: a server that does not say who holds a lock must not keep the start from its answer.
+const FREED_TRIES = 5;
+const FREED_PAUSE_MS = 200;
 
 /** The file in the data folder that says which session of the server's holds this jukecord's acting hold. */
 export const ACTING_RECORD = 'acting.json';
@@ -252,6 +256,10 @@ export interface HoldEvents {
   readonly holders?: number;
 }
 
+// What came of asking whose a lost hold's lock is (see Kept): this jukecord's own earlier session's, which was ended;
+// nobody's any more; or another's.
+type Reclaimed = 'ended' | 'free' | 'other';
+
 // What a kept hold says in the log as it is lost, found on another session, held again, and found taken.
 interface Words {
   readonly lost: string;
@@ -274,7 +282,7 @@ class Kept implements DatabaseHold {
   private readonly log: Logger;
   private readonly words: Words;
   private readonly events: HoldEvents;
-  private readonly reclaim: ((earlier: Session) => Promise<boolean>) | null;
+  private readonly reclaim: ((earlier: Session) => Promise<Reclaimed>) | null;
   // Heard with each lock had (written in the data folder, see holdActing), and with null as it is given back.
   private readonly had: (taken: Try) => void;
 
@@ -284,7 +292,7 @@ class Kept implements DatabaseHold {
     words: Words,
     events: HoldEvents,
     own: {
-      readonly reclaim?: (earlier: Session) => Promise<boolean>;
+      readonly reclaim?: (earlier: Session) => Promise<Reclaimed>;
       readonly had?: (taken: Try) => void;
     } = {},
   ) {
@@ -342,11 +350,15 @@ class Kept implements DatabaseHold {
         try {
           let taken = await this.take(this.lost);
           // Held: by the session this jukecord had it on, cut on its side alone and kept by the server? That one is
-          // ended, and the lock taken again as the server lets it go.
-          if (!taken && !this.stopped && this.reclaim && this.earlier && (await this.reclaim(this.earlier))) {
+          // ended, and the lock taken again as the server lets it go. One let go since the try (the server ended that
+          // session itself just then) is tried again too: it is nobody's, where the service stopped for another jukecord.
+          const reclaimed =
+            !taken && !this.stopped && this.reclaim && this.earlier ? await this.reclaim(this.earlier) : 'other';
+          if (reclaimed === 'ended')
             this.log.warn(
               'the database still kept this jukecord’s hold on a connection cut on the way; that session was ended, and the hold is taken again',
             );
+          if (reclaimed !== 'other') {
             const until = Date.now() + RECLAIM_MS;
             while (!taken && !this.stopped && Date.now() < until) {
               await pause(200);
@@ -486,9 +498,11 @@ export async function holdActing(
   const kept = new Kept((lost) => kind.act({ lost, silentForS, checkEveryMs: CHECK_EVERY_MS }), log, ACTING, events, {
     // Taken again after its connection was lost: its own earlier session, found holding the lock, is ended.
     reclaim: async (earlier) => {
-      if (!sameSession((await kind.holder())?.session ?? null, earlier)) return false;
+      const holder = await kind.holder();
+      if (holder?.session === null) return 'free';
+      if (!sameSession(holder?.session ?? null, earlier)) return 'other';
       await kind.end(earlier);
-      return true;
+      return 'ended';
     },
     // Each session it is had on is kept in the data folder for the next start, and forgotten as it is given back.
     had: (taken) => keepRecord(options.record, taken),
@@ -496,6 +510,8 @@ export async function holdActing(
   let toldAt = Number.NEGATIVE_INFINITY;
   // Since when the start has found its own earlier session holding the lock (null: not yet), said as it is first found.
   let ownSince: number | null = null;
+  // How often the start found the lock let go between its try and its question (see FREED_TRIES).
+  let freed = 0;
   // What the start waits for now, as told to `waiting` (null: it does not wait).
   let waitingFor: 'another' | 'own' | null = null;
   const wait = (why: 'another' | 'own' | null): void => {
@@ -517,9 +533,20 @@ export async function holdActing(
         return kept;
       }
       if (taken) return kept;
+      // Whose it is: asked to know its own earlier session, and before a refusal. A start that waits for another
+      // jukecord with no session of its own written down only tries again.
+      const earlier = recorded(options.record);
+      const holder = earlier !== null || !options.wait ? await whose(kind, earlier) : 'other';
+      // Let go since the try (the server ended the session that held it just then): tried again, where the start was
+      // refused for a jukecord that was no longer there.
+      if (holder === 'nobody' && freed < FREED_TRIES) {
+        freed += 1;
+        await pause(FREED_PAUSE_MS);
+        continue;
+      }
       // Held by this jukecord's own earlier session (a restart soon after its connection was cut on the way): waited
       // for until the server ends it, for its idle limit and a margin, rather than refused as another jukecord's.
-      if (await ownEarlier(kind, options.record)) {
+      if (holder === 'own') {
         if (ownSince === null) {
           ownSince = Date.now();
           log.warn(
@@ -551,26 +578,38 @@ export async function holdActing(
   }
 }
 
-// Whether the acting lock is held by the session this jukecord's record says it was had on: its own earlier one, of
-// the same database (a record of another database, or of the same one before its server started again, says nothing
-// of this one).
-async function ownEarlier(kind: Kind, record: string | undefined): Promise<boolean> {
-  if (!record) return false;
+// The session this jukecord's record says its acting hold was had on, and the database it was of.
+interface Recorded {
+  readonly database: string;
+  readonly session: Session;
+}
+
+// What the record says, or null: none (a first start, or one given back as it should be), or not readable.
+function recorded(record: string | undefined): Recorded | null {
+  if (!record) return null;
   let kept: { database?: unknown; session?: { id?: unknown; since?: unknown } } | null = null;
   try {
     kept = JSON.parse(fs.readFileSync(record, 'utf8'));
   } catch {
-    // None (a first start, or one given back as it should be), or not readable: nothing known of an earlier session.
-    return false;
+    return null;
   }
-  if (typeof kept?.database !== 'string' || typeof kept.session?.id !== 'number') return false;
+  if (typeof kept?.database !== 'string' || typeof kept.session?.id !== 'number') return null;
   const since = typeof kept.session.since === 'string' ? kept.session.since : null;
+  return { database: kept.database, session: { id: kept.session.id, since } };
+}
+
+// Whose the acting lock is now: this jukecord's own earlier session's, of the same database (a record of another
+// database, or of the same one before its server started again, says nothing of this one), nobody's any more, or
+// another's. Another's too where nothing tells (a SQLite file has no sessions, and a server may not answer).
+async function whose(kind: Kind, earlier: Recorded | null): Promise<'own' | 'nobody' | 'other'> {
   const holder = await kind.holder().catch(() => null);
-  return holder?.database === kept.database && sameSession(holder.session, { id: kept.session.id, since });
+  if (holder === null) return 'other';
+  if (holder.session === null) return 'nobody';
+  return holder.database === earlier?.database && sameSession(holder.session, earlier.session) ? 'own' : 'other';
 }
 
 // Keeps in the data folder which session holds the acting hold, and of which database, for the next start (see
-// ownEarlier), or forgets it once it is given back. A record that cannot be written costs that start a refusal it could
+// recorded), or forgets it once it is given back. A record that cannot be written costs that start a refusal it could
 // have waited out, nothing more.
 function keepRecord(record: string | undefined, taken: Try): void {
   if (!record) return;

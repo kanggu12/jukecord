@@ -152,3 +152,52 @@ export async function cut(
   if (take) return { end: async () => void (await Promise.all(takers.map((taker) => taker.end()))) };
   return null;
 }
+
+/**
+ * Waits until nobody has the acting hold of the database any more, as its server says it: a session that ended lets its
+ * lock go a moment after its connection closed.
+ */
+export async function letGo(address: ServerAddress): Promise<void> {
+  const { acting } = await holdLocks(address);
+  if (address.kind === 'postgres') {
+    const { default: pg } = await import('pg');
+    const client = new pg.Client({
+      host: address.host,
+      port: address.port,
+      user: address.user,
+      ...(address.password === null ? {} : { password: address.password }),
+      database: address.database,
+    });
+    await client.connect();
+    try {
+      await until(async () => {
+        const rows = await client.query(
+          `SELECT count(*)::int AS n FROM pg_locks
+            WHERE locktype = 'advisory' AND granted
+              AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 0)`,
+          [acting],
+        );
+        return Number(rows.rows[0]?.n) === 0;
+      }, 'the acting hold let go');
+    } finally {
+      await client.end();
+    }
+    return;
+  }
+  const { default: mysql } = await import('mysql2/promise');
+  const connection = await mysql.createConnection({
+    host: address.host,
+    port: address.port,
+    user: address.user,
+    ...(address.password === null ? {} : { password: address.password }),
+    database: address.database,
+  });
+  try {
+    await until(async () => {
+      const [rows] = await connection.query('SELECT IS_USED_LOCK(?) AS id', [acting]);
+      return !(Number((rows as { id?: unknown }[])[0]?.id) > 0);
+    }, 'the acting hold let go');
+  } finally {
+    await connection.end();
+  }
+}
