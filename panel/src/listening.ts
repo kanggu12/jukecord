@@ -66,13 +66,37 @@ export function listenInCard(
   return player.status === 'playing' || player.status === 'loading';
 }
 
+/** The key of the player's page that stands out, in the main keys' blue: Add, the playing card's Play, or Listen here. */
+export type MainKey = 'add' | 'play' | 'listen';
+
 /**
- * Whether the listening bar's Listen key is its call to act (the brand's blue): with something to hear, a track playing
- * or tracks waiting to. With nothing playing and an empty queue it is a plain key: listening then waits for a track,
- * and a second blue key beside the add card's Add asked for a press that brought no sound.
+ * Which of the player's page's keys is its main one, as it stands: one at a time, what there is to do next. Pause, Add
+ * and Listen here were blue all at once, and none of them stood out.
+ *
+ * - Words in the add field, or nothing queued at all: Add.
+ * - The music paused, or stopped with tracks waiting: Play (Resume).
+ * - Playing, and not heard in this browser: Listen here. Someone who may not change the music has this one alone,
+ *   whatever the player does.
+ * - Playing and heard here: none, as nothing asks for a press.
+ *
+ * None before the player's state has come: which one it is would change a moment later. And none on another page, which
+ * has a main key of its own: the listening bar's was a second blue one under the settings'.
  */
-export function listenCalls(player: Pick<Player, 'track'> | null, queued: number): boolean {
-  return Boolean(player?.track) || queued > 0;
+export function mainKey(now: {
+  onPlayer: boolean;
+  player: Pick<Player, 'status' | 'track'> | null;
+  queued: number;
+  control: boolean;
+  typed: boolean;
+  listening: boolean;
+}): MainKey | null {
+  if (!now.player || !now.onPlayer) return null;
+  const music = Boolean(now.player.track) || now.queued > 0;
+  if (now.control) {
+    if (now.typed || !music) return 'add';
+    if (now.player.status === 'paused' || now.player.status === 'idle') return 'play';
+  }
+  return music && !now.listening ? 'listen' : null;
 }
 
 // The listening bar's own press of its Listen key, set once the bar is made (views/listen.ts): the playing card's key

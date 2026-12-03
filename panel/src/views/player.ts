@@ -37,7 +37,7 @@ import {
   subLine,
 } from '../dom.ts';
 import type { IconName } from '../icons.ts';
-import { listenInCard, pressListen, resumesForGuest } from '../listening.ts';
+import { listenInCard, type MainKey, mainKey, pressListen, resumesForGuest } from '../listening.ts';
 import type { Live } from '../live.ts';
 import { browserPlatform, commandKey, headOf, liveAway, playerReady } from '../ready.ts';
 import { placeRows } from '../rows.ts';
@@ -402,6 +402,18 @@ export function cardOffersListen(): boolean {
   return listenInCard(transportKeys() !== 'none', state.listening, state.player);
 }
 
+/** Which of the player's page's keys is the main one now (listening.ts, mainKey), for this login and this browser. */
+export function pageMain(listening = state.listening): MainKey | null {
+  return mainKey({
+    onPlayer: state.onPlayer,
+    player: state.player,
+    queued: state.queue?.items.length ?? 0,
+    control: mayControl(),
+    typed: state.typed,
+    listening,
+  });
+}
+
 /** What plays now. */
 export function nowCard(live: Live): HTMLElement {
   const pill = h('span', { class: 'pill tone-idle' });
@@ -445,7 +457,9 @@ export function nowCard(live: Live): HTMLElement {
   const progress = h('div', { class: 'progress' }, bar, h('div', { class: 'times' }, now, end));
   // The main key holds its faces in one place (see draw), each shown in turn: Pause, Resume, Play, and while the track
   // gets ready no key at all but the state in quiet words.
-  const pause = h('button', { class: 'key primary faces', type: 'button', 'data-act': 'pause' });
+  const pause = h('button', { class: 'key play-key faces', type: 'button', 'data-act': 'pause' });
+  // In the main keys' blue while playing on is what there is to do next (listening.ts, mainKey). Pause is a plain key.
+  const drawMain = () => pause.classList.toggle('primary', pageMain() === 'play');
   const skip = h('button', { class: 'key', type: 'button', 'data-act': 'skip' });
   const stop = h('button', { class: 'key', type: 'button', 'data-act': 'stop' });
   // Repeat says its mode in words where the row's other keys say theirs, its three faces in one place as the main
@@ -731,6 +745,7 @@ export function nowCard(live: Live): HTMLElement {
     // its widest face whatever it says: Skip, Stop and Repeat after it stay put as the music pauses or gets ready
     // (Resume was 11 px wider than Pause, 14 in Korean, and moved them).
     const face = getting ? 'getting' : moving ? 'pause' : status === 'paused' ? 'resume' : 'play';
+    drawMain();
     const faceWords = { pause: words.pause, resume: words.resume, play: words.play, getting: words.play };
     refill(
       pause,
@@ -938,6 +953,8 @@ export function nowCard(live: Live): HTMLElement {
     ['player', 'lang', 'guild', 'me', 'queue', 'live', 'liveWaiting', 'status', 'votes', 'liked', 'listening'],
     draw,
   );
+  // Words typed in the add field make Add the page's main key: nothing else of this card changes with them.
+  watch(['typed', 'onPlayer'], drawMain);
   draw();
   // The moving parts move only while playing.
   window.setInterval(() => {
@@ -2228,9 +2245,9 @@ export function addCard(): HTMLElement {
     'aria-controls': 'add-found',
   });
   const field = h('label', { class: 'field' }, icon('link'), input);
-  // Add is the main key, as it is what Enter does: in a shared queue, the key that draws the eye must not be Play now,
-  // which cuts off the track everyone is hearing.
-  const add = h('button', { class: 'key primary', type: 'submit', dataset: { at: 'end' } });
+  // Add is the card's main key, as it is what Enter does: in a shared queue, the key that draws the eye must not be Play
+  // now, which cuts off the track everyone is hearing. In the main keys' blue once there are words to add (draw).
+  const add = h('button', { class: 'key', type: 'submit', dataset: { at: 'end' } });
   const next = h('button', { class: 'key', type: 'button', dataset: { at: 'next' } });
   const now = h('button', { class: 'key', type: 'button', dataset: { at: 'now' } });
   const form = h('form', { class: 'add' }, field, add, next, now);
@@ -2263,11 +2280,17 @@ export function addCard(): HTMLElement {
   // server is shown (another server's refusal is not this one's).
   let refused: { guild: string; reason: unknown } | null = null;
   const keyOf = (where: Where) => (where === 'end' ? add : where === 'next' ? next : now);
+  // Whether the field holds words, said to the whole page: one of its keys is the main one at a time, Add while there are
+  // words to add (listening.ts, mainKey).
+  const sayTyped = () => update({ typed: input.value.trim() !== '' });
+  const drawMain = () => add.classList.toggle('primary', pageMain() === 'add');
+  watch(['typed', 'onPlayer'], drawMain);
   const draw = () => {
     const words = t();
     if (refused && refused.guild !== guild()) refused = null;
     failed.hidden = refused === null;
     failed.textContent = refused ? refusal(refused.reason) : '';
+    drawMain();
     input.placeholder = words.addPlaceholder;
     input.setAttribute('aria-label', words.addPlaceholder);
     card.setAttribute('aria-label', words.add);
@@ -2613,6 +2636,7 @@ export function addCard(): HTMLElement {
       window.clearTimeout(typing);
       asking?.abort();
       input.value = '';
+      sayTyped();
       results = [];
       resultsFor = '';
       refused = null;
@@ -2688,6 +2712,7 @@ export function addCard(): HTMLElement {
       // by now (a link typed while a long playlist was being added went with the first one's).
       if (fromField && input.value === typed) {
         input.value = '';
+        sayTyped();
         results = [];
         resultsFor = '';
         close();
@@ -2707,6 +2732,7 @@ export function addCard(): HTMLElement {
   };
   // A new try (typing) takes the last refusal away.
   input.addEventListener('input', () => {
+    sayTyped();
     refused = null;
     failed.hidden = true;
   });

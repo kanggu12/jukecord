@@ -39,6 +39,10 @@ export interface State {
   liked: Liked[] | null;
   /** The host's alone: whether a bot's token is saved and waits for a restart (read with the settings). */
   botWaits: boolean;
+  /** Whether the add field holds words: Add is the page's main key then (listening.ts, mainKey). */
+  typed: boolean;
+  /** Whether the player's page is the one shown (the listening bar stands under every page). */
+  onPlayer: boolean;
 }
 
 type Key = keyof State;
@@ -93,6 +97,8 @@ export const state: State = {
   sound: PLAIN,
   liked: null,
   botWaits: false,
+  typed: false,
+  onPlayer: false,
 };
 
 const listeners = new Set<Listener>();

@@ -432,6 +432,7 @@ function frame(): void {
     // The pages that are a server's own have nothing to show without one.
     const bare = !state.guild && route !== 'settings' && route !== 'logs';
     playerScreen.hidden = route !== 'player' || bare;
+    update({ onPlayer: !playerScreen.hidden });
     // Nor has the bar that listens.
     listen.hidden = !state.guild;
     // The cover's light at rest off the player's page (lightAway, below).

@@ -46,6 +46,8 @@
  *   a dialog that scrolls while the window has room for more of it below;
  * - adrift: the listen bar off the foot of the window: the page ran past the window and its bars scrolled with it (the
  *   search's results once pushed the queue's column 170 px past a 900 px window, and nothing above said so);
+ * - mains: more than one key in the main keys' blue to be pressed at once (the page's and the listening bar's, or a
+ *   layer's over them): a main key says what there is to do next, and beside another it says nothing;
  * - under-bar: a box that scrolls whose foot or top stays under a bar however far the page scrolls;
  * - sizes: the font sizes in use (reported, not a finding);
  * - distinct: how many different font sizes, control heights, corner radii, paddings and gaps the page shows (reported,
@@ -1406,6 +1408,28 @@ window.__audit = () => {
       document.body,
       `${value} px off the scale: ${places.slice(0, 4).join(', ')}${places.length > 4 ? ` and ${places.length - 4} more` : ''}`,
     );
+  // ---- one main key -------------------------------------------------------------------------------------------------
+  // Those a pointer reaches: what stands under a layer's shade is not to be pressed now.
+  const mains = [
+    ...document.querySelectorAll(
+      '.key.primary, .listen .key[data-act="listen"]:not(.plain):not([aria-pressed="true"])',
+    ),
+  ].filter((key) => {
+    if (!seen(key) || key.matches(':disabled')) return false;
+    const box = key.getBoundingClientRect();
+    const over = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return over !== null && key.contains(over);
+  });
+  if (mains.length > 1)
+    add(
+      'mains',
+      mains[1],
+      `also ${mains
+        .filter((_, at) => at !== 1)
+        .map(describe)
+        .join(', ')}`,
+    );
+
   // The heights of the controls a person sees (one inside another is part of it).
   // A field of many lines (a list to paste) is as tall as what it holds, not a control of a row's height.
   for (const control of document.querySelectorAll(CONTROL))
