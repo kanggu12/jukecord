@@ -6542,6 +6542,27 @@ html.still-gutter:has(> body > .set-sheet) {
 .set-problem {
   color: var(--bad);
 }
+/* A line of parts ("Set by the environment (JUKECORD_HOST) · applies after a restart"): it wraps between them, and the
+   dot before each is drawn in the gap to its left, outside the line for a part that starts one, where it is cut off (a
+   dot stood at the end of the line over it). */
+.set-parts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--s-12);
+  min-width: 0;
+  overflow: hidden;
+}
+.set-parts > span {
+  position: relative;
+  min-width: 0;
+}
+.set-parts > span + span::before {
+  content: "·";
+  position: absolute;
+  left: calc(-1 * var(--s-12));
+  width: var(--s-12);
+  text-align: center;
+}
 /* A problem said at the top of the sheet's page, and under its words the key that mends it where there is one (the
    settings that go back to their defaults together). */
 .set-sheet-error {

@@ -62,12 +62,12 @@ import {
   holdsValue,
   inviteAddress,
   itemsOf,
+  lineParts,
   lockWords,
   type Named,
   nowWords,
   oauthPortal,
   oneSetting,
-  partsLine,
   placeholderOf,
   requiredChecks,
   ruleChecks,
@@ -166,6 +166,11 @@ interface Run {
    */
   readonly retype: Set<string>;
 }
+
+// A line's parts side by side, each a piece of its own that the line wraps between (style.css, .set-parts). The space
+// between them is for a screen reader and a copy: the dot drawn there is neither's.
+const partsLine = (parts: readonly string[]): HTMLElement =>
+  h('span', { class: 'set-parts' }, ...lineParts(parts).flatMap((part) => [h('span', null, ...breakable(part)), ' ']));
 
 /** A change started with nothing typed yet (or with `draft`, the values a key of the details puts in it). */
 function newRun(
@@ -839,7 +844,7 @@ export function settingsPage(): HTMLElement {
       'span',
       { class: `set-origin ${tone} ${setting.source === 'saved' && !setting.locked ? 'saved' : ''}`.trim() },
       mark ? icon(mark) : null,
-      h('span', null, ...breakable(partsLine(parts))),
+      partsLine(parts),
     );
   };
 
@@ -966,7 +971,7 @@ export function settingsPage(): HTMLElement {
       { class: `set-origin ${authorities.pending ? 'tone-pause' : ''}`.trim() },
       // A lock stands at the row's end (rowEnd); a restart waited for, here.
       authorities.pending ? icon('rotate-ccw') : null,
-      h('span', null, ...breakable(partsLine(parts))),
+      partsLine(parts),
     );
   };
 
