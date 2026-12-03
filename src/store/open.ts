@@ -11,13 +11,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Logger } from '../log.ts';
-import { type DatabaseAddress, describeAddress } from './address.ts';
+import { type DatabaseAddress, describeAddress, realFile } from './address.ts';
 import { ConnectionError, pause } from './network.ts';
 import { copiedOut, noteOf } from './note.ts';
 import type { PoolOptions } from './pooled.ts';
 import { databaseRefusal } from './refusals.ts';
 import { type SqlExecutor, StoreError } from './sql.ts';
-import { SqliteExecutor } from './sqlite.ts';
+import { removeCopy, SqliteExecutor } from './sqlite.ts';
 import { Store } from './store.ts';
 
 /** How a database is opened. */
@@ -168,9 +168,16 @@ async function beforeMigrating(
   // Named by the schema it moves to and the time, as the daily backups are by their time (each its own file).
   const stamp = new Date(options.now?.() ?? Date.now()).toISOString().replace(/[:.]/g, '-');
   const copy = path.join(dir, `jukecord-before-schema-${to}-${stamp}.db`);
+  // Written under another name first, and given its own once whole: a start ended in the middle left half a copy that
+  // looked like a whole one. Named for the database's file, without a time, so the next start on this database (which
+  // alone holds it) finds what such an end left, and no other database's copy under way in the same folder.
+  const partial = path.join(dir, `jukecord-before-schema-${path.basename(realFile(sql.file))}.partial`);
   try {
     fs.mkdirSync(dir, { recursive: true });
-    await sql.vacuumInto(copy);
+    // What a start that was ended in the middle left, cleared first: the room it takes is this copy's.
+    removeCopy(partial);
+    await sql.vacuumInto(partial);
+    fs.renameSync(partial, copy);
   } catch (error) {
     // Nothing moved: the start ends on this, the database as it was.
     const why = error instanceof Error ? error.message : String(error);
