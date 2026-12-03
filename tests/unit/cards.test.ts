@@ -7,7 +7,17 @@ import { describe, it } from 'node:test';
 import type { SettingsView } from '../../src/app/actions.ts';
 import type { PlayerSnapshot } from '../../src/core/player.ts';
 import type { Playlist, QueueItem } from '../../src/core/types.ts';
-import { addedCard, djCard, nowCard, playlistsCard, queueCard, soundCard, statsCard } from '../../src/discord/cards.ts';
+import {
+  addedCard,
+  djCard,
+  listenLinkCard,
+  nowCard,
+  plain,
+  playlistsCard,
+  queueCard,
+  soundCard,
+  statsCard,
+} from '../../src/discord/cards.ts';
 import { COMMUNITY_DEFAULTS } from '../../src/store/store.ts';
 
 // A track playing, as the player says it.
@@ -203,5 +213,54 @@ describe('the card of what was added', () => {
     assert.match(lines[0] ?? '', /^Playing now: \[Track 1\]/);
     assert.match(lines[1] ?? '', /^1\. \[Track 2\]/);
     assert.match(lines[2] ?? '', /^2\. \[Track 3\]/);
+  });
+
+  it('says how many more there are of a list longer than the card, as the other cards do', () => {
+    const items = Array.from({ length: 7 }, (_, index) => item(index + 1, index));
+    const last = (lang: 'en' | 'ko') =>
+      (addedCard({ items, started: false, ...none }, lang).toJSON().description ?? '').split('\n').at(-1);
+    assert.equal(last('en'), '+2 more');
+    assert.equal(last('ko'), '+2개 더');
+  });
+
+  it('cuts a long title between characters, never inside an emoji', () => {
+    const long = { ...item(1, 2), track: { ...item(1, 2).track, title: `${'x'.repeat(98)}😀😀` } };
+    const said = addedCard({ items: [long], started: false, ...none }, 'en').toJSON().description ?? '';
+    assert.ok(said.includes(`[${'x'.repeat(98)}…]`), said);
+  });
+});
+
+describe('a title in a note', () => {
+  it("is shown as written, not as Discord's marks", () => {
+    assert.equal(plain('f**k this s**t'), 'f\\*\\*k this s\\*\\*t');
+    assert.equal(plain('밤하늘의 별'), '밤하늘의 별');
+  });
+});
+
+describe('the statistics card', () => {
+  it('names one day as a day', () => {
+    const stats = { span: 1, plays: 0, playedMs: 0, tracks: 0, people: 0, days: [], topTracks: [], topPeople: [] };
+    const title = (span: number, lang: 'en' | 'ko') =>
+      statsCard({ ...stats, span } as unknown as Parameters<typeof statsCard>[0], lang).toJSON().title;
+    assert.equal(title(1, 'en'), 'The last day');
+    assert.equal(title(7, 'en'), 'The last 7 days');
+    assert.equal(title(1, 'ko'), '최근 1일');
+  });
+});
+
+describe('the card of a listening link just made', () => {
+  it('says until when and for how many it works, in words', () => {
+    const link = { id: 3, createdBy: null, createdAt: 0, expiresAt: 1_800_000_000_000, guests: 0, maxGuests: 25 };
+    const card = (lang: 'en' | 'ko') =>
+      listenLinkCard(
+        'https://music.example.com/listen#abc',
+        link as Parameters<typeof listenLinkCard>[1],
+        lang,
+      ).toJSON();
+    assert.match(card('en').description ?? '', /\nWorks until <t:1800000000:f>, for up to 25 guests$/);
+    assert.match(card('ko').description ?? '', /\n<t:1800000000:f>까지 손님 25명까지 들을 수 있음$/);
+    // A bare time in the footer read as when the card was posted.
+    assert.equal(card('en').timestamp, undefined);
+    assert.equal(card('en').footer?.text, '#3');
   });
 });

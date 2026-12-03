@@ -68,6 +68,7 @@ import {
   lyricsCard,
   note,
   nowCard,
+  plain,
   playlistsCard,
   problem,
   queueCard,
@@ -722,7 +723,7 @@ export class Bot implements Directory, AlertSink {
           if (!item) throw new ActionError('not-found', 'there is no track with that number in the queue');
           await actions.remove(context, item.id);
           const title = item.track.title;
-          await interaction.editReply({ embeds: [note(lang, `Removed "${title}"`, `"${title}" 뺌`)] });
+          await interaction.editReply({ embeds: [note(lang, `Removed "${plain(title)}"`, `"${plain(title)}" 뺌`)] });
           return;
         }
         case 'move': {
@@ -736,7 +737,7 @@ export class Bot implements Directory, AlertSink {
           await actions.move(context, item.id, to - 1);
           const title = item.track.title;
           await interaction.editReply({
-            embeds: [note(lang, `Moved "${title}" to ${to}`, `"${title}" ${to}번으로 옮김`)],
+            embeds: [note(lang, `Moved "${plain(title)}" to ${to}`, `"${plain(title)}" ${to}번으로 옮김`)],
           });
           return;
         }
@@ -785,14 +786,16 @@ export class Bot implements Directory, AlertSink {
           return;
         case 'join': {
           const joined = await actions.join(context, options.getChannel('channel')?.id ?? null);
-          await interaction.editReply({ embeds: [note(lang, `Joined ${joined.name}`, `${joined.name}에 들어옴`)] });
+          await interaction.editReply({
+            embeds: [note(lang, `Joined ${plain(joined.name)}`, `${plain(joined.name)}에 들어옴`)],
+          });
           return;
         }
         case 'leave': {
           // The channel's name, read before leaving it.
           const left = this.voice.channel(context.guildId)?.name ?? '';
           await actions.leave(context);
-          await interaction.editReply({ embeds: [note(lang, `Left ${left}`, `${left}에서 나감`)] });
+          await interaction.editReply({ embeds: [note(lang, `Left ${plain(left)}`, `${plain(left)}에서 나감`)] });
           return;
         }
         case 'listen':
@@ -954,7 +957,7 @@ export class Bot implements Directory, AlertSink {
           const liked = await actions.like(context, track.id);
           const title = liked.track.title;
           await interaction.editReply({
-            embeds: [note(lang, `Liked "${title}"`, `좋아요 목록에 추가: "${title}"`)],
+            embeds: [note(lang, `Liked "${plain(title)}"`, `좋아요 목록에 추가: "${plain(title)}"`)],
           });
           return;
         }
@@ -993,8 +996,16 @@ export class Bot implements Directory, AlertSink {
         await interaction.editReply({
           embeds: [
             saved.replaced
-              ? note(lang, `Replaced "${saved.name}" (${saved.size})`, `"${saved.name}" 덮어씀(${saved.size}곡)`)
-              : note(lang, `Saved "${saved.name}" (${saved.size})`, `"${saved.name}" 저장(${saved.size}곡)`),
+              ? note(
+                  lang,
+                  `Replaced "${plain(saved.name)}" (${saved.size})`,
+                  `"${plain(saved.name)}" 덮어씀(${saved.size}곡)`,
+                )
+              : note(
+                  lang,
+                  `Saved "${plain(saved.name)}" (${saved.size})`,
+                  `"${plain(saved.name)}" 저장(${saved.size}곡)`,
+                ),
           ],
         });
         return;
@@ -1014,14 +1025,14 @@ export class Bot implements Directory, AlertSink {
           options.getString('new_name', true),
         );
         await interaction.editReply({
-          embeds: [note(lang, `Renamed to "${renamed.name}"`, `새 이름: "${renamed.name}"`)],
+          embeds: [note(lang, `Renamed to "${plain(renamed.name)}"`, `새 이름: "${plain(renamed.name)}"`)],
         });
         return;
       }
       case 'delete': {
         const name = options.getString('name', true);
         await actions.playlistDelete(context, name);
-        await interaction.editReply({ embeds: [note(lang, `Deleted "${name}"`, `"${name}" 지움`)] });
+        await interaction.editReply({ embeds: [note(lang, `Deleted "${plain(name)}"`, `"${plain(name)}" 지움`)] });
         return;
       }
       case 'export': {
@@ -1032,7 +1043,7 @@ export class Bot implements Directory, AlertSink {
           options.getString('format') ?? 'text',
         );
         await interaction.editReply({
-          embeds: [note(lang, `"${file.name}" as a file`, `"${file.name}" 파일`)],
+          embeds: [note(lang, `"${plain(file.name)}" as a file`, `"${plain(file.name)}" 파일`)],
           files: [new AttachmentBuilder(Buffer.from(file.content, 'utf8'), { name: file.filename })],
         });
         return;
@@ -1054,13 +1065,13 @@ export class Bot implements Directory, AlertSink {
             result.cut > 0
               ? note(
                   lang,
-                  `Imported "${name}": ${result.tracks} of ${all} tracks; a playlist holds at most ${result.most}`,
-                  `"${name}" 가져옴: ${all}곡 가운데 ${result.tracks}곡(플레이리스트에는 ${result.most}곡까지 담을 수 있음)`,
+                  `Imported "${plain(name)}": ${result.tracks} of ${all} tracks; a playlist holds at most ${result.most}`,
+                  `"${plain(name)}" 가져옴: ${all}곡 가운데 ${result.tracks}곡(플레이리스트에는 ${result.most}곡까지 담을 수 있음)`,
                 )
               : note(
                   lang,
-                  `Imported "${name}": ${counted(result.tracks, 'track', 'tracks')}${left > 0 ? `, ${left} left out` : ''}`,
-                  `"${name}" 가져옴: ${result.tracks}곡${left > 0 ? `, ${left}곡 빠짐` : ''}`,
+                  `Imported "${plain(name)}": ${counted(result.tracks, 'track', 'tracks')}${left > 0 ? `, ${left} left out` : ''}`,
+                  `"${plain(name)}" 가져옴: ${result.tracks}곡${left > 0 ? `, ${left}곡 빠짐` : ''}`,
                 ),
           ],
         });
@@ -1092,7 +1103,7 @@ export class Bot implements Directory, AlertSink {
         await actions.unlike(context, entry.track.id);
         const title = entry.track.title;
         await interaction.editReply({
-          embeds: [note(lang, `Took back the like of "${title}"`, `좋아요 취소함: "${title}"`)],
+          embeds: [note(lang, `Took back the like of "${plain(title)}"`, `좋아요 취소함: "${plain(title)}"`)],
         });
         return;
       }

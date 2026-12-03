@@ -333,7 +333,7 @@ describe('the alerts channel in Discord', () => {
     const shown = interaction('command', 'alerts', { sub: 'show' }, { manage: true });
     await handlers(bot).onCommand(shown.interaction);
     assert.equal(shown.shown[0]?.ephemeral, true);
-    assert.equal(shown.shown[0]?.text, 'Alerts channel | jukecord tells this server about trouble nowhere');
+    assert.equal(shown.shown[0]?.text, 'Alerts channel | jukecord does not tell this server about trouble');
     const refused = interaction('command', 'alerts', { sub: 'clear' }, { locale: 'ko' });
     await handlers(bot).onCommand(refused.interaction);
     assert.equal(refused.shown.at(-1)?.ephemeral, true);

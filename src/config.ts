@@ -313,8 +313,9 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string, files: ConfigFil
       throw new Error(`"${text}" is not a URL (example: https://music.example.com)`);
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(`"${text}" must start with http(s)://`);
-    // Kept without a trailing slash so paths can be appended as `${publicUrl}/auth/callback`.
-    return url.href.replace(/\/+$/, '');
+    // The address alone, as paths are appended to it (`${publicUrl}/auth/callback`): what follows it is a page of the
+    // panel copied with it ("https://music.example.com/settings"), and every link went to a page that is not there.
+    return url.origin;
   });
 
   // Behind a reverse proxy or an Ingress the client's address and https come in X-Forwarded-* headers, which are
