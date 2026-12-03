@@ -139,6 +139,25 @@ describe('Player', () => {
     assert.deepEqual(await list(), [['Track 2', 40_000]]);
   });
 
+  it('counts a play sought past its end while it got ready, which starts from the top', async () => {
+    const context = await setup();
+    const [first] = await addTracks(context.store, 1);
+    assert.ok(first);
+    // A length no site said: any place is taken until the file says how long it is.
+    await context.player.restore({ ...first, durationMs: null }, 'u1', 0);
+    await context.player.seek(900_000);
+    context.media.finish(SONG);
+    await flush();
+    await context.player.resume();
+    assert.equal(context.player.snapshot().positionMs, 0);
+    await context.clock.advance(100_000);
+    await context.player.stop();
+    assert.deepEqual(
+      (await context.store.history.list(GUILD)).map((entry) => entry.playedMs),
+      [100_000],
+    );
+  });
+
   it('says the length its file measured as the track’s, as the database keeps it, once the track is ready', async () => {
     const context = await setup({ queued: 0 });
     // A direct link to a file, or a site that says no length: none known when it was queued (play now does the same).

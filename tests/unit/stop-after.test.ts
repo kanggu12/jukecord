@@ -162,7 +162,7 @@ describe('jukecord stop --after-track', () => {
     const printed: string[] = [];
     // It takes no value: "--after-track=off" turned the stop on.
     assert.equal(await run(['stop', '--after-track=off'], {}, (text) => printed.push(text)), 2);
-    assert.match(printed.join('\n'), /--after-track/);
+    assert.match(printed.join('\n'), /--after-track takes no value/);
     printed.length = 0;
     // An option of stop only: on another command it is a typing mistake, said before anything is asked.
     assert.equal(await run(['skip', '--after-track'], {}, (text) => printed.push(text)), 2);

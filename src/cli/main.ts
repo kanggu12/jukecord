@@ -214,7 +214,7 @@ export function parseLine(argv: readonly string[]): Words {
  */
 export function afterTrack(words: Words): Words {
   if (words.args[0] !== 'stop' || !words.flags.has('after-track')) return words;
-  // A switch takes no value ("--after-track=off" turned the stop on): left in place, for the check of options.
+  // A switch takes no value ("--after-track=off" turned the stop on): left in place, for the check of options to say.
   if (words.flags.get('after-track') !== true) return words;
   const flags = new Map(words.flags);
   flags.delete('after-track');
@@ -741,7 +741,7 @@ export async function run(
   // A mistyped option is said at once, not silently left out ("--jsno"); so is one that needs a value and has none.
   for (const [name, value] of words.flags) {
     // --after-track belongs to "stop" alone (afterTrack took it from there); anywhere else it is a mistake.
-    if (!VALUED.has(name) && (!SWITCHES.has(name) || name === 'after-track'))
+    if (!VALUED.has(name) && (!SWITCHES.has(name) || (name === 'after-track' && words.args[0] !== 'stop')))
       return mistake(`there is no option --${name} (see ${helpCommand(env)})`);
     if (VALUED.has(name) && (value === true || value === '')) return mistake(`--${name} needs a value`);
     if (SWITCHES.has(name) && value !== true) return mistake(`--${name} takes no value`);
