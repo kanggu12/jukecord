@@ -371,7 +371,8 @@ saved value that the start refuses is left out, the page saying why, and its def
 
 A change marked "at once" applies when it is saved; the others wait for a restart, and the page says which. Restarting
 from the page, with `jukecord restart` or through the API stops jukecord as SIGTERM does (each server's place saved,
-the panels told) and exits with code 75, for what runs jukecord to start it again. The music stops for a few seconds.
+the panels told) and exits with code 75, for what runs jukecord to start it again. The music comes
+back paused where it was.
 
 | Where jukecord runs                          | What starts it again                                                                                        |
 | :------------------------------------------- | :---------------------------------------------------------------------------------------------------------- |

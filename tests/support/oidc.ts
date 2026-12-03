@@ -61,6 +61,8 @@ export class FakeProvider {
   private readonly accessTokens = new Map<string, ProviderPerson>();
   /** What the test bends now. */
   bent: Bent = {};
+  /** The prompts its document says it knows; null: it says nothing of them. */
+  prompts: readonly string[] | null = null;
   /** Every request, by method and path, and the token requests' bodies and authorization headers. */
   readonly requests: string[] = [];
   readonly tokenRequests: { body: URLSearchParams; authorization: string | null }[] = [];
@@ -97,6 +99,7 @@ export class FakeProvider {
       jwks_uri: `${this.issuer}/protocol/openid-connect/certs`,
       ...(this.bent.noLogout ? {} : { end_session_endpoint: `${this.issuer}/protocol/openid-connect/logout` }),
       response_types_supported: ['code'],
+      ...(this.prompts ? { prompt_values_supported: this.prompts } : {}),
       subject_types_supported: ['public'],
       id_token_signing_alg_values_supported: ['RS256'],
       code_challenge_methods_supported: ['S256'],

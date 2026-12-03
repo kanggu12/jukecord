@@ -16,6 +16,7 @@ import * as client from 'openid-client';
 import { withAuthorityHint } from '../authorities.ts';
 import type { Cache } from '../cache/cache.ts';
 import type { Logger } from '../log.ts';
+import { unreached } from '../unreached.ts';
 import { claimAt, claimValues } from './levels.ts';
 import type { OidcSettings } from './settings.ts';
 
@@ -107,10 +108,26 @@ function unreachable(error: unknown): boolean {
 function said(error: unknown): string {
   if (error instanceof client.ResponseBodyError || error instanceof client.AuthorizationResponseError)
     return error.error_description ? `${error.error}: ${error.error_description}` : error.error;
+  const met = unreached(error, 'the provider');
+  if (met !== null) return met;
+  const cause = error instanceof Error ? (error.cause as { attribute?: unknown; body?: { issuer?: unknown } }) : null;
+  // The provider names itself otherwise than the settings do (a slash at the end is enough): its own name, to copy.
+  if (cause?.attribute === 'issuer' && typeof cause.body?.issuer === 'string')
+    return `the provider names itself ${cause.body.issuer}; write the issuer exactly so`;
+  // An address with no provider at it (a wrong path, another site).
+  if (cause instanceof Response) return `it answered ${cause.status}, not as a provider does`;
   // A certificate from an authority jukecord does not trust says the setting that adds one (src/authorities.ts).
   if (error instanceof Error && error.cause instanceof Error)
     return withAuthorityHint(`${error.message} (${error.cause.message})`, error);
   return error instanceof Error ? withAuthorityHint(error.message, error) : String(error);
+}
+
+// How a provider is told to ask who logs in, though it remembers someone: its list of accounts where it has one (as its
+// document says; Google, which says nothing, knows no other), else its login form.
+function askWho(provider: client.ServerMetadata): string {
+  const known = provider.prompt_values_supported;
+  if (Array.isArray(known) && known.includes('select_account')) return 'select_account';
+  return new URL(provider.issuer).hostname === 'accounts.google.com' ? 'select_account' : 'login';
 }
 
 export class OidcLogin {
@@ -195,9 +212,12 @@ export class OidcLogin {
 
   /**
    * Starts a login: where to send the browser, and the cookie that ties its way back to it. `next` is where to go
-   * after, already checked to be a path on this site.
+   * after, already checked to be a path on this site; `another`, that the provider asks who logs in, whoever it remembers.
    */
-  async start(next: string): Promise<{ location: string; cookie: { name: string; value: string; maxAgeMs: number } }> {
+  async start(
+    next: string,
+    another = false,
+  ): Promise<{ location: string; cookie: { name: string; value: string; maxAgeMs: number } }> {
     const configuration = await this.configuration().catch((error: unknown) => {
       throw new OidcError('unavailable', `the provider's discovery document could not be read: ${said(error)}`);
     });
@@ -215,6 +235,8 @@ export class OidcLogin {
       nonce,
       code_challenge: await client.calculatePKCECodeChallenge(verifier),
       code_challenge_method: 'S256',
+      // Another account asked for: the provider is told to ask, as it remembers the one refused and gave it back at once.
+      ...(another ? { prompt: askWho(configuration.serverMetadata()) } : {}),
     });
     return { location: location.href, cookie: { name: SSO_COOKIE, value: browser, maxAgeMs: LOGIN_MS } };
   }

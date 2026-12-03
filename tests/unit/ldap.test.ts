@@ -199,10 +199,13 @@ describe('LdapLogin', () => {
         return error instanceof Error ? error.message : String(error);
       }
     };
-    assert.match(await message({ bindPassword: 'wrong' }), /^the directory refused jukecord's service account/);
+    assert.match(
+      await message({ bindPassword: 'wrong' }),
+      /^the directory refused jukecord's service account: the name or the password is wrong$/,
+    );
     // ldapts connects at the first request: there the socket's error shows, and it is no refusal.
     server.unreachable = true;
-    assert.match(await message({}), /^the directory could not be reached: connect ECONNREFUSED/);
+    assert.match(await message({}), /^the directory could not be reached: 127\.0\.0\.1:636 refused the connection$/);
     const { checks } = await login(server).test();
     assert.deepEqual(
       checks.map((check) => [check.name, check.status]),

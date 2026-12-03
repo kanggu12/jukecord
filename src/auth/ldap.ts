@@ -20,7 +20,9 @@ import {
   EqualityFilter,
   type Filter,
   FilterParser,
+  InsufficientAccessError,
   InvalidCredentialsError,
+  InvalidDNSyntaxError,
   NoSuchObjectError,
   OrFilter,
   ResultCodeError,
@@ -29,6 +31,7 @@ import {
 } from 'ldapts';
 import { withAuthorityHint } from '../authorities.ts';
 import type { Logger } from '../log.ts';
+import { unreached } from '../unreached.ts';
 import { normalDn } from './levels.ts';
 import type { Check } from './oidc.ts';
 import { type LdapSettings, ldapsUrl } from './settings.ts';
@@ -218,6 +221,17 @@ function subjectOf(entry: Record<string, unknown>, dn: string): string {
 // What a failure of the connection or the directory says, in a few words; a certificate from an authority jukecord
 // does not trust says the setting that adds one (src/authorities.ts).
 function said(error: unknown): string {
+  // A code the directory answered with, and often not a word beside it ("Code: 0x31"): what it means.
+  if (error instanceof InvalidCredentialsError) {
+    const why = bindRefusal(error.message);
+    return why === 'wrong' ? 'the name or the password is wrong' : `the account is ${why}`;
+  }
+  if (error instanceof NoSuchObjectError) return 'it is not in the directory';
+  if (error instanceof InvalidDNSyntaxError) return 'it is not written as a DN (dc=example,dc=com)';
+  if (error instanceof InsufficientAccessError) return 'the account may not read it';
+  if (error instanceof ResultCodeError) return error.message.replace(/^\s*Code: /, 'the directory answered with code ');
+  const met = unreached(error, 'the directory');
+  if (met !== null) return met;
   return error instanceof Error ? withAuthorityHint(error.message, error) : String(error);
 }
 

@@ -417,7 +417,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     applies: 'restart',
     layer: 'runtime',
     roles: EDGE,
-    label: { en: 'Host-level groups', ko: '호스트 권한 그룹' },
+    label: { en: 'Groups that manage', ko: '관리 그룹' },
     help: {
       en: 'Groups whose people may do what the host may; * is everyone the provider lets in',
       ko: '호스트와 같은 일을 할 수 있는 그룹. *는 공급자가 들여보내는 모든 사람',
@@ -433,7 +433,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     applies: 'restart',
     layer: 'runtime',
     roles: EDGE,
-    label: { en: 'Control groups', ko: '제어 그룹' },
+    label: { en: 'Groups that control', ko: '조작 그룹' },
     help: { en: 'Groups whose people change the music in every server', ko: '모든 서버에서 음악을 바꿀 수 있는 그룹' },
   },
   {
@@ -446,7 +446,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     applies: 'restart',
     layer: 'runtime',
     roles: EDGE,
-    label: { en: 'View groups', ko: '보기 그룹' },
+    label: { en: 'Groups that view', ko: '보기 그룹' },
     help: { en: 'Groups whose people look and listen', ko: '보고 듣기만 하는 그룹' },
   },
   {
@@ -563,8 +563,11 @@ export const SETTINGS: readonly SettingDefinition[] = [
     secret: true,
     file: true,
     roles: EDGE,
-    label: { en: 'Service account password', ko: '서비스 계정 암호' },
-    help: { en: "The service account's password", ko: '서비스 계정의 암호' },
+    label: { en: 'Service account password', ko: '서비스 계정 비밀번호' },
+    help: {
+      en: 'Set together with the service account; neither when the directory is searched without logging in',
+      ko: '서비스 계정과 함께 정함. 로그인 없이 검색하는 디렉터리면 둘 다 비워 둠',
+    },
   },
   {
     name: 'JUKECORD_LDAP_BASE_DN',
@@ -648,7 +651,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     applies: 'restart',
     layer: 'runtime',
     roles: EDGE,
-    label: { en: 'Host-level groups', ko: '호스트 권한 그룹' },
+    label: { en: 'Groups that manage', ko: '관리 그룹' },
     help: {
       en: 'Groups (DNs or names) whose people may do what the host may; * is everyone the directory knows',
       ko: '호스트와 같은 일을 할 수 있는 그룹(DN이나 이름). *는 디렉터리의 모든 사람',
@@ -664,7 +667,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     applies: 'restart',
     layer: 'runtime',
     roles: EDGE,
-    label: { en: 'Control groups', ko: '제어 그룹' },
+    label: { en: 'Groups that control', ko: '조작 그룹' },
     help: {
       en: 'Groups (DNs or names) whose people change the music in every server',
       ko: '모든 서버에서 음악을 바꿀 수 있는 그룹(DN이나 이름)',
@@ -680,7 +683,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     applies: 'restart',
     layer: 'runtime',
     roles: EDGE,
-    label: { en: 'View groups', ko: '보기 그룹' },
+    label: { en: 'Groups that view', ko: '보기 그룹' },
     help: { en: 'Groups (DNs or names) whose people look and listen', ko: '보고 듣기만 하는 그룹(DN이나 이름)' },
   },
   {
@@ -1021,7 +1024,10 @@ export const SETTINGS: readonly SettingDefinition[] = [
     file: true,
     roles: CORE,
     label: { en: 'Spotify app secret', ko: 'Spotify 앱 시크릿' },
-    help: { en: "The Spotify app's client secret", ko: 'Spotify 앱의 클라이언트 시크릿' },
+    help: {
+      en: 'Set together with the client ID: the two are one Spotify app’s',
+      ko: '클라이언트 ID와 함께 정함. 둘 다 같은 Spotify 앱의 것',
+    },
   },
 
   // Backups.
@@ -1051,7 +1057,10 @@ export const SETTINGS: readonly SettingDefinition[] = [
     layer: 'runtime',
     roles: CORE,
     label: { en: 'Backups kept', ko: '남기는 백업' },
-    help: { en: 'How many backups the backups folder keeps', ko: '백업 폴더에 남기는 백업 수' },
+    help: {
+      en: 'How many backups the backups folder keeps; the oldest go first',
+      ko: '백업 폴더에 남기는 백업 수. 넘치면 오래된 것부터 지움',
+    },
   },
 
   // Logging and monitoring.

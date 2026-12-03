@@ -149,6 +149,25 @@ describe('OidcLogin', () => {
     );
   });
 
+  it('asks the provider who logs in, once another account is asked for, in the word the provider knows', async () => {
+    const asked = async (provider: FakeProvider, another: boolean) =>
+      new URL((await login(provider, { issuer: provider.issuer }).start('/', another)).location).searchParams.get(
+        'prompt',
+      );
+    const provider = new FakeProvider();
+    assert.equal(await asked(provider, false), null);
+    // One that lists nothing: its login form, which every provider has.
+    assert.equal(await asked(provider, true), 'login');
+    provider.prompts = ['none', 'login', 'select_account'];
+    assert.equal(await asked(provider, true), 'select_account');
+  });
+
+  it('says what the provider names itself when its address is written otherwise', async () => {
+    const provider = new FakeProvider();
+    const checks = await login(provider, { issuer: `${ISSUER}/` }).test();
+    assert.equal(checks[0]?.detail, `${ISSUER}/: the provider names itself ${ISSUER}; write the issuer exactly so`);
+  });
+
   it('refuses an ID token signed by another key, for another client, from another issuer, expired or with another nonce', async () => {
     for (const bent of [
       { otherKey: true },
