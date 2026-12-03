@@ -17,7 +17,7 @@ import { searchWords } from '../media/search.ts';
 import { checkAuthorities, trustedWith } from '../settings/authorities.ts';
 import type { HostSettingsPort, HostSettingsView, SettingState } from '../settings/service.ts';
 import { ConnectionError } from '../store/network.ts';
-import { type Store, StoreError } from '../store/store.ts';
+import { PLAYLIST_MOST, type Store, StoreError } from '../store/store.ts';
 import type { API, OperationName, OperationSpec } from './api.ts';
 import type { Auth, Caller } from './auth.ts';
 import type { AccessPort, ActionsPort, BotAccount, HostJobs } from './core.ts';
@@ -501,13 +501,15 @@ export const HANDLERS: { readonly [K in OperationName]: Handler<(typeof API)[K]>
   }),
   'playlist-import': async ({ context, body, deps, signal }) => {
     const result = await deps.actions.playlistImport(context, body.name, body.content, signal);
-    // With how many were cut at the most a playlist holds, and that most, so a client can say the cut.
+    // With how many were cut at the most a playlist holds, and that most, so a client can say the cut. A split's core of
+    // an older release says neither (while its services are updated one after another): the playlist is saved, so the
+    // answer is the rest of it.
     return {
       playlist: deps.presenter.playlist(result.playlist),
       tracks: result.tracks,
       leftOut: result.leftOut,
-      cut: result.cut,
-      most: result.most,
+      cut: result.cut ?? 0,
+      most: result.most ?? PLAYLIST_MOST,
     };
   },
 
