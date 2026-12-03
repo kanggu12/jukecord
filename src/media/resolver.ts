@@ -10,7 +10,7 @@ import type { FetchWatch } from '../app/alerts.ts';
 import type { NewTrack, Track } from '../core/types.ts';
 import type { Logger } from '../log.ts';
 import type { MusicRepository, TrackRepository } from '../store/store.ts';
-import type { AddressCheck } from './address.ts';
+import { type AddressCheck, NoAnswerError } from './address.ts';
 import { BusyError } from './busy.ts';
 import { canonicalSource, isPlaylistAddress, parseInput } from './source.ts';
 import type { YtDlp } from './ytdlp.ts';
@@ -121,7 +121,13 @@ export class Resolver {
       try {
         await this.options.checkAddress?.(new URL(track.url));
         allowed.push(track);
-      } catch {
+      } catch (error) {
+        // No name server answered for this entry's site just now, though the list itself came: nothing says it is on a
+        // private network. Kept, as a name that does not resolve is; its play goes through the guard like any other's.
+        if (error instanceof NoAnswerError) {
+          allowed.push(track);
+          continue;
+        }
         this.options.log.info('left out a playlist entry on a private network', { title: track.title });
       }
     }

@@ -610,7 +610,7 @@ async function main(): Promise<number> {
   // The search is made after the resolver, whose lookup slots it shares; the resolver asks it for picked results.
   let search: Search | null = null;
   // One check of addresses for everything that adds a track (a typed address, a playlist's entries, autoplay's picks).
-  const checkAddress = config.media.allowPrivate ? null : publicAddressesOnly();
+  const checkAddress = config.media.allowPrivate ? null : publicAddressesOnly(undefined, undefined, proxies);
   const resolver = new Resolver({
     ytdlp,
     tracks: store.tracks,

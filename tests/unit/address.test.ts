@@ -9,6 +9,7 @@ import {
   resolveAll,
 } from '../../src/media/address.ts';
 import { BusyError } from '../../src/media/busy.ts';
+import { proxyRules } from '../../src/media/proxy.ts';
 import { Resolver } from '../../src/media/resolver.ts';
 import type { YtDlp } from '../../src/media/ytdlp.ts';
 import { memoryStore } from '../support/store.ts';
@@ -103,6 +104,27 @@ describe('publicAddressesOnly', () => {
     // Nothing can be fetched then: said, not let through to fail later (an import asked again for every entry).
     await assert.rejects(check(new URL('https://site.example/a')), NoAnswerError);
   });
+
+  it('lets an address that goes through a proxy through when no name server here answers: the proxy looks it up', async () => {
+    const proxies = proxyRules({ HTTPS_PROXY: 'http://proxy.example.internal:3128', NO_PROXY: 'direct.example' });
+    let asked: string[] = ['93.184.216.34'];
+    const check = publicAddressesOnly(
+      async (host) => {
+        if (host === 'inside.example') return asked;
+        throw new NoAnswerError(`no name server answered for ${host}`);
+      },
+      Date.now,
+      proxies,
+    );
+    // An office whose own name servers know nothing outside it: every address added was refused as no internet.
+    await check(new URL('https://site.example/a'));
+    // Not through the proxy (an exception of it, a scheme it is not for): nothing can be fetched, said as before.
+    await assert.rejects(check(new URL('https://direct.example/a')), NoAnswerError);
+    await assert.rejects(check(new URL('http://site.example/a')), NoAnswerError);
+    // A name the name servers here place on a private network is refused all the same.
+    asked = ['10.0.0.7'];
+    await assert.rejects(check(new URL('https://inside.example/a')), AddressError);
+  });
 });
 
 describe('Resolver limits', () => {
@@ -137,6 +159,35 @@ describe('Resolver limits', () => {
     await new Promise((resolve) => setImmediate(resolve));
     waiting.at(-1)?.();
     await fifth;
+  });
+
+  it('keeps a playlist’s entries whose site no name server answers for just now, and leaves out the private ones', async () => {
+    const store = await memoryStore();
+    const entry = (host: string) => ({
+      source: `https://${host}/a`,
+      url: `https://${host}/a`,
+      title: host,
+      uploader: null,
+      durationMs: 1000,
+      thumbnail: null,
+    });
+    const resolver = new Resolver({
+      ytdlp: {
+        lookup: async () => [entry('site.example'), entry('slow.example'), entry('router.example')],
+      } as unknown as YtDlp,
+      tracks: store.tracks,
+      log: createLogger({ level: 'error', sinks: [] }),
+      checkAddress: async (url) => {
+        if (url.hostname === 'router.example') throw new AddressError('router.example is on a private network');
+        if (url.hostname === 'slow.example') throw new NoAnswerError('no name server answered for slow.example');
+      },
+    });
+    // The list itself came, so the network is there: an entry was left out as "on a private network" for a question
+    // that got no answer.
+    assert.deepEqual(
+      (await resolver.resolve('https://list.example/playlist')).map((track) => track.title),
+      ['site.example', 'slow.example'],
+    );
   });
 
   it('lets one person have two lookups running, not all four', async () => {
@@ -213,10 +264,44 @@ describe('resolveAll', () => {
       resolveAll('site.example', servers({ names: 'ESERVFAIL', root: 'ESERVFAIL' })),
       (error: unknown) => error instanceof NoAnswerError,
     );
-    // No answer at all: no network, without asking the root.
+  });
+
+  it('tells a site whose name servers are silent (a dead domain) from no network', async () => {
+    // Nothing answered for this name, and the root's servers answer: the site's own name servers are gone. Taken for no
+    // network, one such address in a file refused the whole file's import, every time.
     await assert.rejects(
-      resolveAll('site.example', servers({ names: 'ETIMEOUT', root: null })),
-      (error: unknown) => error instanceof NoAnswerError,
+      resolveAll('dead.example', servers({ names: 'ETIMEOUT', root: null })),
+      (error: unknown) => !(error instanceof NoAnswerError) && /does not resolve/.test(String(error)),
     );
+    // A small resolver that has no list of the root's servers answers all the same.
+    await assert.rejects(
+      resolveAll('dead.example', servers({ names: 'ETIMEOUT', root: 'ENODATA' })),
+      (error: unknown) => !(error instanceof NoAnswerError),
+    );
+    // Nothing answers for the root either: this machine reaches no name server.
+    for (const names of ['ETIMEOUT', 'ECONNREFUSED'])
+      await assert.rejects(
+        resolveAll('site.example', servers({ names, root: names })),
+        (error: unknown) => error instanceof NoAnswerError,
+      );
+  });
+
+  it("asks for the root's servers once for names that fail together", async () => {
+    let asked = 0;
+    const silent = () => Promise.reject(Object.assign(new Error('ETIMEOUT'), { code: 'ETIMEOUT' }));
+    const offline = {
+      resolve4: silent,
+      resolve6: silent,
+      resolveNs: () => {
+        asked += 1;
+        return silent();
+      },
+    } as never;
+    const answers = await Promise.allSettled(
+      ['a.example', 'b.example', 'c.example'].map((n) => resolveAll(n, offline)),
+    );
+    assert.ok(answers.every((answer) => answer.status === 'rejected' && answer.reason instanceof NoAnswerError));
+    await assert.rejects(resolveAll('d.example', offline), NoAnswerError);
+    assert.equal(asked, 1);
   });
 });
