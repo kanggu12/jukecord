@@ -191,7 +191,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ],
   // The reasons a track could not be got (core/reasons.ts).
   [REASONS.botCheck, '지금은 YouTube가 이 jukecord를 막고 있음'],
-  [REASONS.privateNetwork, '사설망 주소라 가져오지 않음(호스트가 설정 › 사설망 주소에서 허용할 수 있음)'],
+  // The way to the setting in the panel's Korean words, step by step (tests/unit/errors.test.ts).
+  [
+    REASONS.privateNetwork,
+    '사설망 주소라 가져오지 않음(호스트가 설정 › 미디어와 제한 › 받아 오기 › 사설망 주소에서 허용할 수 있음)',
+  ],
   [REASONS.unavailable, '볼 수 없는 영상'],
   [REASONS.notYet, '아직 시작하지 않음'],
   [REASONS.nothingToPlay, '그 주소에는 재생할 수 있는 것이 없음'],
@@ -236,12 +240,12 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['that is not a channel of this server the bot may post in', '봇이 글을 올릴 수 있는 이 서버의 채널이 아님'],
   // An answer that was not jukecord's (a reverse proxy's own page while jukecord restarts), with its status.
   [/^jukecord did not answer \((\d{3})\)$/, 'jukecord가 응답하지 않음($1)'],
+  // No answer at all within the panel's time for a request (panel/src/api.ts, NO_ANSWER): its key is free again.
+  ['jukecord did not answer', 'jukecord가 응답하지 않음'],
   // Covers and Wrapped.
   ['that track is not in this server', '이 서버에 없는 곡'],
   ['that track has no cover', '커버 이미지가 없는 곡'],
   [
-  // No answer at all within the panel's time for a request (panel/src/api.ts, NO_ANSWER): its key is free again.
-  ['jukecord did not answer', 'jukecord가 응답하지 않음'],
     'jukecord is fetching other covers right now; try again in a moment',
     '다른 커버 이미지를 받는 중: 잠시 뒤 다시 시도하세요',
   ],
@@ -852,8 +856,8 @@ const CAUSES: ReadonlyMap<string, { readonly en: string; readonly ko: string }> 
   [
     REASONS.privateNetwork,
     {
-      en: 'its address is on a private network (Settings › Private network addresses allows those)',
-      ko: '사설망 주소라(설정 › 사설망 주소에서 허용)',
+      en: 'its address is on a private network (Settings › Media and limits › Fetching › Private network addresses allows those)',
+      ko: '사설망 주소라(설정 › 미디어와 제한 › 받아 오기 › 사설망 주소에서 허용)',
     },
   ],
   [REASONS.unavailable, { en: 'the video is unavailable', ko: '볼 수 없는 영상이라' }],
