@@ -311,19 +311,36 @@ export function namedByServer(address: DatabaseAddress, server: DatabaseServer):
 /**
  * A SQLite file's path with every link in it followed, as the system resolves it: two spellings of one file (a link to
  * it, a path through a linked folder) are one, and the holds' lock file goes beside it (store/hold.ts), where both meet.
- * A file not made yet is its folder's real path and its name; a folder not made yet, the path as it is.
+ * A file not made yet is its folder's real path and its name, also when a link already leads to it: SQLite makes the
+ * file the link names, so a lock taken beside the link before that was not the one taken beside the file after it, and
+ * two jukecords given the same link both acted. A folder not made yet is the path as it is.
  */
 export function realFile(file: string): string {
-  try {
-    // The system's own answer (on Windows, with the true case of every name).
-    return fs.realpathSync.native(file);
-  } catch {
-    // Not there yet: its folder's, which may be a link too.
+  let at = path.resolve(file);
+  // Each link of a chain in turn; as many as Linux itself follows, so links that lead to each other end.
+  for (let links = 0; links < 40; links += 1) {
+    try {
+      // The system's own answer (on Windows, with the true case of every name).
+      return fs.realpathSync.native(at);
+    } catch {
+      // Not there yet: its folder's, which may be a link too.
+    }
+    let folder = path.dirname(at);
+    try {
+      folder = fs.realpathSync.native(folder);
+    } catch {
+      // A folder not made yet either: the path as it is.
+    }
+    at = path.join(folder, path.basename(at));
+    let target: string;
+    try {
+      target = fs.readlinkSync(at);
+    } catch {
+      // No link (or nothing at all): this is the file that will be made.
+      return at;
+    }
+    // A link to a file not made yet: where it leads, from the folder the link is really in.
+    at = path.resolve(folder, target);
   }
-  try {
-    return path.join(fs.realpathSync.native(path.dirname(file)), path.basename(file));
-  } catch {
-    // A folder not made yet either: nothing links it anywhere yet.
-    return path.resolve(file);
-  }
+  return path.resolve(file);
 }
