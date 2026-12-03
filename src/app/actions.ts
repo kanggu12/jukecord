@@ -14,7 +14,7 @@ import type { GuildLanes } from '../core/lanes.ts';
 import type { PlayerSnapshot } from '../core/player.ts';
 import type { Players } from '../core/players.ts';
 import type { InsertAt, QueueService } from '../core/queue.ts';
-import { momentaryFailure, plainReason, REASONS, ytdlpTooOld } from '../core/reasons.ts';
+import { momentaryFailure, plainReason, programMissing, REASONS, ytdlpTooOld } from '../core/reasons.ts';
 import { isPreset, SOUND_PRESETS, type Sound, VOLUME_MAX } from '../core/sound.ts';
 import {
   describedSource,
@@ -35,7 +35,7 @@ import { LinkError, type Links } from '../media/links.ts';
 import { type LyricsAnswer, type LyricsSource, LyricsUnavailable } from '../media/lyrics.ts';
 import type { Resolver } from '../media/resolver.ts';
 import type { Search } from '../media/search.ts';
-import { canonicalSource, isPlaylistAddress, parseInput, youtubeVideoId } from '../media/source.ts';
+import { canonicalSource, isPlaylistAddress, parseInput, severalAddresses, youtubeVideoId } from '../media/source.ts';
 import { ConnectionError } from '../store/network.ts';
 import type {
   AutoplayMode,
@@ -149,7 +149,7 @@ const TROUBLE_RETRY_MS = 30_000;
 function lookupRefusal(message: string): ActionError {
   const reason = plainReason(message);
   // Every one cost a lookup (yt-dlp, the network): the address's share is not given back.
-  if (ytdlpTooOld(message)) return new ActionError('unavailable', reason, { spent: true });
+  if (ytdlpTooOld(message) || programMissing(message)) return new ActionError('unavailable', reason, { spent: true });
   if (momentaryFailure(message))
     return new ActionError('unavailable', reason, { spent: true, retryAfterMs: TROUBLE_RETRY_MS });
   return new ActionError('not-found', reason, { spent: true });
@@ -160,6 +160,8 @@ export type ActionErrorCode = 'invalid' | 'not-found' | 'forbidden' | 'conflict'
 
 // What a request about a queue item that is no longer there is told (a remove, a move, a jump alike).
 const NOT_IN_QUEUE = 'that track is no longer in the queue';
+// Two links pasted one after another, which the site was asked for as one.
+const ONE_ADDRESS = 'add one address at a time';
 
 export class ActionError extends Error {
   override name = 'ActionError';
@@ -570,6 +572,7 @@ export class Actions {
   /** Adds what an address or search finds (all of a playlist) and starts playing if nothing was. */
   async add(context: ActionContext, input: string, at: InsertAt = 'end', signal?: AbortSignal): Promise<AddResult> {
     this.control(context);
+    if (severalAddresses(input)) throw new ActionError('invalid', ONE_ADDRESS);
     if (this.options.links?.handles(input)) return this.addLink(context, input, at, false, signal);
     const tracks = await this.lookup(input, signal, context);
     // Looked up outside the server's turn; queued and started in one.
@@ -759,6 +762,7 @@ export class Actions {
   /** Puts what an input finds first and plays it now; the current track is skipped. */
   async playNow(context: ActionContext, input: string, signal?: AbortSignal): Promise<AddResult> {
     this.control(context);
+    if (severalAddresses(input)) throw new ActionError('invalid', ONE_ADDRESS);
     if (this.options.links?.handles(input)) return this.addLink(context, input, 'next', true, signal);
     const tracks = await this.lookup(input, signal, context);
     return this.change(context.guildId, async () => {

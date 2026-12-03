@@ -61,7 +61,10 @@ const TEXT = {
   panel: { en: 'Open the panel', ko: '패널 열기' },
   repeatTrack: { en: 'Repeating this track', ko: '지금 곡 반복' },
   repeatQueue: { en: 'Repeating the queue', ko: '대기열 반복' },
-  statsTitle: { en: (days: number) => `The last ${days} days`, ko: (days: number) => `최근 ${days}일` },
+  statsTitle: {
+    en: (days: number) => (days === 1 ? 'The last day' : `The last ${days} days`),
+    ko: (days: number) => `최근 ${days}일`,
+  },
   plays: { en: 'plays', ko: '재생' },
   listened: { en: 'listened', ko: '들은 시간' },
   distinct: { en: 'tracks', ko: '곡' },
@@ -78,7 +81,7 @@ const TEXT = {
   onlyRole: { en: 'Only members with this role may change the music', ko: '이 역할이 있는 사람만 음악을 바꿀 수 있음' },
   alerts: { en: 'Alerts channel', ko: '알림 채널' },
   alertsHere: { en: 'jukecord tells this server about trouble here', ko: 'jukecord가 이 서버의 문제를 여기에 알림' },
-  noAlerts: { en: 'jukecord tells this server about trouble nowhere', ko: 'jukecord가 이 서버에 문제를 알리지 않음' },
+  noAlerts: { en: 'jukecord does not tell this server about trouble', ko: 'jukecord가 이 서버에 문제를 알리지 않음' },
   lyrics: { en: 'Lyrics', ko: '가사' },
   noLyrics: { en: 'No lyrics found for this track', ko: '이 곡의 가사를 찾지 못함' },
   instrumental: { en: 'Instrumental: no words', ko: '연주곡: 가사 없음' },
@@ -89,6 +92,11 @@ const TEXT = {
   listenLinkHint: {
     en: 'Anyone with it listens along in a browser without a Discord account and changes nothing. It is shown once.',
     ko: '이 링크가 있으면 디스코드 계정 없이 브라우저에서 같이 듣고, 아무것도 바꿀 수 없음. 이번 한 번만 보임.',
+  },
+  worksUntil: {
+    en: (time: string, guests: number) =>
+      `Works until ${time}, for up to ${guests} ${guests === 1 ? 'guest' : 'guests'}`,
+    ko: (time: string, guests: number) => `${time}까지 손님 ${guests}명까지 들을 수 있음`,
   },
   listenLinks: { en: 'Listening links', ko: '듣기 링크' },
   noListenLinks: { en: 'No listening links', ko: '듣기 링크 없음' },
@@ -129,6 +137,22 @@ const TEXT = {
   autoplayHistory: { en: 'Autoplay: past plays', ko: '자동 재생: 들은 곡' },
   autoplayRelated: { en: 'Autoplay: related to the last track', ko: '자동 재생: 마지막 곡과 비슷한 곡' },
 } as const;
+
+/**
+ * Words of someone's own (a title, a name, a lyric) as they are written: Discord's marks in them show, where "f**k this
+ * s**t" lost its stars and turned bold, and a lyric's "# chorus" was a heading.
+ */
+export function plain(text: string): string {
+  return escapeMarkdown(text, { heading: true, bulletedList: true, numberedList: true, maskedLink: true });
+}
+
+// A text cut to a length, an ellipsis saying so, never inside a character of two halves (an emoji ended in "\ufffd").
+function cut(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let end = max - 1;
+  if (/[\uD800-\uDBFF]/.test(text[end - 1] ?? '')) end -= 1;
+  return `${text.slice(0, end).trimEnd()}…`;
+}
 
 /** A short confirmation ("Done", "Removed 3 duplicates") in the person's language. */
 export function note(lang: Lang, en: string, ko: string): EmbedBuilder {
@@ -173,7 +197,7 @@ function line(title: string, url: string, durationMs: number | null, addedBy: st
         ? ` · ${TEXT.addedBy[lang]} ${person(addedBy, lang)}`
         : '';
   // A title past the limit is cut short, and the ellipsis says so.
-  const shortened = title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1).trimEnd()}…` : title;
+  const shortened = cut(title, TITLE_MAX);
   // Square brackets in titles would break Discord's link syntax; its other marks (bold, strikethrough, spoilers) show
   // as written, not as formatting the title never had.
   const text = escapeMarkdown(shortened.replace(/[[\]]/g, ''));
@@ -220,7 +244,7 @@ export function addedCard(result: AddResult, lang: Lang): EmbedBuilder {
       if (started && index === 0) return `${TEXT.playingNow[lang]}: ${text}`;
       return `${item.position + 1}. ${text}`;
     });
-    if (items.length > 5) shown.push(`+${items.length - 5}`);
+    if (items.length > 5) shown.push(lang === 'ko' ? `+${items.length - 5}개 더` : `+${items.length - 5} more`);
     embed.setDescription(shown.join('\n'));
   }
   // What was left out, and why, so a short count is not a mystery.
@@ -681,7 +705,9 @@ const LYRICS_PAGE = 1800;
 
 /** One page of the lyrics of the track playing, the words only (no timings), with the source credited. */
 export function lyricsCard(lyrics: LyricsAnswer, title: string, page: number, lang: Lang): EmbedBuilder {
-  const embed = new EmbedBuilder().setColor(COLOUR.neutral).setTitle(`${TEXT.lyrics[lang]} · ${title}`.slice(0, 256));
+  const embed = new EmbedBuilder()
+    .setColor(COLOUR.neutral)
+    .setTitle(`${TEXT.lyrics[lang]} · ${plain(cut(title, TITLE_MAX))}`);
   if (lyrics.kind === 'none') return embed.setDescription(TEXT.noLyrics[lang]);
   if (lyrics.kind === 'instrumental')
     return embed.setDescription(TEXT.instrumental[lang]).setFooter({ text: TEXT.lyricsFrom[lang] });
@@ -691,7 +717,7 @@ export function lyricsCard(lyrics: LyricsAnswer, title: string, page: number, la
   for (const line of (lyrics.text ?? '').split('\n')) {
     // A line longer than a page (it happens with words written without line breaks) is cut into pieces of a page.
     for (let at = 0; at < Math.max(1, line.length); at += LYRICS_PAGE) {
-      const piece = line.slice(at, at + LYRICS_PAGE);
+      const piece = plain(line.slice(at, at + LYRICS_PAGE));
       if (current.length + piece.length + 1 > LYRICS_PAGE && current) {
         pages.push(current);
         current = '';
@@ -712,14 +738,23 @@ export function lyricsCard(lyrics: LyricsAnswer, title: string, page: number, la
 
 /** A listening link just made, with when it stops working and how many guests it takes. */
 export function listenLinkCard(url: string, link: ListenLinkRow, lang: Lang): EmbedBuilder {
-  return new EmbedBuilder()
-    .setColor(COLOUR.added)
-    .setTitle(TEXT.listenLink[lang])
-    .setDescription(`${url}\n\n${TEXT.listenLinkHint[lang]}`)
-    .setFooter({
-      text: `#${link.id} · ${TEXT.guests[lang]} ${link.maxGuests}`,
-    })
-    .setTimestamp(link.expiresAt);
+  return (
+    new EmbedBuilder()
+      .setColor(COLOUR.added)
+      .setTitle(TEXT.listenLink[lang])
+      .setDescription(
+        [
+          url,
+          '',
+          TEXT.listenLinkHint[lang],
+          // Until when and for how many, in words: the footer's bare time read as when it was posted, "guests 25" as 25
+          // people there.
+          TEXT.worksUntil[lang](`<t:${Math.floor(link.expiresAt / 1000)}:f>`, link.maxGuests),
+        ].join('\n'),
+      )
+      // Its number, for /share revoke.
+      .setFooter({ text: `#${link.id}` })
+  );
 }
 
 /** The listening links that still work: their numbers (for /share revoke), until when, their guests, who made them. */

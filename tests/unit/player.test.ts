@@ -119,6 +119,26 @@ describe('Player', () => {
     assert.equal(entry?.playedMs, SONG);
   });
 
+  it('counts the time a track really played, not the place a seek took it to', async () => {
+    const context = await setup();
+    await startPlaying(context);
+    const list = async () =>
+      (await context.store.history.list(GUILD)).map((entry) => [entry.track.title, entry.playedMs]);
+    // Put far into the track and skipped a moment later: no listen.
+    await context.player.seek(90_000);
+    await context.clock.advance(2000);
+    await context.player.skip();
+    assert.deepEqual(await list(), []);
+    // Twenty seconds, back to its start, and twenty more: forty heard, though its place is at twenty.
+    context.media.finish(SONG);
+    await flush();
+    await context.clock.advance(20_000);
+    await context.player.seek(0);
+    await context.clock.advance(20_000);
+    await context.player.skip();
+    assert.deepEqual(await list(), [['Track 2', 40_000]]);
+  });
+
   it('says the length its file measured as the track’s, as the database keeps it, once the track is ready', async () => {
     const context = await setup({ queued: 0 });
     // A direct link to a file, or a site that says no length: none known when it was queued (play now does the same).
@@ -223,6 +243,8 @@ describe('Player', () => {
       output.of('start').map((call) => (call.kind === 'start' ? call.offsetMs : -1)),
       [0, 10_000],
     );
+    // One that waits is where the player will be, so its answer says its own place, not the one before it.
+    assert.equal(context.player.snapshot().positionMs, 30_000);
     await context.clock.advance(400);
     assert.deepEqual(
       output.of('start').map((call) => (call.kind === 'start' ? call.offsetMs : -1)),

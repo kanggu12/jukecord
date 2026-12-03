@@ -144,6 +144,10 @@ export class SqliteExecutor implements SqlExecutor {
     }
     // The data directory may be new; SQLite does not create parent folders.
     if (file !== ':memory:') {
+      // A folder named where the file should be (`sqlite:/data`): said before anything is touched, as the modes below
+      // are a file's, and a folder given one cannot be entered any more.
+      if (fs.statSync(file, { throwIfNoEntry: false })?.isDirectory())
+        throw new StoreError(`${file} is a folder: name the file in it (sqlite:${path.join(file, 'jukecord.db')})`);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       // A new database is this user's alone from its first byte, whatever the umask (the jukecord command runs with
       // the one of its shell), and so are its log files, which SQLite makes with the database's mode.

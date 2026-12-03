@@ -30,6 +30,23 @@ function gate(): { wait: Promise<void>; open: () => void } {
 }
 
 describe('SqliteExecutor', () => {
+  it('refuses a folder named as its file, leaving the folder as it was', { skip: process.platform === 'win32' }, () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-folder-'));
+    try {
+      fs.chmodSync(folder, 0o755);
+      assert.throws(
+        () => SqliteExecutor.open(folder),
+        (error: unknown) =>
+          error instanceof StoreError &&
+          error.message === `${folder} is a folder: name the file in it (sqlite:${path.join(folder, 'jukecord.db')})`,
+      );
+      // It was given a database file's mode, with which no one can enter it.
+      assert.equal(fs.statSync(folder).mode & 0o777, 0o755);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it('runs statements and says what they changed and which row an insert made', async () => {
     const sql = await words();
     const first = await sql.run('INSERT INTO words (word) VALUES (?)', ['one']);

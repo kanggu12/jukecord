@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { canonicalSource, isPlaylistAddress, parseInput, youtubeVideoId } from '../../src/media/source.ts';
+import {
+  canonicalSource,
+  isPlaylistAddress,
+  parseInput,
+  severalAddresses,
+  youtubeVideoId,
+} from '../../src/media/source.ts';
 
 const ID = 'dQw4w9WgXcQ';
 
@@ -13,6 +19,15 @@ describe('parseInput', () => {
     // A word with a dot but no slash is a search ("Mr. Brightside"), not an address.
     assert.equal(parseInput('Mr. Brightside').kind, 'search');
     assert.throws(() => parseInput('   '), /nothing to add/);
+  });
+});
+
+describe('severalAddresses', () => {
+  it('knows two links pasted one after another from one link and from a search', () => {
+    assert.equal(severalAddresses(`https://youtu.be/${ID} https://youtu.be/${ID}`), true);
+    assert.equal(severalAddresses(`https://youtu.be/${ID}\nhttps://site.example/a\nhttps://site.example/b`), true);
+    assert.equal(severalAddresses(`https://youtu.be/${ID}`), false);
+    assert.equal(severalAddresses('lofi hip hop https'), false);
   });
 });
 
