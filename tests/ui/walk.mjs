@@ -5911,6 +5911,12 @@ await sweep('search', DISCOVERY, async (page) => {
     const rows = [...list.querySelectorAll('[role="option"]')].map((row) => row.getBoundingClientRect());
     const whole = rows.filter((row) => row.top >= box.top - 0.5 && row.bottom <= box.bottom + 0.5).length;
     const found = whole < 3 ? [`${whole} whole results in sight`] : [];
+    // Beside the results the queue shows three rows at least, or it gives them its place whole: a head of it with no row
+    // under it stood under the list on a laptop's window.
+    const queue = document.querySelector('.card.fill');
+    const rows3 = queue?.querySelector('.queue-list')?.getBoundingClientRect().height ?? 0;
+    if (queue?.getClientRects().length && rows3 < 180)
+      found.push(`the queue's list ${Math.round(rows3)} px high beside them`);
     for (const row of rows) {
       if (row.top >= box.bottom - 0.5 || row.bottom <= box.bottom + 0.5) continue;
       const shown = box.bottom - row.top;
