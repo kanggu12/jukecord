@@ -419,6 +419,17 @@ textarea {
 .ambient.rest > canvas.on {
   opacity: calc(var(--ambient) / 2);
 }
+/* Off the player's page (main.ts: the settings, the statistics, the log) the light rests further, at a fifth: there the
+   music's light tinted the settings' tiles and a sheet's shade with the cover's colour, and at half the strength the
+   dark theme's first tile still stood in it beside grey ones (tests/ui/walk.mjs measures their faces). A hint of it
+   stays, so the glass keeps a light behind it. Nor does it follow the music's beat there (views/light.ts sets that
+   layer's strength; hidden, it is not seen whatever it is set to). */
+.ambient.elsewhere > canvas.on {
+  opacity: calc(var(--ambient) / 5);
+}
+.ambient.elsewhere > .beat {
+  visibility: hidden;
+}
 /* Korean breaks between words, not inside them ("컴퓨/터"), on an English page too (a Korean title in the log broke
    "옥/상에서" on a phone); a long address with no spaces still breaks (above). Words in Latin letters are as before. */
 body {
@@ -1216,6 +1227,19 @@ img {
     background: color-mix(in srgb, var(--bad) 12%, transparent);
   }
 }
+/* A key that ends or takes back something (a login's End, a token's Revoke, End the rest): a key's face and line, as
+   any small key's beside it (Create), its word in the colour of what cannot be undone. Bare words in that colour read
+   as a label. */
+.key.bad:not(.quiet) {
+  color: var(--bad);
+}
+/* Under a mouse only (see .server:hover): the face takes a hint of that colour. */
+@media (hover: hover) {
+  .key.bad:not(.quiet):hover {
+    color: var(--bad);
+    background: color-mix(in srgb, var(--bad) 12%, var(--raised-2));
+  }
+}
 /* A key is at least as wide as it is tall: a short word on a small key (Join, Leave) stays a finger's width on a touch
    screen, where the small size is 44 px too. */
 .key {
@@ -1287,12 +1311,15 @@ img {
     var(--sunk-shade),
     0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
 }
-/* The input fills the field, which holds the room round its words (the browser's own padding would add a pixel). */
+/* The input fills the field, which holds the room round its words (the browser's own padding would add a pixel), and
+   reaches over the field's line above and below it: as tall as the field (44 px on a touch screen), where inside the
+   line it was 42 (the add field's, the queue's search, a sheet's fields). Centred in the field, it stands a pixel over
+   the line at each end, with no margin; it has no face of its own, so the line shows through it as it did. */
 .field input {
   flex: 1;
   width: 0;
   min-width: 0;
-  height: 100%;
+  height: calc(100% + 2px);
   padding: 0;
   border: 0;
   outline: 0;
@@ -1558,6 +1585,13 @@ img {
 .disc.paused .spinner {
   animation-play-state: paused;
 }
+/* While the live connection is away the state shown may be old: the rainbow round the disc and the disc itself stop
+   where they are, as the clock does (views/player.ts, .away on the card and the listening bar), and turn on again from
+   there once the state comes back. As specific as the rules that start them, and after them, so they win. */
+.away .disc.playing:not(.sm)::before,
+.away .disc.playing .spinner {
+  animation-play-state: paused;
+}
 .disc.sm {
   --size: 36px;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
@@ -1584,13 +1618,6 @@ img {
   gap: var(--s-20);
   align-items: center;
   padding: var(--pad);
-}
-/* While the live connection is away the state shown may be old: the rainbow round the disc and the disc itself stop
-   where they are, as the clock does (views/player.ts, .away on the card and the listening bar), and turn on again from
-   there once the state comes back. As specific as the rules that start them, and after them, so they win. */
-.away .disc.playing:not(.sm)::before,
-.away .disc.playing .spinner {
-  animation-play-state: paused;
 }
 .now .title {
   margin: 0;
@@ -1886,6 +1913,14 @@ img {
   border-radius: var(--r);
   transition: background 0.2s ease;
 }
+/* The queue's rows out of sight are not laid out or drawn while they stay out of sight: the list changes several times
+   a second while people add and move tracks, and a hundred rows laid out again at each change kept the main thread
+   busy. Each keeps the height it had when last seen, and before that a row's least (the size given is its content's,
+   40 px, under its padding: 56 in all), so the list scrolls as long as it is. */
+.queue-list > .row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 40px;
+}
 /* With the keyboard on one of its keys too (not a key pressed by a finger or a mouse, which keeps the focus: the
    pane stayed lit after the press, as a hover did). */
 .row:has(:focus-visible) {
@@ -1913,14 +1948,6 @@ img {
 }
 .row .pos {
   color: var(--ink-3);
-/* The queue's rows out of sight are not laid out or drawn while they stay out of sight: the list changes several times
-   a second while people add and move tracks, and a hundred rows laid out again at each change kept the main thread
-   busy. Each keeps the height it had when last seen, and before that a row's least (the size given is its content's,
-   40 px, under its padding: 56 in all), so the list scrolls as long as it is. */
-.queue-list > .row {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 40px;
-}
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -2007,7 +2034,7 @@ img {
   display: none;
 }
 /* A list in a dialog (the playlists, the listening links): its rows' words at the dialog's inset, under its title, the
-   panes under the pointer reaching 8 px out of it, as the choices' do. */
+   panes under the pointer reaching 8 px out of it (none of its rows is ever chosen, which a frame would mark). */
 .dialog-content .list {
   padding: 0;
   margin-inline: calc(-1 * var(--s-8));
@@ -2504,12 +2531,13 @@ img {
   font-weight: 400;
   color: var(--ink-3);
 }
-/* A line under a list of choices (why autoplay does nothing while a repeat is on): at the choices' words' inset. */
+/* A line under a list of choices (why autoplay does nothing while a repeat is on): at the choices' words' inset, 8 px
+   inside their panes. */
 .choice-note {
   display: flex;
   gap: var(--s-6);
   align-items: flex-start;
-  margin: var(--s-8) var(--s-12) 0;
+  margin: var(--s-8) var(--s-8) 0;
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
   color: var(--ink-2);
@@ -2794,6 +2822,20 @@ img {
 .listen .key[data-act="listen"]:not(.plain):active:not([aria-pressed="true"]) {
   background: var(--key-down);
 }
+/* Nothing to hear: the face and the line of any key, its words in the text's ink, as Play next beside Add is. */
+.listen .key[data-act="listen"].plain:not([aria-pressed="true"]) {
+  background: var(--raised);
+  border-color: var(--line-2);
+  color: var(--ink);
+  font-weight: 500;
+}
+/* Under a mouse only (see .server:hover): a step stronger, as any key. */
+@media (hover: hover) {
+  .listen .key[data-act="listen"].plain:not([aria-pressed="true"]):hover {
+    background: var(--raised-2);
+    border-color: color-mix(in srgb, var(--ink) 22%, transparent);
+  }
+}
 .listen .key[data-act="listen"][aria-pressed="true"] {
   background: var(--chosen);
   border-color: var(--chosen-line);
@@ -2822,20 +2864,6 @@ img {
 /* A key's short words, for a narrow bar (below): its whole words elsewhere. */
 .listen .label.short {
   display: none;
-/* Nothing to hear: the face and the line of any key, its words in the text's ink, as Play next beside Add is. */
-.listen .key[data-act="listen"].plain:not([aria-pressed="true"]) {
-  background: var(--raised);
-  border-color: var(--line-2);
-  color: var(--ink);
-  font-weight: 500;
-}
-/* Under a mouse only (see .server:hover): a step stronger, as any key. */
-@media (hover: hover) {
-  .listen .key[data-act="listen"].plain:not([aria-pressed="true"]):hover {
-    background: var(--raised-2);
-    border-color: color-mix(in srgb, var(--ink) 22%, transparent);
-  }
-}
 }
 /* Three bars that dance while the browser listens, standing still while the sound waits. Each bar is a box of its
    own scaled from its foot: the browser animates a scale without laying anything out or drawing it again (the
@@ -2958,6 +2986,13 @@ img {
   margin: 0;
   accent-color: var(--ink);
 }
+/* A volume turned off (before the player's state has come: nothing is known of it yet), its icon, slider and number
+   faded as a key turned off is: a slider looked the same on and off. */
+.volume:has(> input:disabled),
+.volume-part:has(> input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 /* The level's number, as wide as its widest ("100%"), so the slider beside it does not move as it changes. */
 .volume .num {
   width: 34px;
@@ -2986,13 +3021,6 @@ img {
   z-index: 40;
 }
 @keyframes fade {
-/* A volume turned off (before the player's state has come: nothing is known of it yet), its icon, slider and number
-   faded as a key turned off is: a slider looked the same on and off. */
-.volume:has(> input:disabled),
-.volume-part:has(> input:disabled) {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
   from {
     opacity: 0;
   }
@@ -3182,17 +3210,16 @@ img {
   flex: 1;
   min-width: 0;
 }
-/* A choice in a list (the menu's pages, the DJ role, a row's keys in a dialog): its icon and words at the column's
-   edge, under the section's heading; the pane under the pointer, and the frame of the choice in use, reach 8 px out
-   into the margin round them (a pane that started at the column put the words 8 px in from the heading). The pane's
-   line is drawn inside it, so it moves nothing. */
+/* A choice in a list (the menu's pages, the DJ role, a row's keys in a dialog): its pane, under the pointer, and the
+   frame of the choice in use, keep the menu's inset, in the column with the keys and the headings (reaching 8 px out
+   into the margin, the frame of the choice in use stood 8 px from a phone's edge, out of the line of the keys under
+   it); its icon and words 8 px inside the pane. The pane's line is drawn inside it, so it moves nothing. */
 .choice {
   display: flex;
   align-items: center;
   gap: var(--s-12);
-  width: calc(100% + 2 * var(--s-8));
+  width: 100%;
   min-height: 40px;
-  margin-inline: calc(-1 * var(--s-8));
   padding: var(--s-8);
   border: 0;
   border-radius: var(--r);
@@ -4737,6 +4764,16 @@ kbd {
   .listen .volume {
     display: none;
   }
+  /* While the playing card offers Listen here the bar holds nothing of the track (views/listen.ts, .bare: the card
+     shows the same title, with the key); here, without room for the volume and the faces either, nothing is left in
+     it. It steps aside, and the page takes its room (a guest's bar before listening was the card's title again, with
+     nothing to press). It comes back with the press, saying how this browser plays along. */
+  .listen.bare {
+    display: none;
+  }
+  :root.listen-bare {
+    --listen-h: var(--safe-bottom);
+  }
 }
 /* The log's head on a window too narrow for its tools on one line (the levels, a filter of 260 px and Refresh): the
    title with Refresh at the line's end, the levels under them, the filter across the next line. Refresh keeps its word
@@ -4764,16 +4801,6 @@ kbd {
     flex: 1 1 100%;
   }
   .page-head:has(.log-filter) .seg button {
-  /* While the playing card offers Listen here the bar holds nothing of the track (views/listen.ts, .bare: the card
-     shows the same title, with the key); here, without room for the volume and the faces either, nothing is left in
-     it. It steps aside, and the page takes its room (a guest's bar before listening was the card's title again, with
-     nothing to press). It comes back with the press, saying how this browser plays along. */
-  .listen.bare {
-    display: none;
-  }
-  :root.listen-bare {
-    --listen-h: var(--safe-bottom);
-  }
     flex: 1;
   }
   .page-tools .log-filter {
@@ -5040,6 +5067,20 @@ kbd {
     forced-color-adjust: none;
     background: CanvasText;
   }
+  /* A state's lamp (the connection in the bar, the player in its card, a setting's area): a fill and a glow alone,
+     which a contrast theme drops, so "Paused" and "Browser only" stood beside a gap. Lit, a dot in the text's colour;
+     unlit (nothing goes on), its ring alone, as the switch's track is outlined. */
+  .dot {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+  /* Lit: its own state's, or its label's (a lamp is the label's first child). */
+  :is(.tone-play, .tone-load, .tone-pause, .tone-bad) > .dot,
+  .dot:is(.tone-play, .tone-load, .tone-pause, .tone-bad) {
+    background: CanvasText;
+  }
   /* The bars solid, with nothing blurred behind them: their glass was the canvas thinned, and on a phone the page under
      the listening bar showed through as a haze (the charts' bars behind the track's boxed title). A toast too, which on
      a narrow window is a strip of the bars' glass. */
@@ -5067,20 +5108,6 @@ kbd {
   .bar,
   .listen {
     background: var(--bg);
-  /* A state's lamp (the connection in the bar, the player in its card, a setting's area): a fill and a glow alone,
-     which a contrast theme drops, so "Paused" and "Browser only" stood beside a gap. Lit, a dot in the text's colour;
-     unlit (nothing goes on), its ring alone, as the switch's track is outlined. */
-  .dot {
-    forced-color-adjust: none;
-    background: Canvas;
-    border: 1px solid CanvasText;
-    box-shadow: none;
-  }
-  /* Lit: its own state's, or its label's (a lamp is the label's first child). */
-  :is(.tone-play, .tone-load, .tone-pause, .tone-bad) > .dot,
-  .dot:is(.tone-play, .tone-load, .tone-pause, .tone-bad) {
-    background: CanvasText;
-  }
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -5915,6 +5942,14 @@ button.lyric {
   box-shadow: var(--set-well);
   color: var(--ink-2);
 }
+/* On a touch screen the close key across the head is a finger's 44 px: the area's mark at its other end is as big, so
+   the head's two boxes match (a 32 px mark faced a 44 px key). */
+@media (pointer: coarse) {
+  .set-sheet-mark {
+    width: var(--control-sm);
+    height: var(--control-sm);
+  }
+}
 .set-sheet-title {
   margin: 0;
   min-width: 0;
@@ -6053,6 +6088,13 @@ button.lyric {
 @media (hover: hover) {
   .set-link:hover {
     text-decoration: underline;
+  }
+}
+/* On a touch screen a sheet's link (Discord's Developer Portal, the log) is a finger's height, its words in its middle:
+   19 px high, it was the smallest thing in the sheet to aim at. */
+@media (pointer: coarse) {
+  .set-link {
+    min-height: 44px;
   }
 }
 /* The big choices: cards that stand up from the glass, the name and what it is in each; the one chosen with the

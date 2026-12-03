@@ -5685,6 +5685,114 @@ for (const theme of ONLY && !ONLY.has('readme') ? [] : ['light', 'dark']) {
   await context.close();
 }
 
+// ---- the cover's light off the player's page ---------------------------------------------------------------------
+// Off the player's page the cover's light rests (main.ts, style.css .elsewhere): the settings' tiles stand on the
+// neutral field, one grey each, and a sheet's shade over them is grey (a green cover gave the Server tile a green face
+// beside grey ones, 0.049 apart in chroma, and the light theme's shade a grey-green). With each of the boldest covers
+// playing, the tiles' faces (their insides hidden for the moment of the picture) differ in chroma by TILE_CHROMA at
+// most, with a sheet open and without, and under the shade none has more than SHADE_CHROMA. Its function declarations
+// (drawn, oklab) come from the cover's light's part, below.
+const TILE_CHROMA = 0.012;
+const SHADE_CHROMA = 0.008;
+async function tileChroma(page) {
+  const samples = await page.evaluate(() => {
+    const barFoot = document.querySelector('.bar')?.getBoundingClientRect().bottom ?? 0;
+    const listenTop = document.querySelector('.listen')?.getBoundingClientRect().top ?? window.innerHeight;
+    // Where a sheet stands, its tiles' faces are not sampled (the sheet is over them, not the shade).
+    const sheetLeft = document.querySelector('.sheet')?.getBoundingClientRect().left ?? window.innerWidth;
+    const found = [];
+    for (const [at, tile] of [...document.querySelectorAll('.set-areas > .set-area')].entries()) {
+      for (const child of tile.children) {
+        child.style.visibility = 'hidden';
+        child.dataset.bare = '';
+      }
+      const box = tile.getBoundingClientRect();
+      const top = Math.max(box.top + 12, barFoot + 4);
+      const bottom = Math.min(box.bottom - 12, listenTop - 4);
+      const right = Math.min(box.right - 12, sheetLeft - 4);
+      const left = box.left + 12;
+      if (bottom - top < 12 || right - left < 12) continue;
+      for (let i = 0; i < 4; i += 1)
+        for (let j = 0; j < 3; j += 1)
+          found.push({
+            tile: at,
+            box: [left + ((right - left - 4) * i) / 3, top + ((bottom - top - 4) * j) / 2, 4, 4],
+          });
+    }
+    return found;
+  });
+  const colours = await drawn(
+    page,
+    samples.map((sample) => sample.box),
+  );
+  await page.evaluate(() => {
+    for (const element of document.querySelectorAll('[data-bare]')) {
+      element.style.visibility = '';
+      delete element.dataset.bare;
+    }
+  });
+  // Each tile's mean face, as a chroma.
+  const tiles = new Map();
+  samples.forEach((sample, at) => {
+    const sum = tiles.get(sample.tile) ?? [0, 0, 0, 0];
+    tiles.set(sample.tile, [sum[0] + colours[at][0], sum[1] + colours[at][1], sum[2] + colours[at][2], sum[3] + 1]);
+  });
+  const chroma = [...tiles.values()].map(([r, g, b, n]) => {
+    const [, a, bb] = oklab([r / n, g / n, b / n]);
+    return Math.hypot(a, bb);
+  });
+  // How far apart the tiles' faces are, and the most coloured of them.
+  return {
+    spread: chroma.length > 1 ? Math.max(...chroma) - Math.min(...chroma) : 0,
+    most: chroma.length > 0 ? Math.max(...chroma) : 0,
+  };
+}
+await sweep('settings-light', [[1440, 900]], async (page) => {
+  const problems = [];
+  for (const id of ['demo002', 'demo022', 'demo018', 'demo014', 'demo010', 'demo006']) {
+    const played = await api('POST', '/guilds/local/player/play', { input: `https://media.example/${id}` });
+    // The page again, for the new cover: a sheet closed a moment ago takes its history entry back with a Back of its
+    // own, which can cut a load short (net::ERR_ABORTED); asked again then.
+    for (let tries = 0; ; tries += 1) {
+      const loaded = await page.goto(`${BASE}/settings`).then(
+        () => true,
+        (error) => {
+          if (tries >= 2 || !/ERR_ABORTED/.test(String(error))) throw error;
+          return false;
+        },
+      );
+      if (loaded) break;
+      await page.waitForTimeout(500);
+    }
+    await page.waitForSelector('.set-areas > .set-area');
+    await page.waitForFunction((title) => document.title.startsWith(title), played.items[0]?.track.title ?? '');
+    await page.waitForSelector('.ambient > canvas.on');
+    await page.waitForTimeout(400);
+    const open = await tileChroma(page);
+    // A sheet open over the tiles (the media area's, in the page's right part), its shade over the rest.
+    await page.click('[data-key="open-media"]');
+    await page.waitForSelector('.set-sheet .set-sheet-foot .key');
+    await page.waitForTimeout(400);
+    const shaded = await tileChroma(page);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.set-sheet', { state: 'detached' });
+    await page.waitForTimeout(300);
+    if (open.spread > TILE_CHROMA)
+      problems.push(`${id}: the tiles' faces differ in chroma by ${open.spread.toFixed(3)}`);
+    if (shaded.spread > TILE_CHROMA) problems.push(`${id}: under a sheet's shade by ${shaded.spread.toFixed(3)}`);
+    if (shaded.most > SHADE_CHROMA) problems.push(`${id}: a tile under a sheet's shade has ${shaded.most.toFixed(3)}`);
+  }
+  if (problems.length > 0) {
+    // The page as it is, to look at: a state that fails is not photographed by the sweep.
+    const [theme, lang] = await page.evaluate(() => [
+      matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+      document.documentElement.lang || 'en',
+    ]);
+    await page.screenshot({ path: path.join(OUT, `settings-light-${theme}-${lang}-${page.viewportSize().width}.png`) });
+    throw new Error(`the settings over the cover's light: ${problems.join('; ')}`);
+  }
+});
+
 // ---- the cover's light ---------------------------------------------------------------------------------------------
 // The light behind the glass is the cover's, falling on the page from its top left: the field carries the music's
 // colour there, and what holds is that everything on the glass stays readable. With the brightest covers playing (the
