@@ -3,12 +3,15 @@
  * printed of it carries the password.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   AddressError,
   describeAddress,
   parseDatabaseAddress,
+  realFile,
   type ServerAddress,
   sameDatabase,
   withoutPassword,
@@ -44,6 +47,41 @@ describe('a SQLite address', () => {
       file: path.resolve('/var/lib/music.db'),
     });
     assert.throws(() => parseDatabaseAddress('sqlite://host/music.db', DATA), AddressError);
+  });
+});
+
+describe('the file a SQLite path really is', () => {
+  it('is the one a link leads to, before that file is made as after', (t) => {
+    const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-real-')));
+    try {
+      const data = path.join(root, 'data');
+      const disk = path.join(root, 'disk');
+      fs.mkdirSync(data);
+      fs.mkdirSync(disk);
+      const target = path.join(disk, 'music.db');
+      const link = path.join(data, 'jukecord.db');
+      const chain = path.join(root, 'chain.db');
+      try {
+        // Relative, from the folder the link is in; and a link to that link.
+        fs.symlinkSync(path.join('..', 'disk', 'music.db'), link, 'file');
+        fs.symlinkSync(link, chain, 'file');
+        // The folder of the link reached through a link itself.
+        fs.symlinkSync(data, path.join(root, 'other'), 'dir');
+      } catch {
+        return t.skip('this user may not make links (Windows)');
+      }
+      const spellings = [target, link, chain, path.join(root, 'other', 'jukecord.db')];
+      for (const file of spellings) assert.equal(realFile(file), target, file);
+      fs.writeFileSync(target, '');
+      for (const file of spellings) assert.equal(realFile(file), target, file);
+      // Links that lead to each other end, as they are.
+      const a = path.join(root, 'a.db');
+      fs.symlinkSync(path.join(root, 'b.db'), a, 'file');
+      fs.symlinkSync(a, path.join(root, 'b.db'), 'file');
+      assert.equal(realFile(a), a);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
