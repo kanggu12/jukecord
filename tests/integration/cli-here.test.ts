@@ -13,6 +13,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SettingsFile } from '../../src/settings/file.ts';
+import { freePort } from '../support/port.ts';
 
 // The checkout, the command's file in it (as `node src/cli/main.ts` names it) and jukecord's own.
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -26,15 +27,6 @@ after(() => {
   for (const child of running) child.kill('SIGKILL');
   fs.rmSync(root, { recursive: true, force: true });
 });
-
-// A port nothing listens on: one the system gives, let go at once.
-async function freePort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const port = (server.address() as net.AddressInfo).port;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
 
 /** A program run as its own process: what it printed (both streams), and how it ended. */
 interface Run {

@@ -8,15 +8,7 @@ import net from 'node:net';
 import { describe, it } from 'node:test';
 import { createLogger, MemorySink } from '../../src/log.ts';
 import { WaitingAnswers } from '../../src/roles/waiting.ts';
-
-// A port nothing listens on: one the system gives, let go at once.
-async function freePort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const port = (server.address() as net.AddressInfo).port;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
+import { freePort } from '../support/port.ts';
 
 // The answers of a start that waits for another jukecord, listening.
 async function waiting(): Promise<{ answers: WaitingAnswers; port: number }> {
