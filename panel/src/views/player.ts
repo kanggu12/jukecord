@@ -2582,24 +2582,32 @@ export function addCard(): HTMLElement {
   });
 
   // ---- adding --------------------------------------------------------------------------------------------------
-  // What waits for its turn: links pasted or dropped while an add runs (one at a time from this card, in order).
-  const waiting: { where: Where; text: string; fromField: boolean; typed: string }[] = [];
+  // What waits for its turn, in order, one at a time from this card: words entered, and links pasted or dropped, while an
+  // add runs; each for the server it was entered in, whichever is shown when its turn comes.
+  const waiting: { server: string; where: Where; text: string; fromField: boolean; typed: string }[] = [];
   // Every key looks the input up; while that runs (a playlist can take seconds) the key says so. `text` is what to
   // add: a picked result's address, a dropped link, or (left out) what is typed. `typed` is what the field said at the
-  // press: words typed since are the next add's.
-  const submit = async (where: Where, text?: string, fromField = true, typed = input.value): Promise<void> => {
+  // press: words typed since are the next add's. `turn` is the server of one that waited.
+  const submit = async (
+    where: Where,
+    text?: string,
+    fromField = true,
+    typed = input.value,
+    turn?: string,
+  ): Promise<void> => {
     const what = (text ?? input.value).trim();
     if (!what) {
       input.focus();
       return;
     }
     // Enter in the field while the connection is away asks nothing, as its keys are off then (draw).
-    if (!playerReady(state.player, state.live)) return;
+    if (!turn && !playerReady(state.player, state.live)) return;
+    const server = turn ?? guild();
     if (busy) {
       // A link dropped meanwhile waits its turn, and so do other words entered in the field; a second press of a key with
       // the same words (Enter again, another key) is the first one's.
       const again = fromField && (what === adding || waiting.some((one) => one.text === what));
-      if (!again && waiting.length < 10) waiting.push({ where, text: what, fromField, typed });
+      if (!again && waiting.length < 10) waiting.push({ server, where, text: what, fromField, typed });
       return;
     }
     const button = keyOf(where);
@@ -2612,7 +2620,7 @@ export function addCard(): HTMLElement {
     let failure: unknown = null;
     let result: Awaited<ReturnType<typeof api.add>> | null = null;
     try {
-      result = await (where === 'now' ? api['play-now'](guild(), what) : api.add(guild(), what, where));
+      result = await (where === 'now' ? api['play-now'](server, what) : api.add(server, what, where));
     } catch (error) {
       failure = error;
     }
@@ -2631,7 +2639,7 @@ export function addCard(): HTMLElement {
       added(result);
     } else if (fromField && input.value === typed) {
       // From the field: said under it, where the person is looking (see failed above), and nowhere else.
-      refused = { guild: guild(), reason: failure };
+      refused = { guild: server, reason: failure };
       draw();
     } else {
       // A link pasted or dropped anywhere on the page: the field may be out of sight (a phone's page scrolled), so the
@@ -2639,7 +2647,7 @@ export function addCard(): HTMLElement {
       toast(refusal(failure), 'bad', 'circle-alert');
     }
     const after = waiting.shift();
-    if (after) void submit(after.where, after.text, after.fromField, after.typed);
+    if (after) void submit(after.where, after.text, after.fromField, after.typed, after.server);
   };
   // A new try (typing) takes the last refusal away.
   input.addEventListener('input', () => {

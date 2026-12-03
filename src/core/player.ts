@@ -1031,8 +1031,11 @@ export class Player {
     const measured = Math.round(media.durationMs);
     if (this.current && this.current.track.durationMs !== measured)
       this.current.track = { ...this.current.track, durationMs: measured };
-    // A restored position past the end of the file (the file changed) starts from the top instead.
+    // A restored position past the end of the file (the file changed) starts from the top instead, and so does a place
+    // sought while the track got ready, whose length was not known or too long: nothing was jumped over then (its play
+    // would miss the history).
     this.offsetMs = this.startAtMs < media.durationMs ? this.startAtMs : 0;
+    if (this.current && this.offsetMs !== this.startAtMs) this.current.jumpedMs = 0;
     this.error = null;
     if (this.current && this.current.startedAt === null) this.current.startedAt = this.options.clock.now();
     if (this.startPaused) {
