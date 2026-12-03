@@ -7,8 +7,8 @@
  *
  * /healthz says it runs (it does: it waits, as it should); /readyz says it is not ready, and why, in a fixed sentence
  * (never an address: /readyz needs no login); everything else, the API's /status among it, is 503 with the same
- * sentence as the API's error, and when to ask again. Its port is given back as the wait ends, before the panel and
- * the API take it.
+ * sentence as the API's error, and when to ask again; a browser gets the sentence as a plain page. Its port is given
+ * back as the wait ends, before the panel and the API take it, whatever is connected to it.
  */
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Logger } from '../log.ts';
@@ -18,6 +18,17 @@ export const WAITING_WORDS = {
   another: 'jukecord waits: another jukecord acts on its database, and only one may; it starts once that one stops',
   own: 'jukecord waits: its own earlier connection to its database still holds it (cut on the way); it starts once the database ends that connection',
 } as const;
+
+// The same in Korean, for the page a person sees (the API speaks English).
+const WAITING_WORDS_KO: Readonly<Record<keyof typeof WAITING_WORDS, string>> = {
+  another:
+    'jukecord가 기다리는 중입니다. 다른 jukecord가 이 데이터베이스를 쓰고 있고, 한 번에 하나만 쓸 수 있습니다. 그 jukecord가 멈추면 시작합니다',
+  own: 'jukecord가 기다리는 중입니다. 도중에 끊긴 이전 연결이 아직 데이터베이스를 잡고 있습니다. 데이터베이스가 그 연결을 끝내면 시작합니다',
+};
+
+// How long the answers under way get to finish once the wait is over, before every connection left is closed. Each
+// answer is made at once, so this is the time for its bytes to leave.
+const LET_GO_MS = 500;
 
 // How long a request is told to wait before it asks again (Retry-After), in seconds: the start goes on within a second
 // of the other's stop, and a person asking again sooner learns nothing new.
@@ -53,7 +64,18 @@ export class WaitingAnswers {
     // After whatever was let go before it, so close() waits for every one.
     this.closed = this.closed.then(async () => {
       const app = await server;
-      await app?.close().catch(() => {});
+      if (!app) return;
+      // Closing waits for every connection that may still send a request: a browser's spare one that never said a
+      // word, a request sent by half. Node.js stops counting their time limits as it closes, so one of them kept the
+      // start waiting for good, with the database held and nobody acting on it. What is left is cut.
+      const cut = setTimeout(() => app.server.closeAllConnections(), LET_GO_MS);
+      try {
+        await app.close();
+      } catch {
+        // Not closed as it should be: the port is tried again by the panel and the API, which say why if it is taken.
+      } finally {
+        clearTimeout(cut);
+      }
     });
   }
 
@@ -77,13 +99,22 @@ export class WaitingAnswers {
         .send({ ready: false, discord: false, parts: {}, waiting: words() }),
     );
     // Every other path, of every method: the API's error, with when to ask again.
-    app.setNotFoundHandler(async (_request, reply) =>
-      reply
-        .code(503)
-        .header('retry-after', String(ASK_AGAIN_S))
-        .header('cache-control', 'no-store')
-        .send({ error: { code: 'waiting', message: words() } }),
-    );
+    app.setNotFoundHandler(async (request, reply) => {
+      reply.code(503).header('retry-after', String(ASK_AGAIN_S)).header('cache-control', 'no-store');
+      // Someone opening the panel in a browser: a plain page with the same sentence, as for a panel that is not built
+      // (web/server.ts), in both of the panel's languages, since nothing here knows which one was chosen.
+      const page =
+        request.method === 'GET' &&
+        String(request.headers.accept ?? '').includes('text/html') &&
+        !request.url.startsWith('/api/');
+      if (page)
+        return reply
+          .type('text/html; charset=utf-8')
+          .send(
+            `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>jukecord</title><p>${words()}.</p><p lang="ko">${WAITING_WORDS_KO[this.why ?? 'another']}.</p></html>`,
+          );
+      return reply.send({ error: { code: 'waiting', message: words() } });
+    });
     try {
       await app.listen({ host: this.host, port: this.port });
       return app;
