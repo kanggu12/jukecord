@@ -240,6 +240,8 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ['that track is not in this server', '이 서버에 없는 곡'],
   ['that track has no cover', '커버 이미지가 없는 곡'],
   [
+  // No answer at all within the panel's time for a request (panel/src/api.ts, NO_ANSWER): its key is free again.
+  ['jukecord did not answer', 'jukecord가 응답하지 않음'],
     'jukecord is fetching other covers right now; try again in a moment',
     '다른 커버 이미지를 받는 중: 잠시 뒤 다시 시도하세요',
   ],

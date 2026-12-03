@@ -3383,6 +3383,20 @@ await sweep('disconnected', FEW, async (page) => {
     throw new Error(`connecting, the card says "${head.card}" and the queue "${head.queue}"`);
   if (head.live > 0) throw new Error(`connecting, ${head.live} of the add card's field and keys are on`);
 });
+// A press jukecord never answers (a request to a stopped container's address hangs): after ten seconds the bar says
+// jukecord did not answer, and the key is free again (it stayed busy for good, and the presses after it did nothing).
+await sweep('no-answer', [[1440, 900]], async (page) => {
+  // Held, never answered: the server does not hear of it, and plays on.
+  await page.route(/\/api\/v1\/guilds\/[^/]+\/player\/(pause|resume)$/, () => {});
+  await page.waitForSelector('.now .keys [data-act="pause"]:not([disabled])');
+  await page.click('.now .keys [data-act="pause"]');
+  await page.waitForSelector('.now .keys [data-act="pause"].busy');
+  await page.waitForSelector('.toast', { timeout: 20000 });
+  const said = (await page.locator('.toast').textContent()) ?? '';
+  if (!/^(jukecord\sdid\snot\sanswer|jukecord가\s응답하지\s않음)$/.test(said.trim()))
+    throw new Error(`a press with no answer: the toast says "${said}"`);
+  if (await page.locator('.now .keys [data-act="pause"].busy').count()) throw new Error('the key is still busy');
+});
 // The playing track's heart right after the title's last word, on the line the title ends on, however it wraps (beside
 // a title of two balanced lines it stood at the column's end, 320 px from the words).
 async function heartAfterTitle(page) {
