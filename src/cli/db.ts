@@ -32,9 +32,10 @@ import {
   withoutPassword,
 } from '../store/address.ts';
 import { copyInto } from '../store/copy-into.ts';
+import { lockFileOf } from '../store/hold.ts';
 import { fileIdentity } from '../store/identity.ts';
 import { ConnectionError } from '../store/network.ts';
-import { copiedOut, copiedOutWords, noteCopiedOut } from '../store/note.ts';
+import { copiedOut, copiedOutWords, noteCopiedOut, rememberCopy } from '../store/note.ts';
 import { openExecutor } from '../store/open.ts';
 import { TABLES } from '../store/schema.ts';
 import { type SqlExecutor, StoreError } from '../store/sql.ts';
@@ -106,15 +107,19 @@ export async function runDatabaseCommand(
         throw new Usage('copy takes a source and, if not the configured one, a target');
       const from = address(rest[0] ?? '');
       const to = address(rest[1] ?? 'configured');
-      // The SQLite database in use copied out to a server, to be used there: the file keeps a note of where its data
-      // went (store/note.ts), which a start on it later says (the new address dropped, it went on without a word). A
-      // copy into another SQLite file is an export or a backup as often, and leaves none.
+      // A SQLite database jukecord ran on, copied to be used elsewhere: the file keeps a note of where its data went
+      // (store/note.ts), which a start on it later says (the new address dropped, it went on without a word). Two
+      // orders of it: the new address set first, then the copy into it, as the guides have it; and the copy first, the
+      // address after, as the panel gives it, which is a move only once jukecord starts there.
       const live = config.database.address;
-      const leaving =
-        from.kind === 'sqlite' && live.kind === 'sqlite' && to.kind !== 'sqlite' && sameFile(from.file, live.file);
       print(
         await copy(from, to, flags.has('replace'), config.dataDir, json, (named) => {
-          if (leaving && from.kind === 'sqlite') noteCopiedOut(from.file, describeAddress(named));
+          if (from.kind !== 'sqlite') return;
+          if (sameDatabase(to, live)) {
+            if (ranOn(from.file, config.dataDir)) noteCopiedOut(from.file, describeAddress(named));
+          } else if (live.kind === 'sqlite' && sameFile(from.file, live.file)) {
+            rememberCopy(config.dataDir, from.file, describeAddress(named));
+          }
         }),
       );
       return 0;
@@ -168,6 +173,13 @@ export function hostConfig(env: NodeJS.ProcessEnv): Config {
   // front door's restore failed there on TLS).
   if (first.config.ca) trustAuthorities(first.config.ca);
   return first.config;
+}
+
+// Whether jukecord ran on a SQLite file, told once another database is set: the data folder's own file, which it uses
+// when no address is set, or one with the empty file beside it that a running jukecord holds (store/hold.ts). A backup
+// put into the database in use has none, and is no database that was left.
+function ranOn(file: string, dataDir: string): boolean {
+  return sameFile(file, path.join(dataDir, 'jukecord.db')) || fs.existsSync(lockFileOf(file));
 }
 
 // Whether two paths name one file: the same path, or the same file by another (a link to it).
