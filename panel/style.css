@@ -2304,8 +2304,8 @@ img {
   scrollbar-width: thin;
   scrollbar-color: var(--line-2) transparent;
 }
-/* In a column that does not scroll (the card above the queue): the queue keeps three rows in sight on a window taller
-   than 880 px (below), and the list gives way to them. */
+/* In a column that does not scroll (the card above the queue) the results share it with the queue: the queue keeps three
+   rows in sight, and the list gives way to them. */
 .add-card.found-fit {
   min-height: 0;
 }
@@ -2318,51 +2318,36 @@ img {
   flex: 1 1 auto;
   min-height: 0;
 }
-/* Three rows of the queue, whatever its head takes (a head that wraps is taller): the list's room, not the card's (the
-   column marked by the add card, views/player.ts markColumn). The list is sized as if it were empty (contain: size),
-   so the least the card can be is its head and those three rows: measured with its rows, a long queue kept its whole
-   height, and the column ran past the window (the page scrolled and the results had no room). It fills what the card
-   has beyond that. */
+/* The queue's list is sized as if it were empty (contain: size), so the least its card can be is its head and what the
+   list keeps: measured with its rows, a long queue kept its whole height, and the column ran past the window (the page
+   scrolled and the results had no room). It fills what the card has beyond that. */
 .col.found-fit > .card.fill {
   min-height: auto;
 }
 .col.found-fit > .card.fill > .queue-list {
   flex: 1 1 0;
-  min-height: 190px;
+  min-height: 0;
   contain: size;
 }
-/* A column too short for both (a laptop's window up to 960 px tall: at 900, three of the queue's rows left the results
-   two). Nothing found yet (or nothing at all): the line takes what it needs and the queue keeps the rest; giving up
-   its rows for it left one line over an empty box. */
-@media (max-height: 960px) {
-  .col.found-fit > .card.fill > .queue-list {
-    min-height: 0;
-  }
-  /* Any result: the queue keeps its head with its count and gives the room of its rows to the results, which sit
-     against the field (beside them, what was left of the rows was one row or a sliver of one). The results' part of
-     the card takes the room: a list that shows whole rows only (see fitFound) ends with the room it leaves under it. */
-  .col.found-results > .card.fill {
-    flex: none;
-    min-height: 0;
-  }
-  .col.found-results > .card.fill > .queue-list {
-    display: none;
-  }
-  /* And its own search, which would look through rows not shown: on a card under 980 px it took a line of the head,
-     and a laptop's 1024 by 768 had two whole results. */
-  .col.found-results > .card.fill .head-search {
-    display: none;
-  }
-  .add-card.found-fit:has(.result) {
-    flex: 1 1 auto;
-  }
-  .add-card.found-fit:has(.result) .found {
-    flex: 1 1 auto;
-  }
-  .add-card.found-fit:has(.result) .found-list {
-    flex: 0 1 auto;
-    max-height: none;
-  }
+/* Three of its rows, whatever its head takes (a head that wraps is taller). Nothing found yet, or nothing at all, is a
+   line alone: it takes what it needs, and the queue has the rest. */
+.col.found-results > .card.fill > .queue-list {
+  min-height: 190px;
+}
+/* With no room for both (a laptop's window; views/player.ts, share) the results stand in the queue's place, down to the
+   column's foot, until they close: one card of whole results, where the queue was a head with no row under it. The
+   results' part of the card takes the room: a list that shows whole rows only (see fitFound) ends with the room it
+   leaves under it. */
+.col.found-alone > .card.fill {
+  display: none;
+}
+.col.found-alone > .add-card,
+.col.found-alone > .add-card .found {
+  flex: 1 1 auto;
+}
+.col.found-alone > .add-card .found-list {
+  flex: 0 1 auto;
+  max-height: none;
 }
 .found-list:empty {
   display: none;

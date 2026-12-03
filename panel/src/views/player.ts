@@ -2341,13 +2341,47 @@ export function addCard(): HTMLElement {
     }
   };
 
-  // The column the card stands in says whether its results share the column with the queue, and whether any show
-  // (style.css, .col.found-fit and .found-results): classes of its own, where :has() rules on the column were looked at
-  // again at every row the queue put in or took out, and the whole column, a hundred rows with it, styled again.
-  const markColumn = () => {
+  // The column the card stands in says how its results share it with the queue (style.css): beside it (found-fit, and
+  // found-results with any result shown), or in its place (found-alone). Classes of the column's own, where :has() rules
+  // on it were looked at again at every row the queue put in or took out, and the whole column, a hundred rows with it,
+  // styled again. The queue stays where it was scrolled to: a list not drawn forgets that, and in Safari one whose box
+  // changes its way of sizing does.
+  let queueAt = 0;
+  const mark = (fit: boolean, results: boolean, alone: boolean) => {
+    const column = card.parentElement;
+    if (!column) return;
+    const now = column.classList;
+    if (
+      now.contains('found-fit') === fit &&
+      now.contains('found-results') === results &&
+      now.contains('found-alone') === alone
+    )
+      return;
+    const queue = column.querySelector('.card.fill > .queue-list');
+    if (queue && !now.contains('found-alone')) queueAt = queue.scrollTop;
+    now.toggle('found-fit', fit);
+    now.toggle('found-results', results);
+    now.toggle('found-alone', alone);
+    if (queue && !alone) queue.scrollTop = queueAt;
+  };
+  const markColumn = (alone = false) => {
     const fit = card.classList.contains('found-fit');
-    card.parentElement?.classList.toggle('found-fit', fit);
-    card.parentElement?.classList.toggle('found-results', fit && list.querySelector('.result') !== null);
+    mark(fit, fit && list.querySelector('.result') !== null, fit && alone);
+  };
+
+  // Whether the column has room for both: five whole results (or all there are) over three of the queue's rows, which
+  // the queue keeps while it shows (style.css). With less, the results stand in the queue's place until they close:
+  // pushed together, the queue was a head with no row under it.
+  const ROWS_BESIDE = 5;
+  const share = () => {
+    markColumn();
+    if (!card.parentElement?.classList.contains('found-results')) return;
+    const last = list.children[Math.min(ROWS_BESIDE, list.children.length) - 1];
+    if (!last) return;
+    list.style.maxHeight = '';
+    list.style.marginBottom = '';
+    const box = list.getBoundingClientRect();
+    markColumn(last.getBoundingClientRect().bottom + list.scrollTop > box.bottom + 0.5);
   };
 
   const close = () => {
@@ -2386,21 +2420,42 @@ export function addCard(): HTMLElement {
       return;
     }
   };
-  window.addEventListener('resize', fitFound);
+  // Whether the results have to fit in the column: in two columns, where the page does not scroll, they share it with the
+  // queue under the card (found-fit, in the style), or stand in the queue's place where both do not fit (share). Asked
+  // without the results, whose own height may make the page scroll. In one column it does, and the list lengthens it; the
+  // results are not taken away there, as a phone's window changes its height while they are scrolled.
+  const fitColumn = () => {
+    const at = list.scrollTop;
+    const queue = card.parentElement?.querySelector('.card.fill > .queue-list');
+    const beside = !card.parentElement?.classList.contains('found-alone');
+    const queueWas = queue && beside ? queue.scrollTop : queueAt;
+    card.classList.remove('found-fit');
+    if (!window.matchMedia(ONE_COLUMN).matches) {
+      found.hidden = true;
+      markColumn();
+      card.classList.toggle('found-fit', document.documentElement.scrollHeight <= window.innerHeight + 1);
+    }
+    found.hidden = false;
+    share();
+    fitFound();
+    // Where both lists were scrolled to: one not drawn forgets it, and the queue was longer for a moment, and less
+    // scrolled.
+    if (list.scrollTop !== at) list.scrollTop = at;
+    queueAt = queueWas;
+    if (queue && !card.parentElement?.classList.contains('found-alone')) queue.scrollTop = queueAt;
+  };
 
-  // Opens the list under the field, in the card, so the field stays where it is. In two columns, where the page does
-  // not scroll, the list shares its column with the queue under the card (found-fit, in the style): it gives way to
-  // three of the queue's rows, or takes their room on a short window; grown with it, the card pushed the queue down to
-  // its head and a sliver of a row. In one column the page scrolls, and the list lengthens it.
+  // Opens the list under the field, in the card, so the field stays where it is.
   const open = () => {
     if (!found.hidden) return;
-    const pageScrolls = document.documentElement.scrollHeight > window.innerHeight + 1;
-    card.classList.toggle('found-fit', !pageScrolls && !window.matchMedia(ONE_COLUMN).matches);
-    markColumn();
-    found.hidden = false;
     input.setAttribute('aria-expanded', 'true');
-    fitFound();
+    fitColumn();
   };
+  // Another size of window, or a phone or a tablet turned: one column may have become two, or two one (the queue stayed
+  // away in one column, where the results no longer stand in its place).
+  window.addEventListener('resize', () => {
+    if (!found.hidden) fitColumn();
+  });
 
   // One result as an option: its cover, title, channel and length, and the picks a pointer can press (the keyboard picks
   // with Enter, Shift+Enter and Ctrl+Enter, which the card's keys say in their titles). A phone's narrow card shows the
@@ -2472,7 +2527,8 @@ export function addCard(): HTMLElement {
     said.textContent = results.length > 0 ? words.foundCount(results.length) : words.foundNone;
     setActive(-1);
     open();
-    // Open already (new words), the rows changed: the list ends on whole rows again.
+    // Open already (new words), the rows changed: room for both or not, and the list ends on whole rows again.
+    share();
     fitFound();
   };
 
