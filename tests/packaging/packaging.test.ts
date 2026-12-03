@@ -368,6 +368,44 @@ describe('Compose and the front door', () => {
   });
 });
 
+describe('the front door asked about one of its own words', () => {
+  it('says what it does with --help after it, and does nothing', { skip: process.platform === 'win32' }, () => {
+    const bin = stubDocker('      *) echo "compose $*" ;;');
+    try {
+      for (const word of ['up', 'down', 'restart', 'open', 'update', 'backup', 'restore', 'status', 'doctor'])
+        for (const help of ['--help', '-h']) {
+          const asked = door('bash', bin, [word, help]);
+          assert.equal(asked.status, 0, `${word} ${help}: ${asked.stderr}`);
+          assert.match(asked.stdout, new RegExp(`^ *\\./jukecord ${word}\\b`), `${word} ${help}`);
+        }
+      // restart --help restarted jukecord, update --help began the update: Docker is asked nothing here.
+      assert.equal(fs.existsSync(path.join(bin, 'calls')), false);
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('finds its checkout through a symbolic link to it', { skip: process.platform === 'win32' }, () => {
+    const folder = checkout();
+    const bin = stubDocker('      *) ;;');
+    try {
+      // A link in a folder on the PATH, and one to that link: the link's folder was taken for the checkout.
+      fs.symlinkSync(path.join(folder, 'jukecord'), path.join(bin, 'jukecord'));
+      fs.symlinkSync('jukecord', path.join(bin, 'jc'));
+      for (const link of ['jukecord', 'jc']) {
+        const said = spawnSync('bash', [path.join(bin, link), 'np'], {
+          encoding: 'utf8',
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` },
+        });
+        assert.equal(said.stderr, 'jukecord: jukecord is not running here (./jukecord up)\n', link);
+      }
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the front door with jukecord not running', () => {
   it('says a mistyped command is not one, and a real one that jukecord is not running', () => {
     // A Docker that answers but runs nothing (no container is up), so nothing here reaches a real Docker.

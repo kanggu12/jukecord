@@ -28,7 +28,17 @@ set -euo pipefail
 
 # Where the command was typed, for file names given relative to it (restore), before moving to the checkout.
 caller=$PWD
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# This file's folder, through any symbolic link to it (one in a folder on the PATH): the link's own folder was taken for
+# the checkout, and the settings were blamed.
+self=${BASH_SOURCE[0]}
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+here=$(cd "$(dirname "$self")" && pwd)
 cd "$here"
 service=jukecord
 
@@ -390,6 +400,9 @@ database_command() {
   fi
   # A terminal when there is one (Ctrl+C); none for scripts and pipes. Written out twice rather than with a list of
   # options that may be empty: bash before 4.4 (macOS's /bin/bash is 3.2) calls an empty list unset under set -u.
+  # The image made ready first and said, as a start does: a new checkout printed Docker Hub's refusal, then built for
+  # minutes without a word.
+  image_ready
   if [ -t 0 ] && [ -t 1 ]; then
     compose run --rm --no-deps -e "TZ=$(timezone)" "$service" jukecord "$@"
   else
@@ -906,6 +919,26 @@ TZ=${TZ:-$(timezone)}
 export TZ
 
 command=${1:-help}
+# The line of the list at the top of this file that one of its own words has.
+own_line() {
+  local word=$1
+  if [ "$word" = version ]; then word=status; fi
+  awk -v word="$word" 'NR > 1 && !/^#/ { exit } $2 == "./jukecord" && $3 == word { sub(/^# */, ""); print }' "$here/${self##*/}"
+}
+# One of them with --help after it: that line, and nothing is done (restart --help restarted jukecord, and update --help
+# began the update).
+case "$command" in
+  up | down | restart | open | status | doctor | update | backup | restore | version)
+    for word in "${@:2}"; do
+      case "$word" in
+        -h | --help)
+          own_line "$command"
+          exit 0
+          ;;
+      esac
+    done
+    ;;
+esac
 # Every command but help and doctor needs Docker and readable settings; doctor reports on both instead of stopping.
 case "$command" in
   help | -h | --help | doctor) ;;
@@ -1262,10 +1295,14 @@ mv jukecord.db.restoring jukecord.db'
     ;;
   help | -h | --help)
     # Help with a command of the jukecord command's own (./jukecord help add): that command's help, from the command
-    # that runs it, when it is running to ask (the whole list was printed instead). The front door's own words, and
-    # anything while it is not running, get the list below.
+    # that runs it, when it is running to ask (the whole list was printed instead). One of the front door's own words
+    # has its line; anything else while it is not running gets the list below.
     case "${2:-}" in
-      '' | up | down | restart | open | status | logs | doctor | update | backup | restore | version | help) ;;
+      '' | help) ;;
+      up | down | restart | open | status | logs | doctor | update | backup | restore | version)
+        own_line "$2"
+        exit 0
+        ;;
       *)
         if docker compose version >/dev/null 2>&1 && running; then
           inside help "$2"
@@ -1275,7 +1312,7 @@ mv jukecord.db.restoring jukecord.db'
     esac
     # The comment block at the top of this file, by its full path: the directory changed above, so a relative $0
     # would point nowhere.
-    awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$here/${BASH_SOURCE[0]##*/}"
+    awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$here/${self##*/}"
     # The jukecord command's own list, when it is running to ask (and without stopping here when Docker is missing).
     if docker compose version >/dev/null 2>&1 && running; then
       printf '\n'

@@ -336,6 +336,28 @@ describe('the jukecord command', () => {
     assert.match(queue.out, /^Usage: node .*main\.ts queue$/m);
     const now = JSON.parse((await cli('np --json', extra)).out);
     assert.deepEqual([now.status, now.track?.id], [was.status, was.track?.id]);
+    // More words than a command takes, and a word where only options are: the link logged its browser in as the host,
+    // and of two numbers one was removed.
+    for (const [typed, refusal] of [
+      ['link read', /^jukecord link: takes options only \(node .*main\.ts link --scope read\)$/m],
+      ['share 30', /^jukecord share: takes options only \(node .*main\.ts share --days 30\)$/m],
+      ['remove 1 2', /^jukecord remove: takes one word: "2" is left over$/m],
+      ['move 1 2 3', /^jukecord move: takes 2 words: "3" is left over$/m],
+      ['token revoke 1 2', /^jukecord token revoke: takes one word: "2" is left over$/m],
+      // Options with no command: what is missing, not the whole help.
+      [`--guild ${GUILD}`, /^jukecord: say which command \(see /m],
+      ['--foo', /^jukecord: there is no option --foo \(see /m],
+    ] as const) {
+      const answer = await cli(typed, extra);
+      assert.equal(answer.code, 2, typed);
+      assert.match(answer.out, refusal);
+      assert.ok(!answer.out.includes('playlist save'), `${typed}: not the whole help`);
+    }
+    // That the music stops after this track is said with what plays, as the panel says it.
+    await cli('stop-after', extra);
+    assert.match((await cli('np', extra)).out, /^Stops after this track$/m);
+    await cli('stop-after off', extra);
+    assert.doesNotMatch((await cli('np', extra)).out, /Stops after/);
   });
 
   it('says a wrong ID or number in words, before asking jukecord', async () => {
