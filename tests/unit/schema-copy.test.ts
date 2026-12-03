@@ -12,6 +12,7 @@ import { after, describe, it } from 'node:test';
 import { createLogger, MemorySink } from '../../src/log.ts';
 import { openStore } from '../../src/store/open.ts';
 import { MIGRATIONS } from '../../src/store/schema.ts';
+import { SqliteExecutor } from '../../src/store/sqlite.ts';
 
 // Folders of this test's own, removed at the end.
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-schema-copy-'));
@@ -76,6 +77,46 @@ describe('a SQLite database that moves to a newer schema', () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     for (let start = 0; start < 2; start += 1) await (await openStore({ kind: 'sqlite', file })).close();
     assert.equal(fs.existsSync(path.join(root, 'new', 'backups')), false);
+  });
+
+  it('has its copy under its own name only once whole, and what an ended start left is cleared', async () => {
+    const file = path.join(root, 'ended', 'jukecord.db');
+    olderDatabase(file);
+    const backups = path.join(root, 'ended', 'backups');
+    fs.mkdirSync(backups);
+    // Half a copy with its journal, as a start killed in the middle leaves them, and files that are not its own.
+    const left = path.join(backups, 'jukecord-before-schema-jukecord.db.partial');
+    const others = ['jukecord-before-schema-other.db.partial', 'jukecord-mine.db.partial'];
+    for (const name of [left, `${left}-journal`, ...others.map((other) => path.join(backups, other))])
+      fs.writeFileSync(name, 'half');
+    await (await openStore({ kind: 'sqlite', file })).close();
+    const names = fs.readdirSync(backups).filter((name) => !others.includes(name));
+    assert.equal(names.length, 1, names.join(', '));
+    assert.equal(schemaOf(path.join(backups, names[0] ?? '')), OLDER);
+    assert.equal(fs.readdirSync(backups).length, 1 + others.length);
+  });
+
+  it('leaves nothing of a copy that failed, its journal neither', async () => {
+    const file = path.join(root, 'failed', 'source.db');
+    olderDatabase(file);
+    const target = path.join(root, 'failed', 'copy.db');
+    const sql = SqliteExecutor.open(file);
+    try {
+      // SQLite makes no copy inside a transaction, so this one fails after its file was made; the journal beside it is
+      // put there as a full disk leaves it.
+      await assert.rejects(
+        sql.transaction(async () => {
+          fs.writeFileSync(`${target}-journal`, 'half');
+          await sql.vacuumInto(target);
+        }),
+      );
+    } finally {
+      await sql.close();
+    }
+    assert.deepEqual(
+      fs.readdirSync(path.dirname(target)).filter((name) => name.startsWith('copy.db')),
+      [],
+    );
   });
 
   it('stays as it was when it cannot be copied, the start saying why', async () => {

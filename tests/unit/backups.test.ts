@@ -56,9 +56,11 @@ describe('backups in the data folder', () => {
       // jukecord stopped while two backups were written: one an hour and more ago, one now.
       const old = path.join(dir, 'jukecord-2026-11-10T03-00-00-000Z.db.partial');
       const fresh = path.join(dir, 'jukecord-2026-11-11T03-00-00-000Z.db.partial');
-      for (const file of [old, fresh]) fs.writeFileSync(file, 'half');
+      // With the journal SQLite keeps beside a copy while it writes it.
+      for (const file of [old, `${old}-journal`, fresh]) fs.writeFileSync(file, 'half');
       const now = Date.now();
-      fs.utimesSync(old, new Date(now - 2 * 3_600_000), new Date(now - 2 * 3_600_000));
+      for (const file of [old, `${old}-journal`])
+        fs.utimesSync(file, new Date(now - 2 * 3_600_000), new Date(now - 2 * 3_600_000));
       assert.deepEqual(listBackups(dir), []);
       pruneBackups(dir, 7, now);
       assert.deepEqual(fs.readdirSync(dir), [path.basename(fresh)]);
