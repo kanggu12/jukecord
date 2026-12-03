@@ -584,6 +584,10 @@ export interface HostSettingsView {
   copiedTo?: { to: string; at: number } | null;
   /** Where the Discord login sends people back to (`<public address>/auth/callback`): its application must list it. */
   discordRedirect?: string;
+  /** Where the identity provider sends people back to (`<public address>/auth/sso/callback`). */
+  ssoRedirect?: string;
+  /** The bot's ID, as its token says it; null without a token. */
+  discordBot?: string | null;
 }
 /** One certificate of the host's authorities. */
 export interface Certificate {
@@ -938,7 +942,9 @@ export async function logOut(): Promise<string | null> {
     leaving = false;
     throw error;
   }
-  if (response.status !== 200) {
+  // Done is 204, or 200 with where to go next. (204 was taken for a refusal, and the login page the person asked for
+  // told them that their login had ended.)
+  if (!response.ok) {
     // Refused: still logged in.
     leaving = false;
     return null;
@@ -999,8 +1005,17 @@ export function searchCoverUrl(guild: string, result: SearchResult): string | nu
  * Comes in as a guest with a listening link's code (from the address's "#", which never reaches a server): the cookie
  * comes back with the answer. Throws ApiError with jukecord's reason when it does not work.
  */
-export async function joinListen(code: string): Promise<void> {
-  const response = await fetch('/auth/listen', {
+export function joinListen(code: string): Promise<void> {
+  return sendCode('/auth/listen', code);
+}
+
+/** Logs in with a one-time login link's code; the rest as with a listening link's. */
+export function useLoginLink(code: string): Promise<void> {
+  return sendCode('/auth/link', code);
+}
+
+async function sendCode(path: string, code: string): Promise<void> {
+  const response = await fetch(path, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     credentials: 'same-origin',

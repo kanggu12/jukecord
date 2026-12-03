@@ -196,6 +196,15 @@ export function subLine(...parts: (HTMLElement | null | undefined | false)[]): H
   return h('div', { class: 'sub', title: whole, 'data-clip': 'ok' }, ...shown);
 }
 
+/**
+ * Words with a long name in them (JUKECORD_PUBLIC_URL) that may also break after its underscores, as fill() and h() take
+ * them: a <wbr> is no character, so it is not copied. Broken where the line happened to end, a name in brackets left its
+ * closing bracket alone on the next line.
+ */
+export function breakable(text: string): (string | HTMLElement)[] {
+  return text.split(/(?<=_)(?=[A-Z])/).flatMap((part, at) => (at === 0 ? [part] : [h('wbr'), part]));
+}
+
 const SVG = 'http://www.w3.org/2000/svg';
 
 /** A line icon. Decorative unless given a label (then screen readers read the label). */

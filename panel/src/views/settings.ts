@@ -21,11 +21,12 @@ import {
   type LoginTest,
   type ServerTest,
   type SettingsChanged,
+  type Status,
 } from '../api.ts';
-import { fill, h, icon } from '../dom.ts';
+import { breakable, fill, h, icon } from '../dom.ts';
 import { wholeEnd } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
-import { state, t, watch } from '../state.ts';
+import { state, t, update, watch } from '../state.ts';
 import { lengthText, rounded } from '../time.ts';
 import { confirmDialog, foundText, messageOf, problem, toast } from '../ui/layers.ts';
 import { moveFlow, waitForRestart } from './move.ts';
@@ -77,6 +78,7 @@ import {
   settingsOfArea,
   staleConflict,
   summaryOf,
+  troubleSentence,
   turnsOff,
   valueWords,
 } from './settings-model.ts';
@@ -241,6 +243,8 @@ export function settingsPage(): HTMLElement {
       return;
     }
     draw();
+    // The player's card about the bot follows what is saved here.
+    update({ botWaits: view.restart.pending.includes('JUKECORD_DISCORD_TOKEN') });
     // Once only: every later read (a sheet closed, a save, a restart) finds the open sheet's own draft, not one to
     // bring back. An area asked for by the address is opened instead, unless the draft is that area's own.
     if (resume) {
@@ -254,7 +258,9 @@ export function settingsPage(): HTMLElement {
       history.replaceState(history.state, '', location.pathname);
       if (area) {
         const summary = summaryOf(view, area, state.status, t(), state.lang);
-        openArea(area, summary.key?.opens === 'change' ? 'change' : 'details');
+        const token = named('JUKECORD_DISCORD_TOKEN');
+        // The bot's token is saved and waits for a restart: what is left of its setup, not its first step again.
+        openArea(area, summary.key?.opens === 'change' ? 'change' : 'details', undefined, Boolean(token?.pending));
       }
     }
   };
@@ -487,13 +493,14 @@ export function settingsPage(): HTMLElement {
 
   // ---- the sheet ----
 
-  // Opens an area's sheet: its details, or the steps of a change; `focus` is a setting to bring into sight.
-  const openArea = (area: AreaId, start: 'change' | 'details', focus?: string): void => {
+  // Opens an area's sheet: its details, or the steps of a change; `focus` is a setting to bring into sight, `saved` a
+  // change of the bot whose token is saved already.
+  const openArea = (area: AreaId, start: 'change' | 'details', focus?: string, saved = false): void => {
     const shown = view;
     if (!shown) return;
     const box = sheetOf(shown, area);
     if (start === 'details') showDetails(box, area, focus);
-    else startChange(box, area, 'tile');
+    else startChange(box, area, 'tile', saved);
   };
 
   // An area's sheet, empty, in place of the one open before. Once it closes, however that happened (saved, cancelled,
@@ -618,7 +625,7 @@ export function settingsPage(): HTMLElement {
   };
 
   // A change of an area by its own steps: the database's move, the authorities' file, or the steps of its flow.
-  const startChange = (box: AreaSheet, area: AreaId, from: 'tile' | 'details'): void => {
+  const startChange = (box: AreaSheet, area: AreaId, from: 'tile' | 'details', saved = false): void => {
     const shown = view;
     if (!shown) return;
     const words = t();
@@ -641,7 +648,7 @@ export function settingsPage(): HTMLElement {
       showDetails(box, area);
       return;
     }
-    run(box, newRun(area, { kind: 'area' }, flow, from));
+    run(box, newRun(area, { kind: 'area' }, flow, from), false, saved);
   };
 
   // ---- the details ----
@@ -814,7 +821,9 @@ export function settingsPage(): HTMLElement {
     // a value of its own (the shared cache's, in memory), not a secret that is simply not set without one.
     if (!setting.locked && setting.source === 'saved' && (!setting.secret || setting.default !== null))
       parts.push(words.setDefaultIs(defaultWords(setting, words, lang, named)));
-    parts.push(setting.applies === 'now' && !setting.pending ? words.setNow : words.setAfterRestart);
+    // A value the environment sets changes there, which jukecord reads at its start.
+    const atOnce = setting.applies === 'now' && !setting.pending && !setting.locked;
+    parts.push(atOnce ? words.setNow : words.setAfterRestart);
     if (setting.pending) {
       tone = 'tone-pause';
       mark = 'rotate-ccw';
@@ -830,7 +839,7 @@ export function settingsPage(): HTMLElement {
       'span',
       { class: `set-origin ${tone} ${setting.source === 'saved' && !setting.locked ? 'saved' : ''}`.trim() },
       mark ? icon(mark) : null,
-      h('span', null, partsLine(parts)),
+      h('span', null, ...breakable(partsLine(parts))),
     );
   };
 
@@ -957,7 +966,7 @@ export function settingsPage(): HTMLElement {
       { class: `set-origin ${authorities.pending ? 'tone-pause' : ''}`.trim() },
       // A lock stands at the row's end (rowEnd); a restart waited for, here.
       authorities.pending ? icon('rotate-ccw') : null,
-      h('span', null, partsLine(parts)),
+      h('span', null, ...breakable(partsLine(parts))),
     );
   };
 
@@ -965,7 +974,7 @@ export function settingsPage(): HTMLElement {
 
   // Runs a change in the sheet: its steps from what is chosen, each page drawn as it is reached. `review` starts at
   // the check (every default put back, from the details).
-  const run = (box: AreaSheet, change: Run, review = false): void => {
+  const run = (box: AreaSheet, change: Run, review = false, saved = false): void => {
     if (!view) return;
     box.changes = () => change.draft.size;
     // What is in use now is chosen already; a change of one setting, or with one way, has its one choice.
@@ -973,12 +982,12 @@ export function settingsPage(): HTMLElement {
       change.flow.choices.find((each) => each.current) ??
       (change.flow.step === null ? (change.flow.choices[0] ?? null) : null);
     if (change.chosen) applyChoice(change, null, change.chosen);
-    change.at = review
-      ? Math.max(
-          0,
-          stepsOf(change).findIndex((step) => step.kind === 'check'),
-        )
-      : 0;
+    // At the check for a change that is made already (`review`), at the bot's invitation for one that is saved.
+    const start = review ? 'check' : saved ? 'invite' : null;
+    change.at = Math.max(
+      0,
+      stepsOf(change).findIndex((step) => step.kind === start),
+    );
     showStep(box, change);
   };
 
@@ -1161,7 +1170,10 @@ export function settingsPage(): HTMLElement {
     const title = fieldsTitle(change.chosen, change.flow.step, mainSettings[0], state.lang);
     if (title !== null) content.push(h('h3', { class: 'set-question' }, title));
     // The Discord login's application: after its ID and secret, the address it must list (see returnField).
-    const returning = change.chosen?.test === 'discord-login' ? returnField(change) : null;
+    const returning =
+      change.chosen?.test === 'discord-login' || fieldsOf.fields.includes('JUKECORD_OIDC_CLIENT_ID')
+        ? returnField(change)
+        : null;
     const fields = h('div', { class: 'set-fields' }, ...main, returning?.box ?? null);
     // The portal's link follows the ID as it is typed: the application's own page once it reads as one.
     if (returning) fields.addEventListener('input', returning.follow);
@@ -1251,14 +1263,16 @@ export function settingsPage(): HTMLElement {
   const showProblem = (box: AreaSheet): void =>
     box.page.querySelector('.set-field[data-problem]')?.scrollIntoView({ block: 'nearest' });
 
-  // The Discord login's return address, as jukecord says it (its public address's /auth/callback): Discord sends people
+  // A login's return address, Discord's or the identity provider's (its client must list it as Discord's application
+  // must), as jukecord says it (its public address's /auth/callback): Discord sends people
   // back only to an address the application's OAuth2 redirects list, which the host learnt only from the check, once
   // it had failed. Laid out as a field: its name, the address with its Copy key, what it is for, and the Developer
   // Portal's page where the redirects are listed (the application's own once its ID reads as one, as the bot's token
   // has its portal link). None from a jukecord that does not say it.
   const returnField = (change: Run): { box: HTMLElement; follow: () => void } | null => {
     const words = t();
-    const address = view?.discordRedirect;
+    const sso = change.chosen?.test !== 'discord-login';
+    const address = sso ? view?.ssoRedirect : view?.discordRedirect;
     if (!address) return null;
     // The application's ID as the page holds it now: typed, filled in from the bot's, or saved.
     const idNow = () => {
@@ -1282,8 +1296,9 @@ export function settingsPage(): HTMLElement {
       { class: 'set-field set-return', role: 'group', 'aria-labelledby': 'set-return-name' },
       h('span', { class: 'set-field-name', id: 'set-return-name' }, words.loginReturn),
       copyLine(address, 'copy-return'),
-      h('p', { class: 'set-field-help' }, words.loginReturnHelp),
-      portal,
+      h('p', { class: 'set-field-help' }, sso ? words.ssoReturnHelp : words.loginReturnHelp),
+      // The identity provider's own page is nowhere jukecord knows.
+      sso ? null : portal,
     );
     return { box, follow: () => portal.setAttribute('href', oauthPortal(idNow())) };
   };
@@ -1926,6 +1941,15 @@ export function settingsPage(): HTMLElement {
           };
         }
         main = mendKey;
+      } else if (nothing && !anyFailed && change.area === 'discord' && change.chosen?.id === 'bot') {
+        // The bot as it is: on to adding it to a server and to what waits for a restart. The key closed here, and once
+        // the token was saved the two steps after it could not be reached any more.
+        fill(save, words.wizardNext);
+        save.onclick = () => {
+          change.at += 1;
+          showStep(box, change);
+        };
+        save.disabled = false;
       } else if (nothing && !anyFailed) {
         // Nothing changed and nothing failed: the key closes.
         fill(save, words.done);
@@ -2376,13 +2400,13 @@ export function settingsPage(): HTMLElement {
   const invitePage = (box: AreaSheet, change: Run): void => {
     const words = t();
     const typed = change.saved !== null;
-    // The bot's ID: read from the token typed before it was saved (a saved secret never comes back), else the bot
-    // jukecord is connected as.
-    const id = change.botId ?? state.me?.bot?.id ?? null;
+    // The bot's ID: read from the token typed, else from the one saved (by jukecord: a saved secret never comes back),
+    // else the bot jukecord is connected as.
+    const id = change.botId ?? view?.discordBot ?? state.me?.bot?.id ?? null;
     const link = id
       ? h(
           'a',
-          { class: 'key set-invite', href: inviteAddress(id), target: '_blank', rel: 'noopener noreferrer' },
+          { class: 'key primary set-invite', href: inviteAddress(id), target: '_blank', rel: 'noopener noreferrer' },
           icon('external-link'),
           words.inviteKey,
         )
@@ -2394,6 +2418,14 @@ export function settingsPage(): HTMLElement {
       link ? h('div', { class: 'set-invite-row' }, link) : null,
     );
     const next = nextKey(box, change);
+    // Opening Discord is what this page is for: its key is the main one until it was pressed, then Next is.
+    if (link) {
+      next.classList.remove('primary');
+      link.onclick = () => {
+        link.classList.remove('primary');
+        next.classList.add('primary');
+      };
+    }
     box.keys(null, next);
     (link ?? next).focus({ preventScroll: true });
   };
@@ -2462,9 +2494,24 @@ export function settingsPage(): HTMLElement {
         return;
       }
     }
+    // The bot's steps gone through with nothing to save and nothing waiting: how it stands, or the page was empty.
+    if (content.length === 0 && change.area === 'discord') content.push(botLine(state.status));
     box.show(...content);
     box.keys(null, done);
     done.focus({ preventScroll: true });
+  };
+
+  // Whether the bot is connected to Discord, as a line; not, why where jukecord knows (the token refused, Discord out of
+  // reach), where the line sent the host to the log for it.
+  const botLine = (status: Status | null): HTMLElement => {
+    const words = t();
+    const why = status?.discordTrouble ? troubleSentence(status.discordTrouble, words) : words.botNotYet;
+    return h(
+      'p',
+      { class: `set-verdict ${status?.discord ? 'tone-play' : 'tone-bad'}` },
+      icon(status?.discord ? 'circle-check' : 'circle-alert'),
+      h('b', null, status?.discord ? words.botConnected : wholeEnd(why)),
+    );
   };
 
   // The restart from the sheet: its progress, then whether jukecord answers again, and for the bot whether it is
@@ -2516,20 +2563,27 @@ export function settingsPage(): HTMLElement {
       // The bot connects a moment after the start: its status asked again for a while.
       line('loader-circle', words.botConnecting, '', true);
       let connected = false;
-      for (let tries = 0; tries < 15 && box.isOpen() && !connected; tries += 1) {
+      let trouble: Status['discordTrouble'] = null;
+      // Until it is connected, or jukecord says why it is not (a login that failed is tried again by itself).
+      for (let tries = 0; tries < 15 && box.isOpen() && !connected && !trouble; tries += 1) {
         try {
-          connected = (await api.status()).discord;
+          const status = await api.status();
+          connected = status.discord;
+          trouble = status.discordTrouble ?? null;
+          update({ status });
         } catch {
           // Not answering for a moment: asked again.
         }
-        if (!connected) await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (!connected && !trouble) await new Promise((resolve) => setTimeout(resolve, 1000));
       }
       if (connected) {
         line('circle-check', words.botConnected, 'tone-play');
         lines.finished?.();
       } else {
-        line('circle-alert', words.botNotYet, 'tone-bad');
-        progress.append(h('a', { class: 'set-link', href: '/logs', 'data-route': 'logs' }, words.openLog));
+        line('circle-alert', trouble ? troubleSentence(trouble, words) : words.botNotYet, 'tone-bad');
+        // The log only where jukecord has not said why.
+        if (!trouble)
+          progress.append(h('a', { class: 'set-link', href: '/logs', 'data-route': 'logs' }, words.openLog));
       }
     } else {
       line('circle-check', words.setRestarted, 'tone-play');

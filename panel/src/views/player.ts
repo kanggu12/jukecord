@@ -58,7 +58,7 @@ import {
 } from '../state.ts';
 import { clock, lengthText, rounded } from '../time.ts';
 import { fadeEdges, keepReachable } from '../ui/fade.ts';
-import { askDialog, confirmDialog, menuDialog, messageOf, problem, showDialog, toast } from '../ui/layers.ts';
+import { askDialog, confirmDialog, menuDialog, messageOf, missing, problem, showDialog, toast } from '../ui/layers.ts';
 import { inviteDialog, mayInvite } from './invite.ts';
 import { lightGlow } from './light.ts';
 import { lyricsOpen, toggleLyrics, whenLyricsChange } from './lyrics.ts';
@@ -191,6 +191,61 @@ export async function skipOrVote(button: HTMLButtonElement | null): Promise<bool
     toast(t().votedToSkip(answer.votes.votes, answer.votes.needed), 'done', 'skip-forward');
   }
   return answer.votes === null;
+}
+
+// ---- going to another place in the track ----
+// The place last asked for, by the bar or the arrow keys, and when: what is shown, and what the next step counts from,
+// until jukecord's own answer has come. jukecord runs seeks close together as one, 400 ms apart, so four presses of an
+// arrow in a row each counted from where the track had been, and went 10 seconds in all.
+let asked: { track: number; ms: number; at: number } | null = null;
+// How long the place asked for is shown: past the wait of jukecord's own and the way there and back.
+const ASKED_MS = 1200;
+// The seeks of a held arrow go out at most this often (the browser repeats the key some thirty times a second).
+const SEEK_EVERY_MS = 250;
+let sentAt = Number.NEGATIVE_INFINITY;
+let sending = 0;
+// Draws the bar at the place asked for, playing or paused (the playing card, once it is made).
+let drawPlace: () => void = () => {};
+
+// How long the track is, as far as is known (0: not known).
+const lengthOf = (player: Player): number => player.durationMs ?? player.track?.durationMs ?? 0;
+
+/** Where the player is: the place just asked for while it is new, else what jukecord last said, counted on. */
+export function placeNow(player: Player, serverNow: number): number {
+  const since = performance.now() - (asked?.at ?? 0);
+  if (!asked || asked.track !== player.track?.id || since > ASKED_MS) return positionNow(player, serverNow);
+  // It moves on from there as the music does, to the track's end at most.
+  const at = asked.ms + (player.status === 'playing' ? since : 0);
+  return Math.min(at, lengthOf(player) || at);
+}
+
+/** Goes to a place in the track: shown at once, and asked of jukecord, the newest place alone where many come together. */
+export function seekTo(ms: number): void {
+  const player = state.player;
+  const id = guild();
+  if (!player?.track) return;
+  const track = player.track.id;
+  const most = lengthOf(player);
+  asked = { track, ms: Math.max(0, Math.round(most > 0 ? Math.min(ms, most) : ms)), at: performance.now() };
+  drawPlace();
+  // One waits to go already: it takes the newest place with it.
+  if (sending) return;
+  sending = window.setTimeout(
+    () => {
+      sending = 0;
+      // Another track, or another server, by now: the place was not for it.
+      if (!asked || asked.track !== state.player?.track?.id || id !== guild()) return;
+      sentAt = performance.now();
+      const { ms: target } = asked;
+      void act(null, () => api.seek(id, target)).then((answer) => {
+        // Refused: the track is where it was, and is shown there.
+        if (answer !== undefined) return;
+        asked = null;
+        drawPlace();
+      });
+    },
+    Math.max(0, sentAt + SEEK_EVERY_MS - performance.now()),
+  );
 }
 
 /** The tracks this login liked, asked again (when the panel opens, after a reconnection, on another server). */
@@ -780,7 +835,7 @@ export function nowCard(live: Live): HTMLElement {
     if (!player?.track) return;
     const duration = player.durationMs ?? player.track.durationMs ?? 0;
     // Standing still while the connection is away (frozenAt), counting on from the snapshot otherwise.
-    const at = dragging ?? positionNow(player, frozenAt ?? live.now());
+    const at = dragging ?? (frozenAt === null ? placeNow(player, live.now()) : positionNow(player, frozenAt));
     const ratio = duration > 0 ? Math.min(1, at / duration) : 0;
     fillBar.style.width = `${ratio * 100}%`;
     knob.style.left = `${ratio * 100}%`;
@@ -798,9 +853,7 @@ export function nowCard(live: Live): HTMLElement {
     return Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
   };
   const duration = () => state.player?.durationMs ?? state.player?.track?.durationMs ?? 0;
-  const seek = (ms: number) => {
-    void act(null, () => api.seek(guild(), Math.max(0, Math.round(ms))));
-  };
+  drawPlace = tick;
   bar.onpointerdown = (event) => {
     if (bar.getAttribute('aria-disabled') === 'true') return;
     bar.setPointerCapture(event.pointerId);
@@ -831,14 +884,14 @@ export function nowCard(live: Live): HTMLElement {
     const target = dragging;
     dragging = null;
     tip.hidden = true;
-    seek(target);
+    seekTo(target);
   };
   bar.onkeydown = (event) => {
     if (bar.getAttribute('aria-disabled') === 'true' || !state.player) return;
     const step = event.key === 'ArrowRight' ? 10_000 : event.key === 'ArrowLeft' ? -10_000 : 0;
     if (!step) return;
     event.preventDefault();
-    seek(positionNow(state.player, live.now()) + step);
+    seekTo(placeNow(state.player, live.now()) + step);
   };
 
   pause.onclick = () => {
@@ -993,6 +1046,8 @@ export function queueCard(): HTMLElement {
 
   // Dragging a row by its grip: which item, and where it would land.
   let dragged: QueueItem | null = null;
+  // The place last asked for a row with Alt and an arrow, and when.
+  let stepped: { id: number; index: number; at: number } | null = null;
   // The items drawn last time (null before the first state, and again after a server switch), so a row that is new
   // can slide in.
   let drawnIds: Set<number> | null = null;
@@ -1213,13 +1268,17 @@ export function queueCard(): HTMLElement {
         // No move while the connection is away (the row's keys are off then).
         if (!playerReady(state.player, state.live)) return;
         const up = event.key === 'ArrowUp';
-        const position = now().position;
+        // Counted from the place last asked for while that is new: three quick presses each counted from where the row
+        // had been, and moved it two places in all.
+        const since = performance.now() - (stepped?.at ?? 0);
+        const position = stepped?.id === item.id && since < 1000 ? stepped.index : now().position;
         // The first row has no place above it and the last none below: nothing to ask for (jukecord would refuse a
         // place past the end).
         if (up ? position === 0 : position >= (state.queue?.items.length ?? 0) - 1) return;
         const index = position + (up ? -1 : 1);
         // Moving past the rows drawn draws the next ones, so the row (and the focus on it) stays in sight.
         if (index >= shownLimit) shownLimit += PAGE;
+        stepped = { id: item.id, index, at: performance.now() };
         void act(null, () => api.move(guild(), item.id, index));
       };
     }
@@ -1621,15 +1680,14 @@ export function queueCard(): HTMLElement {
   };
   save.onclick = async () => {
     const words = t();
-    const name = await askDialog({
+    const saved = await askDialog({
       title: words.saveTitle,
       text: words.saveText,
       placeholder: words.playlistName,
       ok: words.save,
+      send: (name) => api['playlist-save'](guild(), name),
     });
-    if (!name) return;
-    const saved = await act(save, () => api['playlist-save'](guild(), name));
-    if (saved) toast(`${saved.name} · ${words.tracks(saved.size)}`);
+    if (saved) toast(words.savedPlaylist(saved.name, saved.size));
   };
   load.onclick = () => void playlistsDialog();
 
@@ -1781,9 +1839,14 @@ function trackMenu(id: number): void {
     );
     button.onclick = () => {
       dialog.close();
-      // Gone from the queue meanwhile (played, removed by someone else): nothing to do.
+      // Gone from the queue meanwhile (played, removed by someone else): said, where the press did nothing and the focus
+      // went to the page with the row; it goes to the queue's search.
       const current = now();
       if (current) void act(null, () => run(current.position));
+      else {
+        toast(words.trackGone, 'pause', 'info');
+        document.querySelector<HTMLInputElement>('.queue-head .head-search input')?.focus();
+      }
     };
     return button;
   };
@@ -1937,10 +2000,18 @@ function playlistMenu(name: string, changed: () => void): void {
     return button;
   };
   const rename = async () => {
-    const next = await askDialog({ title: words.rename, placeholder: words.newName, value: name, ok: words.rename });
-    // Not made busy: a disabled key drops the keyboard focus, which the drawing after must keep.
-    if (next && next !== name && (await act(null, () => api['playlist-rename'](guild(), name, next))) !== undefined)
-      changed();
+    const renamed = await askDialog({
+      title: words.rename,
+      placeholder: words.newName,
+      value: name,
+      ok: words.rename,
+      // The name it has already: nothing to ask.
+      send: async (next) => {
+        if (next !== name) await api['playlist-rename'](guild(), name, next);
+        return next;
+      },
+    });
+    if (renamed && renamed !== name) changed();
   };
   const remove = async () => {
     const ok = await confirmDialog({
@@ -2024,6 +2095,15 @@ function importDialog(done: () => void): void {
     icon('upload'),
     words.importKey,
   );
+  // What is missing, under its field, until something is typed there.
+  const whyName = h('p', { class: 'add-failed', role: 'alert', hidden: true });
+  const whyList = h('p', { class: 'add-failed', role: 'alert', hidden: true });
+  name.oninput = () => {
+    whyName.hidden = true;
+  };
+  paste.oninput = () => {
+    whyList.hidden = true;
+  };
   const box = h(
     'div',
     { class: 'import-form' },
@@ -2033,12 +2113,14 @@ function importDialog(done: () => void): void {
       { class: 'labelled' },
       h('label', { class: 'field-label', for: 'import-name' }, words.playlistName),
       h('label', { class: 'field' }, name),
+      whyName,
     ),
     h(
       'div',
       { class: 'labelled' },
       h('label', { class: 'field-label', for: 'import-list' }, words.importList),
       paste,
+      whyList,
       h('div', { class: 'import-keys' }, choose),
     ),
     picker,
@@ -2053,19 +2135,17 @@ function importDialog(done: () => void): void {
       return;
     }
     paste.value = await file.text();
+    whyList.hidden = true;
     // No name yet: the file's own, without its extension.
     if (!name.value.trim()) name.value = file.name.replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 100);
+    if (name.value.trim()) whyName.hidden = true;
   };
   go.onclick = async () => {
     const title = name.value.trim();
-    if (!title) {
-      name.focus();
-      return;
-    }
-    if (!paste.value.trim()) {
-      paste.focus();
-      return;
-    }
+    // Both said at once, the focus on the first of them.
+    if (!paste.value.trim()) missing(whyList, paste);
+    if (!title) missing(whyName, name);
+    if (!title || !paste.value.trim()) return;
     fill(go, icon('loader-circle', 'spin'), words.importing);
     const result = await act(go, () => api['playlist-import'](guild(), title, paste.value));
     fill(go, icon('upload'), words.importKey);
@@ -2177,6 +2257,8 @@ export function addCard(): HTMLElement {
 
   // The key whose add is running: its words and its busy state stay while the card redraws for other reasons.
   let busy: HTMLButtonElement | null = null;
+  // What that add is of.
+  let adding = '';
   // The last add's refusal and the server it was for: said in the panel's language of the moment, and only while that
   // server is shown (another server's refusal is not this one's).
   let refused: { guild: string; reason: unknown } | null = null;
@@ -2501,10 +2583,11 @@ export function addCard(): HTMLElement {
 
   // ---- adding --------------------------------------------------------------------------------------------------
   // What waits for its turn: links pasted or dropped while an add runs (one at a time from this card, in order).
-  const waiting: { where: Where; text: string; fromField: boolean }[] = [];
+  const waiting: { where: Where; text: string; fromField: boolean; typed: string }[] = [];
   // Every key looks the input up; while that runs (a playlist can take seconds) the key says so. `text` is what to
-  // add: a picked result's address, a dropped link, or (left out) what is typed.
-  const submit = async (where: Where, text?: string, fromField = true): Promise<void> => {
+  // add: a picked result's address, a dropped link, or (left out) what is typed. `typed` is what the field said at the
+  // press: words typed since are the next add's.
+  const submit = async (where: Where, text?: string, fromField = true, typed = input.value): Promise<void> => {
     const what = (text ?? input.value).trim();
     if (!what) {
       input.focus();
@@ -2513,12 +2596,15 @@ export function addCard(): HTMLElement {
     // Enter in the field while the connection is away asks nothing, as its keys are off then (draw).
     if (!playerReady(state.player, state.live)) return;
     if (busy) {
-      // A link dropped meanwhile waits its turn; a second press of a key (Enter again, another key) is the first one's.
-      if (!fromField && waiting.length < 10) waiting.push({ where, text: what, fromField });
+      // A link dropped meanwhile waits its turn, and so do other words entered in the field; a second press of a key with
+      // the same words (Enter again, another key) is the first one's.
+      const again = fromField && (what === adding || waiting.some((one) => one.text === what));
+      if (!again && waiting.length < 10) waiting.push({ where, text: what, fromField, typed });
       return;
     }
     const button = keyOf(where);
     busy = button;
+    adding = what;
     refused = null;
     // As a sign of its own, so the key's words come back once the add is over (refill, in draw).
     refill(button, 'adding', icon('loader-circle', 'spin'), t().adding);
@@ -2534,25 +2620,26 @@ export function addCard(): HTMLElement {
     busy = null;
     draw();
     if (result) {
-      // From the field (typed, or a result picked): the field is cleared and the list goes.
-      if (fromField) {
+      // From the field (typed, or a result picked): the field is cleared and the list goes, unless it holds other words
+      // by now (a link typed while a long playlist was being added went with the first one's).
+      if (fromField && input.value === typed) {
         input.value = '';
         results = [];
         resultsFor = '';
         close();
       }
       added(result);
-    } else if (fromField) {
+    } else if (fromField && input.value === typed) {
       // From the field: said under it, where the person is looking (see failed above), and nowhere else.
       refused = { guild: guild(), reason: failure };
       draw();
     } else {
       // A link pasted or dropped anywhere on the page: the field may be out of sight (a phone's page scrolled), so the
-      // bar says it, and the line under the field (for what was typed there) says nothing.
+      // bar says it, and the line under the field (for what is typed there now) says nothing.
       toast(refusal(failure), 'bad', 'circle-alert');
     }
     const after = waiting.shift();
-    if (after) void submit(after.where, after.text, after.fromField);
+    if (after) void submit(after.where, after.text, after.fromField, after.typed);
   };
   // A new try (typing) takes the last refusal away.
   input.addEventListener('input', () => {
@@ -2732,9 +2819,10 @@ export function voiceCard(): HTMLElement {
     fill(pill, h('span', { class: 'dot' }), current ? words.inVoice : words.notInVoice);
     // Setting up a bot is the host's alone (jukecord's own settings).
     setUp.hidden = !browserOnly || state.me?.kind !== 'host';
-    (setUp.lastElementChild as HTMLElement).textContent = words.keyBotSetUp;
+    // Its token saved, what is left is the restart.
+    (setUp.lastElementChild as HTMLElement).textContent = state.botWaits ? words.restartNow : words.keyBotSetUp;
     if (browserOnly) {
-      fill(where, h('span', { class: 'muted' }, words.noBot));
+      fill(where, h('span', { class: 'muted' }, state.botWaits ? words.botWaits : words.noBot));
       leave.hidden = true;
       channels.hidden = true;
     } else {
@@ -2980,7 +3068,17 @@ function soundDialog(): void {
   const box = h('div', { class: 'menu-list' });
   const dialog = menuDialog(
     words.soundName,
-    h('div', null, h('p', { class: 'faint dialog-note' }, words.soundHint), box),
+    h(
+      'div',
+      null,
+      // Who hears it: with no bot there is no voice channel to speak of.
+      h(
+        'p',
+        { class: 'faint dialog-note' },
+        state.status?.mode === 'browser-only' ? words.soundHintBrowsers : words.soundHint,
+      ),
+      box,
+    ),
   );
   fill(
     box,

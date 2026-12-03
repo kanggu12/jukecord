@@ -8,8 +8,8 @@
 import { ranks } from '../../../src/core/facts.ts';
 import { ApiError, type AuthMethods, api, directoryLogin, type LogRecord, type Stats, type Status } from '../api.ts';
 import { niceTop } from '../axis.ts';
-import { avatarUrl, face, fill, h, icon } from '../dom.ts';
-import { loginRefusal, retrySeconds } from '../i18n.ts';
+import { avatarUrl, face, fill, h, icon, refill } from '../dom.ts';
+import { loginRefusal, retrySeconds, wholeEnd } from '../i18n.ts';
 import { logoMark } from '../logo.ts';
 import { state, t, watch } from '../state.ts';
 import {
@@ -24,6 +24,7 @@ import {
 } from '../time.ts';
 import { fadeEdges } from '../ui/fade.ts';
 import { problem } from '../ui/layers.ts';
+import { inviteAddress, troubleSentence } from './settings-model.ts';
 import { count } from './wrapped.ts';
 
 // A log record's moment in this browser's time zone, to the second, as the panel writes moments ("Nov 12, 14:03:27",
@@ -592,6 +593,54 @@ export function waitingPage(status: Status | null, text: string): HTMLElement {
 }
 
 /**
+ * The player's page with no Discord server to show: why (the bot connecting, not connected, or in no server), and for
+ * the host the way on (the bot's settings, or its invitation). Every card said "Connecting" for ever instead.
+ */
+export function noServerPage(): HTMLElement {
+  const title = h('h1', { class: 'sr' });
+  const body = h('div', { class: 'empty' });
+  const draw = () => {
+    const words = t();
+    title.textContent = words.player;
+    const { status, me } = state;
+    const owner = me?.kind === 'host';
+    const trouble = status?.discordTrouble ?? null;
+    // Connecting as it does after a start, until a login has failed.
+    const connecting = !status?.discord && !trouble;
+    const why = connecting
+      ? words.connectingDiscord
+      : !status?.discord
+        ? // What is wrong with the token or the network is the host's to mend; others hear that the bot is away.
+          owner && trouble
+          ? troubleSentence(trouble, words)
+          : words.botDown
+        : me?.kind === 'user'
+          ? words.youInNoServer
+          : words.botInNoServer;
+    const bot = me?.bot?.id ?? null;
+    refill(
+      body,
+      `${state.lang}|${why}|${owner}|${bot}`,
+      icon(connecting ? 'loader-circle' : 'bot', connecting ? 'spin' : ''),
+      h('p', { role: 'status' }, wholeEnd(why)),
+      !owner
+        ? null
+        : status?.discord && bot
+          ? h(
+              'a',
+              { class: 'key primary', href: inviteAddress(bot), target: '_blank', rel: 'noopener noreferrer' },
+              icon('external-link'),
+              words.inviteTitle,
+            )
+          : h('a', { class: 'key', href: '/settings', 'data-route': 'settings' }, icon('settings'), words.settings),
+    );
+  };
+  watch(['lang', 'status', 'me'], draw);
+  draw();
+  return h('main', { class: 'page no-server' }, title, h('section', { class: 'card' }, body));
+}
+
+/**
  * The login page: the mark and the name over one plate of the ways in that are set up here, each a key that says
  * what it does (through the host's identity provider, with Discord), then the directory account's form, then the
  * host's own way (a link from its machine). A refusal is one sentence at the top of the plate, in the panel's words;
@@ -621,7 +670,12 @@ export function loginPage(status: Status | null, methods: AuthMethods | null, er
     sso
       ? h(
           'a',
-          { class: 'key login-key', href: `/auth/sso?next=${encodeURIComponent(next)}`, dataset: { way: 'sso' } },
+          {
+            class: 'key login-key',
+            // Refused as one in none of the groups: another account, which the provider asks for then.
+            href: `/auth/sso?next=${encodeURIComponent(next)}${error === 'no-group' ? '&another' : ''}`,
+            dataset: { way: 'sso' },
+          },
           icon('key-round'),
           sso.label ?? words.loginSso,
         )
