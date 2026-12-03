@@ -219,10 +219,11 @@ export function inviteDialog(): void {
     fill(
       list,
       ...links.map((link) => {
+        // A small key with its face, its word in the colour of what cannot be undone (bare, it read as a label).
         const revoke = h(
           'button',
           {
-            class: 'key sm quiet bad',
+            class: 'key sm bad',
             type: 'button',
             dataset: { key: 'revoke' },
             // Which link, for screen readers: the key's word alone would not say.

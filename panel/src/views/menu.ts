@@ -625,10 +625,12 @@ async function drawLogins(box: HTMLElement): Promise<void> {
           // This browser's own login ends by logging out, below.
           let ender: HTMLButtonElement | null = null;
           if (!session.current) {
+            // A small key with its face, its word in the colour of what cannot be undone: bare, beside the faced
+            // Create, the word read as a label (style.css, .key.bad).
             const key = h(
               'button',
               {
-                class: 'key sm quiet bad',
+                class: 'key sm bad',
                 type: 'button',
                 dataset: { key: 'login-end' },
                 // Whose login, for screen readers: the key's word alone would not say.
@@ -675,7 +677,8 @@ function endOthers(list: Session[], box: HTMLElement): HTMLElement | null {
   if (others < 2) return null;
   const key = h(
     'button',
-    { class: 'key sm quiet bad', type: 'button', dataset: { key: 'logins-end' } },
+    // A small key with its face, as each login's End is (bare, it read as a label).
+    { class: 'key sm bad', type: 'button', dataset: { key: 'logins-end' } },
     words.endOthers,
   );
   key.onclick = async () => {
@@ -712,10 +715,11 @@ function fillTokens(
     ...(list.length === 0
       ? [h('p', { class: 'faint section-hint' }, words.noTokens)]
       : list.map((token) => {
+          // A small key with its face beside the faced Create, its word in the colour of what cannot be undone.
           const revoke = h(
             'button',
             {
-              class: 'key sm quiet bad',
+              class: 'key sm bad',
               type: 'button',
               dataset: { key: 'revoke' },
               // Which token, for screen readers: the key's word alone would not say.

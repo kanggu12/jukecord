@@ -311,6 +311,8 @@ function frame(): void {
     leave?.();
     leave = null;
     playerScreen.hidden = route !== 'player';
+    // The cover's light at rest off the player's page (lightAway, below).
+    lightAway(route !== 'player');
     if (route === 'player') {
       fill(page);
     } else {
@@ -502,8 +504,6 @@ function frame(): void {
   const beat = h('canvas', { class: 'beat' });
   ambient.append(beat);
   lightField(beat);
-  // The cover asked for (the track playing now, or the last one played), the one on the top layer, and which layer is
-  // on top.
   // The picture each layer shows (the two that take turns, then the beat's), to draw again in another window's shape
   // or another theme's tone.
   const painted = new Map<HTMLCanvasElement, HTMLImageElement | null>();
@@ -570,6 +570,8 @@ function frame(): void {
       there.addEventListener('error', () => done(null), { once: true });
     });
   };
+  // The cover asked for (the track playing now, or the last one played), the one on the top layer, and which layer is
+  // on top.
   let ambientCover: string | null = null;
   let shownCover: string | null = null;
   let ambientTop = 0;
@@ -597,8 +599,6 @@ function frame(): void {
     }
     // Taken now, so a second change meanwhile waits for this one's picture rather than starting another.
     shownCover = cover;
-  };
-  watch(['player', 'history'], () => {
     ambientWait = -1;
     void pictureOf(cover).then((picture) => {
       ambientWait = 0;
@@ -611,11 +611,23 @@ function frame(): void {
       // A newer cover asked for while this one loaded takes its turn now.
       if (ambientCover !== shownCover) light();
     });
+  };
+  // Off the player's page (the settings, the statistics, the log) the light rests, further than with nothing playing
+  // (style.css, .elsewhere), and the beat's layer is not seen: its tiles and a sheet's shade stood on the cover's colour
+  // (a green cover gave the Server tile a green face beside grey ones, and the shade a grey-green). The player's page
+  // has the music's light.
+  let elsewhere = false;
+  function lightAway(away: boolean): void {
+    elsewhere = away;
+    ambient.classList.toggle('rest', away || !state.player?.track);
+    ambient.classList.toggle('elsewhere', away);
+  }
+  watch(['player', 'history'], () => {
     // The cover from jukecord's own address (see coverUrl): the track playing (or paused), else the newest played.
     const playing = state.player;
     const last = state.history[0];
     const guild = state.guild?.id;
-    const resting = !playing?.track;
+    const resting = !playing?.track || elsewhere;
     const cover = playing?.track
       ? coverUrl(playing.guildId, playing.track)
       : last && guild
@@ -638,6 +650,7 @@ function frame(): void {
   void refreshHistory(0);
   // This login's likes, for the hearts and the liked list.
   void refreshLikes();
+  justAsked = true;
   shortcuts();
   // Whether Discord is connected is asked again now and then (it is not part of the live updates).
   window.setInterval(async () => {
@@ -650,7 +663,6 @@ function frame(): void {
         before.version === next.version &&
         before.discord === next.discord &&
         before.mode === next.mode &&
-  justAsked = true;
         before.login.discord === next.login.discord;
       if (!same) update({ status: next });
     } catch {
@@ -680,6 +692,7 @@ function choose(id: string): void {
   live.show(guild.id);
   void refreshHistory();
   void refreshLikes();
+  justAsked = true;
 }
 
 // Messages from the live connection.
@@ -692,7 +705,6 @@ function receive(message: Record<string, unknown>): void {
   switch (message.type) {
     case 'state':
       update({
-  justAsked = true;
         player: message.player as Player,
         queue: message.queue as typeof state.queue,
         voice: message.voice as typeof state.voice,
@@ -791,6 +803,9 @@ function shortcuts(): void {
       (document.getElementById('add-input') as HTMLInputElement | null)?.focus();
       return;
     }
+    // The keys below act on the player: not before its state has come, nor while the connection is away (the card's
+    // keys are off then, and a press went to a jukecord that did not answer).
+    if (!playerReady(player, state.live)) return;
     // N is Skip (read by its place too, see typed above), which someone without the DJ role may press as a vote where
     // Skip is one.
     if ((typed === 'n' || typed === 'N') && maySkip() && player?.track) {
@@ -803,9 +818,6 @@ function shortcuts(): void {
     // plays or pauses, rather than pressing Skip or Shuffle again.
     const keyboardKey = target.closest('button, a, [role="slider"]')?.matches(':focus-visible') ?? false;
     if (event.key === ' ' && !keyboardKey) {
-    // The keys below act on the player: not before its state has come, nor while the connection is away (the card's
-    // keys are off then, and a press went to a jukecord that did not answer).
-    if (!playerReady(player, state.live)) return;
       event.preventDefault();
       // The track getting ready: nothing to pause yet, as the main key (at work then) says.
       if (player.status === 'loading') return;
