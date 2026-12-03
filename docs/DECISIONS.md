@@ -606,9 +606,9 @@ one nobody waits for any more (the next key was typed) is stopped, so typing doe
 is added from what the search learned, with nothing fetched until it plays. The list is part of the add card rather
 than a layer over the page, as the panel's other parts are: under the field, in the card above the queue, and the
 field stays where the eyes are. In two columns, where the page does not scroll, the list shares its column with the
-queue: the queue keeps three rows in sight on a window taller than 880 px; on a shorter one it keeps its head and
-gives the results the room of its rows (a line saying nothing was found takes only what it needs). It is an ARIA
-combobox and listbox, so the keyboard and screen readers move through it from the field.
+queue while five results and three of the queue's rows both fit; on a shorter window it stands in the queue's place
+until it closes (a line saying nothing was found takes only what it needs). It is an ARIA combobox and listbox, so the
+keyboard and screen readers move through it from the field.
 
 ## Autoplay from the server's own plays
 
