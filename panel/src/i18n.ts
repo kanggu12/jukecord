@@ -3,7 +3,7 @@
  * and the menu can pick either. Both tables have the same keys (the Korean one is typed against the English one), so
  * a missing translation fails the type check instead of showing a key on screen.
  */
-import { together } from '../../src/core/say.ts';
+import { together, translate } from '../../src/core/say.ts';
 
 // The months' short names, for a day ("Nov 22"); a time's own name says its month whole ("November 2025").
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -111,6 +111,7 @@ const EN = {
   leave: 'Leave',
   people: (n: number) => (n === 1 ? '1 person' : `${n} people`),
   noBot: 'No Discord bot here: the music plays in browsers',
+  botWaits: 'The bot joins after a restart',
   noChannels: 'No voice channel the bot may join',
   listeningHere: 'Listening in browsers',
   // The same row's words where the whole ones leave its faces no room (a narrow column): a place, as the channels'
@@ -206,6 +207,7 @@ const EN = {
   clearTitle: 'Clear the queue?',
   clearText: (n: number) =>
     `${n === 1 ? 'The track in the queue' : `All ${n} tracks in the queue`} will be removed. The current track stays.`,
+  trackGone: 'That track is no longer in the queue',
   saveTitle: 'Save as a playlist',
   saveText: 'The current track and the queue, in this order. A playlist with the same name is replaced.',
   playlistName: 'Playlist name',
@@ -348,6 +350,11 @@ const EN = {
   tooManyIn: (minutes: number) =>
     `Too many failed logins: try again in ${minutes === 1 ? '1 minute' : `${minutes} minutes`}`,
   connectingDiscord: 'jukecord has just started and is connecting to Discord',
+  // With no server to show: its short word in the bar, why on the page, and the host's way on.
+  noServer: 'No server',
+  botInNoServer: 'The bot is in no Discord server yet',
+  youInNoServer: 'You are in none of the bot’s servers',
+  botDown: 'The bot is not connected to Discord',
   refused: 'No live updates',
   liveLater: 'jukecord turned the live connection away for now',
   hiddenChannel: 'a channel you cannot see',
@@ -581,6 +588,7 @@ const EN = {
   voiceVolume: 'Voice volume',
   soundName: 'Sound',
   soundHint: 'Everyone hears it: the voice channel and every browser listening along',
+  soundHintBrowsers: 'Every browser listening along hears it',
   // The presets are effects on the sound; the plain one is the track as it is ("Off" read as the sound being off).
   presets: {
     off: 'Original',
@@ -651,6 +659,7 @@ const EN = {
   // The import dialog's list, over its field.
   importList: 'Tracks',
   importing: 'Importing',
+  savedPlaylist: (name: string, n: number) => `Saved "${name}": ${n === 1 ? '1 track' : `${n} tracks`}`,
   imported: (name: string, n: number, left: number) =>
     `Imported "${name}": ${n === 1 ? '1 track' : `${n} tracks`}${left > 0 ? ` · ${left} left out` : ''}`,
   importedCut: (name: string, n: number, all: number, most: number) =>
@@ -736,7 +745,7 @@ const EN = {
   setRestart: 'Restart',
   setRestartTitle: 'Restart jukecord?',
   setRestartText: (who: string) =>
-    `jukecord stops and ${who} starts it again. The music stops for a few seconds and the panel comes back with it.`,
+    `jukecord stops and ${who} starts it again. The music comes back paused where it was, and the panel by itself.`,
   setRestarting: 'Restarting',
   setRestarted: 'jukecord started again',
   setStillDown: 'jukecord has not answered since the restart',
@@ -799,7 +808,7 @@ const EN = {
   moveStopped: 'The copy was stopped',
   moveSwitch: 'Switch and restart',
   moveSwitchText: (who: string) =>
-    `jukecord stops, copies what changed since the copy, and ${who} starts it again on the new database. The music pauses while it restarts; the old database stays as it is.`,
+    `jukecord stops, copies what changed since the copy, and ${who} starts it again on the new database. The music comes back paused where it was; the old database stays as it is.`,
   moveSwitching: 'Switching',
   moveNoRestart: 'Nothing here starts jukecord again, so it cannot switch from the page',
   // Where jukecord runs by hand: the move ends in a restart nothing would make, so it is done by hand, in two steps
@@ -962,6 +971,7 @@ const EN = {
   stepNetwork: 'Network',
   stepAddress: 'Address',
   stepWhere: 'Where',
+  stepKept: 'Where',
   stepWay: 'Way',
   stepApplication: 'Application',
   stepProvider: 'Provider',
@@ -984,6 +994,8 @@ const EN = {
   askServer: 'How do people open the panel?',
   chooseLocal: 'This machine and its network',
   chooseLocalHint: 'Links use this machine’s address and port',
+  chooseHere: 'This machine alone',
+  chooseHereHint: 'JUKECORD_BIND=0.0.0.0 in .env opens it to the network',
   choosePublic: 'A public address',
   choosePublicHint: 'An address of its own on the internet, like https://music.example.net',
   chooseProxy: 'Through a reverse proxy',
@@ -998,6 +1010,7 @@ const EN = {
   chooseDiscordLoginHint: 'People log in with their Discord account',
   // The Discord login's return address on its page: the address its application's OAuth2 redirects list.
   loginReturn: 'Return address',
+  ssoReturnHelp: 'The identity provider sends people back here after they log in: its client must list it',
   loginReturnHelp: 'Discord sends people back here after they log in: add it to the application’s OAuth2 Redirects',
   chooseSso: 'Identity provider',
   chooseSsoHint: 'Keycloak, Authentik, Entra ID, Okta or Google, through OpenID Connect',
@@ -1211,6 +1224,7 @@ const KO: Strings = {
   leave: '나가기',
   people: (n: number) => `${n}명`,
   noBot: '디스코드 봇 없이 실행 중: 브라우저에서만 들을 수 있음',
+  botWaits: '다시 시작하면 봇이 연결됨',
   noChannels: '봇이 들어갈 수 있는 음성 채널 없음',
   listeningHere: '브라우저로 듣는 사람',
   listeningShort: '브라우저에서',
@@ -1293,6 +1307,7 @@ const KO: Strings = {
     n === 1
       ? '대기열의 곡 하나가 빠지고, 지금 곡은 그대로 남음.'
       : `대기열의 ${n}곡이 모두 빠지고, 지금 곡은 그대로 남음.`,
+  trackGone: '대기열에 없는 곡',
   saveTitle: '플레이리스트로 저장',
   saveText: '현재 곡과 대기열을 이 순서대로 저장. 같은 이름이 있으면 덮어씀.',
   playlistName: '플레이리스트 이름',
@@ -1373,7 +1388,7 @@ const KO: Strings = {
   loginDirectory: '디렉터리 계정으로 로그인',
   loginOr: '또는',
   loginUser: '사용자 이름',
-  loginPassword: '암호',
+  loginPassword: '비밀번호',
   loggingIn: '로그인하는 중',
   loginHost: 'jukecord를 운영하는 사람에게 로그인 링크를 받으세요.',
   loginHostWhere: 'jukecord가 실행 중인 컴퓨터에서:',
@@ -1403,14 +1418,18 @@ const KO: Strings = {
     'sso-unavailable': '로그인 서비스가 응답하지 않음: 잠시 뒤 다시 시도하세요',
     'sso-too-fast': '여기서 시작한 로그인이 너무 많음: 1분 뒤 다시 시도하세요',
     'no-group': 'jukecord에 들어올 수 있는 그룹에 속해 있지 않음: jukecord를 운영하는 사람에게 물어보세요',
-    'wrong-password': '사용자 이름이나 암호가 틀림: 다시 입력하세요',
+    'wrong-password': '사용자 이름이나 비밀번호가 틀림: 다시 입력하세요',
     'directory-down': '디렉터리가 응답하지 않음: 잠시 뒤 다시 시도하세요',
     ambiguous: '디렉터리에 그 이름의 계정이 둘 이상 있음: jukecord를 운영하는 사람에게 물어보세요',
-    invalid: '사용자 이름과 암호를 입력하세요',
+    invalid: '사용자 이름과 비밀번호를 입력하세요',
   },
   loginFailed: '로그인되지 않음',
   tooManyIn: (minutes: number) => `로그인 실패가 너무 많음: ${minutes}분 뒤 다시 시도하세요`,
   connectingDiscord: 'jukecord가 방금 켜져서 디스코드에 연결하는 중',
+  noServer: '서버 없음',
+  botInNoServer: '봇이 들어간 디스코드 서버가 아직 없음',
+  youInNoServer: '봇이 있는 서버에 들어 있지 않음',
+  botDown: '봇이 디스코드에 연결되지 않음',
   refused: '실시간 연결 없음',
   liveLater: 'jukecord가 실시간 연결을 잠시 받지 않음',
   hiddenChannel: '볼 수 없는 채널',
@@ -1569,6 +1588,7 @@ const KO: Strings = {
   voiceVolume: '음성 채널 음량',
   soundName: '음향',
   soundHint: '음성 채널과 브라우저로 같이 듣는 사람 모두에게 적용됨',
+  soundHintBrowsers: '브라우저로 같이 듣는 사람 모두에게 적용됨',
   presets: {
     off: '원음',
     bass: '저음 강조',
@@ -1627,6 +1647,7 @@ const KO: Strings = {
   chooseFile: '파일 고르기',
   importList: '곡 목록',
   importing: '가져오는 중',
+  savedPlaylist: (name: string, n: number) => `"${name}" 저장함: ${n}곡`,
   imported: (name: string, n: number, left: number) => `"${name}" 가져옴: ${n}곡${left > 0 ? ` · ${left}곡 빠짐` : ''}`,
   importedCut: (name: string, n: number, all: number, most: number) =>
     `"${name}" 가져옴: ${all}곡 가운데 ${n}곡 · 플레이리스트에는 ${most}곡까지 담을 수 있음`,
@@ -1680,7 +1701,7 @@ const KO: Strings = {
     settings: '설정',
     connection: '연결',
     'service account': '서비스 계정',
-    'base DN': '기본 DN',
+    'base DN': '기준 DN',
     person: '사람',
     groups: '그룹',
     level: '수준',
@@ -1707,7 +1728,7 @@ const KO: Strings = {
   setRestart: '다시 시작',
   setRestartTitle: 'jukecord를 다시 시작할까요?',
   setRestartText: (who: string) =>
-    `jukecord가 멈춘 뒤 ${who}가 다시 시작함. 그동안 음악이 몇 초 멈추고, 패널은 jukecord가 돌아오면 다시 연결됨.`,
+    `jukecord가 멈춘 뒤 ${who}가 다시 시작함. 음악은 듣던 자리에서 일시정지된 채 돌아오고, 패널은 저절로 다시 연결됨.`,
   setRestarting: '다시 시작하는 중',
   setRestarted: 'jukecord가 다시 시작됨',
   setStillDown: '다시 시작한 뒤 jukecord가 아직 응답하지 않음',
@@ -1765,7 +1786,7 @@ const KO: Strings = {
   moveStopped: '복사를 멈춤',
   moveSwitch: '전환하고 다시 시작',
   moveSwitchText: (who: string) =>
-    `jukecord가 멈추고, 복사한 뒤에 바뀐 것까지 옮긴 다음 ${who}가 새 데이터베이스로 다시 시작함. 다시 시작하는 동안 음악이 잠시 멈추고, 지금 데이터베이스는 그대로 남음.`,
+    `jukecord가 멈추고, 복사한 뒤에 바뀐 것까지 옮긴 다음 ${who}가 새 데이터베이스로 다시 시작함. 음악은 듣던 자리에서 일시정지된 채 돌아오고, 지금 데이터베이스는 그대로 남음.`,
   moveSwitching: '전환하는 중',
   moveNoRestart: 'jukecord를 다시 시작해 줄 프로그램이 없어 여기서는 전환할 수 없음',
   moveByHandWhy: '옮기기는 다시 시작으로 끝나는데, 여기서는 jukecord를 직접 실행해서 다시 시작해 줄 프로그램이 없음',
@@ -1784,7 +1805,7 @@ const KO: Strings = {
   caExpired: (day: string) => `${day}에 만료됨`,
   caNotAuthority: '인증 기관이 아님',
   caInUse: (n: number) => `그때까지 ${n}개를 씀`,
-  caAdd: '인증 기관 더하기',
+  caAdd: '인증 기관 추가',
   caPlaceholder: '-----BEGIN CERTIFICATE-----',
   setDetails: '자세히',
   setSavedHere: '여기서 저장함',
@@ -1831,7 +1852,7 @@ const KO: Strings = {
   areaDiscordOn: '봇이 디스코드에 있음. 음성 채널과 브라우저에서 재생함',
   areaDiscordOff: '봇 없음. 브라우저에서만 재생함',
   areaDiscordDown: '봇 토큰은 있지만 디스코드에 연결되지 않음',
-  discordUnreachable: (why: string) => `디스코드에 연결하지 못함: ${why}`,
+  discordUnreachable: (why: string) => `디스코드에 연결하지 못함: ${translate(why, 'ko')}`,
   discordRefused: '디스코드가 봇 토큰을 거절함: 개발자 포털의 Bot 페이지에서 토큰 재설정',
   factToken: '봇 토큰',
   factIdle: '음성 채널에 혼자 남으면',
@@ -1896,7 +1917,7 @@ const KO: Strings = {
   keyServer: '주소 바꾸기',
   keyBotSetUp: '봇 연결하기',
   keyBotChange: '봇 설정 바꾸기',
-  keyLoginsAdd: '로그인 방법 더하기',
+  keyLoginsAdd: '로그인 방법 추가',
   keyLoginsChange: '로그인 방법 바꾸기',
   moveContinue: '옮기기 이어서 하기',
   keyCache: '캐시 바꾸기',
@@ -1911,6 +1932,7 @@ const KO: Strings = {
   stepNetwork: '네트워크',
   stepAddress: '주소',
   stepWhere: '재생 위치',
+  stepKept: '보관 위치',
   stepWay: '방법',
   stepApplication: '애플리케이션',
   stepProvider: '공급자',
@@ -1932,6 +1954,8 @@ const KO: Strings = {
   askServer: '사람들이 패널을 어떻게 여나요?',
   chooseLocal: '이 컴퓨터와 같은 네트워크',
   chooseLocalHint: '링크에 이 컴퓨터의 주소와 포트를 씀',
+  chooseHere: '이 컴퓨터만',
+  chooseHereHint: '.env에 JUKECORD_BIND=0.0.0.0을 넣으면 같은 네트워크에서도 열림',
   choosePublic: '공개 주소',
   choosePublicHint: 'https://music.example.net 같은 인터넷 주소',
   chooseProxy: '리버스 프록시를 거쳐',
@@ -1945,6 +1969,7 @@ const KO: Strings = {
   chooseDiscordLogin: '디스코드',
   chooseDiscordLoginHint: '디스코드 계정으로 로그인',
   loginReturn: '돌아올 주소',
+  ssoReturnHelp: '로그인한 사람이 이 주소로 돌아옴. 로그인 서비스의 클라이언트에 돌아올 주소로 등록해야 함',
   loginReturnHelp:
     '디스코드는 로그인한 사람을 이 주소로 돌려보냄. 애플리케이션의 OAuth2 Redirects에 이 주소를 추가해야 함',
   chooseSso: 'ID 공급자',
@@ -2021,12 +2046,12 @@ const KO: Strings = {
   caTrustLabel: '서명한 인증 기관의 인증서(PEM)',
   moveTables: {
     tracks: '곡',
-    playlists: '재생목록',
+    playlists: '플레이리스트',
     listen_links: '듣기 링크',
     queue_items: '대기열',
     player_state: '플레이어',
     history: '재생 기록',
-    playlist_items: '재생목록의 곡',
+    playlist_items: '플레이리스트의 곡',
     guild_settings: '서버 설정',
     discord_commands: '슬래시 명령',
     users: '사람',
@@ -2037,7 +2062,7 @@ const KO: Strings = {
     track_music: '다른 서비스 링크',
     guest_sessions: '손님',
     likes: '좋아요',
-    member_links: '회원',
+    member_links: '멤버',
     host_settings: '설정',
   },
   moveAddressLabel: '주소',

@@ -1108,6 +1108,12 @@ img {
     margin-left: 0;
   }
 }
+/* Someone who may not change the music has one tool, Playlists (player.ts leaves out the others and the key that lists
+   them): beside the search at every width. On the tools' own line it was one word on a line of 1,000 px. */
+.queue-head > .tools:where(:not(:has(> .tools-more))) {
+  flex: none;
+  margin-left: 0;
+}
 /* A list that holds nothing says so in its middle where its card fills a column (two columns end together, the room
    left over inside the cards): the queue's message stood at the top of a card the column's height, 225 px of blank
    glass under it. In one column the card ends at its message. */
@@ -2220,6 +2226,14 @@ img {
   line-height: var(--lh-sm);
   color: var(--bad);
 }
+/* In a dialog (a playlist's name refused): under the field, at the dialog's own inset. */
+.dialog .add-failed {
+  padding: var(--s-8) 0 0;
+}
+/* In a form, whose parts stand their own gap apart. */
+.labelled > .add-failed {
+  padding: 0;
+}
 /* In a dialog (the playlists for someone who may only look): its own spacing. */
 .dialog .look-only {
   padding: 0 0 var(--s-8);
@@ -2634,10 +2648,15 @@ img {
   display: inline;
 }
 /* The heart on the line's height however tall a key is: as tall as the line with a mouse (28 px both), and for fingers
-   (44 px) reaching as far above it as below, so the line keeps the title's height; 4 px after the last word. */
+   (44 px) reaching as far above it as below, so the line keeps the title's height; 4 px after the last word. Its room is
+   the title's own (the end of its last line, which no line breaks before), the heart drawn back into it: after a word
+   that filled the line it went onto one of its own, beside nothing. */
+.now .title-row:has(> .like-key:not([hidden])) > .title {
+  padding-right: calc(var(--s-4) + var(--control-sm));
+}
 .now .title-row .like-key {
   vertical-align: top;
-  margin-left: var(--s-4);
+  margin-left: calc(-1 * var(--control-sm));
   margin-block: calc((var(--lh-xl) - var(--control-sm)) / 2);
 }
 /* The history card's title: its two lists, as a row of two choices, each with its count. */
@@ -2797,6 +2816,11 @@ img {
   -webkit-backdrop-filter: blur(24px) saturate(1.8);
   border-top: 1px solid var(--line);
   box-shadow: 0 -6px 24px -18px rgba(0, 0, 0, 0.6);
+}
+/* While the playing card offers Listen here the bar holds the volume and who listens alone: at its end, where they
+   stand for everyone and where they are a press later (at its start, the volume jumped across the window then). */
+.listen.bare {
+  justify-content: flex-end;
 }
 /* The way into listening here, the bar's one call to act: the brand's blue, in words, as the main keys are. Listening,
    it rests in a soft blue with its bars dancing before the words that stop it. With nothing to hear (nothing playing,
@@ -3428,6 +3452,29 @@ kbd {
   flex-direction: column;
   gap: var(--gap);
   min-height: 0;
+}
+/* With no server to show: one card in the page's middle, why on it and the way on under it. */
+.page.no-server {
+  align-items: center;
+  justify-content: center;
+}
+.no-server .card {
+  width: min(420px, 100%);
+}
+.no-server .empty {
+  color: var(--ink-2);
+}
+.no-server .empty p {
+  margin: 0 0 var(--s-8);
+}
+.no-server .empty .key .icon {
+  width: 16px;
+  height: 16px;
+  color: inherit;
+}
+/* The bar that listens is away with the server: its row goes with it. */
+.app:has(> .listen[hidden]) {
+  grid-template-rows: var(--bar-h) 1fr;
 }
 .page-head {
   display: flex;
@@ -4262,8 +4309,9 @@ kbd {
   }
 }
 /* The menu's lists of two-line rows (the API tokens, the logins): 8 px apart, so one row's second line does not sit on
-   the next row's name. */
-.section .line[data-id] + .line[data-id] {
+   the next row's name, and so is the line that ends every other login (under a finger its key, 44 px high, touched
+   the one over it). */
+.section .line[data-id] + .line {
   margin-top: var(--s-8);
 }
 /* The server's own settings in the menu: one group under the server's icon and name (its title in the words' size
@@ -4646,18 +4694,6 @@ kbd {
     color: var(--ink);
   }
 }
-/* On the narrowest cards (phones up to about 400 wide) the five keys do not fit one row, and the last one alone on
-   a second row read as "close". There the main key takes a row of its own and the other four share the next. The
-   card's width, by its name: the row of keys is a container of its own (above). */
-@container card (max-width: 370px) {
-  .now .keys .key.primary {
-    flex: 1 1 100%;
-  }
-  .now .keys:not(.alone) .key:not(.primary) {
-    flex: 1 1 0;
-    width: auto;
-  }
-}
 /* On a narrow window the top bar has no room for a toast: it hangs at the bottom of the window instead, right above
    the listening bar, as wide as the window (the content passes under it as under the bars), and its words may take two
    lines. Under the top bar it lay across the playing card's head, its Lyrics and More keys, and over a sheet's first
@@ -4716,28 +4752,40 @@ kbd {
   .listen .faces-box {
     display: none;
   }
-  .now {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: start;
-    gap: var(--s-16);
-  }
-  /* The disc stands at the left; the words, the bar and the keys take the card's whole width (left to fit their
-     content, they were as wide as the title, and the progress bar ended where the title did). */
-  .now .info {
-    justify-self: stretch;
-  }
-  .now .disc {
-    --size: 112px;
-  }
-  /* A tablet held upright (a card of 700 px or more, a window of 744 to 900): the disc beside the words at a laptop's
-     size, as on a laptop. Over them, alone at the card's left, it left about 580 px of empty glass beside it. */
-  @container card (min-width: 700px) {
+  /* A phone's playing card: the disc with the track's name and artist beside it, then what is said of the track, the
+     bar and the keys across the card's whole width. Over the words, alone at the card's left, the disc left 200 px of
+     empty glass beside it and, with the keys on two rows, no queued track on a phone's first screen. The column of
+     words gives its parts to the card's grid, so the ones under the disc reach under it. */
+  @container card (max-width: 519.5px) {
     .now {
-      grid-template-columns: auto minmax(0, 1fr);
-      gap: var(--s-20);
+      gap: 0 var(--s-16);
+    }
+    .now .info {
+      display: contents;
+    }
+    /* Beside the name and the artist, both in the middle of its height together, however many lines they take. */
+    .now .art {
+      grid-row: 1 / span 2;
     }
     .now .disc {
-      --size: 152px;
+      --size: 96px;
+    }
+    .now .title-row {
+      align-self: end;
+    }
+    .now .meta {
+      align-self: start;
+    }
+    /* Alone there while the live connection is being made: in the middle of the disc's height. */
+    .now .connecting {
+      grid-row: 1 / span 2;
+    }
+    .now > .info > :is(.error, .player-note, .stop-note, .live-note, .progress, .keys) {
+      grid-column: 1 / -1;
+    }
+    /* The main key takes the room the others leave on the one row of them. */
+    .now .keys:not(.alone) > .key.primary {
+      flex: 1 1 auto;
     }
   }
   .listen .mini {
@@ -4909,6 +4957,17 @@ kbd {
   }
   .add .key {
     flex: 1;
+  }
+}
+/* The narrowest windows (320 px: an old phone, or a page zoomed to 400 %): the add card's keys say their words alone, and
+   the playing card's main key has less room round its own, so each row of keys stays whole and inside its faces ("Play
+   next" ran into its key's edges, and Repeat went alone onto a second row). */
+@media (max-width: 340px) {
+  .add .key > .icon {
+    display: none;
+  }
+  .now .keys:not(.alone) > .key.primary {
+    padding-inline: var(--s-4);
   }
 }
 

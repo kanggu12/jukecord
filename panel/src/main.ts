@@ -15,6 +15,7 @@ import {
   loggingOut,
   type Player,
   setCsrf,
+  useLoginLink,
   whenLoggedOut,
 } from './api.ts';
 import { avatarUrl, face, fill, guildIconUrl, h, holdWhile, icon, refill } from './dom.ts';
@@ -34,7 +35,6 @@ import {
   maySkip,
   NO_VOTES,
   PLAIN,
-  positionNow,
   state,
   t,
   update,
@@ -46,8 +46,19 @@ import { lightField } from './views/light.ts';
 import { listenBar } from './views/listen.ts';
 import { lyricsView } from './views/lyrics.ts';
 import { applyLook, menuSheet, serversSheet, shortcutsDialog } from './views/menu.ts';
-import { loginPage, logsPage, statsPage, waitingPage } from './views/pages.ts';
-import { act, addCard, historyCard, nowCard, queueCard, refreshLikes, skipOrVote, voiceCard } from './views/player.ts';
+import { loginPage, logsPage, noServerPage, statsPage, waitingPage } from './views/pages.ts';
+import {
+  act,
+  addCard,
+  historyCard,
+  nowCard,
+  placeNow,
+  queueCard,
+  refreshLikes,
+  seekTo,
+  skipOrVote,
+  voiceCard,
+} from './views/player.ts';
 import { settingsPage } from './views/settings.ts';
 import { troubleSentence } from './views/settings-model.ts';
 import { addPage } from './views/shared.ts';
@@ -122,6 +133,45 @@ async function join(): Promise<boolean> {
   }
 }
 
+// Where a login link leads; its code is the rest of the path.
+const LINK_PATH = '/auth/link/';
+
+/**
+ * A login link opened (/auth/link/<code>): the code goes to jukecord from here, so that only a browser that shows the
+ * page uses the link up (a chat's preview of it did). In: the panel opens as usual. Not in: the panel all the same for a
+ * browser logged in already (the link opened a second time, from a tab kept or the terminal), else the login page says
+ * why.
+ */
+async function enter(): Promise<boolean> {
+  const code = location.pathname.slice(LINK_PATH.length);
+  for (let wait = 1000; ; wait = Math.min(10_000, wait * 2)) {
+    fill(root, waitingPage(state.status, t().loggingIn));
+    try {
+      await useLoginLink(code);
+      break;
+    } catch (error) {
+      // No answer, or a failure of jukecord's own (it is starting again): the link still stands, and is tried again.
+      if (!(error instanceof ApiError) || error.status >= 500) {
+        fill(root, waitingPage(state.status, error instanceof ApiError ? t().startFailed : t().offline));
+        await new Promise((resolve) => window.setTimeout(resolve, wait));
+        continue;
+      }
+      const inAlready = await api.me().then(
+        () => true,
+        () => false,
+      );
+      if (inAlready) break;
+      const query = new URLSearchParams({ error: error.status === 429 ? 'too-many' : 'link' });
+      if (error.status === 429 && error.retryAfter) query.set('retry', String(error.retryAfter));
+      location.replace(`/login?${query}`);
+      return false;
+    }
+  }
+  // The used code leaves the address, so a reload opens the panel.
+  history.replaceState(null, '', '/');
+  return true;
+}
+
 async function boot(): Promise<void> {
   applyLook();
   try {
@@ -136,6 +186,7 @@ async function boot(): Promise<void> {
     return;
   }
   if (location.pathname === '/listen' && !(await join())) return;
+  if (location.pathname.startsWith(LINK_PATH) && !(await enter())) return;
   whenLoggedOut((reason) => toLogin(undefined, reason));
   // Who is logged in. jukecord not answering, or answering with a failure (busy, an error of its own): the page says
   // so and asks again (1 s, doubling up to 10 s), as for the servers below, instead of staying blank.
@@ -161,6 +212,7 @@ async function boot(): Promise<void> {
   // Just after a start jukecord may not know its Discord servers yet (503), or may not answer at all: the page says
   // so and asks again (1 s, doubling up to 10 s) instead of staying blank.
   let guilds: Awaited<ReturnType<typeof api.guilds>> | null = null;
+  const bootedAt = performance.now();
   for (let wait = 1000; guilds === null; wait = Math.min(10_000, wait * 2)) {
     try {
       guilds = await api.guilds();
@@ -172,12 +224,26 @@ async function boot(): Promise<void> {
       // connecting to Discord (the panel's own words for it), or a split's core starting, restarting or away for a
       // while ("the core has not answered for 3 minutes; check that it is running"). Every 503 read as "connecting to
       // Discord", with its spinner, even where there is no Discord at all and the core had stopped.
-      const why =
-        !(error instanceof ApiError) || error.status !== 503
+      const discord = error instanceof ApiError && error.status === 503 && /connecting to Discord/.test(error.message);
+      if (discord) {
+        const status = await api.status().catch(() => null);
+        if (status) update({ status });
+        // Discord out of reach, or the token refused: the host needs the settings to mend it, so the panel opens with no
+        // server to show (it waited here for good, and the page that could help was behind it). A start's own few
+        // seconds are waited for, off the settings page.
+        const slow = performance.now() - bootedAt > 8000;
+        if (me.kind === 'host' && (status?.discordTrouble || slow || routeOf(location.pathname) === 'settings')) {
+          guilds = [];
+          break;
+        }
+      }
+      const why = discord
+        ? state.status?.discordTrouble
+          ? t().botDown
+          : t().connectingDiscord
+        : !(error instanceof ApiError) || error.status !== 503
           ? t().offline
-          : /connecting to Discord/.test(error.message)
-            ? t().connectingDiscord
-            : messageOf(error);
+          : messageOf(error);
       fill(root, waitingPage(state.status, why));
       await new Promise((resolve) => window.setTimeout(resolve, wait));
     }
@@ -191,6 +257,28 @@ async function boot(): Promise<void> {
   const guild = guilds.find((entry) => entry.id === saved) ?? guilds[0] ?? null;
   update({ guilds, guild });
   frame();
+  if (!guild) void findServer(saved);
+}
+
+// With no server to show (Discord out of reach, the bot in none yet), asks for one every few seconds and opens it once
+// there is one: the panel showed none until it was loaded again.
+async function findServer(saved: string | null): Promise<void> {
+  while (!state.guild) {
+    await new Promise((resolve) => window.setTimeout(resolve, 4000));
+    try {
+      const status = await api.status();
+      update({ status });
+      // Connected meanwhile: who the bot is, for the key that adds it to a server.
+      if (status.discord && !state.me?.bot) update({ me: await api.me() });
+      const guilds = await api.guilds();
+      const guild = guilds.find((entry) => entry.id === saved) ?? guilds[0];
+      if (!guild) continue;
+      update({ guilds });
+      choose(guild.id);
+    } catch {
+      // Still none, or jukecord away for a moment: asked again.
+    }
+  }
 }
 
 // The live connection, made once the frame is up.
@@ -232,6 +320,12 @@ function frame(): void {
       }
     },
   });
+
+  // Back in view, or back on a network: whether the connection outlived it is asked at once.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') live.check();
+  });
+  window.addEventListener('online', () => live.check());
 
   // Open for the server shown: a drop from now on is a reconnection.
   watch(['live'], () => {
@@ -316,22 +410,28 @@ function frame(): void {
     const route = routeOf(location.pathname);
     leave?.();
     leave = null;
-    playerScreen.hidden = route !== 'player';
+    // The pages that are a server's own have nothing to show without one.
+    const bare = !state.guild && route !== 'settings' && route !== 'logs';
+    playerScreen.hidden = route !== 'player' || bare;
+    // Nor has the bar that listens.
+    listen.hidden = !state.guild;
     // The cover's light at rest off the player's page (lightAway, below).
     lightAway(route !== 'player');
-    if (route === 'player') {
+    if (route === 'player' && !bare) {
       fill(page);
     } else {
       const built = collect(() =>
-        route === 'stats'
-          ? statsPage()
-          : route === 'wrapped'
-            ? wrappedPage()
-            : route === 'add'
-              ? addPage(navigate, () => serversSheet(choose))
-              : route === 'settings'
-                ? settingsPage()
-                : logsPage(),
+        bare
+          ? noServerPage()
+          : route === 'stats'
+            ? statsPage()
+            : route === 'wrapped'
+              ? wrappedPage()
+              : route === 'add'
+                ? addPage(navigate, () => serversSheet(choose))
+                : route === 'settings'
+                  ? settingsPage()
+                  : logsPage(),
       );
       leave = built.dispose;
       fill(page, built.value);
@@ -374,7 +474,7 @@ function frame(): void {
     server.title = guild ? `${words.servers}: ${guild.name}` : words.servers;
     server.setAttribute('aria-label', `${words.servers}: ${guild?.name ?? ''}`);
     // Browser-only has one local queue (the bar's state says so); one server needs no chooser.
-    server.hidden = state.status?.mode === 'browser-only';
+    server.hidden = state.status?.mode === 'browser-only' || !guild;
     server.disabled = state.guilds.length <= 1;
     (server.querySelector('.icon:last-child') as SVGElement | null)?.toggleAttribute(
       'hidden',
@@ -388,8 +488,14 @@ function frame(): void {
     const guestLogin = state.me?.kind === 'guest';
     const limited = Boolean(guild) && !mayControl();
     const voter = limited && maySkip();
-    const [tone, label] =
-      state.live === 'refused'
+    const [tone, label] = !guild
+      ? // No server to show, and no live connection for one: how the bot stands.
+        state.status?.discord
+        ? ['idle', words.noServer]
+        : state.status?.discordTrouble
+          ? ['bad', words.discordDown]
+          : ['pause', words.connectingLive]
+      : state.live === 'refused'
         ? ['bad', words.refused]
         : state.live !== 'open'
           ? ['pause', everOpen ? words.reconnecting : words.connectingLive]
@@ -495,7 +601,9 @@ function frame(): void {
     opened: () => account.setAttribute('aria-expanded', 'true'),
     closed: () => account.setAttribute('aria-expanded', 'false'),
   };
-  account.onclick = () => {
+  account.onclick = (event) => {
+    // The second press of a double click is the first one's: the menu opened and closed at once.
+    if (event.detail > 1) return;
     if (account.getAttribute('aria-expanded') === 'true') closeSheets();
     else menuSheet(navigate, menuHooks);
   };
@@ -673,6 +781,25 @@ function frame(): void {
   });
 
   show();
+  // The first server to show, found after the panel opened with none: its pages in place of the one that said so (the
+  // settings and the log stay as they are).
+  // Without a bot, the host's card says whether one only waits for a restart: asked of the settings once.
+  if (state.me?.kind === 'host' && state.status?.mode === 'browser-only')
+    void api['host-settings']().then(
+      (view) => update({ botWaits: view.restart.pending.includes('JUKECORD_DISCORD_TOKEN') }),
+      () => {},
+    );
+  let without = !state.guild;
+  watch(['guild'], () => {
+    if (!without || !state.guild) return;
+    without = false;
+    const route = routeOf(location.pathname);
+    if (route === 'settings' || route === 'logs') {
+      listen.hidden = false;
+      return;
+    }
+    show();
+  });
   if (state.guild) live.show(state.guild.id);
   // At once on opening; later refreshes wait a moment for the server to write the entry.
   void refreshHistory(0);
@@ -690,6 +817,7 @@ function frame(): void {
         before !== null &&
         before.version === next.version &&
         before.discord === next.discord &&
+        JSON.stringify(before.discordTrouble) === JSON.stringify(next.discordTrouble) &&
         before.mode === next.mode &&
         before.login.discord === next.login.discord;
       if (!same) update({ status: next });
@@ -810,13 +938,28 @@ async function refreshHistory(wait = 400): Promise<void> {
 
 // Space plays or pauses, the arrows seek, N skips, / goes to the add field, ? lists these.
 function shortcuts(): void {
+  // Whether the key with the focus was reached by a press of the mouse or a finger. (:focus-visible does not tell: in
+  // Chromium and Safari it is true from the next press of any key on, so Space after a click on Skip skipped again.)
+  let pressing = false;
+  let byPointer = false;
+  const pressed = (pointer: boolean) => () => {
+    pressing = pointer;
+    if (pointer) byPointer = true;
+  };
+  document.addEventListener('pointerdown', pressed(true), true);
+  document.addEventListener('keydown', pressed(false), true);
+  // Moved on by the panel itself after a click (a key that went away hands its focus on), it is still the pointer's.
+  document.addEventListener('focusin', () => {
+    byPointer = pressing;
+  });
   document.addEventListener('keydown', (event) => {
     const target = event.target as HTMLElement;
-    // Typing in a field, or a key with Ctrl/Cmd/Alt, is not a shortcut.
+    // Typing in a field, or a key with Ctrl/Cmd/Alt, is not a shortcut (a slider takes no words: only its arrows are
+    // its own, below).
     // Nor is a key pressed while a sheet or a dialog is open: arrows there move between its choices.
     if (
       layerOpen() ||
-      target.closest('input, textarea, [contenteditable], .dialog, .sheet') ||
+      target.closest('input:not([type="range"]), textarea, select, [contenteditable], .dialog, .sheet') ||
       event.ctrlKey ||
       event.metaKey ||
       event.altKey
@@ -846,22 +989,26 @@ function shortcuts(): void {
     // Skip is one.
     if ((typed === 'n' || typed === 'N') && maySkip() && player?.track) {
       event.preventDefault();
-      void skipOrVote(null);
+      // Held down it repeats some thirty times a second, which emptied a queue for everyone: one press is one skip.
+      if (!event.repeat) void skipOrVote(null);
       return;
     }
     if (!mayControl() || !player?.track) return;
     // Space on a key the keyboard reached presses that key (as everywhere); on a key last clicked with the mouse it
     // plays or pauses, rather than pressing Skip or Shuffle again.
-    const keyboardKey = target.closest('button, a, [role="slider"]')?.matches(':focus-visible') ?? false;
+    const keyboardKey = !byPointer && target.closest('button, a') !== null;
     if (event.key === ' ' && !keyboardKey) {
       event.preventDefault();
-      // The track getting ready: nothing to pause yet, as the main key (at work then) says.
-      if (player.status === 'loading') return;
+      // The track getting ready: nothing to pause yet, as the main key (at work then) says. Nor does Space held down
+      // pause and resume by turns.
+      if (player.status === 'loading' || event.repeat) return;
       void act(null, () => (player.status === 'paused' ? api.resume(guild) : api.pause(guild)));
-    } else if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && !target.closest('[role="slider"]')) {
+    } else if (
+      (event.key === 'ArrowRight' || event.key === 'ArrowLeft') &&
+      !target.closest('[role="slider"], input[type="range"]')
+    ) {
       event.preventDefault();
-      const step = event.key === 'ArrowRight' ? 10_000 : -10_000;
-      void act(null, () => api.seek(guild, Math.max(0, positionNow(player, live.now()) + step)));
+      seekTo(placeNow(player, live.now()) + (event.key === 'ArrowRight' ? 10_000 : -10_000));
     }
   });
 }

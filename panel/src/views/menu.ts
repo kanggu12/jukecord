@@ -8,7 +8,7 @@ import { pickLang } from '../i18n.ts';
 import { browserPlatform, commandKey } from '../ready.ts';
 import { voteSwitch } from '../sharing.ts';
 import { hostLike, isPerson, keep, state, t, update } from '../state.ts';
-import { confirmDialog, menuDialog, problem, sheet, showDialog, toast } from '../ui/layers.ts';
+import { confirmDialog, menuDialog, missing, problem, sheet, showDialog, toast } from '../ui/layers.ts';
 import { copyText, inviteDialog, mayInvite, when } from './invite.ts';
 import { act, ago } from './player.ts';
 
@@ -538,13 +538,24 @@ async function drawTokens(box: HTMLElement): Promise<void> {
     icon('plus'),
     words.create,
   );
+  // What is missing, under the name, until something is typed there.
+  const why = h('p', { class: 'add-failed', role: 'alert', hidden: true });
+  name.oninput = () => {
+    why.hidden = true;
+  };
+  // Enter in the name makes the token, as in every field that has one key.
+  name.onkeydown = (event) => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    make.click();
+  };
   // A token being made: a second press meanwhile makes nothing more. The key is not disabled for it (a disabled key
   // drops the keyboard focus, and the focus is to come back to this key when the token's dialog closes).
   let making = false;
   make.onclick = async () => {
     const label = name.value.trim();
     if (!label) {
-      name.focus();
+      missing(why, name);
       return;
     }
     if (making) return;
@@ -581,7 +592,7 @@ async function drawTokens(box: HTMLElement): Promise<void> {
   keepingFocus(
     box,
     () =>
-      fillTokens(box, list, name, make, scope, (value) => {
+      fillTokens(box, list, name, why, make, scope, (value) => {
         scope = value;
       }),
     () => name,
@@ -703,6 +714,7 @@ function fillTokens(
   box: HTMLElement,
   list: Token[],
   name: HTMLInputElement,
+  why: HTMLElement,
   make: HTMLButtonElement,
   scope: Token['scope'],
   setScope: (value: Token['scope']) => void,
@@ -770,6 +782,7 @@ function fillTokens(
         { class: 'labelled' },
         h('label', { class: 'field-label', for: 'token-name' }, words.tokenName),
         h('label', { class: 'field' }, name),
+        why,
       ),
       h(
         'div',
