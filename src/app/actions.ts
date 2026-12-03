@@ -889,10 +889,11 @@ export class Actions {
 
   /** The queue in play order, with its change counter. */
   async queue(context: ActionContext): Promise<{ items: QueueItem[]; version: number }> {
-    return {
-      items: await this.options.queue.list(context.guildId),
-      version: this.options.queue.version(context.guildId),
-    };
+    // The version first: a change that lands while the list is read gives a newer list under the older version, which
+    // the change's own message then brings again. Read after the list, it could be newer than the tracks beside it, and
+    // a panel that held it thought itself up to date until the queue's next change.
+    const version = this.options.queue.version(context.guildId);
+    return { items: await this.options.queue.list(context.guildId), version };
   }
 
   async remove(context: ActionContext, itemId: number): Promise<void> {
