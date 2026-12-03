@@ -208,6 +208,8 @@ export const LONG_ACTIONS: ReadonlySet<PanelAction> = new Set<PanelAction>([
   // A playlist file sent and its lines looked up; a file of certificates sent.
   'playlist-import',
   'settings-authorities-import',
+  // Discord connects the bot to a voice channel, for which jukecord waits up to twenty seconds.
+  'join',
   // A year of plays counted, and the log read back.
   'stats',
   'wrapped',
@@ -762,7 +764,8 @@ export const api = {
     request<Playlist>('PATCH', `${g(guild)}/playlists/${encodeURIComponent(name)}`, { name: next }),
   'playlist-delete': (guild: string, name: string) =>
     request<unknown>('DELETE', `${g(guild)}/playlists/${encodeURIComponent(name)}`),
-  join: (guild: string, channelId: string) => request<Voice>('PUT', `${g(guild)}/voice`, { channelId }),
+  join: (guild: string, channelId: string) =>
+    request<Voice>('PUT', `${g(guild)}/voice`, { channelId }, undefined, limitOf('join')),
   leave: (guild: string) => request<Voice>('DELETE', `${g(guild)}/voice`),
   'voice-channels': (guild: string) => request<Voice>('GET', `${g(guild)}/voice`),
   stats: (guild: string, days: number) =>
