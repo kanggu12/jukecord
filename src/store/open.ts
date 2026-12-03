@@ -13,7 +13,7 @@ import path from 'node:path';
 import type { Logger } from '../log.ts';
 import { type DatabaseAddress, describeAddress, realFile } from './address.ts';
 import { ConnectionError, pause } from './network.ts';
-import { copiedOut, noteOf } from './note.ts';
+import { clearCopiedOut, copiedOut, noteOf } from './note.ts';
 import type { PoolOptions } from './pooled.ts';
 import { databaseRefusal } from './refusals.ts';
 import { type SqlExecutor, StoreError } from './sql.ts';
@@ -106,6 +106,9 @@ export async function openStore(address: DatabaseAddress, options: OpenOptions =
   // beside it, with no server to wait for, and a copy into a file not made yet removes the file if it fails (a start
   // that had opened it meanwhile went on with a file that was gone).
   if (address.kind === 'sqlite') await options.beforeSchema?.();
+  // No database there: someone removed it to start afresh, so the note that its data went elsewhere is of data that is
+  // no longer here (the new, empty database was said to be "as it was then").
+  if (address.kind === 'sqlite' && !fs.existsSync(address.file)) clearCopiedOut(address.file);
   // A SQLite file whose data was copied to another database to be used there (store/note.ts): started on all the same
   // (its address may be the one meant), and said, with where the data went, which went unsaid.
   const left = address.kind === 'sqlite' ? copiedOut(address.file) : null;

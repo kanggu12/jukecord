@@ -95,9 +95,10 @@ import {
   type StartContext,
   startFailure,
 } from './start-failure.ts';
-import { describeAddress } from './store/address.ts';
+import { describeAddress, namedByServer } from './store/address.ts';
 import { ACTING_RECORD, ActingElsewhere, type DatabaseHold, holdActing, holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
+import { settleCopy } from './store/note.ts';
 import { openStore } from './store/open.ts';
 import { DatabaseOutage } from './store/outage.ts';
 import { StoreError } from './store/sql.ts';
@@ -447,6 +448,8 @@ async function main(): Promise<number> {
   if (boot.database.address.kind !== 'sqlite') {
     log.info('the database is open', { server: `${store.sql.server.product} ${store.sql.server.version}` });
   }
+  // The database a copy from a SQLite file went into, used now: that file keeps a note of where its data went.
+  settleCopy(boot.dataDir, namedByServer(boot.database.address, store.sql.server));
   // A new database (its schema made by this start) on a data folder jukecord ran on before: its data may be gone (a
   // database volume lost beside a kept data volume, a jukecord.db removed), and it started empty without a word. Said
   // once, with the newest backup and how to put it back; jukecord starts all the same.
