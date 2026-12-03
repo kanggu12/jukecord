@@ -10,11 +10,16 @@ export function ownOffsets(now: Date = new Date()): readonly [number, number] {
   return [new Date(now.getFullYear(), 0, 1).getTimezoneOffset(), new Date(now.getFullYear(), 6, 1).getTimezoneOffset()];
 }
 
-// Whether a zone Intl knows is UTC all year (Etc/UTC, Africa/Abidjan): its offset at both moments is none ("GMT").
+// Whether a zone Intl knows is UTC all year (Etc/UTC, Africa/Abidjan): its clock reads as UTC's does in January and in
+// July. The two are read alike and compared, never the offset's name: no offset is "GMT" to one ICU and "GMT+00:00" to
+// the next (a newer Node of the same major version), which had TZ=UTC itself refused.
 function utcAllYear(zone: string, now: Date = new Date()): boolean {
-  const format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
-  const offset = (date: Date) => format.formatToParts(date).find((part) => part.type === 'timeZoneName')?.value;
-  return [0, 6].every((month) => offset(new Date(Date.UTC(now.getFullYear(), month, 1))) === 'GMT');
+  const reads = (timeZone: string, date: Date) =>
+    date.toLocaleString('en-US', { timeZone, dateStyle: 'short', timeStyle: 'short' });
+  return [0, 6].every((month) => {
+    const date = new Date(Date.UTC(now.getFullYear(), month, 1));
+    return reads(zone, date) === reads('UTC', date);
+  });
 }
 
 /**
