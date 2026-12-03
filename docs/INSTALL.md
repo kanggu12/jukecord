@@ -587,13 +587,14 @@ database address set in the environment stays in charge, so the move is refused 
 below. A database another jukecord plays on is refused too, by the test of its address: stop that one first.
 
 `jukecord db copy <from> [<to>]` copies every row of one database into another, of the same kind or not. It reads the
-source as one moment's view and never writes to it (a SQLite file is opened read-only), so jukecord may keep running
-on it, and writes the target in one transaction: a copy that fails changes nothing, and a target file it made is
-removed. A target that holds data is refused, unless `--replace` empties it first in the same
-transaction. Without `<to>`, or with the word `configured`, the target is the database jukecord is set to use. A
-database a running jukecord uses is refused as a target ("a running jukecord uses ...: stop it before copying into
-it"): every jukecord service holds its database while it runs (on SQLite, through the empty `jukecord.db.lock` beside
-the file), so stop them all first, as the restores below do. A jukecord that starts while a copy goes into its
+source as one moment's view and never writes to it (a SQLite file is opened read-only), so jukecord may keep running on
+it, and writes the target in one transaction: a copy that fails changes nothing, and a target file it made is removed. A
+target that holds data is refused as it is, unless `--replace` empties it first in the same transaction (an older
+jukecord's target is brought to this one's schema before that). A copy that loses its hold on a server target on the way
+stops with nothing kept. Without `<to>`, or with the word `configured`, the target is the database jukecord is set to
+use. A database a running jukecord uses is refused as a target ("a running jukecord uses ...: stop it before copying
+into it"): every jukecord service holds its database while it runs (on SQLite, through the empty `jukecord.db.lock`
+beside the file), so stop them all first, as the restores below do. A jukecord that starts while a copy goes into its
 database waits for the copy to end.
 
 With Docker Compose, from the SQLite file in the volume to the PostgreSQL above: back up the database as it is (to
@@ -624,8 +625,9 @@ Copied 12571 rows in 0.3 s
 address there is a path inside the container, where `/data` is the volume. `./jukecord status` then says
 `Database: PostgreSQL`. The SQLite file stays in the volume until you remove it, and the media cache stays where it
 was. The file keeps a note of where its data went (`jukecord.db.copied-to.json` beside it), as after the panel's
-move: a start on it later (the new address dropped), `db status` and the panel's Database tile say so, and a copy
-or a backup put back into it takes the note away.
+move: a start on it later (the new address dropped), `db status` and the panel's Database tile say so. A copy made
+before the new address is set leaves the note once jukecord starts on that address. A copy or a backup put back into
+the file takes the note away, and so does a start after the file was removed.
 
 - **The release's programs**: stop jukecord, set `JUKECORD_DATABASE_URL` in `.env`, run `./jukecord db copy sqlite:`
   (the data folder's file), and start it again.
@@ -1080,9 +1082,10 @@ through `kubectl exec`.
   or revision (after a `git pull` without `update`, say). Before 0.5.0 every copy built and ran `jukecord:local`, so an
   update in one copy changed what another ran: `docker image rm jukecord:local` removes it once no older copy runs it.
 - The database moves to a newer schema by itself on the first start of a newer jukecord. A SQLite database is copied
-  first, as it was, into the data folder's `backups` (`jukecord-before-schema-<n>-<time>.db`), and the start says so;
-  a database server is not copied by jukecord: back it up first (`./jukecord backup`, or its own dump). A database
-  server is moved under a lock, so the services of a split starting at once wait for the first.
+  first, as it was, into the data folder's `backups` (`jukecord-before-schema-<n>-<time>.db`, under that name once it is
+  whole), and the start says so; a database server is not copied by jukecord: back it up first (`./jukecord backup`, or
+  its own dump). A database server is moved under a lock, so the services of a split starting at once wait for the
+  first.
 - An older jukecord refuses a database a newer one has written: to go back, restore the backup made before the update.
   In a split, every service runs the same version.
 

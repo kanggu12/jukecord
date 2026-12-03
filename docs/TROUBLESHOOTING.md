@@ -123,8 +123,9 @@ The other failures of a start say what happened and what to do, in one line:
   jukecords beside the one that plays are the edges of a split (`JUKECORD_ROLE=edge`). Run by hand, the start exits
   with code 1. Run by a supervisor (Docker, Kubernetes, systemd, the release's launcher), it waits instead, as a split's
   second core does: its log says `another jukecord acts on this database; this jukecord waits until it stops`, its
-  port answers `/healthz`, `/readyz` answers 503 with `waiting`, and `jukecord status` says what it waits for (exit 4);
-  it starts once the first stops. A start soon after jukecord's own connection to the database was cut on the way (a
+  port answers `/healthz`, `/readyz` answers 503 with `waiting`, a browser gets a page that says what it waits for, and
+  so does `jukecord status` (exit 4); it starts once the first stops, and ends if the release's launcher that started it
+  is gone. A start soon after jukecord's own connection to the database was cut on the way (a
   proxy or a load balancer that forgot it) is no such refusal: its log says its own earlier connection still holds the
   database, and it starts once the server has ended that connection, within a minute (sooner, where the server's own
   idle limit is shorter).
@@ -209,7 +210,9 @@ each transaction to a session of its own: point jukecord at the database directl
   line names, as [installing](INSTALL.md#the-database) has it: the database's owner on PostgreSQL, every right on the
   database on MySQL and MariaDB.
 - **the target already holds jukecord's data** (from `jukecord db copy`): `--replace` empties it first, in the same
-  transaction as the copy.
+  transaction as the copy. Refused, the target stays as it was.
+- **the hold on ... was lost with its connection** (from `jukecord db copy`): the database server or the network closed
+  the connection that keeps a jukecord from starting on the target, so the copy stopped with nothing kept. Run it again.
 - **a running jukecord uses ...: stop it before copying into it** (from `jukecord db copy`): a jukecord, or a service
   of a split, runs on the target. Stop every one of them (`./jukecord down`, or `docker compose stop` of the split's
   core and edges, or the chart scaled to 0), copy, and start them again. The front door's restore does so itself.
