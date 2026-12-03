@@ -1182,6 +1182,12 @@ img {
   color: var(--key-ink);
   font-weight: 600;
 }
+/* The keys that are the main one at times only (the playing card's Play and Pause, the add card's Add; Listen here below)
+   keep its weight when they are not: lighter, their words are a pixel narrower, and the keys beside them moved. */
+.key.play-key,
+.add .key[type="submit"] {
+  font-weight: 600;
+}
 /* Under a mouse only (see .server:hover): a step darker, so its white words read better still. */
 @media (hover: hover) {
   .key.primary:hover {
@@ -1760,14 +1766,15 @@ img {
 .listen .key.getting[aria-disabled="true"] {
   opacity: 1;
 }
-/* Under a mouse only (see .server:hover): no key's pane comes up under the pointer, and the main key turned off keeps
-   its own fill. */
+/* Under a mouse only (see .server:hover): no key's pane comes up under the pointer, and the playing card's main key
+   turned off keeps its own. */
 @media (hover: hover) {
   .listen .key.getting:hover {
     background: none;
   }
-  .key.primary.getting:hover {
-    background: var(--key);
+  .now .key.getting:hover {
+    background: var(--raised);
+    border-color: var(--line-2);
   }
 }
 .key.getting:active {
@@ -2816,10 +2823,9 @@ img {
 .listen.bare {
   justify-content: flex-end;
 }
-/* The way into listening here, the bar's one call to act: the brand's blue, in words, as the main keys are. Listening,
-   it rests in a soft blue with its bars dancing before the words that stop it. With nothing to hear (nothing playing,
-   an empty queue) it is a plain key (.plain, below): a second blue key beside the add card's Add asked for a press
-   that brought no sound. */
+/* The way into listening here: the main keys' blue, in words, while it is what there is to do next (listening.ts,
+   mainKey), and a plain key otherwise (.plain, below). Listening, it has the face of a key that is on, with its bars
+   dancing before the words. */
 .listen .key[data-act="listen"] {
   background: var(--key);
   border-color: transparent;
@@ -2838,12 +2844,11 @@ img {
 .listen .key[data-act="listen"]:not(.plain):active:not([aria-pressed="true"]) {
   background: var(--key-down);
 }
-/* Nothing to hear: the face and the line of any key, its words in the text's ink, as Play next beside Add is. */
+/* Not the main key now: the face and the line of any key, its words in the text's ink, as Play next beside Add is. */
 .listen .key[data-act="listen"].plain:not([aria-pressed="true"]) {
   background: var(--raised);
   border-color: var(--line-2);
   color: var(--ink);
-  font-weight: 500;
 }
 /* Under a mouse only (see .server:hover): a step stronger, as any key. */
 @media (hover: hover) {
@@ -4294,10 +4299,10 @@ kbd {
 /* Narrower, the five keys with the count do not fit one row (a phone's card): the main key takes a row of its own and
    the other four share the next, as on the narrowest cards. */
 @container now-keys (max-width: 400px) {
-  .now .keys:not(.alone):has(.votes) .key.primary {
+  .now .keys:not(.alone):has(.votes) .key.play-key {
     flex: 1 1 100%;
   }
-  .now .keys:not(.alone):has(.votes) .key:not(.primary) {
+  .now .keys:not(.alone):has(.votes) .key:not(.play-key) {
     flex: 1 1 0;
     width: auto;
   }
@@ -4672,17 +4677,17 @@ kbd {
   }
   /* Icons alone, the keys are bare, as a player's own transport keys are (a row of boxed icons read as a toolbar); the
      main key stays solid, and a key that is on (Repeat) shows it in the brand's soft blue. */
-  .now .keys:not(.alone) .key:not(.primary) {
+  .now .keys:not(.alone) .key:not(.play-key) {
     background: none;
     border-color: transparent;
   }
   /* Under a mouse only (see .server:hover). */
   @media (hover: hover) {
-    .now .keys:not(.alone) .key:not(.primary):hover {
+    .now .keys:not(.alone) .key:not(.play-key):hover {
       background: var(--hover-tint);
     }
   }
-  .now .keys:not(.alone) .key:not(.primary)[aria-pressed="true"] {
+  .now .keys:not(.alone) .key:not(.play-key)[aria-pressed="true"] {
     background: var(--chosen);
     border-color: var(--chosen-line);
     color: var(--ink);
@@ -4778,7 +4783,7 @@ kbd {
       grid-column: 1 / -1;
     }
     /* The main key takes the room the others leave on the one row of them. */
-    .now .keys:not(.alone) > .key.primary {
+    .now .keys:not(.alone) > .key.play-key {
       flex: 1 1 auto;
     }
   }
@@ -4960,7 +4965,7 @@ kbd {
   .add .key > .icon {
     display: none;
   }
-  .now .keys:not(.alone) > .key.primary {
+  .now .keys:not(.alone) > .key.play-key {
     padding-inline: var(--s-4);
   }
 }

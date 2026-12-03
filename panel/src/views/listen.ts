@@ -11,13 +11,13 @@
  */
 import { ANSWER_MS, api, coverUrl, type Player } from '../api.ts';
 import { fill, h, icon, refill, setOff } from '../dom.ts';
-import { listenCalls, onListenPress, restingSync, type Sync, syncText } from '../listening.ts';
+import { onListenPress, restingSync, type Sync, syncText } from '../listening.ts';
 import type { Live } from '../live.ts';
 import { liveAway, playerReady } from '../ready.ts';
 import { SoundGraph } from '../sound.ts';
 import { keep, mayControl, maySkip, positionNow, skipTitle, state, t, update, watch } from '../state.ts';
 import { followMusic } from './light.ts';
-import { act, cardOffersListen, disc, listenerFace, setShown, skipOrVote } from './player.ts';
+import { act, cardOffersListen, disc, listenerFace, pageMain, setShown, skipOrVote } from './player.ts';
 import { sleepKey } from './sleep.ts';
 
 // How far this browser may drift from the server before it jumps back in line.
@@ -307,10 +307,9 @@ export function listenBar(live: Live): HTMLElement {
     // not listening yet), this one stands back: two blue "Listen here" keys a screen apart said one thing twice. Back
     // once this browser listens, saying so; left with the keyboard on it, the card's key takes the focus.
     setShown(toggle, !cardOffersListen(), document.querySelector<HTMLElement>('.now [data-act="listen-card"]'));
-    // The brand's blue only with something to hear (a track, or tracks waiting): with nothing playing and an empty
-    // queue it is a plain key, as a second blue key beside the add card's Add asked for a press that brought no sound
-    // (listening.ts, listenCalls). Listening, it has the face of a key that is on either way.
-    toggle.classList.toggle('plain', !listenCalls(player, state.queue?.items.length ?? 0));
+    // The main keys' blue while listening here is what there is to do next (listening.ts, mainKey); a plain key
+    // otherwise. Listening, it has the face of a key that is on either way.
+    toggle.classList.toggle('plain', pageMain(state.listening && !retry) !== 'listen');
     // Off until the player's state has come, and while the connection is away for a browser not listening yet (the
     // sound would be asked of a jukecord that does not answer); listening, it stays on, to stop the sound here.
     setOff(toggle, !ready && !state.listening);
@@ -473,7 +472,22 @@ export function listenBar(live: Live): HTMLElement {
     if (document.visibilityState === 'visible') sound.wake();
   });
   watch(
-    ['player', 'listeners', 'lang', 'listening', 'volume', 'me', 'guild', 'status', 'queue', 'voice', 'votes', 'live'],
+    [
+      'player',
+      'listeners',
+      'lang',
+      'listening',
+      'volume',
+      'me',
+      'guild',
+      'status',
+      'queue',
+      'voice',
+      'votes',
+      'live',
+      'typed',
+      'onPlayer',
+    ],
     draw,
   );
   // Drift is checked every two seconds while listening.

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Player } from '../../panel/src/api.ts';
 import { words } from '../../panel/src/i18n.ts';
-import { listenCalls, listenInCard, restingSync, resumesForGuest, syncText } from '../../panel/src/listening.ts';
+import { listenInCard, mainKey, restingSync, resumesForGuest, syncText } from '../../panel/src/listening.ts';
 
 // A player's state as the snapshots carry it, with only what these rules read.
 const track = { id: 7, title: 'Paper Boats on the River' } as Player['track'];
@@ -65,17 +65,35 @@ describe("the playing card's own Listen key", () => {
   });
 });
 
-describe("the listening bar's Listen key", () => {
-  it('is the blue call to act only with something to hear: a track, or tracks waiting', () => {
-    // A new host's empty screen had two blue keys, Listen here beside Add, and the bar's asked for a press that
-    // brought no sound.
-    assert.equal(listenCalls(player('idle', false), 0), false);
-    // No state yet: nothing known to hear.
-    assert.equal(listenCalls(null, 0), false);
-    // A track playing, paused or getting ready, or tracks waiting for Play: there is something to hear.
-    assert.equal(listenCalls(player('playing'), 0), true);
-    assert.equal(listenCalls(player('paused'), 0), true);
-    assert.equal(listenCalls(player('loading'), 0), true);
-    assert.equal(listenCalls(player('idle', false), 3), true);
+describe("the player's page's main key", () => {
+  const now = { onPlayer: true, player: player('playing'), queued: 3, control: true, typed: false, listening: false };
+  it('is one at a time, what there is to do next', () => {
+    // Playing and not heard here: Listen here. Pause and Add were blue beside it, and none of them stood out.
+    assert.equal(mainKey(now), 'listen');
+    assert.equal(mainKey({ ...now, player: player('loading') }), 'listen');
+    // Heard here: nothing asks for a press.
+    assert.equal(mainKey({ ...now, listening: true }), null);
+    // Paused, or stopped with tracks waiting: Play, whether this browser listens or not.
+    for (const listening of [true, false]) {
+      assert.equal(mainKey({ ...now, player: player('paused'), listening }), 'play');
+      assert.equal(mainKey({ ...now, player: player('idle', false), listening }), 'play');
+    }
+    // Nothing playing and nothing queued, or words typed in the add field: Add.
+    assert.equal(mainKey({ ...now, player: player('idle', false), queued: 0 }), 'add');
+    assert.equal(mainKey({ ...now, typed: true }), 'add');
+    assert.equal(mainKey({ ...now, player: player('paused'), typed: true }), 'add');
+  });
+
+  it('is Listen here alone for someone who may not change the music, with something to hear', () => {
+    const guest = { ...now, control: false };
+    for (const status of ['playing', 'paused', 'loading'] as const)
+      assert.equal(mainKey({ ...guest, player: player(status) }), 'listen');
+    assert.equal(mainKey({ ...guest, listening: true }), null);
+    assert.equal(mainKey({ ...guest, player: player('idle', false), queued: 0 }), null);
+  });
+
+  it("is none before the player's state has come, nor on a page with a main key of its own", () => {
+    assert.equal(mainKey({ ...now, player: null }), null);
+    assert.equal(mainKey({ ...now, onPlayer: false }), null);
   });
 });
