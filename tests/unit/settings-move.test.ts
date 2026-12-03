@@ -233,6 +233,14 @@ eachDatabase('moving to another database', (db) => {
         translate('a running jukecord uses SQLite (x.db): stop it before copying into it', 'ko'),
         '다른 jukecord가 돌아가고 있는 데이터베이스(SQLite (x.db)): 복사하기 전에 그 jukecord를 멈추세요',
       );
+      // A copy whose hold went with its connection, in the words of store/hold.ts.
+      assert.match(
+        translate(
+          'the hold on PostgreSQL (db.example/jk) was lost with its connection, so a jukecord could have started on it during the copy; the copy was stopped, try again',
+          'ko',
+        ),
+        /^PostgreSQL \(db\.example\/jk\)과의 연결이 끊겨 복사를 멈춤/,
+      );
     } finally {
       await running.release();
     }
