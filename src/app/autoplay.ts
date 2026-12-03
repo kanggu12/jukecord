@@ -25,7 +25,7 @@ import type { Players } from '../core/players.ts';
 import type { QueueService } from '../core/queue.ts';
 import { AUTOPLAY, type NewTrack, type Track } from '../core/types.ts';
 import type { Logger } from '../log.ts';
-import type { AddressCheck } from '../media/address.ts';
+import { type AddressCheck, NoAnswerError } from '../media/address.ts';
 import type { Resolver } from '../media/resolver.ts';
 import { youtubeVideoId } from '../media/source.ts';
 import type { YtDlp } from '../media/ytdlp.ts';
@@ -323,8 +323,9 @@ export class Autoplay {
       // The same check as any address added: a mix lists YouTube's own pages, but nothing is taken on trust.
       try {
         await this.options.checkAddress?.(new URL(entry.url));
-      } catch {
-        continue;
+      } catch (error) {
+        // Refused, the next one is tried; no name server answering just now refuses nothing (the mix itself came).
+        if (!(error instanceof NoAnswerError)) continue;
       }
       return this.options.store.tracks.upsert(entry);
     }
