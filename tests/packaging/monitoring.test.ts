@@ -176,7 +176,7 @@ describe("the chart's monitoring", { skip: !have('helm') && 'helm is not install
     }
   });
 
-  it('lints, and passes kubeconform with the ServiceMonitor and the token', () => {
+  it('lints, and passes kubeconform with the ServiceMonitor and the token', (t) => {
     const values = [
       '--set',
       'metrics.serviceMonitor.enabled=true',
@@ -191,7 +191,10 @@ describe("the chart's monitoring", { skip: !have('helm') && 'helm is not install
     ];
     execFileSync('helm', ['lint', 'deploy/helm/jukecord', '--strict', ...values], { stdio: 'pipe' });
     if (!have('kubeconform', '-v')) return;
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-monitor-')), 'chart.yaml');
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-monitor-'));
+    // Removed when the test ends, whether the chart passes or not.
+    t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    const file = path.join(folder, 'chart.yaml');
     fs.writeFileSync(file, render(...values));
     execFileSync(
       'kubeconform',

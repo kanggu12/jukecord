@@ -2600,11 +2600,14 @@ describe('the Helm chart', () => {
     }
     // An upgrade with --reuse-values from a chart before podLabels keeps the old values, which have none.
     const old = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-old-values-')), 'values.yaml');
+    // Removed with the checkouts when this file's tests end.
+    checkouts.push(path.dirname(old));
     fs.writeFileSync(old, read('deploy/helm/jukecord/values.yaml').replace(/^podLabels: \{\}\n/m, ''));
     assert.doesNotMatch(read(old), /^podLabels:/m);
     assert.equal(refusal('-f', old, '--set', 'podLabels=null'), 'rendered');
     if (fs.existsSync('/usr/local/bin/kubeconform') || have('kubeconform')) {
       const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-chart-')), 'chart.yaml');
+      checkouts.push(path.dirname(file));
       fs.writeFileSync(file, rendered);
       execFileSync('kubeconform', ['-strict', '-summary', '-kubernetes-version', '1.31.0', file], { stdio: 'pipe' });
     }
