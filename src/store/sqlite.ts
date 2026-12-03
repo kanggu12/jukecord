@@ -18,6 +18,7 @@ import path from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
 import { Lock } from '../util/lock.ts';
+import { realFile } from './address.ts';
 import {
   type DatabaseServer,
   type ExecutorOptions,
@@ -54,16 +55,18 @@ export interface SqliteOptions extends ExecutorOptions {
 /**
  * Makes a new, empty file that only this user may read and write, unless one is there already: a database jukecord
  * makes (its own, a copy's target, a backup) holds logins and tokens. SQLite takes an empty file for a new database,
- * and VACUUM INTO writes into one. A file that cannot be made here is left to SQLite, which says why. Says whether
- * it made the file.
+ * and VACUUM INTO writes into one. A file that cannot be made here is left to SQLite, which says why. Behind a link to a
+ * file not made yet, it is the file the link leads to, as it is for SQLite (made there by SQLite, everyone could read
+ * it). Returns the path of the file it made, or null.
  */
-export function createPrivate(file: string): boolean {
+export function createPrivate(file: string): string | null {
   try {
-    fs.closeSync(fs.openSync(file, 'wx', 0o600));
-    return true;
+    const real = realFile(file);
+    fs.closeSync(fs.openSync(real, 'wx', 0o600));
+    return real;
   } catch {
     // There already (its mode is the opener's to tighten), or not makeable: SQLite's own error says which.
-    return false;
+    return null;
   }
 }
 
@@ -369,7 +372,7 @@ export class SqliteExecutor implements SqlExecutor {
     try {
       await this.run('VACUUM INTO ?', [target]);
     } catch (error) {
-      if (made) removeCopy(target);
+      if (made !== null) removeCopy(made);
       throw error;
     }
   }
@@ -386,7 +389,7 @@ export class SqliteExecutor implements SqlExecutor {
     // The copy this user's alone from its first byte, and not left behind empty when it fails, as vacuumInto()'s.
     const made = createPrivate(target);
     return vacuumInto(this.file, target).catch((error: unknown) => {
-      if (made) removeCopy(target);
+      if (made !== null) removeCopy(made);
       throw error;
     });
   }

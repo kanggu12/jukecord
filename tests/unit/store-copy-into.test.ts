@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { describeAddress, type ServerAddress } from '../../src/store/address.ts';
 import { copyInto } from '../../src/store/copy-into.ts';
 import { takeDatabase } from '../../src/store/hold.ts';
@@ -141,5 +141,31 @@ eachDatabase('copying into a database', (db) => {
     } finally {
       await quick.drop();
     }
+  });
+});
+
+describe('copying into a link whose file is not made yet', () => {
+  it('makes the file it leads to, this user’s alone, and leaves the link when the copy fails', async (t) => {
+    const from = await source();
+    const folder = path.dirname(from);
+    const disk = path.join(folder, 'disk');
+    fs.mkdirSync(disk);
+    const file = path.join(disk, 'music.db');
+    const link = path.join(folder, 'jukecord.db');
+    try {
+      fs.symlinkSync(file, link, 'file');
+    } catch {
+      return t.skip('this user may not make links (Windows)');
+    }
+    const copy = (signal?: AbortSignal) =>
+      copyInto({ kind: 'sqlite', file: link }, opening(from), { pool: 1, waitMs: 1000, ...(signal ? { signal } : {}) });
+    // Stopped on the way: nothing is left where the link leads, and the link is still there for the next try.
+    await assert.rejects(copy(AbortSignal.abort(new Error('stopped'))), /stopped/);
+    assert.deepEqual(fs.readdirSync(disk), []);
+    assert.ok(fs.lstatSync(link).isSymbolicLink());
+    await copy();
+    assert.ok(fs.lstatSync(link).isSymbolicLink());
+    // It holds logins and tokens: nobody else on the machine may read it.
+    if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   });
 });
