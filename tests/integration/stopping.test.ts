@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -20,6 +19,7 @@ import { openStore } from '../../src/store/open.ts';
 import type { SqlExecutor } from '../../src/store/sql.ts';
 import { Store } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
+import { freePort } from '../support/port.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const MAIN = path.join(ROOT, 'src', 'main.ts');
@@ -59,19 +59,6 @@ function folder(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-stopping-'));
   folders.push(dir);
   return dir;
-}
-
-// A port nothing listens on, below the system's range for outgoing connections (see settings-start.test.ts).
-async function freePort(): Promise<number> {
-  for (;;) {
-    const port = 20_000 + Math.floor(Math.random() * 10_000);
-    const free = await new Promise<boolean>((resolve) => {
-      const server = net.createServer();
-      server.once('error', () => resolve(false));
-      server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
-    });
-    if (free) return port;
-  }
 }
 
 // A jukecord started on a data folder and a port: its output, and how it ended.

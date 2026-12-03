@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
+import type net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -17,6 +17,7 @@ import { type Here, listensElsewhere, parseLine, run, STARTING_WAIT_MS, SWITCHES
 import { holdDataFolder } from '../../src/folder-hold.ts';
 import { commandWord } from '../../src/reach.ts';
 import { testLog } from '../support/bus.ts';
+import { freePort } from '../support/port.ts';
 import { exampleTrack, GUILD, HOST_TOKEN, type TestServer, testServer } from '../support/web.ts';
 
 describe('parseLine', () => {
@@ -635,15 +636,6 @@ describe('a login link that another machine cannot open as it is', () => {
     }
   });
 });
-
-// A port nothing listens on yet, for a server to open a moment later (or for none to).
-async function freePort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const port = (server.address() as net.AddressInfo).port;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
 
 describe('a jukecord of this data folder that listens elsewhere than asked', () => {
   it('is said at once, with where to ask it, where the command waited half a minute and quoted its log', async () => {

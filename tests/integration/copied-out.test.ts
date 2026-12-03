@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -20,6 +19,7 @@ import { RESTART_EXIT_CODE } from '../../src/settings/restart.ts';
 import { copiedOut, noteOf } from '../../src/store/note.ts';
 import { Store } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
+import { freePort } from '../support/port.ts';
 
 // The checkout, and jukecord's own file in it.
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -32,15 +32,6 @@ after(() => {
   for (const child of running) child.kill('SIGKILL');
   fs.rmSync(root, { recursive: true, force: true });
 });
-
-// A port nothing listens on: one the system gives, let go at once.
-async function freePort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const port = (server.address() as net.AddressInfo).port;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
 
 // jukecord on a data folder and a port, as `npm start` starts it: what it said, and how it ended.
 function start(dataDir: string, port: number, env: Record<string, string> = {}) {
