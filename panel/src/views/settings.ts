@@ -570,6 +570,8 @@ export function settingsPage(): HTMLElement {
     change.at = resumeAt(stepsOf(change), resumed.at, change.retype);
     showStep(box, change);
     sayResumed(box, dropped);
+    // The line put at the top moved the fields down.
+    showProblem(box);
     // The step put the keyboard where it is needed first (a secret to type again); the sheet, a moment after it opens,
     // gives it to its first field, and it is given back after that.
     const first = document.activeElement;
@@ -1241,7 +1243,13 @@ export function settingsPage(): HTMLElement {
     )?.focus({
       preventScroll: true,
     });
+    showProblem(box);
   };
+
+  // The first field with a problem, brought into sight whole, its reason under it too: on a phone the field stood at the
+  // sheet's foot and what was wrong with it below the fold. Where it is in sight already nothing moves.
+  const showProblem = (box: AreaSheet): void =>
+    box.page.querySelector('.set-field[data-problem]')?.scrollIntoView({ block: 'nearest' });
 
   // The Discord login's return address, as jukecord says it (its public address's /auth/callback): Discord sends people
   // back only to an address the application's OAuth2 redirects list, which the host learnt only from the check, once
@@ -2253,10 +2261,10 @@ export function settingsPage(): HTMLElement {
       if (error instanceof ApiError && error.code === 'conflict' && staleConflict(error.message)) {
         // Changed meanwhile elsewhere: the page reads it again, and the change starts again from it.
         await load();
-        // What is typed now stands over the settings just read: kept with their revisions, for a reload to bring back.
-        keepChange(change);
+        // What is typed now stands over the settings just read: the page is drawn again from them (it said "the new
+        // values" over a line that still went from the old one), and kept with their revisions for a reload.
         change.problems.clear();
-        fill(key, words.save);
+        showStep(box, change);
         sayInSheet(box, words.setChangedElsewhere);
         return;
       }

@@ -1996,58 +1996,67 @@ await sweep('stats-tip', FEW, async (page) => {
   await page.hover('.bars .slot:not(.zero) >> nth=-1');
   await tipAtColumn(page);
 });
-await sweep('logs', FEW, async (page) => {
-  // An evening's log, made up (walkLog): the walk's own server has its logins and little else.
-  await page.route(/\/api\/v1\/logs\?/, (route) =>
-    route.fulfill({ json: walkLog(new URL(route.request().url()).searchParams) }),
-  );
-  await page.goto(`${BASE}/logs`);
-  await page.waitForSelector('.logs');
-  // Every problem of the page said at once: the records' moments in the panel's style (a message says what it says),
-  // and the look of the list and its head.
-  const problems = [];
-  await oneStyle(page, '.log > :last-child').catch((error) => problems.push(error.message));
-  await titleInColumn(page).catch((error) => problems.push(error.message));
-  const look = await page.evaluate(() => ({
-    // Colour on a record's level only for a warning or an error (an "Info" chip on every row said nothing).
-    tinted: [...document.querySelectorAll('.log .badge')].filter(
-      (badge) => !badge.classList.contains('plain') && !/tone-(pause|bad)/.test(badge.className),
-    ).length,
-    // Refresh says its word at every width (on a phone it was its icon alone).
-    refresh: getComputedStyle(document.querySelector('.refresh-key .label') ?? document.body).display !== 'none',
-    // The component right after the level: no wide hole between them (a fixed 64 px column left 40 px on a phone).
-    hole: Math.max(
-      0,
-      ...[...document.querySelectorAll('.log')].slice(0, 20).map((log) => {
-        const badge = log.querySelector('.badge')?.getBoundingClientRect();
-        const component = log.children[2]?.getBoundingClientRect();
-        const widest = Math.max(
-          ...[...document.querySelectorAll('.log .badge')].map((b) => b.getBoundingClientRect().width),
-        );
-        return badge && component ? component.left - badge.left - widest : 0;
-      }),
-    ),
-  }));
-  if (look.tinted > 0) problems.push(`${look.tinted} log levels coloured though they are neither warnings nor errors`);
-  // Each level says it keeps the ones above it too ("Info" chosen showed the warnings).
-  const named = await page.$$eval('.page-head .seg button', (keys) => keys.map((key) => key.textContent ?? ''));
-  if (!named.some((word) => /Info and up|정보 이상/.test(word.replaceAll('\u00a0', ' '))))
-    problems.push(`the levels read as exact ones: ${named.join(' / ')}`);
-  if (!look.refresh) problems.push('Refresh shows its icon alone');
-  // On a phone the levels take the line across, as the statistics' range does (they stopped short of the filter's
-  // width under them).
-  const levels = await page.evaluate(() => {
-    if (!matchMedia('(max-width: 680px)').matches) return 0;
-    const seg = document.querySelector('.page-head .seg')?.getBoundingClientRect();
-    const filter = document.querySelector('.page-head .log-filter')?.getBoundingClientRect();
-    return seg && filter ? Math.abs(seg.width - filter.width) : 0;
-  });
-  if (levels > 1) problems.push(`the levels are ${Math.round(levels)} px narrower than the filter under them`);
-  if (look.hole > 12.5) problems.push(`${Math.round(look.hole)} px between the widest level and the component`);
-  if (problems.length > 0) throw new Error(problems.join('; '));
-  // The records fade out at an edge with more beyond it (the first one in sight was sliced through its letters).
-  await edgesFade(page);
-});
+await sweep(
+  'logs',
+  [...FEW, [760, 900]],
+  async (page) => {
+    // An evening's log, made up (walkLog): the walk's own server has its logins and little else.
+    await page.route(/\/api\/v1\/logs\?/, (route) =>
+      route.fulfill({ json: walkLog(new URL(route.request().url()).searchParams) }),
+    );
+    await page.goto(`${BASE}/logs`);
+    await page.waitForSelector('.logs');
+    // Every problem of the page said at once: the records' moments in the panel's style (a message says what it says),
+    // and the look of the list and its head.
+    const problems = [];
+    await oneStyle(page, '.log > :last-child').catch((error) => problems.push(error.message));
+    await titleInColumn(page).catch((error) => problems.push(error.message));
+    const look = await page.evaluate(() => ({
+      // Colour on a record's level only for a warning or an error (an "Info" chip on every row said nothing).
+      tinted: [...document.querySelectorAll('.log .badge')].filter(
+        (badge) => !badge.classList.contains('plain') && !/tone-(pause|bad)/.test(badge.className),
+      ).length,
+      // Refresh says its word at every width (on a phone it was its icon alone).
+      refresh: getComputedStyle(document.querySelector('.refresh-key .label') ?? document.body).display !== 'none',
+      // The component right after the level: no wide hole between them (a fixed 64 px column left 40 px on a phone).
+      hole: Math.max(
+        0,
+        ...[...document.querySelectorAll('.log')].slice(0, 20).map((log) => {
+          const badge = log.querySelector('.badge')?.getBoundingClientRect();
+          const component = log.children[2]?.getBoundingClientRect();
+          const widest = Math.max(
+            ...[...document.querySelectorAll('.log .badge')].map((b) => b.getBoundingClientRect().width),
+          );
+          return badge && component ? component.left - badge.left - widest : 0;
+        }),
+      ),
+    }));
+    if (look.tinted > 0)
+      problems.push(`${look.tinted} log levels coloured though they are neither warnings nor errors`);
+    // Each level says it keeps the ones above it too ("Info" chosen showed the warnings).
+    const named = await page.$$eval('.page-head .seg button', (keys) => keys.map((key) => key.textContent ?? ''));
+    if (!named.some((word) => /Info and up|정보 이상/.test(word.replaceAll('\u00a0', ' '))))
+      problems.push(`the levels read as exact ones: ${named.join(' / ')}`);
+    if (!look.refresh) problems.push('Refresh shows its icon alone');
+    // The levels and the filter on the title's line, or each across a line of its own, as the statistics' range is (they
+    // stopped short of the filter's width under them on a phone, and from 680 to 800 px in English the tools stood under
+    // the title, pushed to the right).
+    const short = await page.evaluate(() => {
+      const at = (selector) => document.querySelector(selector).getBoundingClientRect();
+      const head = at('.page-head');
+      const title = at('.page-head h1');
+      return ['.page-head .seg', '.page-head .log-filter']
+        .filter((part) => at(part).top > title.bottom && head.width - at(part).width > 1)
+        .map((part) => `${part} ${Math.round(at(part).width)} of ${Math.round(head.width)} px`);
+    });
+    if (short.length > 0) problems.push(`under the title and not across it: ${short.join(', ')}`);
+    if (look.hole > 12.5) problems.push(`${Math.round(look.hole)} px between the widest level and the component`);
+    if (problems.length > 0) throw new Error(problems.join('; '));
+    // The records fade out at an edge with more beyond it (the first one in sight was sliced through its letters).
+    await edgesFade(page);
+  },
+  { shoot: [760] },
+);
 
 // The host's settings page: a tile for each area, and a sheet at the window's edge to look at an area's every setting
 // or change it in steps. Walked: the tiles (one process, a new jukecord's, a split's), each area's sheet, the details
@@ -2694,9 +2703,31 @@ await sweep('settings-discord-login', SET_SIZES, async (page) => {
     throw new Error(`the return address: ${look.address}`);
   if (look.portal !== `https://discord.com/developers/applications/${MADE_UP.bot.id}/oauth2`)
     throw new Error(`the portal's link: ${look.portal}`);
-  // Copy says in the bar what it did (the walk's page is plain http, with no clipboard: by the selection).
-  await page.click('.set-sheet [data-key="copy-return"]');
-  await page.waitForSelector('.toasts .toast');
+  // Copy says on its key what it did (the walk's page is plain http, with no clipboard: by the selection): no message
+  // over the sheet, which covered Back and Next on a phone. The key keeps its width, and is Copy again after a moment.
+  const key = page.locator('.set-sheet [data-key="copy-return"]');
+  const said = () => key.evaluate((element) => element.querySelector('.face:not([aria-hidden="true"])').textContent);
+  const before = { words: await said(), width: (await key.boundingBox()).width };
+  await key.click();
+  await page.waitForFunction(
+    (words) =>
+      document.querySelector('.set-sheet [data-key="copy-return"] .face:not([aria-hidden="true"])').textContent !==
+      words,
+    before.words,
+  );
+  const after = {
+    words: await said(),
+    width: (await key.boundingBox()).width,
+    toasts: await page.locator('.toasts .toast').count(),
+  };
+  if (!/^(Copied|복사됨)$/.test(after.words) || after.width !== before.width || after.toasts > 0)
+    throw new Error(`copied, the key says ${JSON.stringify(after)} (before: ${JSON.stringify(before)})`);
+  await page.waitForFunction(
+    (words) =>
+      document.querySelector('.set-sheet [data-key="copy-return"] .face:not([aria-hidden="true"])').textContent ===
+      words,
+    before.words,
+  );
 });
 await sweep('settings-sheet-cache', SET_SIZES, async (page) => {
   await settingsPage(page);
@@ -2873,6 +2904,43 @@ await sweep('settings-conflict', SET_SIZES, async (page) => {
   )
     throw new Error(`the conflict said: ${look.said}`);
   if (!look.verdict || !look.save) throw new Error(`the conflict beside a verdict ${look.verdict ? 'red' : 'not red'}`);
+});
+// A value saved elsewhere while this sheet stood at its check: the save is refused, the page is drawn again from the new
+// values, and its line goes from the new one (it said "the page shows the new values" over "200 → 250" from before).
+await sweep('settings-changed-elsewhere', SET_SIZES, async (page) => {
+  page.expectedErrors = [/status of 409/];
+  let moved = false;
+  editView(page, (view) => {
+    const queue = view.settings.find((setting) => setting.name === 'JUKECORD_QUEUE_MAX');
+    if (moved) Object.assign(queue, { value: '400', source: 'saved', revision: queue.revision + 1 });
+  });
+  page.saveAnswer = async () => {
+    moved = true;
+    return {
+      status: 409,
+      json: {
+        error: { code: 'conflict', message: 'changed by someone else meanwhile: JUKECORD_QUEUE_MAX; read it again' },
+      },
+    };
+  };
+  await settingsPage(page);
+  await openArea(page, 'media');
+  await choose(page, 'limits');
+  await sheetNext(page);
+  await page.fill('.set-sheet [data-name="JUKECORD_QUEUE_MAX"] input', '250');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet [data-key="save"]:not(:disabled)');
+  await sheetNext(page);
+  await page.waitForSelector('.set-sheet .set-sheet-error');
+  const look = await page.evaluate(() => ({
+    said: document.querySelector('.set-sheet .set-sheet-error').textContent,
+    line: document.querySelector('.set-sheet .set-changes [data-name="JUKECORD_QUEUE_MAX"] .set-change-to')
+      ?.textContent,
+    save: document.querySelector('.set-sheet [data-key="save"]')?.disabled ?? true,
+    focused: document.activeElement?.dataset.key ?? document.activeElement?.tagName,
+  }));
+  if (!/400.*250/.test(look.line ?? '') || look.save || look.focused !== 'save')
+    throw new Error(`after a value changed elsewhere: ${JSON.stringify(look)}`);
 });
 // The tests run by themselves: a cache whose certificate's authority is not trusted (the place for it opens), and a
 // login's provider, check by check.
@@ -3111,6 +3179,18 @@ await sweep('settings-draft-secret', SET_SIZES, async (page) => {
   if (!/Type it again|다시 입력/.test(back.marked)) problems.push(`the client secret says "${back.marked}"`);
   if (back.focused !== 'field-JUKECORD_OIDC_CLIENT_SECRET')
     problems.push(`the caret is in ${back.focused || 'nothing'}`);
+  // What is wrong with it in sight too, over the sheet's foot (on a phone it was below the fold).
+  const hidden = await page.evaluate(() => {
+    const said = document.querySelector('.set-sheet [data-name="JUKECORD_OIDC_CLIENT_SECRET"] .set-problem');
+    const page = document.querySelector('.set-sheet .set-sheet-page');
+    const sheet = page.getBoundingClientRect();
+    const box = said.getBoundingClientRect();
+    // Clear of the edge that fades while there is more below.
+    const more = page.scrollHeight - page.clientHeight - page.scrollTop > 1;
+    const end = sheet.bottom - (more ? Number.parseFloat(getComputedStyle(page).getPropertyValue('--fade')) : 0);
+    return box.bottom > end + 1 || box.top < sheet.top - 1 ? `${box.bottom} of ${end}` : '';
+  });
+  if (hidden) problems.push(`what is wrong with the secret is out of sight (${hidden})`);
   if (problems.length > 0) throw new Error(problems.join('; '));
 });
 // A value changed elsewhere since it was typed (another browser saved the queue's limit meanwhile: its revision moved,
@@ -3756,7 +3836,7 @@ await sweep('disconnected', FEW, async (page) => {
 // The live connection lost after the state came (jukecord restarting, a laptop's network gone), made by standing
 // between the page and its connection: every socket closed, and new ones turned away until `back()`. The page is
 // opened with motion on, so that a disc standing still is seen to.
-async function liveDrops(page) {
+async function liveDrops(page, focused = null) {
   // Playing, so that a clock and a disc standing still are seen to stand still (paused, they stand still anyway).
   await api('POST', '/guilds/local/player/resume').catch(() => {});
   await until('playing');
@@ -3785,6 +3865,8 @@ async function liveDrops(page) {
     for (const row of document.querySelectorAll('.queue-list li.row')) row.dataset.walk = 'before';
     return document.querySelectorAll('.queue-list .row .album img').length;
   });
+  // The key the keyboard is on as the connection goes.
+  if (focused) await page.locator(focused).focus();
   away = true;
   for (const ws of sockets.splice(0)) await ws.close({ code: 1006, reason: 'gone' }).catch(() => {});
   return {
@@ -3856,9 +3938,34 @@ await sweep('reconnecting', FEW, async (page) => {
 });
 // And back: the card says the player's state again, its clock runs, its keys are on, and the rows are drawn again
 // from the state that came, covers and all.
+// The key the keyboard was on when the connection went keeps it all along, doing nothing when pressed meanwhile: Pause
+// handed it to the add field, a row's key and Invite to the page, each time the connection dropped for a second.
 await sweep('reconnected', FEW, async (page) => {
-  const { covers, back } = await liveDrops(page);
+  const width = page.viewportSize().width;
+  // Another kind of key at each size: the player's, a row's, the voice card's.
+  const held =
+    width < 600
+      ? '.now .keys [data-act="pause"]'
+      : width < 1300
+        ? '.queue-list li.row:nth-child(3) [data-key="jump"]'
+        : '[data-act="invite"]';
+  const { covers, back } = await liveDrops(page, held);
   await standsStill(page, covers);
+  const onKey = () =>
+    page.evaluate((selector) => {
+      const key = document.querySelector(selector);
+      return key === document.activeElement ? key.getAttribute('aria-disabled') : 'elsewhere';
+    }, held);
+  if ((await onKey()) !== 'true') throw new Error(`while reconnecting, the keyboard is off ${held}: ${await onKey()}`);
+  // Pressed meanwhile: nothing is asked of jukecord, and no dialog opens.
+  const asked = [];
+  const hear = (request) => request.method() !== 'GET' && asked.push(request.url());
+  page.on('request', hear);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  page.off('request', hear);
+  if (asked.length > 0 || (await page.locator('dialog[open]').count()) > 0)
+    throw new Error(`while reconnecting, ${held} pressed did something (${asked.join(', ') || 'a dialog'})`);
   back();
   await page.waitForFunction(
     () => /^(Playing|재생\s중)$/.test(document.querySelector('#now-h')?.textContent ?? ''),
@@ -3879,6 +3986,8 @@ await sweep('reconnected', FEW, async (page) => {
   }));
   if (!again.lamp.includes('tone-play') || again.off > 0)
     throw new Error(`back from reconnecting: its lamp ${again.lamp}, ${again.off} keys still off`);
+  if ((await onKey()) !== null)
+    throw new Error(`back from reconnecting, the keyboard is off ${held}: ${await onKey()}`);
 });
 // A press jukecord never answers (a request to a stopped container's address hangs): after ten seconds the bar says
 // jukecord did not answer, and the key is free again (it stayed busy for good, and the presses after it did nothing).
@@ -6239,6 +6348,39 @@ async function bareFaces(page) {
     return samples;
   });
 }
+// The light drawn by hand, as a browser whose canvas has no filter (Safari) has it, beside the same light drawn with the
+// filter: the same picture to the eye, a few steps of 255 apart at most. It was the bare cover there, sharp and at its
+// full brightness.
+async function lightByHand(page) {
+  const layer = () =>
+    page.evaluate(() => {
+      const canvas = document.querySelector('.ambient > canvas.on');
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      return { size: `${canvas.width}x${canvas.height}`, data: [...data] };
+    });
+  // Drawn again (the page draws its light again a moment after a change of the window's size), with the filter or not.
+  const again = async (filter) => {
+    await page.evaluate((filter) => {
+      const kind = CanvasRenderingContext2D.prototype;
+      window.canvasFilter ??= Object.getOwnPropertyDescriptor(kind, 'filter');
+      if (filter) Object.defineProperty(kind, 'filter', window.canvasFilter);
+      else delete kind.filter;
+      window.dispatchEvent(new Event('resize'));
+    }, filter);
+    await page.waitForTimeout(350);
+    return layer();
+  };
+  const filtered = await layer();
+  const byHand = await again(false);
+  await again(true);
+  if (filtered.size !== byHand.size) return [`the light by hand is ${byHand.size}, not ${filtered.size}`];
+  const apart = filtered.data.map((value, at) => Math.abs(value - byHand.data[at]));
+  const mean = apart.reduce((sum, value) => sum + value, 0) / apart.length;
+  const most = apart.reduce((top, value) => Math.max(top, value), 0);
+  return mean > 3 || most > 24
+    ? [`the light by hand is ${mean.toFixed(1)} of 255 apart from the filter's on average, ${most} at most`]
+    : [];
+}
 await sweep(
   'cover-light',
   [
@@ -6306,6 +6448,7 @@ await sweep(
       });
       const lift = Math.max(...lit.map((colour, at) => Math.hypot(...colour.map((value, c) => value - bare[at][c]))));
       if (lift < COVER_LIGHT.lift) problems.push(`${cover.id}: the light shows ${lift.toFixed(3)} in the field`);
+      problems.push(...(await lightByHand(page)).map((problem) => `${cover.id}: ${problem}`));
     }
     // The last cover's page is the state's own picture; the others are photographed here, on the same widths.
     if (SHOOT.has(page.viewportSize().width)) {

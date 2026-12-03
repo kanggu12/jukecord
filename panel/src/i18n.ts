@@ -2001,7 +2001,7 @@ const KO: Strings = {
   flowCheckAgain: '다시 확인',
   draftBack: '저장하지 않은 값을 다시 채움',
   draftBackMoved: '저장하지 않은 값을 다시 채움. 그사이 다른 곳에서 바뀐 값은 새 값을 보여 줌',
-  draftRetype: '다시 입력하세요. 저장하지 않은 비밀 값은 브라우저에 남기지 않음',
+  draftRetype: '다시 입력해야 함. 저장하지 않은 비밀 값은 브라우저에 남기지 않음',
   ruleDefault: (value: string) => `기본값으로 돌아감: ${value}`,
   ruleSavedGoes: '저장한 값만 지우고 환경 변수의 값을 그대로 씀',
   ruleNumber: '정수여야 함',

@@ -47,18 +47,16 @@
   --edge: rgba(255, 255, 255, 0.11);
   --glass-top: rgba(255, 255, 255, 0.13);
   /* The bars' frosted glass: thick enough, blurred and saturated, that what passes under a bar shows as the colour of
-     a haze, never as letters among its words. */
+     a haze, never as letters among its words. Every blur here is written out where it is used (24 px under a bar, 28
+     under a layer, 12 under a toast): Safari 18 draws no backdrop-filter whose value is a variable (WebKit 297620). */
   --bar-glass: rgba(28, 28, 30, 0.62);
   --bar-line: #2d2d2f;
-  --glass: blur(24px) saturate(1.8);
   /* The layers over the page (sheets, dialogs, menus): reading surfaces, all but opaque under a wider blur (thinner, the
      shade under a light dialog greyed it, and a key's blue behind one showed through as a smudge). A toast is the
      thinnest, more see-through than the bars, yet thick and blurred enough (half, 12 px) that what passes under it on
      a narrow window is a haze, never words among its words. */
   --layer: rgba(30, 30, 32, 0.95);
-  --glass-thick: blur(28px) saturate(1.8);
   --toast-glass: rgba(30, 30, 32, 0.5);
-  --glass-thin: blur(12px) saturate(1.7);
   /* A narrow window's toast, a strip across the page's foot over the rows passing under it: the bars' glass, a step
      thicker (tests/ui/walk.mjs measures that no word under it reads through, over the boldest covers). */
   --strip-glass: rgba(28, 28, 30, 0.8);
@@ -618,8 +616,8 @@ img {
   position: absolute;
   inset: 0;
   z-index: -1;
-  backdrop-filter: var(--glass);
-  -webkit-backdrop-filter: var(--glass);
+  backdrop-filter: blur(24px) saturate(1.8);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
   pointer-events: none;
 }
 /* The mark, and beside it the name in heavy tight letters with the version: the name and the version one group on
@@ -937,8 +935,8 @@ img {
   border: 1px solid var(--edge);
   border-radius: var(--r);
   background: var(--toast-glass);
-  backdrop-filter: var(--glass-thin);
-  -webkit-backdrop-filter: var(--glass-thin);
+  backdrop-filter: blur(12px) saturate(1.7);
+  -webkit-backdrop-filter: blur(12px) saturate(1.7);
   box-shadow:
     inset 0 1px 0 var(--glass-top),
     0 8px 20px -12px rgba(0, 0, 0, 0.5);
@@ -2795,8 +2793,8 @@ img {
   padding: 0 var(--page-side-right) var(--safe-bottom) var(--page-side-left);
   /* The top bar's frosted glass across the window's foot, the page passing under it as a haze. */
   background: var(--bar-glass);
-  backdrop-filter: var(--glass);
-  -webkit-backdrop-filter: var(--glass);
+  backdrop-filter: blur(24px) saturate(1.8);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
   border-top: 1px solid var(--line);
   box-shadow: 0 -6px 24px -18px rgba(0, 0, 0, 0.6);
 }
@@ -2989,9 +2987,15 @@ img {
 /* A volume turned off (before the player's state has come: nothing is known of it yet), its icon, slider and number
    faded as a key turned off is: a slider looked the same on and off. */
 .volume:has(> input:disabled),
-.volume-part:has(> input:disabled) {
+.volume-part:has(> input:disabled),
+.volume-part:has(> input[data-held]) {
   opacity: 0.45;
   cursor: not-allowed;
+}
+/* A slider that is off only while the connection is away keeps the keyboard's focus (dom.ts holdWhile): the pointer
+   does not move it meanwhile. */
+.volume-part > input[data-held] {
+  pointer-events: none;
 }
 /* The level's number, as wide as its widest ("100%"), so the slider beside it does not move as it changes. */
 .volume .num {
@@ -3039,8 +3043,8 @@ img {
   flex-direction: column;
   /* The layers' thick glass, nearly opaque for reading: the page under it shows as a blurred haze of its colours. */
   background: var(--layer);
-  backdrop-filter: var(--glass-thick);
-  -webkit-backdrop-filter: var(--glass-thick);
+  backdrop-filter: blur(28px) saturate(1.8);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
   border-left: 1px solid var(--edge);
   border-radius: var(--r-lg) 0 0 var(--r-lg);
   box-shadow:
@@ -3287,8 +3291,8 @@ a.choice {
   flex-direction: column;
   /* The layers' thick glass, an edge of light and the light along its top, and one deep shadow under it. */
   background: var(--layer);
-  backdrop-filter: var(--glass-thick);
-  -webkit-backdrop-filter: var(--glass-thick);
+  backdrop-filter: blur(28px) saturate(1.8);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
   border: 1px solid var(--edge);
   border-radius: var(--r-lg);
   box-shadow:
@@ -4682,8 +4686,8 @@ kbd {
     border-top: 1px solid var(--line);
     border-radius: 0;
     background: var(--strip-glass);
-    backdrop-filter: var(--glass);
-    -webkit-backdrop-filter: var(--glass);
+    backdrop-filter: blur(24px) saturate(1.8);
+    -webkit-backdrop-filter: blur(24px) saturate(1.8);
     box-shadow: 0 -6px 24px -18px rgba(0, 0, 0, 0.6);
     animation-name: strip-in;
   }
@@ -4804,11 +4808,10 @@ kbd {
 }
 /* The log's head on a window too narrow for its tools on one line (the levels, a filter of 260 px and Refresh): the
    title with Refresh at the line's end, the levels under them, the filter across the next line. Refresh keeps its word
-   (a key that does something says what); beside the levels it did not fit a phone, and showed its icon alone. */
-@media (max-width: 680px) {
-  .page-head .page-tools {
-    flex-wrap: wrap;
-  }
+   (a key that does something says what); beside the levels it did not fit a phone, and showed its icon alone. The
+   tools in English are 640 px long ("Warnings and up" is the longest level), which with the title and the page's sides
+   is a window of about 800 px: from 680 to there they stood under the title on a line pushed to the right. */
+@media (max-width: 800px) {
   /* The title takes half the line at least, so the levels go under it and Refresh stays beside it. */
   .page-head:has(.log-filter) h1 {
     flex: 1 1 0;
@@ -4839,6 +4842,11 @@ kbd {
     order: 3;
     flex: 1 1 100%;
     width: auto;
+  }
+}
+@media (max-width: 680px) {
+  .page-head .page-tools {
+    flex-wrap: wrap;
   }
   /* The statistics' head: the title with Wrapped at the line's end, the range of days on a line of its own under them,
      across it, its choices sharing the line (the range and Wrapped side by side under the title left Wrapped alone on
@@ -6078,6 +6086,8 @@ html.still-gutter:has(> body > .set-sheet) {
   flex-direction: column;
   gap: var(--s-16);
   padding: var(--s-20) var(--pad);
+  /* What is brought into sight (a field reached by Tab, one with a problem) stands clear of the faded edge, not in it. */
+  scroll-padding-block: var(--fade);
 }
 /* The foot: always in sight, the left key at the left, the main key at the right; the question before leaving in
    their place, in the pause tone. */

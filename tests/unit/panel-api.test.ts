@@ -169,6 +169,8 @@ describe('a request jukecord does not answer', () => {
     for (const action of LONG_ACTIONS) assert.ok((PANEL_ACTIONS as readonly string[]).includes(action), action);
     assert.equal(limitOf('pause'), ANSWER_MS);
     assert.equal(limitOf('add'), LONG_MS);
+    // Discord connects the bot to a voice channel: jukecord itself waits longer than the ten seconds for it.
+    assert.equal(limitOf('join'), LONG_MS);
     // A press of the player's keys is among the short ones.
     for (const action of ['pause', 'resume', 'skip', 'stop', 'seek', 'jump', 'remove', 'clear', 'like'] as const)
       assert.equal(LONG_ACTIONS.has(action), false, action);

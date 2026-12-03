@@ -145,8 +145,9 @@ export async function act<T>(button: HTMLButtonElement | null, run: () => Promis
   } finally {
     if (button) {
       button.classList.remove('busy');
-      if (before === null) button.removeAttribute('aria-disabled');
-      else button.setAttribute('aria-disabled', before);
+      // Held while the connection is away (dom.ts setOff), it says that it is off until it is on again.
+      if (before === null && button.dataset.held === undefined) button.removeAttribute('aria-disabled');
+      else button.setAttribute('aria-disabled', before ?? 'true');
     }
   }
 }
@@ -1197,8 +1198,10 @@ export function queueCard(): HTMLElement {
         element.classList.remove('drop-before', 'drop-after');
         // The place it lands, counted without the dragged row itself.
         let index = now().position + (before ? 0 : 1);
-        if (dragged.position < index) index -= 1;
-        const moving = dragged;
+        // Where the dragged row stands now: the queue may have changed while it was held (the next track started), and
+        // counted from where it was taken up it landed one place off.
+        const moving = drawnRows.get(dragged.id)?.item ?? dragged;
+        if (moving.position < index) index -= 1;
         // Landing past the rows drawn: the next rows are drawn too, so it stays in sight.
         if (index >= shownLimit - 1) shownLimit += PAGE;
         void act(null, () => api.move(guild(), moving.id, index));
@@ -1580,7 +1583,7 @@ export function queueCard(): HTMLElement {
         icon(name),
         h('span', { class: 'grow' }, text),
       );
-      button.disabled = source.disabled;
+      button.disabled = source.disabled || source.dataset.held !== undefined;
       button.onclick = () => {
         dialog.close();
         source.click();
@@ -1651,7 +1654,7 @@ export function queueCard(): HTMLElement {
     if (ready === rowsReady) return;
     rowsReady = ready;
     // The first row's Play next is no key (a ghost holding its column): it stays off.
-    for (const key of list.querySelectorAll<HTMLButtonElement>('li.row .acts .key:not(.ghost)')) key.disabled = !ready;
+    for (const key of list.querySelectorAll<HTMLButtonElement>('li.row .acts .key:not(.ghost)')) setOff(key, !ready);
   };
   watch(['live'], () => {
     if (!state.queue) draw();
@@ -2211,9 +2214,9 @@ export function addCard(): HTMLElement {
     input.disabled = !control || !known;
     // While an add runs the keys are busy, not disabled: a disabled key drops the keyboard focus.
     for (const key of [add, next, now]) {
-      key.disabled = !control || !ready;
+      setOff(key, !control || !ready);
       if (busy !== null) key.setAttribute('aria-disabled', 'true');
-      else key.removeAttribute('aria-disabled');
+      else if (key.dataset.held === undefined) key.removeAttribute('aria-disabled');
     }
     field.title = control ? '' : lookOnlyWhy();
     // Known to only look (a server is shown and they may not change its music): no field and no keys they cannot
@@ -2744,8 +2747,7 @@ export function voiceCard(): HTMLElement {
       );
       refill(leave, words.leave, icon('log-out'), words.leave);
       const control = mayControl();
-      // Leave and the channels' Join keys only for whoever may move the bot (a login that may only look had them dim).
-      leave.hidden = !current || !control;
+      // The channels' Join keys, as Leave, only for whoever may move the bot (a login that may only look had them dim).
       // The channel the bot is in is the box's, not the list's (it showed twice).
       const list = (voice?.channels ?? []).filter((channel) => channel.id !== current?.channelId);
       // Rebuilt only when a channel, its people, the bot's place or the rights change: a listener coming or going
@@ -2753,6 +2755,10 @@ export function voiceCard(): HTMLElement {
       const sign = JSON.stringify([list, current?.channelId ?? null, control, state.lang]);
       // In the only channel there is: nothing more to list.
       channels.hidden = list.length === 0 && current !== null;
+      // The channel whose Join the keyboard is on, to give it back once the list is drawn again (people come and go).
+      const joining = channels.contains(document.activeElement)
+        ? document.activeElement?.closest<HTMLElement>('[data-id]')?.dataset.id
+        : undefined;
       if (list.length === 0) {
         refill(channels, sign, h('li', { class: 'empty' }, words.noChannels));
       } else {
@@ -2773,7 +2779,7 @@ export function voiceCard(): HTMLElement {
               });
             return h(
               'li',
-              { class: `channel ${here ? 'current' : ''}`.trim() },
+              { class: `channel ${here ? 'current' : ''}`.trim(), dataset: { id: channel.id } },
               icon('volume-2'),
               // One line, cut short when long, its whole name the title (style.css).
               h('span', { class: 'name', title: channel.name, 'data-clip': 'ok' }, channel.name),
@@ -2783,6 +2789,14 @@ export function voiceCard(): HTMLElement {
           }),
         );
       }
+      // Leave is there while the bot is in a channel: gone once it left, the keyboard goes on to the channels' first
+      // Join; and from a Join whose channel the bot is in now, to Leave.
+      setShown(leave, Boolean(current) && control, channels.querySelector<HTMLElement>('.key'), invite);
+      if (joining !== undefined && !channels.contains(document.activeElement))
+        (
+          channels.querySelector<HTMLElement>(`[data-id="${CSS.escape(joining)}"] .key`) ??
+          (leave.hidden ? invite : leave)
+        ).focus({ preventScroll: true });
     }
     // The voice channel's sound. The volume is the voice channel's alone (browser-only has none), and its slider and
     // the presets' key are for whoever may change the music; anyone else reads the preset in words (the sound, which
@@ -2824,6 +2838,11 @@ export function voiceCard(): HTMLElement {
       setUp.setAttribute('href', '/settings?change=discord');
       setUp.dataset.route = 'settings';
       setUp.removeAttribute('aria-disabled');
+      delete setUp.dataset.held;
+    } else if (setUp === document.activeElement || setUp.dataset.held !== undefined) {
+      // With the keyboard on it, it stays a link, which keeps the focus, and does nothing meanwhile (dom.ts holdWhile).
+      setUp.dataset.held = '';
+      setUp.setAttribute('aria-disabled', 'true');
     } else {
       setUp.removeAttribute('href');
       delete setUp.dataset.route;
@@ -2832,8 +2851,8 @@ export function voiceCard(): HTMLElement {
     setOff(presetKey, !ready);
     setOff(leave, !ready);
     setOff(invite, !ready);
-    volume.disabled = !ready;
-    for (const join of channels.querySelectorAll<HTMLButtonElement>('.key')) join.disabled = !ready;
+    setOff(volume, !ready);
+    for (const join of channels.querySelectorAll<HTMLButtonElement>('.key')) setOff(join, !ready);
   };
   // Who listens in browsers: the words, as many faces as the row holds with Invite at its end (six at most), and how
   // many listen, in words, as the channels above say theirs ("3 people": faces alone, with no count, said nothing of
@@ -2859,19 +2878,22 @@ export function voiceCard(): HTMLElement {
         { class: 'grow', title: short ? words.listeningHere : null },
         short ? words.listeningShort : words.listeningHere,
       );
-      fill(
-        listening,
+      // Invite stays on the page while what is before it is drawn again: taken off and put back, it dropped the
+      // keyboard's focus each time someone came or went.
+      for (const part of [...listening.childNodes]) if (part !== invite || !mayInvite()) part.remove();
+      if (mayInvite() && invite.parentNode !== listening) listening.append(invite);
+      const before = [
         icon('headphones'),
         label,
-        shown > 0 ? h('span', { class: 'faces' }, ...faces.slice(0, shown)) : null,
+        ...(shown > 0 ? [h('span', { class: 'faces' }, ...faces.slice(0, shown))] : []),
         // Faces say who; the count says how many, all of them (nobody, with no face).
         h(
           'span',
           { class: 'faint num' },
           state.listeners.count > 0 ? words.people(state.listeners.count) : words.nobody,
         ),
-        mayInvite() ? invite : null,
-      );
+      ];
+      listening.prepend(...before);
     };
     row(most);
     fittedWidth = listening.clientWidth;
@@ -3174,7 +3196,7 @@ export function historyCard(): HTMLElement {
     const ready = playerReady(state.player, state.live);
     if (ready === rowsReady) return;
     rowsReady = ready;
-    for (const key of list.querySelectorAll<HTMLButtonElement>('li.row .acts .key')) key.disabled = !ready;
+    for (const key of list.querySelectorAll<HTMLButtonElement>('li.row .acts .key')) setOff(key, !ready);
     setOff(addAll, !ready);
   });
   draw();

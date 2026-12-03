@@ -457,6 +457,11 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
     /^a running jukecord uses (.+): stop it before copying into it$/,
     '다른 jukecord가 돌아가고 있는 데이터베이스($1): 복사하기 전에 그 jukecord를 멈추세요',
   ],
+  // The connection that keeps every jukecord off the target was closed on the way (src/store/hold.ts).
+  [
+    /^the hold on (.+) was lost with its connection, so a jukecord could have started on it during the copy; the copy was stopped, try again$/,
+    '$1과의 연결이 끊겨 복사를 멈춤(그사이 다른 jukecord가 시작됐을 수 있음): 다시 시도하세요',
+  ],
   [/^it holds tables that are not jukecord’s: (.+)$/, 'jukecord가 만들지 않은 테이블이 있음: $1'],
   [
     'jukecord is restarting; switch to the database once it is back',

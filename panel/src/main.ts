@@ -17,11 +17,12 @@ import {
   setCsrf,
   whenLoggedOut,
 } from './api.ts';
-import { avatarUrl, face, fill, guildIconUrl, h, icon, refill } from './dom.ts';
+import { avatarUrl, face, fill, guildIconUrl, h, holdWhile, icon, refill } from './dom.ts';
 import { Live } from './live.ts';
 import { logoMark } from './logo.ts';
 import { applyQueuePatch, type QueuePatchMessage } from './queue-patch.ts';
-import { playerReady } from './ready.ts';
+import { liveAway, playerReady } from './ready.ts';
+import { blurAndTone, blurReach, toneOf } from './soft.ts';
 import {
   collect,
   hostLike,
@@ -53,6 +54,9 @@ import { addPage } from './views/shared.ts';
 import { wrappedPage } from './views/wrapped.ts';
 
 const root = document.getElementById('app') as HTMLElement;
+
+// While the live connection is away the player's keys are off, and the one the keyboard is on keeps the focus.
+holdWhile(() => liveAway(state.player, state.live));
 
 type Route = 'player' | 'stats' | 'logs' | 'wrapped' | 'add' | 'settings';
 
@@ -525,11 +529,30 @@ function frame(): void {
     const pen = layer.getContext('2d');
     if (!pen || !picture || picture.naturalWidth === 0) return;
     const tone = getComputedStyle(document.documentElement).getPropertyValue('--ambient-tone').trim();
-    pen.filter = `blur(${(width * 0.11).toFixed(2)}px) ${tone}`;
+    const blur = width * 0.11;
     const scale = Math.max(width / picture.naturalWidth, height / picture.naturalHeight);
     const drawnWidth = picture.naturalWidth * scale;
     const drawnHeight = picture.naturalHeight * scale;
-    pen.drawImage(picture, (width - drawnWidth) / 2, (height - drawnHeight) / 2, drawnWidth, drawnHeight);
+    const left = (width - drawnWidth) / 2;
+    const top = (height - drawnHeight) / 2;
+    // Asked of the kind, not of this pen: a filter set on a pen that has none stays on it as a plain word.
+    if ('filter' in CanvasRenderingContext2D.prototype) {
+      pen.filter = `blur(${blur.toFixed(2)}px) ${tone}`;
+      pen.drawImage(picture, left, top, drawnWidth, drawnHeight);
+      return;
+    }
+    // A browser whose canvas has no filter (Safari): the same done by hand (soft.ts), on a drawing with room around it
+    // for the blur to reach what of the cover stands outside the window.
+    const reach = blurReach(blur);
+    const wide = h('canvas');
+    wide.width = width + 2 * reach;
+    wide.height = height + 2 * reach;
+    const ink = wide.getContext('2d', { willReadFrequently: true });
+    if (!ink) return;
+    ink.drawImage(picture, left + reach, top + reach, drawnWidth, drawnHeight);
+    const pixels = ink.getImageData(0, 0, wide.width, wide.height);
+    blurAndTone(pixels.data, wide.width, wide.height, blur, toneOf(tone));
+    pen.putImageData(pixels, -reach, -reach);
   };
   // Every layer drawn again with its picture: the window's shape changed, or the theme's tone.
   const repaintLight = () => {
