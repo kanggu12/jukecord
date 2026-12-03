@@ -21,7 +21,7 @@ import http from 'node:http';
 import net from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { Logger } from '../log.ts';
-import { isPrivateAddress, NoAnswerError, resolveAll } from './address.ts';
+import { isPrivateAddress, type Lookup, NoAnswerError, resolveAll } from './address.ts';
 import { DIRECT, type ProxyRules, shownProxy, tunnel, viaProxy } from './proxy.ts';
 
 /** The running proxy: its address for yt-dlp's --proxy, and a way to stop it. */
@@ -40,7 +40,7 @@ export interface EgressGuard {
 export interface EgressOptions {
   readonly log: Logger;
   /** Resolves a name to its addresses (tests replace it); the system resolver by default. */
-  readonly lookup?: (host: string) => Promise<string[]>;
+  readonly lookup?: Lookup;
   /** Whether an address may be connected to (tests replace it); public addresses only by default. */
   readonly allowed?: (address: string) => boolean;
   /** How long a connection may sit without a byte either way (default two minutes). */
@@ -81,7 +81,7 @@ const HOP_HEADERS = new Set([
 export async function startEgressGuard(options: EgressOptions): Promise<EgressGuard> {
   const log = options.log;
   // DNS asked directly with a time limit (address.ts), not the system resolver on Node's shared worker threads.
-  const lookup = options.lookup ?? resolveAll;
+  const lookup = options.lookup ?? ((host, proxied) => resolveAll(host, proxied));
   const allowed = options.allowed ?? ((address: string) => !isPrivateAddress(address));
   const idleMs = options.idleMs ?? 120_000;
   const connectMs = options.connectMs ?? 10_000;
@@ -110,7 +110,7 @@ export async function startEgressGuard(options: EgressOptions): Promise<EgressGu
     const bare = host.replace(/^\[|\]$/g, '');
     let addresses: string[];
     try {
-      addresses = net.isIP(bare) ? [bare] : await lookup(bare);
+      addresses = net.isIP(bare) ? [bare] : await lookup(bare, proxied);
     } catch (error) {
       if (proxied) return { addresses: [] };
       return { status: 502, reason: error instanceof NoAnswerError ? OFFLINE : UNKNOWN };

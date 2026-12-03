@@ -17,7 +17,7 @@ import net from 'node:net';
 import type { NewTrack } from '../core/types.ts';
 import type { Logger } from '../log.ts';
 import { VERSION } from '../version.ts';
-import { isPrivateAddress, resolveAll } from './address.ts';
+import { isPrivateAddress, type Lookup, resolveAll } from './address.ts';
 import { BusyError } from './busy.ts';
 import { type CoverType, MediaCache } from './cache.ts';
 import { DIRECT, type ProxyRules, requestThrough } from './proxy.ts';
@@ -88,7 +88,7 @@ export function sniffImage(bytes: Uint8Array): CoverType | null {
 /** How a fetch finds and checks addresses (tests stand a local site in for the internet). */
 export interface FetchRules {
   /** A name's addresses (DNS asked directly, with a time limit, by default). */
-  readonly lookup?: (host: string) => Promise<string[]>;
+  readonly lookup?: Lookup;
   /** Whether an address may be connected to (public addresses only by default). */
   readonly allowed?: (address: string) => boolean;
   readonly maxBytes?: number;
@@ -111,7 +111,7 @@ async function ask(url: URL, rules: Required<FetchRules>, signal: AbortSignal): 
   const proxy = rules.proxy.forTarget(url.protocol, host, Number(url.port || (url.protocol === 'https:' ? 443 : 80)));
   let addresses: string[];
   try {
-    addresses = net.isIP(host) ? [host] : await rules.lookup(host);
+    addresses = net.isIP(host) ? [host] : await rules.lookup(host, proxy !== null);
   } catch {
     if (!proxy) throw new CoverError('no such site');
     addresses = [];
@@ -245,7 +245,7 @@ function inline(address: string, maxBytes: number): Picture {
  */
 export async function fetchPicture(address: string, rules: FetchRules = {}, signal?: AbortSignal): Promise<Picture> {
   const full: Required<FetchRules> = {
-    lookup: rules.lookup ?? resolveAll,
+    lookup: rules.lookup ?? ((host, proxied) => resolveAll(host, proxied)),
     allowed: rules.allowed ?? ((candidate) => !isPrivateAddress(candidate)),
     maxBytes: rules.maxBytes ?? COVER_MAX_BYTES,
     timeoutMs: rules.timeoutMs ?? COVER_TIMEOUT_MS,

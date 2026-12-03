@@ -14,7 +14,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { StringDecoder } from 'node:string_decoder';
-import { AddressError, isPrivateAddress, resolveAll } from './address.ts';
+import { AddressError, isPrivateAddress, type Lookup, resolveAll } from './address.ts';
 import { DIRECT, type HttpProxy, type ProxyRules, requestThrough } from './proxy.ts';
 
 export interface FetchOptions {
@@ -46,7 +46,7 @@ export interface PublicFetchSetup {
   /** Every address allowed (JUKECORD_ALLOW_PRIVATE_ADDRESSES). */
   readonly allowPrivate?: boolean;
   /** A name's addresses (tests answer from a table); DNS asked directly by default (address.ts). */
-  readonly lookup?: (host: string) => Promise<string[]>;
+  readonly lookup?: Lookup;
   /** Whether an address may be connected to (tests allow their own); public ones only by default. */
   readonly allowed?: (address: string) => boolean;
   /** The proxy requests go through, as the environment names it (proxy.ts); none by default. */
@@ -58,7 +58,7 @@ const REFUSED = 'that address is on a private network, which jukecord does not f
 
 /** A fetch that keeps to public addresses (see the module comment). */
 export function publicFetch(setup: PublicFetchSetup = {}): PublicFetch {
-  const lookup = setup.lookup ?? resolveAll;
+  const lookup = setup.lookup ?? ((host, proxied) => resolveAll(host, proxied));
   const allowed = setup.allowPrivate
     ? () => true
     : (setup.allowed ?? ((address: string) => !isPrivateAddress(address)));
@@ -70,7 +70,7 @@ export function publicFetch(setup: PublicFetchSetup = {}): PublicFetch {
     const bare = host.replace(/^\[|\]$/g, '');
     let addresses: string[];
     try {
-      addresses = net.isIP(bare) ? [bare] : await lookup(bare);
+      addresses = net.isIP(bare) ? [bare] : await lookup(bare, proxied);
     } catch (error) {
       if (proxied) return [];
       throw error;
