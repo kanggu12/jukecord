@@ -14,6 +14,7 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { it } from 'node:test';
@@ -34,7 +35,7 @@ import { StoreError } from '../../src/store/sql.ts';
 import { schemaVersionOf } from '../../src/store/store.ts';
 import { eachDatabase } from '../support/databases.ts';
 import { halfProxy } from '../support/halfproxy.ts';
-import { cut } from '../support/holds.ts';
+import { cut, letGo } from '../support/holds.ts';
 import { quickIdleDatabase } from '../support/idle.ts';
 import { poolerProxy } from '../support/poolerproxy.ts';
 
@@ -51,6 +52,52 @@ async function soon(check: () => boolean, what: string, ms = 5000): Promise<void
     if (Date.now() > until) assert.fail(`timed out waiting for ${what}`);
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
+}
+
+// A way to a server on which each connection, by its number from 1, waits for `before` until it reaches the server, and
+// on which one can be cut on the client's side alone (the server keeps its session) or ended on the server's.
+async function gated(address: ServerAddress, before: (connection: number) => Promise<void>) {
+  const pairs: { client: net.Socket; server: net.Socket | null; cut: boolean }[] = [];
+  const listener = net.createServer(async (client) => {
+    const pair: (typeof pairs)[number] = { client, server: null, cut: false };
+    pairs.push(pair);
+    client.on('error', () => {});
+    await before(pairs.length);
+    const server = net.connect(address.port, address.host);
+    pair.server = server;
+    server.on('error', () => {});
+    client.on('data', (data) => server.write(data));
+    server.on('data', (data) => {
+      if (!client.destroyed) client.write(data);
+    });
+    client.on('close', () => {
+      if (!pair.cut) server.destroy();
+    });
+    server.on('close', () => client.destroy());
+  });
+  await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
+  const through: ServerAddress = {
+    ...address,
+    host: '127.0.0.1',
+    port: (listener.address() as net.AddressInfo).port,
+  };
+  return {
+    address: through,
+    cutClient: (connection: number) => {
+      const pair = pairs[connection - 1];
+      if (!pair) return;
+      pair.cut = true;
+      pair.client.resetAndDestroy();
+    },
+    endServer: (connection: number) => pairs[connection - 1]?.server?.destroy(),
+    close: () => {
+      listener.close();
+      for (const pair of pairs) {
+        pair.client.destroy();
+        pair.server?.destroy();
+      }
+    },
+  };
 }
 
 eachDatabase('a running jukecord’s hold on its database', (db) => {
@@ -403,6 +450,63 @@ eachDatabase('a running jukecord’s hold on its database', (db) => {
     } finally {
       await proxy.close();
       fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('takes a lock let go between its try and its question whose it is, rather than refuse to start', {
+    skip: db.kind === 'sqlite' && 'a file’s lock has no session to ask about',
+  }, async () => {
+    await db.open();
+    const address = (await db.address()) as ServerAddress;
+    const other = await holdActing(address, testLog().log, { wait: false });
+    // The start's first connection finds the lock held. Its second, the question, reaches the server only once the lock
+    // was let go, as when the server ends the session that held it just then.
+    const gate = await gated(address, async (connection) => {
+      if (connection !== 2) return;
+      await other.release();
+      await letGo(address);
+    });
+    try {
+      const hold = await holdActing(gate.address, testLog().log, { wait: false });
+      assert.ok(hold.sure());
+      await hold.release();
+    } finally {
+      await other.release();
+      gate.close();
+    }
+  });
+
+  it('takes its hold back when the server ends its cut session between the try and the question, rather than stop', {
+    skip: db.kind === 'sqlite' && 'a file’s lock has no connection to cut',
+  }, async () => {
+    await db.open();
+    const address = (await db.address()) as ServerAddress;
+    // The first connection holds the lock; the second, taking it again, finds it held by the session the server kept;
+    // the third, the question whose it is, reaches the server only once it ended that session itself.
+    const gate = await gated(address, async (connection) => {
+      if (connection !== 3) return;
+      gate.endServer(1);
+      await letGo(address);
+    });
+    const { log, said } = testLog();
+    const taken: string[] = [];
+    const acting = await holdActing(gate.address, log, {
+      wait: false,
+      events: { taken: () => taken.push('acting') },
+    });
+    try {
+      gate.cutClient(1);
+      await soon(
+        () => said().includes('this jukecord acts on the database alone again'),
+        'the hold taken again',
+        10_000,
+      );
+      // It did not stop for another jukecord, and says nothing of a session it ended: the server did.
+      assert.deepEqual(taken, []);
+      assert.ok(!said().some((line) => line.startsWith('the database still kept this jukecord’s hold')));
+    } finally {
+      await acting.release();
+      gate.close();
     }
   });
 
