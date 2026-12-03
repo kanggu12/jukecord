@@ -6,6 +6,27 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-03
+
+A calmer player page: one key stands out at a time, and a search's results have room on a laptop. The database stays at
+schema 11: 0.5.x to 0.7.1 and this release open each other's databases.
+
+### Changed
+
+- Panel: one blue key at a time, the thing there is to do next: **Listen here** while music plays and is not heard in
+  this browser, **Resume** while it is paused, **Add** with words in its field or with nothing queued. Pause, Add and
+  Listen here were blue all at once.
+- Panel: where a search's results and three rows of the queue do not both fit (a laptop's window), the results take the
+  queue's place until they close, and the queue comes back where it was scrolled to. It was left as a head with no row
+  under it.
+
+### Fixed
+
+- Settings: on a phone, a setting's details wrap between their parts, with no dot left at a line's end.
+- PostgreSQL, MySQL and MariaDB: started again soon after its connection was cut on the way, jukecord could refuse to
+  start because "another jukecord acts" on the database, if the server ended its old connection just as it looked whose
+  it was. It tries again now; a running jukecord taking its database back does the same, where it stopped.
+
 ## [0.7.1] - 2026-12-03
 
 Fixes for the first setup, the logins and the panel's everyday use: a host whose bot cannot reach Discord still gets to
@@ -1622,7 +1643,8 @@ Hardened before the release, after a review of the web side, the fetching and th
 - Everything jukecord writes is readable by its own user only, and a database copied in with a looser mode is made so
   again when it is opened.
 
-[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/kanggu12/jukecord/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/kanggu12/jukecord/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/kanggu12/jukecord/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/kanggu12/jukecord/releases/tag/v0.6.0
