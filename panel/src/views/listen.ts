@@ -9,7 +9,7 @@
  * Safari plays an element later only if play() ran during a press, so the Listen key calls it right there (muted for
  * a moment when the music is paused); the position is set once the file is known.
  */
-import { api, coverUrl, type Player } from '../api.ts';
+import { ANSWER_MS, api, coverUrl, type Player } from '../api.ts';
 import { fill, h, icon, refill, setOff } from '../dom.ts';
 import { onListenPress, restingSync, type Sync, syncText } from '../listening.ts';
 import type { Live } from '../live.ts';
@@ -461,7 +461,12 @@ export function listenBar(live: Live): HTMLElement {
 async function notNow(source: string): Promise<boolean> {
   if (!source) return false;
   try {
-    const answer = await fetch(source, { headers: { range: 'bytes=0-0' }, credentials: 'same-origin' });
+    // Within the panel's time for an answer, as every request of its own: a jukecord gone away does not answer at all.
+    const answer = await fetch(source, {
+      headers: { range: 'bytes=0-0' },
+      credentials: 'same-origin',
+      signal: AbortSignal.timeout(ANSWER_MS),
+    });
     // Only the status is wanted; the one byte (or the refusal) is left unread.
     void answer.body?.cancel();
     return answer.status === 503 || answer.status === 409;

@@ -140,8 +140,12 @@ async function boot(): Promise<void> {
       // The request went to the login page itself, with jukecord's reason (a login whose way in is off is told so):
       // going again here, with no reason, took that page's place and its words.
       if (error instanceof ApiError && error.status === 401) return;
-      // A request that never got an answer is jukecord not answering; an answer that is a failure is its own.
-      fill(root, waitingPage(state.status, error instanceof ApiError ? t().startFailed : t().offline));
+      // A request that never got an answer (no connection, or none within the panel's time: status 0) is jukecord not
+      // answering; an answer that is a failure is its own.
+      fill(
+        root,
+        waitingPage(state.status, error instanceof ApiError && error.status > 0 ? t().startFailed : t().offline),
+      );
       await new Promise((resolve) => window.setTimeout(resolve, wait));
     }
   }
