@@ -407,6 +407,17 @@ window.__audit = () => {
       Math.abs(colour[0] - ground[0]) + Math.abs(colour[1] - ground[1]) + Math.abs(colour[2] - ground[2]) < 8;
     if (colour[3] < 0.05 || same) add('unmarked', element, `${what} is drawn in the canvas's colour`);
   }
+  // A state's lamp (the connection in the bar, the player in its card): every one shown keeps a mark, a fill that is
+  // not the canvas's or a line round it (a contrast theme dropped its fill and glow, and "Paused" stood beside a gap).
+  for (const dot of document.querySelectorAll('.dot')) {
+    if (!shown(dot)) continue;
+    const style = getComputedStyle(dot);
+    if (Number.parseFloat(style.borderTopWidth) > 0 && rgba(style.borderTopColor)[3] > 0.05) continue;
+    const colour = rgba(style.backgroundColor);
+    const same =
+      Math.abs(colour[0] - ground[0]) + Math.abs(colour[1] - ground[1]) + Math.abs(colour[2] - ground[2]) < 8;
+    if (colour[3] < 0.05 || same) add('unmarked', dot, "a state's lamp is drawn in the canvas's colour");
+  }
 
   // In a contrast theme the bars are solid, with nothing blurred behind them: their glass became the canvas thinned,
   // and on a phone the page under the listening bar showed through as a haze behind the track's boxed title.
@@ -482,9 +493,10 @@ window.__audit = () => {
   // Touch targets on touch screens.
   if (matchMedia('(pointer: coarse)').matches) {
     // Every control a finger presses: keys, fields, the switch and the sliders (the seek bar too), and links that
-    // are not words in a sentence (the logo, the page links).
+    // are not words in a sentence (the logo, the page links, a track's title standing alone in a row of the player's
+    // lists or on the playing card).
     for (const control of document.querySelectorAll(
-      'button, a.key, a.brand, .nav a, .field, input[type="range"], .switch, [role="slider"]',
+      'button, a.key, a.brand, .nav a, .field, input[type="range"], .switch, [role="slider"], :is(.queue-list, .history) .row .name a[href], .now .title a[href]',
     )) {
       if (!shown(control) || !visibleRect(control)) continue;
       const box = control.getBoundingClientRect();

@@ -20,6 +20,7 @@ import {
 import { avatarUrl, cssUrl, face, fill, guildIconUrl, h, icon, refill } from './dom.ts';
 import { Live } from './live.ts';
 import { logoMark } from './logo.ts';
+import { playerReady } from './ready.ts';
 import {
   collect,
   hostLike,
@@ -741,3 +742,6 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
     // Not installed (a browser that refuses it): the panel works the same without it.
   });
 }
+    // The keys below act on the player: not before its state has come, nor while the connection is away (the card's
+    // keys are off then, and a press went to a jukecord that did not answer).
+    if (!playerReady(player, state.live)) return;

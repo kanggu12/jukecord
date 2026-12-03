@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Player } from '../../panel/src/api.ts';
 import { words } from '../../panel/src/i18n.ts';
-import { listenInCard, restingSync, resumesForGuest, syncText } from '../../panel/src/listening.ts';
+import { listenCalls, listenInCard, restingSync, resumesForGuest, syncText } from '../../panel/src/listening.ts';
 
 // A player's state as the snapshots carry it, with only what these rules read.
 const track = { id: 7, title: 'Paper Boats on the River' } as Player['track'];
@@ -62,5 +62,20 @@ describe("the playing card's own Listen key", () => {
     assert.equal(listenInCard(false, false, null), false);
     // Its words are the bar's key's, in both languages.
     for (const lang of ['en', 'ko'] as const) assert.ok(words(lang).listenHere.trim(), lang);
+  });
+});
+
+describe("the listening bar's Listen key", () => {
+  it('is the blue call to act only with something to hear: a track, or tracks waiting', () => {
+    // A new host's empty screen had two blue keys, Listen here beside Add, and the bar's asked for a press that
+    // brought no sound.
+    assert.equal(listenCalls(player('idle', false), 0), false);
+    // No state yet: nothing known to hear.
+    assert.equal(listenCalls(null, 0), false);
+    // A track playing, paused or getting ready, or tracks waiting for Play: there is something to hear.
+    assert.equal(listenCalls(player('playing'), 0), true);
+    assert.equal(listenCalls(player('paused'), 0), true);
+    assert.equal(listenCalls(player('loading'), 0), true);
+    assert.equal(listenCalls(player('idle', false), 3), true);
   });
 });

@@ -59,6 +59,9 @@
   --glass-thick: blur(28px) saturate(1.8);
   --toast-glass: rgba(30, 30, 32, 0.5);
   --glass-thin: blur(12px) saturate(1.7);
+  /* A narrow window's toast, a strip across the page's foot over the rows passing under it: the bars' glass, a step
+     thicker (tests/ui/walk.mjs measures that no word under it reads through, over the boldest covers). */
+  --strip-glass: rgba(28, 28, 30, 0.8);
   /* One deep, soft shadow under what floats over the field: a card, a sheet, a dialog. */
   --shadow: 0 8px 40px rgba(0, 0, 0, 0.45);
   /* A key's face, the face under the pointer (or chosen) and pressed; a field's face, darker than the glass it is in,
@@ -135,6 +138,7 @@
   --bar-glass: rgba(250, 250, 251, 0.66);
   --layer: rgba(255, 255, 255, 0.97);
   --toast-glass: rgba(255, 255, 255, 0.5);
+  --strip-glass: rgba(250, 250, 251, 0.82);
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.09);
   --raised: rgba(255, 255, 255, 0.7);
   --raised-2: rgba(255, 255, 255, 0.95);
@@ -186,6 +190,7 @@
     --bar-glass: rgba(250, 250, 251, 0.66);
     --layer: rgba(255, 255, 255, 0.97);
     --toast-glass: rgba(255, 255, 255, 0.5);
+    --strip-glass: rgba(250, 250, 251, 0.82);
     --shadow: 0 8px 32px rgba(0, 0, 0, 0.09);
     --raised: rgba(255, 255, 255, 0.7);
     --raised-2: rgba(255, 255, 255, 0.95);
@@ -1580,6 +1585,13 @@ img {
   align-items: center;
   padding: var(--pad);
 }
+/* While the live connection is away the state shown may be old: the rainbow round the disc and the disc itself stop
+   where they are, as the clock does (views/player.ts, .away on the card and the listening bar), and turn on again from
+   there once the state comes back. As specific as the rules that start them, and after them, so they win. */
+.away .disc.playing:not(.sm)::before,
+.away .disc.playing .spinner {
+  animation-play-state: paused;
+}
 .now .title {
   margin: 0;
   font-size: var(--fs-xl);
@@ -1901,6 +1913,14 @@ img {
 }
 .row .pos {
   color: var(--ink-3);
+/* The queue's rows out of sight are not laid out or drawn while they stay out of sight: the list changes several times
+   a second while people add and move tracks, and a hundred rows laid out again at each change kept the main thread
+   busy. Each keeps the height it had when last seen, and before that a row's least (the size given is its content's,
+   40 px, under its padding: 56 in all), so the list scrolls as long as it is. */
+.queue-list > .row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 40px;
+}
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -2259,14 +2279,15 @@ img {
   flex: 1 1 auto;
   min-height: 0;
 }
-/* Three rows of the queue, whatever its head takes (a head that wraps is taller): the list's room, not the card's. The
-   list is sized as if it were empty (contain: size), so the least the card can be is its head and those three rows:
-   measured with its rows, a long queue kept its whole height, and the column ran past the window (the page scrolled
-   and the results had no room). It fills what the card has beyond that. */
-.col:has(> .add-card.found-fit) > .card.fill {
+/* Three rows of the queue, whatever its head takes (a head that wraps is taller): the list's room, not the card's (the
+   column marked by the add card, views/player.ts markColumn). The list is sized as if it were empty (contain: size),
+   so the least the card can be is its head and those three rows: measured with its rows, a long queue kept its whole
+   height, and the column ran past the window (the page scrolled and the results had no room). It fills what the card
+   has beyond that. */
+.col.found-fit > .card.fill {
   min-height: auto;
 }
-.col:has(> .add-card.found-fit) > .card.fill > .queue-list {
+.col.found-fit > .card.fill > .queue-list {
   flex: 1 1 0;
   min-height: 190px;
   contain: size;
@@ -2275,22 +2296,22 @@ img {
    two). Nothing found yet (or nothing at all): the line takes what it needs and the queue keeps the rest; giving up
    its rows for it left one line over an empty box. */
 @media (max-height: 960px) {
-  .col:has(> .add-card.found-fit) > .card.fill > .queue-list {
+  .col.found-fit > .card.fill > .queue-list {
     min-height: 0;
   }
   /* Any result: the queue keeps its head with its count and gives the room of its rows to the results, which sit
      against the field (beside them, what was left of the rows was one row or a sliver of one). The results' part of
      the card takes the room: a list that shows whole rows only (see fitFound) ends with the room it leaves under it. */
-  .col:has(> .add-card.found-fit .result) > .card.fill {
+  .col.found-results > .card.fill {
     flex: none;
     min-height: 0;
   }
-  .col:has(> .add-card.found-fit .result) > .card.fill > .queue-list {
+  .col.found-results > .card.fill > .queue-list {
     display: none;
   }
   /* And its own search, which would look through rows not shown: on a card under 980 px it took a line of the head,
      and a laptop's 1024 by 768 had two whole results. */
-  .col:has(> .add-card.found-fit .result) > .card.fill .head-search {
+  .col.found-results > .card.fill .head-search {
     display: none;
   }
   .add-card.found-fit:has(.result) {
@@ -2752,7 +2773,9 @@ img {
   box-shadow: 0 -6px 24px -18px rgba(0, 0, 0, 0.6);
 }
 /* The way into listening here, the bar's one call to act: the brand's blue, in words, as the main keys are. Listening,
-   it rests in a soft blue with its bars dancing before the words that stop it. */
+   it rests in a soft blue with its bars dancing before the words that stop it. With nothing to hear (nothing playing,
+   an empty queue) it is a plain key (.plain, below): a second blue key beside the add card's Add asked for a press
+   that brought no sound. */
 .listen .key[data-act="listen"] {
   background: var(--key);
   border-color: transparent;
@@ -2760,14 +2783,15 @@ img {
   font-weight: 600;
   padding: 0 var(--s-16);
 }
-/* Under a mouse only (see .server:hover), and pressed: a step darker, as the main keys. */
+/* Under a mouse only (see .server:hover), and pressed: a step darker, as the main keys. Not while listening: the key
+   that is on keeps its face under the pointer, as it did (its dark words over the darker blue read at 2.8:1). */
 @media (hover: hover) {
-  .listen .key[data-act="listen"]:hover {
+  .listen .key[data-act="listen"]:not(.plain, [aria-pressed="true"]):hover {
     background: var(--key-hi);
     border-color: transparent;
   }
 }
-.listen .key[data-act="listen"]:active:not([aria-pressed="true"]) {
+.listen .key[data-act="listen"]:not(.plain):active:not([aria-pressed="true"]) {
   background: var(--key-down);
 }
 .listen .key[data-act="listen"][aria-pressed="true"] {
@@ -2798,6 +2822,20 @@ img {
 /* A key's short words, for a narrow bar (below): its whole words elsewhere. */
 .listen .label.short {
   display: none;
+/* Nothing to hear: the face and the line of any key, its words in the text's ink, as Play next beside Add is. */
+.listen .key[data-act="listen"].plain:not([aria-pressed="true"]) {
+  background: var(--raised);
+  border-color: var(--line-2);
+  color: var(--ink);
+  font-weight: 500;
+}
+/* Under a mouse only (see .server:hover): a step stronger, as any key. */
+@media (hover: hover) {
+  .listen .key[data-act="listen"].plain:not([aria-pressed="true"]):hover {
+    background: var(--raised-2);
+    border-color: color-mix(in srgb, var(--ink) 22%, transparent);
+  }
+}
 }
 /* Three bars that dance while the browser listens, standing still while the sound waits. Each bar is a box of its
    own scaled from its foot: the browser animates a scale without laying anything out or drawing it again (the
@@ -2948,6 +2986,13 @@ img {
   z-index: 40;
 }
 @keyframes fade {
+/* A volume turned off (before the player's state has come: nothing is known of it yet), its icon, slider and number
+   faded as a key turned off is: a slider looked the same on and off. */
+.volume:has(> input:disabled),
+.volume-part:has(> input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
   from {
     opacity: 0;
   }
@@ -4562,9 +4607,10 @@ kbd {
    the listening bar, as wide as the window (the content passes under it as under the bars), and its words may take two
    lines. Under the top bar it lay across the playing card's head, its Lyrics and More keys, and over a sheet's first
    row and close key; above the listening bar it covers what passes under that bar anyway. The toast is itself the
-   strip, of the toasts' thin glass (blurred enough that what passes under it at the page's foot shows as a haze,
-   never as words among its words), its icon and words where the listening bar's start: a toast's box inside a strip,
-   its sides where the cards' are, was a box in a box. */
+   strip, of the bars' own glass (--strip-glass, as thick and as blurred as theirs or more: what passes under it at the
+   page's foot shows as a haze, never as words among its words; the toasts' thin glass let half a title and a cover's
+   colours show through), its icon and words where the listening bar's start: a toast's box inside a strip, its sides
+   where the cards' are, was a box in a box. */
 @media (max-width: 900px) {
   .toasts {
     position: fixed;
@@ -4581,9 +4627,9 @@ kbd {
     border: 0;
     border-top: 1px solid var(--line);
     border-radius: 0;
-    background: var(--toast-glass);
-    backdrop-filter: var(--glass-thin);
-    -webkit-backdrop-filter: var(--glass-thin);
+    background: var(--strip-glass);
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
     box-shadow: 0 -6px 24px -18px rgba(0, 0, 0, 0.6);
     animation-name: strip-in;
   }
@@ -4718,6 +4764,16 @@ kbd {
     flex: 1 1 100%;
   }
   .page-head:has(.log-filter) .seg button {
+  /* While the playing card offers Listen here the bar holds nothing of the track (views/listen.ts, .bare: the card
+     shows the same title, with the key); here, without room for the volume and the faces either, nothing is left in
+     it. It steps aside, and the page takes its room (a guest's bar before listening was the card's title again, with
+     nothing to press). It comes back with the press, saying how this browser plays along. */
+  .listen.bare {
+    display: none;
+  }
+  :root.listen-bare {
+    --listen-h: var(--safe-bottom);
+  }
     flex: 1;
   }
   .page-tools .log-filter {
@@ -5011,6 +5067,20 @@ kbd {
   .bar,
   .listen {
     background: var(--bg);
+  /* A state's lamp (the connection in the bar, the player in its card, a setting's area): a fill and a glow alone,
+     which a contrast theme drops, so "Paused" and "Browser only" stood beside a gap. Lit, a dot in the text's colour;
+     unlit (nothing goes on), its ring alone, as the switch's track is outlined. */
+  .dot {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+  /* Lit: its own state's, or its label's (a lamp is the label's first child). */
+  :is(.tone-play, .tone-load, .tone-pause, .tone-bad) > .dot,
+  .dot:is(.tone-play, .tone-load, .tone-pause, .tone-bad) {
+    background: CanvasText;
+  }
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }

@@ -1407,6 +1407,18 @@ async function tool(page, act) {
 await sweep('clear-dialog', FEW, async (page) => {
   await tool(page, 'clear');
   await page.waitForSelector('.dialog');
+  await page.waitForTimeout(300);
+  // On a phone the question stands at the window's foot, across it, as the tools' list it came from does (it stood at
+  // the top of the screen while the sound's and the sleep timer's lists were sheets at the foot).
+  const at = await page.evaluate(() => {
+    const box = document.querySelector('.dialog').getBoundingClientRect();
+    const width = document.documentElement.clientWidth;
+    return { off: [box.left, width - box.right, window.innerHeight - box.bottom], phone: width <= 560 };
+  });
+  if (at.phone && at.off.some((gap) => Math.abs(gap) > 0.5))
+    throw new Error(
+      `on a phone the question stands ${at.off.map(Math.round).join(', ')} px off the window's sides and foot`,
+    );
 });
 // The saved playlists: each row one line of name over its count, Load, and one key for the rest. With three bare icons
 // beside Load a phone's names wrapped ("Quiet / hours") and the rows were of different heights.
@@ -1502,6 +1514,43 @@ async function stripIsGlass(page) {
     found.push(`it ends at ${strip.bottom} px, the bar starts at ${strip.bar}`);
   if (found.length > 0) throw new Error(`the toast's strip: ${found.join(', ')}`);
 }
+// What passes under a narrow window's strip (the queue's rows, their titles and covers) shows as a haze, never as
+// words: with the strip's own icon and words hidden for the moment of the picture, no point of its face differs from
+// the point 4 px beside it or under it by more than READ_THROUGH (the toasts' thin glass let half a title and a bold
+// cover's colours show through, at 1.1:1 between such points). The rows under it are the seed's, the boldest of its
+// purple covers among them.
+const READ_THROUGH = 1.05;
+async function nothingReadsThrough(page) {
+  const area = await page.evaluate(() => {
+    const toast = document.querySelector('.toasts > .toast');
+    if (!toast) return null;
+    for (const part of toast.children) part.style.visibility = 'hidden';
+    const box = toast.getBoundingClientRect();
+    return { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+  });
+  if (!area) throw new Error('no toast in the strip');
+  // A grid of small boxes over the strip's face, clear of its line along the top and of the listening bar under it.
+  const xs = [];
+  const ys = [];
+  for (let y = area.top + 4; y <= area.bottom - 6; y += 4) ys.push(y);
+  for (let x = area.left + 2; x <= area.right - 4; x += 4) xs.push(x);
+  const colours = await drawn(
+    page,
+    ys.flatMap((y) => xs.map((x) => [x, y, 2, 2])),
+  );
+  await page.evaluate(() => {
+    for (const part of document.querySelector('.toasts > .toast')?.children ?? []) part.style.visibility = '';
+  });
+  const at = (row, column) => colours[row * xs.length + column];
+  let worst = 1;
+  for (let row = 0; row < ys.length; row += 1)
+    for (let column = 0; column < xs.length; column += 1) {
+      if (column + 1 < xs.length) worst = Math.max(worst, contrast(at(row, column), at(row, column + 1)));
+      if (row + 1 < ys.length) worst = Math.max(worst, contrast(at(row, column), at(row + 1, column)));
+    }
+  if (worst > READ_THROUGH)
+    throw new Error(`what passes under the strip reads through it: two points 4 px apart at ${worst.toFixed(2)}:1`);
+}
 await sweep('toast', NARROW, async (page) => {
   await tool(page, 'dedupe');
   await page.waitForSelector('.toast');
@@ -1522,6 +1571,7 @@ await sweep(
     await tool(page, 'dedupe');
     await page.waitForSelector('.toast');
     await stripIsGlass(page);
+    await nothingReadsThrough(page);
   },
 );
 await sweep(
@@ -3373,6 +3423,16 @@ await sweep('disconnected', FEW, async (page) => {
     queue: document.querySelector('.queue-list .connecting')?.textContent ?? '',
     // The add card's field and keys off until there is a player to add to (they looked ready).
     live: [...document.querySelectorAll('.add-card :is(input, .key)')].filter((part) => !part.disabled).length,
+    // And every other key that acts on the player, until its state comes: the bot's setup, Sound, Invite, the
+    // history's hearts and lists, Listen here and the volume (they stood ready beside a card saying it connected).
+    others: [
+      ...document.querySelectorAll(
+        '[data-act="bot-set-up"], [data-act="sound"], [data-act="invite"], .history .row .acts .key, .listen [data-act="listen"], .listen .volume input',
+      ),
+    ]
+      .filter((part) => part.getClientRects().length > 0)
+      .filter((part) => !part.disabled && part.getAttribute('aria-disabled') !== 'true')
+      .map((part) => part.dataset.act ?? part.dataset.key ?? part.tagName.toLowerCase()),
   }));
   if (!/^(Connecting|연결\s중)$/.test(head.words) || !head.lamp.includes('tone-pause') || head.title)
     throw new Error(
@@ -3382,6 +3442,135 @@ await sweep('disconnected', FEW, async (page) => {
   if (!said.test(head.card) || !said.test(head.queue))
     throw new Error(`connecting, the card says "${head.card}" and the queue "${head.queue}"`);
   if (head.live > 0) throw new Error(`connecting, ${head.live} of the add card's field and keys are on`);
+  if (head.others.length > 0)
+    throw new Error(`connecting, ${head.others.length} keys are on: ${[...new Set(head.others)].join(', ')}`);
+});
+// The live connection lost after the state came (jukecord restarting, a laptop's network gone), made by standing
+// between the page and its connection: every socket closed, and new ones turned away until `back()`. The page is
+// opened with motion on, so that a disc standing still is seen to.
+async function liveDrops(page) {
+  // Playing, so that a clock and a disc standing still are seen to stand still (paused, they stand still anyway).
+  await api('POST', '/guilds/local/player/resume').catch(() => {});
+  await until('playing');
+  // After the walk's own script, which turns motion off at every load of a page.
+  await page.addInitScript(() => localStorage.setItem('jukecord.motion', 'on'));
+  let away = false;
+  const sockets = [];
+  await page.routeWebSocket(/\/api\/v1\/events/, (ws) => {
+    if (away) {
+      ws.close({ code: 1006, reason: 'gone' }).catch(() => {});
+      return;
+    }
+    const server = ws.connectToServer();
+    server.onMessage((message) => ws.send(message));
+    ws.onMessage((message) => server.send(message));
+    sockets.push(ws);
+  });
+  await page.reload();
+  await page.waitForSelector('.now .keys [data-act="pause"]:not([disabled])');
+  // The queue's covers in, marked, so that a row drawn again is told from the one drawn before.
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.queue-list .row .album img')].some((img) => img.complete && img.naturalWidth > 0),
+  );
+  await page.waitForTimeout(300);
+  const before = await page.evaluate(() => {
+    for (const row of document.querySelectorAll('.queue-list li.row')) row.dataset.walk = 'before';
+    return document.querySelectorAll('.queue-list .row .album img').length;
+  });
+  away = true;
+  for (const ws of sockets.splice(0)) await ws.close({ code: 1006, reason: 'gone' }).catch(() => {});
+  return {
+    covers: before,
+    back: () => {
+      away = false;
+    },
+  };
+}
+// While away: the playing card says it reconnects, in the colour of a wait (it said "Playing" while the bar said
+// "Reconnecting"); its clock and its disc stand still (the clock ran from 0:40 to 0:55 over a jukecord that had
+// stopped); every key that acts on the player is off (a press stayed busy with no word of why); and the queue's rows
+// are the ones drawn before, with their covers (drawn again while jukecord was away, every cover gave way to a blank
+// disc).
+async function standsStill(page, covers) {
+  await page
+    .waitForFunction(
+      () => /^(Reconnecting|다시\s연결\s중)$/.test(document.querySelector('#now-h')?.textContent ?? ''),
+      null,
+      {
+        timeout: 8000,
+      },
+    )
+    .catch(async () => {
+      throw new Error(`while reconnecting, the card says "${await page.locator('#now-h').textContent()}"`);
+    });
+  const read = () =>
+    page.evaluate(() => {
+      const disc = document.querySelector('.now .disc');
+      const on = (selector) =>
+        [...document.querySelectorAll(selector)]
+          .filter(
+            (key) => key.getClientRects().length > 0 && !key.disabled && key.getAttribute('aria-disabled') !== 'true',
+          )
+          .map((key) => key.dataset.act ?? key.dataset.key ?? key.dataset.at ?? key.textContent.trim());
+      return {
+        lamp: document.querySelector('#now-h .dot')?.className ?? '',
+        clock: document.querySelector('.now .progress .times .num')?.textContent ?? '',
+        rim: disc ? getComputedStyle(disc, '::before').animationPlayState : '',
+        spin: disc ? getComputedStyle(disc.querySelector('.spinner')).animationPlayState : '',
+        keys: [
+          ...on('.now .keys .key, .now .head-keys .key, .now .like-key'),
+          ...on('.add-card .key'),
+          ...on('.queue-head .key'),
+          ...on('.queue-list .row .acts .key:not(.ghost)'),
+          ...on('.history .row .acts .key'),
+          ...on('[data-act="sound"], [data-act="invite"], .listen .mini .key, .listen [data-act="listen"]'),
+        ],
+        redrawn: [...document.querySelectorAll('.queue-list li.row')].filter((row) => row.dataset.walk !== 'before')
+          .length,
+        covers: document.querySelectorAll('.queue-list .row .album img').length,
+      };
+    });
+  const first = await read();
+  await page.waitForTimeout(2500);
+  const later = await read();
+  const wrong = [];
+  if (!first.lamp.includes('tone-pause')) wrong.push(`its lamp is ${first.lamp}`);
+  if (first.clock !== later.clock) wrong.push(`its clock ran from ${first.clock} to ${later.clock}`);
+  if (later.rim !== 'paused' || later.spin !== 'paused') wrong.push(`its disc turns (${later.rim}, ${later.spin})`);
+  if (later.keys.length > 0) wrong.push(`these keys are on: ${later.keys.join(', ')}`);
+  if (later.redrawn > 0) wrong.push(`${later.redrawn} of the queue's rows were drawn again`);
+  if (later.covers < covers) wrong.push(`${covers - later.covers} of the queue's covers are gone`);
+  if (wrong.length > 0) throw new Error(`while reconnecting, the card: ${wrong.join('; ')}`);
+}
+await sweep('reconnecting', FEW, async (page) => {
+  const { covers } = await liveDrops(page);
+  await standsStill(page, covers);
+});
+// And back: the card says the player's state again, its clock runs, its keys are on, and the rows are drawn again
+// from the state that came, covers and all.
+await sweep('reconnected', FEW, async (page) => {
+  const { covers, back } = await liveDrops(page);
+  await standsStill(page, covers);
+  back();
+  await page.waitForFunction(
+    () => /^(Playing|재생\s중)$/.test(document.querySelector('#now-h')?.textContent ?? ''),
+    null,
+    {
+      timeout: 20000,
+    },
+  );
+  await page.waitForSelector('.now .keys [data-act="pause"]:not([disabled])');
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.queue-list .row .album img')].some((img) => img.complete && img.naturalWidth > 0),
+  );
+  const again = await page.evaluate(() => ({
+    lamp: document.querySelector('#now-h .dot')?.className ?? '',
+    off: [
+      ...document.querySelectorAll('.now .keys .key, .add-card .key, .queue-list .row .acts .key:not(.ghost)'),
+    ].filter((key) => key.getClientRects().length > 0 && key.disabled).length,
+  }));
+  if (!again.lamp.includes('tone-play') || again.off > 0)
+    throw new Error(`back from reconnecting: its lamp ${again.lamp}, ${again.off} keys still off`);
 });
 // A press jukecord never answers (a request to a stopped container's address hangs): after ten seconds the bar says
 // jukecord did not answer, and the key is free again (it stayed busy for good, and the presses after it did nothing).
@@ -3533,7 +3722,34 @@ async function oneStyle(page, skip = '') {
   if (wrong.length > 0)
     throw new Error(`a day, time or length off the panel's one style: ${wrong.slice(0, 3).join(' | ')}`);
 }
+  await nothingToHear(page);
 // Wrapped says only what is true (0.3.2 said "Busiest day: Sundays · 1 play" from a tie of one play each, and
+// Nothing to hear (nothing playing, an empty queue): the bar's Listen here is a plain key, not a second blue one beside
+// the add card's Add (pressed, it waited for a track that was not coming); what to do is said once, by the playing card
+// (its line said "Add a track below" and the queue's, a card down, "Search for a song above"); and with no bot the
+// voice card is named for what it holds ("Voice channel" stood over "No Discord bot here").
+async function nothingToHear(page) {
+  const look = await page.evaluate(() => {
+    const probe = document.createElement('i');
+    probe.style.color = 'var(--key)';
+    document.body.append(probe);
+    const blue = getComputedStyle(probe).color;
+    probe.remove();
+    const listen = document.querySelector('.listen [data-act="listen"]');
+    return {
+      blue: Boolean(listen?.getClientRects().length) && getComputedStyle(listen).backgroundColor === blue,
+      said: [document.querySelector('.now .meta'), document.querySelector('.queue-list .empty .faint')]
+        .map((line) => line?.textContent?.trim() ?? '')
+        .filter(Boolean),
+      voice: document.querySelector('#voice-h')?.textContent ?? '',
+    };
+  });
+  const wrong = [];
+  if (look.blue) wrong.push('Listen here is a blue key');
+  if (look.said.length !== 1) wrong.push(`what to do is said ${look.said.length} times: ${look.said.join(' / ')}`);
+  if (!/^(Listening\stogether|함께\s듣기)$/.test(look.voice)) wrong.push(`the voice card is named "${look.voice}"`);
+  if (wrong.length > 0) throw new Error(`with nothing to hear: ${wrong.join('; ')}`);
+}
 // "Time listened 5 min" over two days whose longest was "2 min"): a busiest day or hour only alone at the top and from
 // a week of days with music, no song of the time among tracks played once each, the longest day's time at most the
 // total and, times the days with music, at least the total; and on a wide window the first track's card is not a box
@@ -4675,6 +4891,16 @@ await sweep(
     if (await page.locator('.login-commands').count()) throw new Error("a guest is shown the host's commands");
   },
   { login: false },
+  // The bar holds nothing of the track meanwhile (the card shows it, with the key): its disc and title are not there,
+  // and where nothing else is left in it (a phone's bar, with no room for the volume and the faces) the bar steps
+  // aside (it was the card's title again, with nothing to press).
+  const bar = await page.evaluate(() => ({
+    track: document.querySelector('.listen .state')?.getClientRects().length ?? 0,
+    shown: document.querySelector('.listen')?.getClientRects().length ?? 0,
+    narrow: matchMedia('(max-width: 680px)').matches,
+  }));
+  if (bar.track > 0) throw new Error("before listening, a guest's bar shows the card's track again");
+  if (bar.narrow && bar.shown > 0) throw new Error("before listening, a guest's bar stands with nothing in it");
 );
 // Held back after too many failed logins: the page says when to try again in the minutes jukecord gave (95 s: 2
 // minutes), where it said ten whatever was left of them.
