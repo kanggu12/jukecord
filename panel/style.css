@@ -4161,11 +4161,6 @@ kbd {
 .set-by-hand .set-copy {
   margin-top: var(--s-6);
 }
-/* The command's lines of about one length where it wraps: filled first, the new address's place stood alone on the
-   last. */
-.set-by-hand .set-copy-text {
-  text-wrap-style: balance;
-}
 /* A value to copy out of a sheet (views/settings-copy.ts: the Discord login's return address, the command of a move by
    hand): its words whole in a field's face and line, in the code face, wrapping where the sheet is narrow (an address,
    which has no spaces, breaks where the line ends), as tall as a field for one line; its Copy key beside it, on its
@@ -4191,6 +4186,8 @@ kbd {
   font: var(--fs-sm) / var(--lh-sm) var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  /* Its lines of about one length where it wraps: filled first, a command's new address stood alone on the last. */
+  text-wrap-style: balance;
 }
 .set-copy-key {
   flex: none;

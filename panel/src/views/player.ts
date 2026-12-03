@@ -2759,6 +2759,7 @@ export function voiceCard(): HTMLElement {
       const joining = channels.contains(document.activeElement)
         ? document.activeElement?.closest<HTMLElement>('[data-id]')?.dataset.id
         : undefined;
+      const byKeyboard = document.activeElement?.matches(':focus-visible') ?? false;
       if (list.length === 0) {
         refill(channels, sign, h('li', { class: 'empty' }, words.noChannels));
       } else {
@@ -2790,13 +2791,19 @@ export function voiceCard(): HTMLElement {
         );
       }
       // Leave is there while the bot is in a channel: gone once it left, the keyboard goes on to the channels' first
-      // Join; and from a Join whose channel the bot is in now, to Leave.
-      setShown(leave, Boolean(current) && control, channels.querySelector<HTMLElement>('.key'), invite);
-      if (joining !== undefined && !channels.contains(document.activeElement))
-        (
-          channels.querySelector<HTMLElement>(`[data-id="${CSS.escape(joining)}"] .key`) ??
-          (leave.hidden ? invite : leave)
-        ).focus({ preventScroll: true });
+      // Join; and from a Join whose channel the bot is in now, to Leave. Only the keyboard: after a press of the mouse,
+      // Space pauses the music from anywhere on the page, and with the focus handed on it made the bot leave again.
+      const leaving = leave.matches(':focus-visible');
+      setShown(
+        leave,
+        Boolean(current) && control,
+        ...(leaving ? [channels.querySelector<HTMLElement>('.key'), invite] : []),
+      );
+      if (joining !== undefined && !channels.contains(document.activeElement)) {
+        const again = channels.querySelector<HTMLElement>(`[data-id="${CSS.escape(joining)}"] .key`);
+        const next = again ?? (byKeyboard ? (leave.hidden ? invite : leave) : null);
+        next?.focus({ preventScroll: true });
+      }
     }
     // The voice channel's sound. The volume is the voice channel's alone (browser-only has none), and its slider and
     // the presets' key are for whoever may change the music; anyone else reads the preset in words (the sound, which
