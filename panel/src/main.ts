@@ -290,7 +290,26 @@ let everOpen = false;
 // first whole state after that asks nothing again. A first visit asked for each twice, the history's 17 KiB included.
 let justAsked = false;
 
+// The panel starts again with the servers there are now, once no sheet or dialog is open over it: the one that set up a
+// bot still says how its restart went.
+function startAgain(): void {
+  const wait = window.setInterval(() => {
+    if (layerOpen() || document.querySelector('.set-sheet')) return;
+    window.clearInterval(wait);
+    location.reload();
+  }, 300);
+}
+
 function frame(): void {
+  // Browser-only, or with a bot: their servers are others, so a jukecord that came back as the other starts the panel
+  // again (one left open while a bot was set up stood at "Reconnecting" to a server that is no more).
+  const mode = state.status?.mode;
+  let changed = false;
+  watch(['status'], () => {
+    if (changed || !mode || !state.status || state.status.mode === mode) return;
+    changed = true;
+    startAgain();
+  });
   live = new Live({
     status: (status) => {
       // A connection lost before the first state came: that state is a reconnection's, after which the history and the
@@ -311,7 +330,7 @@ function frame(): void {
     // with the servers it can open. 4403, this page's address is not the one jukecord expects: said on the page.
     ended: (code, reason) => {
       if (code === 4401) toLogin(undefined, reason);
-      else if (code === 4410) location.reload();
+      else if (code === 4410) startAgain();
       else {
         // Said now, and for as long as it lasts in the bar's label (whose title gives the reason) and on the playing
         // card, whole.
@@ -781,14 +800,14 @@ function frame(): void {
   });
 
   show();
-  // The first server to show, found after the panel opened with none: its pages in place of the one that said so (the
-  // settings and the log stay as they are).
   // Without a bot, the host's card says whether one only waits for a restart: asked of the settings once.
   if (state.me?.kind === 'host' && state.status?.mode === 'browser-only')
     void api['host-settings']().then(
       (view) => update({ botWaits: view.restart.pending.includes('JUKECORD_DISCORD_TOKEN') }),
       () => {},
     );
+  // The first server to show, found after the panel opened with none: its pages in place of the one that said so (the
+  // settings and the log stay as they are).
   let without = !state.guild;
   watch(['guild'], () => {
     if (!without || !state.guild) return;

@@ -2821,6 +2821,7 @@ export function voiceCard(): HTMLElement {
     setUp.hidden = !browserOnly || state.me?.kind !== 'host';
     // Its token saved, what is left is the restart.
     (setUp.lastElementChild as HTMLElement).textContent = state.botWaits ? words.restartNow : words.keyBotSetUp;
+    top.classList.toggle('waits', browserOnly && state.botWaits);
     if (browserOnly) {
       fill(where, h('span', { class: 'muted' }, state.botWaits ? words.botWaits : words.noBot));
       leave.hidden = true;
@@ -3056,7 +3057,7 @@ export function voiceCard(): HTMLElement {
     draw();
   };
   presetKey.onclick = () => soundDialog();
-  watch(['voice', 'listeners', 'lang', 'status', 'guild', 'me', 'sound'], draw);
+  watch(['voice', 'listeners', 'lang', 'status', 'guild', 'me', 'sound', 'botWaits'], draw);
   watch(['player', 'live'], drawReady);
   draw();
   return card;

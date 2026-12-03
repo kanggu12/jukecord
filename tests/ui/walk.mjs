@@ -4719,6 +4719,86 @@ await sweep('keys-focus', [[1440, 900]], async (page) => {
   if (focused !== 'pause') throw new Error(`Stop turned off left the focus on ${focused}`);
 });
 
+// What a person presses twice, or leaves empty: the menu opened by a double click stays open, a token without a name
+// says what is missing, words typed while a track is added stay, and a login link opened again by the browser it logged
+// in shows the panel.
+await sweep('keys-twice', [[1440, 900]], async (page) => {
+  await page.dblclick('[data-act="menu"]');
+  await page.waitForTimeout(500);
+  if ((await page.locator('.sheet').count()) !== 1) throw new Error('a double click on the menu opened and closed it');
+  const name = page.locator('.sheet input').last();
+  await name.press('Enter');
+  const missing = await page.locator('.sheet').textContent();
+  if (!/Required|필수/.test(missing)) throw new Error('a token without a name said nothing');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  // An add that takes a moment, with the next words typed meanwhile.
+  await page.route(/\/api\/v1\/guilds\/[^/]+\/queue$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return route.fulfill({ status: 404, json: { error: { code: 'not-found', message: 'nothing was found' } } });
+  });
+  page.expectedErrors = [/404/];
+  const field = page.locator('.add input').first();
+  await field.fill('one song');
+  await field.press('Enter');
+  await field.fill('another');
+  await page.waitForTimeout(1200);
+  if ((await field.inputValue()) !== 'another') throw new Error('an add that ended took the words typed after it');
+  await field.fill('');
+  const link = await api('POST', '/login-links');
+  for (let i = 0; i < 2; i += 1) {
+    await page.goto(link.url.replace(new URL(link.url).origin, BASE));
+    await page.waitForSelector('.now', { timeout: 15000 });
+  }
+});
+// The panel with no server to show: Discord out of reach, where the host still gets to the settings, and a bot that is
+// in no server yet, with the way to invite it.
+for (const [name, trouble, guilds] of [
+  ['no-server-away', { kind: 'unreachable', why: 'this machine cannot look up discord.com' }, null],
+  ['no-server-none', null, []],
+])
+  await sweep(name, FEW, async (page) => {
+    page.expectedErrors = [/503/];
+    await page.route(/\/api\/v1\/(status|me|guilds)$/, async (route) => {
+      const what = new URL(route.request().url()).pathname.split('/').pop();
+      if (what === 'guilds')
+        return guilds
+          ? route.fulfill({ json: guilds })
+          : route.fulfill({
+              status: 503,
+              json: {
+                error: {
+                  code: 'unavailable',
+                  message: 'jukecord is still connecting to Discord; try again in a moment',
+                },
+              },
+            });
+      const body = await (await route.fetch()).json();
+      return route.fulfill({
+        json:
+          what === 'me'
+            ? { ...body, bot: trouble ? null : MADE_UP.bot }
+            : { ...body, mode: 'discord', discord: !trouble, discordTrouble: trouble },
+      });
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('.no-server', { timeout: 15000 });
+    if (!(await page.locator('.no-server a').count())) throw new Error('no way on from a panel with no server');
+  });
+// A bot's token saved, its restart not done yet: the player's card says so, with the restart.
+await sweep('bot-waits', FEW, async (page) => {
+  await page.route(/\/api\/v1\/settings$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const body = await (await route.fetch()).json();
+    return route.fulfill({
+      json: { ...body, restart: { ...body.restart, pending: ['JUKECORD_DISCORD_TOKEN'] } },
+    });
+  });
+  await page.goto(BASE);
+  await page.waitForSelector('.voice-now.waits', { timeout: 15000 });
+});
+
 // ---- listening together -------------------------------------------------------------------------------------------
 // A few tracks playing again for the states below, which need one.
 await api('POST', '/guilds/local/playlists/Quiet%20hours/load', { at: 'end' });
