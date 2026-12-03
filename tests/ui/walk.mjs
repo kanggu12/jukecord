@@ -3586,6 +3586,76 @@ await sweep('no-answer', [[1440, 900]], async (page) => {
     throw new Error(`a press with no answer: the toast says "${said}"`);
   if (await page.locator('.now .keys [data-act="pause"].busy').count()) throw new Error('the key is still busy');
 });
+// A first visit asks jukecord once for the history and once for the likes (each was asked for twice, at the panel's
+// opening and again with the first state). Opened in a browser of its own, with nothing kept from before, every request
+// that went to jukecord counted (one the browser answered from its own cache is no asking) until its rows and its light
+// have come.
+await sweep(
+  'one-fetch',
+  [
+    [1440, 900],
+    [390, 844],
+  ],
+  async (page) => {
+    const [lang, motion] = await page.evaluate(() => [
+      localStorage.getItem('jukecord.lang'),
+      localStorage.getItem('jukecord.motion'),
+    ]);
+    const touch = page.viewportSize().width <= 744;
+    const context = await page
+      .context()
+      .browser()
+      .newContext({
+        viewport: page.viewportSize(),
+        deviceScaleFactor: 1,
+        colorScheme: await page.evaluate(() => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')),
+        locale: lang === 'ko' ? 'ko-KR' : 'en-US',
+        timezoneId: ZONE,
+        isMobile: touch,
+        hasTouch: touch,
+      });
+    try {
+      await context.addInitScript(
+        ([lang, motion]) => {
+          localStorage.setItem('jukecord.lang', lang ?? 'en');
+          localStorage.setItem('jukecord.motion', motion ?? 'off');
+        },
+        [lang, motion],
+      );
+      const fresh = await context.newPage();
+      await madeUpLyrics(fresh);
+      await madeUpLogins(fresh);
+      const devtools = await context.newCDPSession(fresh);
+      await devtools.send('Network.enable');
+      const sent = new Map();
+      const cached = new Set();
+      devtools.on('Network.requestWillBeSent', (event) => sent.set(event.requestId, event.request));
+      devtools.on('Network.requestServedFromCache', (event) => cached.add(event.requestId));
+      devtools.on('Network.responseReceived', (event) => {
+        if (event.response.fromDiskCache || event.response.fromPrefetchCache) cached.add(event.requestId);
+      });
+      const link = await api('POST', '/login-links');
+      await fresh.goto(link.url.replace(new URL(link.url).origin, BASE));
+      await fresh.waitForSelector('.queue-list .row');
+      await fresh.waitForSelector('.history .row');
+      await fresh.waitForSelector('.ambient > .on');
+      await fresh.waitForTimeout(1500);
+      const asked = new Map();
+      for (const [id, request] of sent) {
+        const url = new URL(request.url);
+        if (cached.has(id) || !url.pathname.startsWith('/api/v1/')) continue;
+        const key = `${request.method} ${url.pathname}${url.search}`;
+        asked.set(key, (asked.get(key) ?? 0) + 1);
+      }
+      const again = [...asked]
+        .filter(([key, times]) => times > 1 && /\/(history|likes)\b/.test(key))
+        .map(([key, times]) => `${key} x${times}`);
+      if (again.length > 0) throw new Error(`asked for more than once as the panel opens: ${again.join(', ')}`);
+    } finally {
+      await context.close();
+    }
+  },
+);
 // The playing track's heart right after the title's last word, on the line the title ends on, however it wraps (beside
 // a title of two balanced lines it stood at the column's end, 320 px from the words).
 async function heartAfterTitle(page) {
@@ -3652,7 +3722,34 @@ await sweep('empty', FEW, async (page) => {
   );
   if (live.length > 0) throw new Error(`with nothing to play, the playing card shows ${live.join(', ')}`);
   await queueAtRest(page);
+  await nothingToHear(page);
 });
+// Nothing to hear (nothing playing, an empty queue): the bar's Listen here is a plain key, not a second blue one beside
+// the add card's Add (pressed, it waited for a track that was not coming); what to do is said once, by the playing card
+// (its line said "Add a track below" and the queue's, a card down, "Search for a song above"); and with no bot the
+// voice card is named for what it holds ("Voice channel" stood over "No Discord bot here").
+async function nothingToHear(page) {
+  const look = await page.evaluate(() => {
+    const probe = document.createElement('i');
+    probe.style.color = 'var(--key)';
+    document.body.append(probe);
+    const blue = getComputedStyle(probe).color;
+    probe.remove();
+    const listen = document.querySelector('.listen [data-act="listen"]');
+    return {
+      blue: Boolean(listen?.getClientRects().length) && getComputedStyle(listen).backgroundColor === blue,
+      said: [document.querySelector('.now .meta'), document.querySelector('.queue-list .empty .faint')]
+        .map((line) => line?.textContent?.trim() ?? '')
+        .filter(Boolean),
+      voice: document.querySelector('#voice-h')?.textContent ?? '',
+    };
+  });
+  const wrong = [];
+  if (look.blue) wrong.push('Listen here is a blue key');
+  if (look.said.length !== 1) wrong.push(`what to do is said ${look.said.length} times: ${look.said.join(' / ')}`);
+  if (!/^(Listening\stogether|함께\s듣기)$/.test(look.voice)) wrong.push(`the voice card is named "${look.voice}"`);
+  if (wrong.length > 0) throw new Error(`with nothing to hear: ${wrong.join('; ')}`);
+}
 
 // A fresh install's first view: browser-only (as the walk's own server is), nothing playing, nothing queued, and nothing
 // played, liked or saved yet (the server's answers for those made empty, as a new jukecord gives them). At every width
@@ -3722,34 +3819,7 @@ async function oneStyle(page, skip = '') {
   if (wrong.length > 0)
     throw new Error(`a day, time or length off the panel's one style: ${wrong.slice(0, 3).join(' | ')}`);
 }
-  await nothingToHear(page);
 // Wrapped says only what is true (0.3.2 said "Busiest day: Sundays · 1 play" from a tie of one play each, and
-// Nothing to hear (nothing playing, an empty queue): the bar's Listen here is a plain key, not a second blue one beside
-// the add card's Add (pressed, it waited for a track that was not coming); what to do is said once, by the playing card
-// (its line said "Add a track below" and the queue's, a card down, "Search for a song above"); and with no bot the
-// voice card is named for what it holds ("Voice channel" stood over "No Discord bot here").
-async function nothingToHear(page) {
-  const look = await page.evaluate(() => {
-    const probe = document.createElement('i');
-    probe.style.color = 'var(--key)';
-    document.body.append(probe);
-    const blue = getComputedStyle(probe).color;
-    probe.remove();
-    const listen = document.querySelector('.listen [data-act="listen"]');
-    return {
-      blue: Boolean(listen?.getClientRects().length) && getComputedStyle(listen).backgroundColor === blue,
-      said: [document.querySelector('.now .meta'), document.querySelector('.queue-list .empty .faint')]
-        .map((line) => line?.textContent?.trim() ?? '')
-        .filter(Boolean),
-      voice: document.querySelector('#voice-h')?.textContent ?? '',
-    };
-  });
-  const wrong = [];
-  if (look.blue) wrong.push('Listen here is a blue key');
-  if (look.said.length !== 1) wrong.push(`what to do is said ${look.said.length} times: ${look.said.join(' / ')}`);
-  if (!/^(Listening\stogether|함께\s듣기)$/.test(look.voice)) wrong.push(`the voice card is named "${look.voice}"`);
-  if (wrong.length > 0) throw new Error(`with nothing to hear: ${wrong.join('; ')}`);
-}
 // "Time listened 5 min" over two days whose longest was "2 min"): a busiest day or hour only alone at the top and from
 // a week of days with music, no song of the time among tracks played once each, the longest day's time at most the
 // total and, times the days with music, at least the total; and on a wide window the first track's card is not a box
@@ -4821,6 +4891,16 @@ async function soundHeldBack(page) {
     throw new Error(
       `a guest's first view: the bar's key ${before.bar ? 'shown' : 'hidden'}, the card's "${before.card}", the bar "${before.said}"`,
     );
+  // The bar holds nothing of the track meanwhile (the card shows it, with the key): its disc and title are not there,
+  // and where nothing else is left in it (a phone's bar, with no room for the volume and the faces) the bar steps
+  // aside (it was the card's title again, with nothing to press).
+  const bar = await page.evaluate(() => ({
+    track: document.querySelector('.listen .state')?.getClientRects().length ?? 0,
+    shown: document.querySelector('.listen')?.getClientRects().length ?? 0,
+    narrow: matchMedia('(max-width: 680px)').matches,
+  }));
+  if (bar.track > 0) throw new Error("before listening, a guest's bar shows the card's track again");
+  if (bar.narrow && bar.shown > 0) throw new Error("before listening, a guest's bar stands with nothing in it");
 }
 // Before the tap, photographed on a tablet held upright and a laptop's 1024 too.
 await sweep('guest-first-before', [...FEW, [768, 1024]], soundHeldBack, { login: false, shoot: [768, 1024] });
@@ -4891,16 +4971,6 @@ await sweep(
     if (await page.locator('.login-commands').count()) throw new Error("a guest is shown the host's commands");
   },
   { login: false },
-  // The bar holds nothing of the track meanwhile (the card shows it, with the key): its disc and title are not there,
-  // and where nothing else is left in it (a phone's bar, with no room for the volume and the faces) the bar steps
-  // aside (it was the card's title again, with nothing to press).
-  const bar = await page.evaluate(() => ({
-    track: document.querySelector('.listen .state')?.getClientRects().length ?? 0,
-    shown: document.querySelector('.listen')?.getClientRects().length ?? 0,
-    narrow: matchMedia('(max-width: 680px)').matches,
-  }));
-  if (bar.track > 0) throw new Error("before listening, a guest's bar shows the card's track again");
-  if (bar.narrow && bar.shown > 0) throw new Error("before listening, a guest's bar stands with nothing in it");
 );
 // Held back after too many failed logins: the page says when to try again in the minutes jukecord gave (95 s: 2
 // minutes), where it said ten whatever was left of them.
@@ -5768,7 +5838,7 @@ await sweep(
       const title = played.items[0]?.track.title ?? '';
       // The page shows it, and its light is on (motion is off on the walk's pages: no fade to wait for).
       await page.waitForFunction((title) => document.title.startsWith(title), title);
-      await page.waitForSelector('.ambient:not(.rest) > div.on');
+      await page.waitForSelector('.ambient:not(.rest) > canvas.on');
       await page.waitForTimeout(300);
       // Every ink on every sample of every pane's face: the worst of each, and where.
       const samples = await bareFaces(page);

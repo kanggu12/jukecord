@@ -375,9 +375,11 @@ textarea {
   text-wrap: wrap;
 }
 /* The light behind the glass: the cover of the track playing, blurred far out of shape and toned for the theme,
-   fading in and out as tracks change. Two layers take turns. Each is drawn at a tenth of the window and scaled up:
-   blurring a small picture costs far less than a large one. The cover lights the page as a light falls on it, rather
-   than dyeing it: strongest at the window's top left, behind the bar's start and the playing card, it falls off to the
+   fading in and out as tracks change. Two layers take turns. Each is a small picture, blurred and toned as the panel
+   draws it (main.ts, paintLight: a tenth of the window in its shape), and scaled up here: blurred by the page at the
+   size it is shown, a layer cost the graphics a blur larger than the whole window, which a phone could ill afford,
+   where a small picture scaled up looks the same. The cover lights the page as a light falls on it, rather than
+   dyeing it: strongest at the window's top left, behind the bar's start and the playing card, it falls off to the
    neutral field by about the middle of the window and is gone by the bottom right, so the queue, the history and the
    side cards stand mostly on the neutral field with a hint of the light (a field all of the cover's colour was the
    page's colour, and the glass on it did not show). */
@@ -395,7 +397,7 @@ textarea {
     transparent 92%
   );
 }
-.ambient > div {
+.ambient > canvas {
   position: absolute;
   left: 24%;
   top: 18%;
@@ -404,19 +406,17 @@ textarea {
   /* Its middle behind the playing card, where the scale below grows it from (wide enough to reach every edge the
      light falls on). */
   translate: -50% -50%;
-  background: center / cover no-repeat;
-  filter: blur(1.1vw) var(--ambient-tone);
   transform: scale(16);
   opacity: 0;
   transition: opacity 1.4s ease;
   will-change: opacity;
 }
-.ambient > div.on {
+.ambient > canvas.on {
   opacity: var(--ambient);
 }
 /* Nothing playing: the last track played, at half the strength, so the glass keeps a light behind it (an empty grey
    field under grey panes reads as lifeless). */
-.ambient.rest > div.on {
+.ambient.rest > canvas.on {
   opacity: calc(var(--ambient) / 2);
 }
 /* Korean breaks between words, not inside them ("컴퓨/터"), on an English page too (a Korean title in the log broke
