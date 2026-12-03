@@ -36,8 +36,10 @@ describe('a TZ the clock does not take', () => {
 
   it('is not said of a zone the clock took, of UTC, of a rule or a file the C library reads, or of none', () => {
     assert.equal(timeZoneProblem('Asia/Seoul', IN_SEOUL), null);
-    for (const zone of ['UTC', 'Etc/UTC', 'Africa/Abidjan', 'UTC+9', ':/etc/localtime', '', undefined])
+    for (const zone of ['UTC', 'Etc/UTC', 'GMT', 'Africa/Abidjan', 'UTC+9', ':/etc/localtime', '', undefined])
       assert.equal(timeZoneProblem(zone, ON_UTC), null, String(zone));
+    // UTC in January only: a clock that has no summer of London's did not take it.
+    assert.equal(timeZoneProblem('europe/london', ON_UTC), said('europe/london', 'Europe/London'));
   });
 
   it('is found in a real process, whose clock Node leaves on UTC', () => {

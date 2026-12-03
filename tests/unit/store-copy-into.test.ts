@@ -161,7 +161,9 @@ describe('copying into a link whose file is not made yet', () => {
       copyInto({ kind: 'sqlite', file: link }, opening(from), { pool: 1, waitMs: 1000, ...(signal ? { signal } : {}) });
     // Stopped on the way: nothing is left where the link leads, and the link is still there for the next try.
     await assert.rejects(copy(AbortSignal.abort(new Error('stopped'))), /stopped/);
-    assert.deepEqual(fs.readdirSync(disk), []);
+    // Windows keeps the hold's empty file, which is open as it would go: the next hold takes it as it is.
+    const left = fs.readdirSync(disk).filter((name) => process.platform !== 'win32' || !name.endsWith('.lock'));
+    assert.deepEqual(left, []);
     assert.ok(fs.lstatSync(link).isSymbolicLink());
     await copy();
     assert.ok(fs.lstatSync(link).isSymbolicLink());
