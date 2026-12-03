@@ -25,7 +25,7 @@
  * the file it copied from.
  */
 import fs from 'node:fs';
-import { type DatabaseAddress, describeAddress, namedByServer } from './address.ts';
+import { type DatabaseAddress, describeAddress, namedByServer, realFile } from './address.ts';
 import { type CopyOptions, type CopyReport, copyStore, holdsData, tablesWithRows } from './copy.ts';
 import { lockFileOf, takeDatabase } from './hold.ts';
 import { identityOf } from './identity.ts';
@@ -74,7 +74,9 @@ export async function copyInto(
   open: () => Promise<CopySource>,
   options: CopyIntoOptions,
 ): Promise<CopyIntoReport> {
-  const made = to.kind === 'sqlite' && !fs.existsSync(to.file) ? to.file : null;
+  // The file this copy makes, if it makes one: behind a link, the file it leads to. A failed copy removes that one, and
+  // leaves the link (removed itself, it left the half-made database where it led, and the next copy went elsewhere).
+  const made = to.kind === 'sqlite' && !fs.existsSync(to.file) ? realFile(to.file) : null;
   const hold = await takeTarget(to, options.waitMs);
   try {
     const source = await open();

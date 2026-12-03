@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { formatSize } from '../util/units.ts';
-import type { DatabaseAddress, ServerAddress } from './address.ts';
+import { type DatabaseAddress, realFile, type ServerAddress } from './address.ts';
 import { StoreError } from './sql.ts';
 
 // SQLite's primary result codes (an extended code carries one in its low byte: SQLITE_IOERR_WRITE is 778, 10 + 3 << 8).
@@ -56,7 +56,8 @@ export function sqliteRefusal(error: unknown, file: string): StoreError | null {
   // A disk that filled up is told by Node too (ENOSPC), from a write of jukecord's own beside SQLite's.
   const full = code === FULL || (error as { code?: unknown } | null)?.code === 'ENOSPC';
   if (full) {
-    const free = freeSpace(path.dirname(file));
+    // The disk the file is really on, behind a link to it.
+    const free = freeSpace(path.dirname(realFile(file)));
     return new StoreError(
       `the disk under ${file} is full${free ? ` (${free})` : ''}: free some space and start jukecord again`,
       { cause: error },
