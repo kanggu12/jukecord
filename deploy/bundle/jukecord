@@ -327,6 +327,12 @@ running_pid() {
   fi
 }
 
+# One of this file's own words with --help after it: the list, which says what each does (start --help started jukecord).
+case "${1:-} ${2:-}" in
+  "start -h" | "start --help" | "up -h" | "up --help" | "down -h" | "down --help" | "open -h" | "open --help" | "version -h" | "version --help")
+    set -- help
+    ;;
+esac
 case ${1:-} in
   "" | help | -h | --help | down) ;;
   *) defaults ;;

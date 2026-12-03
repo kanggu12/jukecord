@@ -36,6 +36,9 @@ if "%~1"=="" goto help
 if /i "%~1"=="help" goto help
 if /i "%~1"=="-h" goto help
 if /i "%~1"=="--help" goto help
+rem One of this file's own words with --help after it: the list, which says what each does (start --help started
+rem jukecord).
+for %%w in (start up down open version) do for %%h in (-h --help) do if /i "%~1 %~2"=="%%w %%h" goto helpall
 if /i "%~1"=="down" goto down
 rem .env as Node.js will read it, before anything does: a line it would read otherwise than written (a # inside a
 rem value, a ~ in a path, the file saved as UTF-16 by PowerShell 5's >) stops every command but the help and down

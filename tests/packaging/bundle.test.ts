@@ -627,6 +627,13 @@ describe('the launcher for Linux and macOS', () => {
       }
       // The launcher's own words keep its lines with the whole list.
       assert.match(spawnSync(launcher, ['help', 'start'], { env, encoding: 'utf8' }).stdout, /^ {2}start, up /m);
+      // The same with --help after one of them, which did what it names: start --help started jukecord.
+      for (const word of ['start', 'up', 'down', 'open', 'version'])
+        for (const asked of ['--help', '-h']) {
+          const list = spawnSync(launcher, [word, asked], { env, encoding: 'utf8', timeout: 20_000 });
+          assert.equal(list.status, 0, `${word} ${asked}`);
+          assert.match(list.stdout, /^ {2}start, up /m, `${word} ${asked}`);
+        }
     } finally {
       fs.writeFileSync(command, kept);
     }

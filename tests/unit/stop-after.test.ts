@@ -160,6 +160,10 @@ describe('jukecord stop --after-track', () => {
     // Off: "jukecord stop-after off".
     assert.equal(findCommand(['stop-after', 'off'])?.rest[0], 'off');
     const printed: string[] = [];
+    // It takes no value: "--after-track=off" turned the stop on.
+    assert.equal(await run(['stop', '--after-track=off'], {}, (text) => printed.push(text)), 2);
+    assert.match(printed.join('\n'), /--after-track/);
+    printed.length = 0;
     // An option of stop only: on another command it is a typing mistake, said before anything is asked.
     assert.equal(await run(['skip', '--after-track'], {}, (text) => printed.push(text)), 2);
     assert.match(printed.join('\n'), /no option --after-track/);
