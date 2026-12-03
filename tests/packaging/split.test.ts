@@ -55,7 +55,7 @@ function object(rendered: string, kind: string, name: string): string {
   return found;
 }
 
-describe("the chart's pods", () => {
+describe("the chart's pods", { skip: !have('helm') && 'helm is not installed' }, () => {
   it('know their namespace, for the kubectl commands jukecord names, in one process and in each role of a split', () => {
     // The service account's file that holds it is not mounted (automountServiceAccountToken: false): the start's line
     // and the link's named the pod without -n.
