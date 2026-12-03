@@ -255,13 +255,13 @@ describe('resolveAll', () => {
   it("tells a site's broken DNS (SERVFAIL, the internet reachable) from no network", async () => {
     // A name server answered that it failed for this name, and the root's servers answer: the site's DNS is broken.
     await assert.rejects(
-      resolveAll('broken.example', servers({ names: 'ESERVFAIL', root: null })),
+      resolveAll('broken.example', false, servers({ names: 'ESERVFAIL', root: null })),
       (error: unknown) => !(error instanceof NoAnswerError) && /does not resolve/.test(String(error)),
     );
     // A resolver in between that reaches nothing upstream (Docker's, systemd's) answers SERVFAIL for every name, the
     // root's included: no network.
     await assert.rejects(
-      resolveAll('site.example', servers({ names: 'ESERVFAIL', root: 'ESERVFAIL' })),
+      resolveAll('site.example', false, servers({ names: 'ESERVFAIL', root: 'ESERVFAIL' })),
       (error: unknown) => error instanceof NoAnswerError,
     );
   });
@@ -270,20 +270,56 @@ describe('resolveAll', () => {
     // Nothing answered for this name, and the root's servers answer: the site's own name servers are gone. Taken for no
     // network, one such address in a file refused the whole file's import, every time.
     await assert.rejects(
-      resolveAll('dead.example', servers({ names: 'ETIMEOUT', root: null })),
+      resolveAll('dead.example', false, servers({ names: 'ETIMEOUT', root: null })),
       (error: unknown) => !(error instanceof NoAnswerError) && /does not resolve/.test(String(error)),
     );
     // A small resolver that has no list of the root's servers answers all the same.
     await assert.rejects(
-      resolveAll('dead.example', servers({ names: 'ETIMEOUT', root: 'ENODATA' })),
+      resolveAll('dead.example', false, servers({ names: 'ETIMEOUT', root: 'ENODATA' })),
       (error: unknown) => !(error instanceof NoAnswerError),
     );
     // Nothing answers for the root either: this machine reaches no name server.
     for (const names of ['ETIMEOUT', 'ECONNREFUSED'])
       await assert.rejects(
-        resolveAll('site.example', servers({ names, root: names })),
+        resolveAll('site.example', false, servers({ names, root: names })),
         (error: unknown) => error instanceof NoAnswerError,
       );
+  });
+
+  it('takes an answer about com for the internet where the root is never answered (WSL2)', async () => {
+    const fail = (code: string) => Promise.reject(Object.assign(new Error(code), { code }));
+    const wsl = {
+      resolve4: () => fail('ETIMEOUT'),
+      resolve6: () => fail('ETIMEOUT'),
+      resolveNs: (zone: string) => (zone === 'com' ? Promise.resolve(['a.gtld-servers.net']) : fail('ETIMEOUT')),
+    } as never;
+    await assert.rejects(
+      resolveAll('dead.example', false, wsl),
+      (error: unknown) => !(error instanceof NoAnswerError) && /does not resolve/.test(String(error)),
+    );
+  });
+
+  it('asks once a minute for a name that goes through a proxy and gets no answer, and never for the root', async () => {
+    const asked: string[] = [];
+    const silent = (name: string) => {
+      asked.push(name);
+      return Promise.reject(Object.assign(new Error('ETIMEOUT'), { code: 'ETIMEOUT' }));
+    };
+    const inside = {
+      resolve4: silent,
+      resolve6: silent,
+      resolveNs: () => silent('the root'),
+    } as never;
+    for (let entry = 0; entry < 3; entry += 1)
+      await assert.rejects(resolveAll('site.example', true, inside), NoAnswerError);
+    // Each of its two questions, once.
+    assert.deepEqual(asked, ['site.example', 'site.example']);
+    // Another name says nothing of itself by that: it is asked, for it may be a private one.
+    await assert.rejects(resolveAll('other.example', true, inside), NoAnswerError);
+    assert.deepEqual(asked.slice(2), ['other.example', 'other.example']);
+    // An address that goes out directly is looked up as always.
+    await assert.rejects(resolveAll('site.example', false, inside), NoAnswerError);
+    assert.equal(asked.filter((name) => name === 'site.example').length, 4);
   });
 
   it("asks for the root's servers once for names that fail together", async () => {
@@ -298,10 +334,11 @@ describe('resolveAll', () => {
       },
     } as never;
     const answers = await Promise.allSettled(
-      ['a.example', 'b.example', 'c.example'].map((n) => resolveAll(n, offline)),
+      ['a.example', 'b.example', 'c.example'].map((n) => resolveAll(n, false, offline)),
     );
     assert.ok(answers.every((answer) => answer.status === 'rejected' && answer.reason instanceof NoAnswerError));
-    await assert.rejects(resolveAll('d.example', offline), NoAnswerError);
-    assert.equal(asked, 1);
+    await assert.rejects(resolveAll('d.example', false, offline), NoAnswerError);
+    // One question for the root's and one for com's, whatever number of names failed.
+    assert.equal(asked, 2);
   });
 });
