@@ -50,14 +50,14 @@ docker buildx prune --filter description~=jukecord
 To run a released image instead of building one, set it in `.env`:
 
 ```bash
-JUKECORD_IMAGE=ghcr.io/kanggu12/jukecord:0.6.0
+JUKECORD_IMAGE=ghcr.io/kanggu12/jukecord:0.7.0
 ```
 
 This checks that GitHub signed it as built by this repository's release workflow (the chart's `.tgz` from the release
 page is checked the same way):
 
 ```bash
-gh attestation verify oci://ghcr.io/kanggu12/jukecord:0.6.0 --repo kanggu12/jukecord
+gh attestation verify oci://ghcr.io/kanggu12/jukecord:0.7.0 --repo kanggu12/jukecord
 ```
 
 ### A second copy on the same machine
@@ -194,23 +194,23 @@ the programs say so when started.
 **Linux** (x64; on a Raspberry Pi 4 or 5 and other ARM machines, `x64` becomes `arm64`)
 
 ```bash
-curl -fL https://github.com/kanggu12/jukecord/releases/download/v0.6.0/jukecord-0.6.0-linux-x64.tar.gz | tar -xz
-cd jukecord-0.6.0-linux-x64 && ./jukecord start
+curl -fL https://github.com/kanggu12/jukecord/releases/download/v0.7.0/jukecord-0.7.0-linux-x64.tar.gz | tar -xz
+cd jukecord-0.7.0-linux-x64 && ./jukecord start
 ```
 
 **macOS** (Apple silicon; on Intel, `arm64` becomes `x64`)
 
 ```bash
-curl -fL https://github.com/kanggu12/jukecord/releases/download/v0.6.0/jukecord-0.6.0-macos-arm64.tar.gz | tar -xz
-cd jukecord-0.6.0-macos-arm64 && ./jukecord start
+curl -fL https://github.com/kanggu12/jukecord/releases/download/v0.7.0/jukecord-0.7.0-macos-arm64.tar.gz | tar -xz
+cd jukecord-0.7.0-macos-arm64 && ./jukecord start
 ```
 
 **Windows** (PowerShell; on Arm, `x64` becomes `arm64`)
 
 ```powershell
-iwr https://github.com/kanggu12/jukecord/releases/download/v0.6.0/jukecord-0.6.0-windows-x64.zip -OutFile jukecord-0.6.0-windows-x64.zip -UseBasicParsing
-tar -xf jukecord-0.6.0-windows-x64.zip
-cd jukecord-0.6.0-windows-x64; .\jukecord start
+iwr https://github.com/kanggu12/jukecord/releases/download/v0.7.0/jukecord-0.7.0-windows-x64.zip -OutFile jukecord-0.7.0-windows-x64.zip -UseBasicParsing
+tar -xf jukecord-0.7.0-windows-x64.zip
+cd jukecord-0.7.0-windows-x64; .\jukecord start
 ```
 
 `jukecord start` runs jukecord in that terminal until Ctrl+C, or on Linux and macOS until `./jukecord down` in
@@ -229,12 +229,13 @@ way: `./jukecord np`, `./jukecord add <address or words>`.
   `JUKECORD_DATA_DIR` puts them elsewhere, and `JUKECORD_DATABASE_URL` puts the database on a server
   ([the database](#the-database)). One jukecord runs on one data folder: a second copy on the same machine needs a
   `JUKECORD_DATA_DIR` and a `JUKECORD_PORT` of its own, or it is refused, naming the one that runs there.
-- **Updating**: first stop the jukecord that runs: Ctrl+C where it runs, `systemctl --user stop jukecord` for
-  [the service](#starting-with-the-machine-on-linux), or on Linux and macOS `./jukecord down` in its folder (0.4.0 has
-  none). Then unpack the newer release beside the folder, copy `.env` into it and start it there. It finds the same
-  data, and the database moves to the newer schema on the first start, as with Compose.
+- **Updating**: back up first (`./jukecord backup`), then stop the jukecord that runs: Ctrl+C where it runs,
+  `systemctl --user stop jukecord` for [the service](#starting-with-the-machine-on-linux), or on Linux and macOS
+  `./jukecord down` in its folder (0.4.0 has none). Then unpack the newer release beside the folder, copy `.env` into
+  it and start it there. It finds the same data, and the database moves to the newer schema on the first start, as
+  with Compose; the older release cannot use it again, so the backup is the way back.
 - **Downloaded with a browser**, macOS keeps the programs in the folder from starting until they are let through:
-  `xattr -dr com.apple.quarantine jukecord-0.6.0-macos-arm64`. curl, as above, leaves no such mark.
+  `xattr -dr com.apple.quarantine jukecord-0.7.0-macos-arm64`. curl, as above, leaves no such mark.
 
 On macOS and Windows it runs while its terminal is open; for a machine that plays around the clock, Docker Compose
 (Docker Desktop starts with the machine) or Linux suits better.
@@ -245,7 +246,7 @@ A systemd user service keeps it running and starts it at boot. It names one path
 use (after an update, point the link at the new folder and restart the service):
 
 ```bash
-ln -sfn "$PWD/jukecord-0.6.0-linux-x64" ~/jukecord
+ln -sfn "$PWD/jukecord-0.7.0-linux-x64" ~/jukecord
 mkdir -p ~/.config/systemd/user && cat > ~/.config/systemd/user/jukecord.service <<'EOF'
 [Unit]
 Description=jukecord
@@ -268,25 +269,25 @@ sudo loginctl enable-linger "$USER"
 
 | File                                                                   | What it is                                                                                         |
 | :--------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------- |
-| `jukecord-0.6.0-linux-x64.tar.gz`, `jukecord-0.6.0-linux-arm64.tar.gz` | jukecord for Linux on x64, and on arm64 (a Raspberry Pi 4 or 5, an ARM server)                     |
-| `jukecord-0.6.0-macos-arm64.tar.gz`, `jukecord-0.6.0-macos-x64.tar.gz` | jukecord for macOS on Apple silicon, and on Intel                                                  |
-| `jukecord-0.6.0-windows-x64.zip`, `jukecord-0.6.0-windows-arm64.zip`   | jukecord for Windows on x64, and on Arm                                                            |
-| `jukecord-0.6.0-helm-chart.tgz`                                        | the Helm chart, the same as `oci://ghcr.io/kanggu12/charts/jukecord` ([Kubernetes](KUBERNETES.md)) |
-| `jukecord-0.6.0-checksums.txt`                                         | the SHA-256 of every file above                                                                    |
+| `jukecord-0.7.0-linux-x64.tar.gz`, `jukecord-0.7.0-linux-arm64.tar.gz` | jukecord for Linux on x64, and on arm64 (a Raspberry Pi 4 or 5, an ARM server)                     |
+| `jukecord-0.7.0-macos-arm64.tar.gz`, `jukecord-0.7.0-macos-x64.tar.gz` | jukecord for macOS on Apple silicon, and on Intel                                                  |
+| `jukecord-0.7.0-windows-x64.zip`, `jukecord-0.7.0-windows-arm64.zip`   | jukecord for Windows on x64, and on Arm                                                            |
+| `jukecord-0.7.0-helm-chart.tgz`                                        | the Helm chart, the same as `oci://ghcr.io/kanggu12/charts/jukecord` ([Kubernetes](KUBERNETES.md)) |
+| `jukecord-0.7.0-checksums.txt`                                         | the SHA-256 of every file above                                                                    |
 
-The image is not a file of the release but `ghcr.io/kanggu12/jukecord:0.6.0` ([a released image](#a-released-image)).
+The image is not a file of the release but `ghcr.io/kanggu12/jukecord:0.7.0` ([a released image](#a-released-image)).
 
 ### Checking a download
 
 The checksums file has a SHA-256 for each file, and GitHub keeps a signed record of where each was built:
 
 ```bash
-sha256sum -c --ignore-missing jukecord-0.6.0-checksums.txt
-gh attestation verify jukecord-0.6.0-linux-x64.tar.gz --repo kanggu12/jukecord
+sha256sum -c --ignore-missing jukecord-0.7.0-checksums.txt
+gh attestation verify jukecord-0.7.0-linux-x64.tar.gz --repo kanggu12/jukecord
 ```
 
 On macOS `shasum -a 256 -c --ignore-missing` checks the same; on Windows, compare
-`Get-FileHash jukecord-0.6.0-windows-x64.zip` with its line. Each program is unpacked and run on its own system and
+`Get-FileHash jukecord-0.7.0-windows-x64.zip` with its line. Each program is unpacked and run on its own system and
 processor (a track played through yt-dlp and FFmpeg) before a release is published, and again from the published
 release's addresses after.
 
@@ -484,6 +485,8 @@ MySQL and MariaDB: at `STATEMENT` the server refuses jukecord's writes
   The log and `jukecord doctor` show the address without its user and password.
 - `JUKECORD_DATABASE_POOL` (10) is the most connections jukecord opens to the server. A hosted database may allow few
   per user; each service of a split opens its own.
+- A pooler between jukecord and the server (PgBouncer, a cloud database's proxy) must pool sessions: one that pools
+  transactions cannot be used.
 
 At its start, jukecord waits up to a minute for a database server that does not answer yet (a database container
 started beside it, a name a cluster's DNS learns a moment late), and logs each try with the reason. A failure that
@@ -584,13 +587,14 @@ database address set in the environment stays in charge, so the move is refused 
 below. A database another jukecord plays on is refused too, by the test of its address: stop that one first.
 
 `jukecord db copy <from> [<to>]` copies every row of one database into another, of the same kind or not. It reads the
-source as one moment's view and never writes to it (a SQLite file is opened read-only), so jukecord may keep running
-on it, and writes the target in one transaction: a copy that fails changes nothing, and a target file it made is
-removed. A target that holds data is refused, unless `--replace` empties it first in the same
-transaction. Without `<to>`, or with the word `configured`, the target is the database jukecord is set to use. A
-database a running jukecord uses is refused as a target ("a running jukecord uses ...: stop it before copying into
-it"): every jukecord service holds its database while it runs (on SQLite, through the empty `jukecord.db.lock` beside
-the file), so stop them all first, as the restores below do. A jukecord that starts while a copy goes into its
+source as one moment's view and never writes to it (a SQLite file is opened read-only), so jukecord may keep running on
+it, and writes the target in one transaction: a copy that fails changes nothing, and a target file it made is removed. A
+target that holds data is refused as it is, unless `--replace` empties it first in the same transaction (an older
+jukecord's target is brought to this one's schema before that). A copy that loses its hold on a server target on the way
+stops with nothing kept. Without `<to>`, or with the word `configured`, the target is the database jukecord is set to
+use. A database a running jukecord uses is refused as a target ("a running jukecord uses ...: stop it before copying
+into it"): every jukecord service holds its database while it runs (on SQLite, through the empty `jukecord.db.lock`
+beside the file), so stop them all first, as the restores below do. A jukecord that starts while a copy goes into its
 database waits for the copy to end.
 
 With Docker Compose, from the SQLite file in the volume to the PostgreSQL above: back up the database as it is (to
@@ -620,7 +624,10 @@ Copied 12571 rows in 0.3 s
 `./jukecord db ...` runs in jukecord's container, or in a container of its own while jukecord is stopped, so a SQLite
 address there is a path inside the container, where `/data` is the volume. `./jukecord status` then says
 `Database: PostgreSQL`. The SQLite file stays in the volume until you remove it, and the media cache stays where it
-was.
+was. The file keeps a note of where its data went (`jukecord.db.copied-to.json` beside it), as after the panel's
+move: a start on it later (the new address dropped), `db status` and the panel's Database tile say so. A copy made
+before the new address is set leaves the note once jukecord starts on that address. A copy or a backup put back into
+the file takes the note away, and so does a start after the file was removed.
 
 - **The release's programs**: stop jukecord, set `JUKECORD_DATABASE_URL` in `.env`, run `./jukecord db copy sqlite:`
   (the data folder's file), and start it again.
@@ -1055,7 +1062,7 @@ PrometheusRule for the Prometheus Operator:
 | Change a setting     | the panel's **Settings** page, or `./jukecord settings set <name> <value>` | the same, or `.env` and a restart                                           |
 | Back up the database | `./jukecord backup`, into `./backups`                                      | `./jukecord backup`, into the data folder's `backups`                       |
 | Put a backup back    | `./jukecord restore <file>`                                                | `./jukecord restore <file>`, once jukecord is stopped                       |
-| Update               | `./jukecord backup && git pull && ./jukecord update`                       | stop it, then a newer release unpacked beside it ([above](#without-docker)) |
+| Update               | `./jukecord backup && git pull && ./jukecord update`                       | back up, stop it, then a newer release beside it ([above](#without-docker)) |
 | Stop                 | `./jukecord down`; the data stays                                          | `./jukecord down`, or Ctrl+C where it runs; the data stays                  |
 | Start over           | `./jukecord down -v`: the data volume goes too; the next `up` starts empty | stop it, and move the data folder away                                      |
 
@@ -1074,8 +1081,11 @@ through `kubectl exec`.
   name in front), and `./jukecord up` builds it again, saying so, when the one under that name is from another version
   or revision (after a `git pull` without `update`, say). Before 0.5.0 every copy built and ran `jukecord:local`, so an
   update in one copy changed what another ran: `docker image rm jukecord:local` removes it once no older copy runs it.
-- The database moves to a newer schema by itself on the first start of a newer jukecord. A database server is moved
-  under a lock, so the services of a split starting at once wait for the first.
+- The database moves to a newer schema by itself on the first start of a newer jukecord. A SQLite database is copied
+  first, as it was, into the data folder's `backups` (`jukecord-before-schema-<n>-<time>.db`, under that name once it is
+  whole), and the start says so; a database server is not copied by jukecord: back it up first (`./jukecord backup`, or
+  its own dump). A database server is moved under a lock, so the services of a split starting at once wait for the
+  first.
 - An older jukecord refuses a database a newer one has written: to go back, restore the backup made before the update.
   In a split, every service runs the same version.
 

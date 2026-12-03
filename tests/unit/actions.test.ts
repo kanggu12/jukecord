@@ -163,6 +163,25 @@ describe('Actions', () => {
     assert.deepEqual(await actions.playlists(DJ), []);
   });
 
+  it('never gives a queue a version newer than the tracks beside it', async () => {
+    const { actions, queue, tracks } = await setup();
+    const add = () => queue.add(GUILD, [tracks[0]?.id ?? 0], 'end', null);
+    await add();
+    // A change that lands while the list is read (a database server takes milliseconds over it): the list read is the
+    // one before it.
+    const list = queue.list.bind(queue);
+    queue.list = async (guild) => {
+      const read = await list(guild);
+      await add();
+      return read;
+    };
+    const read = await actions.queue(DJ);
+    assert.equal(read.items.length, 1);
+    // The older version with it, so the change's own message brings the panel the newer queue: with the newer one a
+    // panel kept the older tracks until the queue's next change.
+    assert.equal(read.version, queue.version(GUILD) - 1);
+  });
+
   it('joins and leaves through the voice control once the bot provides one', async () => {
     const { actions } = await setup();
     const calls: string[] = [];

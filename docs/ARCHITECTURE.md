@@ -42,8 +42,11 @@ outside its lane ever sees a half-changed player.
 ## Live updates for a crowd
 
 Every panel showing a server gets the same messages, so each is made once for all of them (`src/web/events.ts`). The
-queue goes out whole, at most four times a second: changes made close together are one message with the queue as it
-ended, and the panel replaces its queue with each one. Who is listening goes out at most once a second, naming the
+queue goes out at most four times a second: changes made close together are one message. A panel gets the queue whole
+in its state, then only what changed (`queue-patch`, worked out from the queue as last sent and the queue now,
+`src/web/queue-patch.ts`), which it applies to the queue it holds; a shuffle or a clear goes out whole, and so does the
+queue to a panel holding another version than a patch is from. A client that does not ask for patches gets the queue
+whole with every change. Who is listening goes out at most once a second, naming the
 first twenty people. A big message is compressed once, as gzip, and the same bytes go to every panel whose browser can
 unpack it; the WebSocket's own compression, which compressed every message again for each connection and kept a
 compressor per connection, is off. A server's queue is serialised once per change, and a panel subscribing takes it
@@ -193,9 +196,17 @@ the requests that used it, and the pool opens another when the server answers.
 
 Every running service holds its database (`src/store/hold.ts`), with locks of the database's own: a shared hold that
 `jukecord db copy` respects, and, for the one jukecord that plays (one process, or a split's core), a hold of its own
-that one jukecord at a time may have, taken before the schema is brought up to date. A second one process on the same
-database is refused at its start, saying so; a second core waits for it, as for the lease. A hold lost with its
-connection is taken again at once; one found taken by then (a copy, another jukecord) stops the service.
+that one jukecord at a time may have, taken before the schema is brought up to date. Both are keyed by the database the
+server says their connection reaches (`src/store/identity.ts`: PostgreSQL's schema in use, MySQL's database, a SQLite
+file's real path), whatever the address's spelling. A second one process on the same database is refused at its start,
+saying so, when it runs by hand; one a supervisor runs (Docker, Kubernetes, systemd, the launcher) waits, as a second
+core does for it and for the lease, and says so in its log, on `/readyz` and to `jukecord status`
+(`src/roles/waiting.ts`). The jukecord that plays checks its lock on its connection's own session every second, and
+writes what only it writes (players, queues, history) only while it found it there within the last three seconds
+(`src/core/fence.ts`): a hold lost with its connection is taken again at once and then every second, nothing is written
+meanwhile, and one found taken by then (a copy, another jukecord) stops the service. Every copy into a database
+(`jukecord db copy`, a restore, a move from the panel) takes it alone first (`src/store/copy-into.ts`), checks that hold
+on its own session while it copies, and keeps nothing when it was lost.
 
 A backup is a consistent copy of the whole database as a SQLite file, while jukecord runs: SQLite's own `VACUUM INTO`,
 or for a server a copy read as one moment's view. So any backup goes back into any kind of database, with

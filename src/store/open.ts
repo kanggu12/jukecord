@@ -8,13 +8,16 @@
  * not mend (a wrong password, no such database, a certificate refused) ends the wait at once. The executors of the
  * network databases, and their drivers, are loaded only for an address of theirs.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Logger } from '../log.ts';
-import { type DatabaseAddress, describeAddress } from './address.ts';
+import { type DatabaseAddress, describeAddress, realFile } from './address.ts';
 import { ConnectionError, pause } from './network.ts';
+import { clearCopiedOut, copiedOut, noteOf } from './note.ts';
 import type { PoolOptions } from './pooled.ts';
 import { databaseRefusal } from './refusals.ts';
-import type { SqlExecutor } from './sql.ts';
-import { SqliteExecutor } from './sqlite.ts';
+import { type SqlExecutor, StoreError } from './sql.ts';
+import { removeCopy, SqliteExecutor } from './sqlite.ts';
 import { Store } from './store.ts';
 
 /** How a database is opened. */
@@ -31,6 +34,11 @@ export interface OpenOptions extends PoolOptions {
    * waited for before anything is made or changed in it.
    */
   readonly beforeSchema?: () => Promise<void>;
+  /**
+   * Where a SQLite database jukecord ran on is copied before it moves to a newer schema (see beforeMigrating): the
+   * backups folder beside the file by default, which for the data folder's own file is the data folder's backups.
+   */
+  readonly backupDir?: string;
 }
 
 /** How long a start waits for a database server by default. */
@@ -98,6 +106,17 @@ export async function openStore(address: DatabaseAddress, options: OpenOptions =
   // beside it, with no server to wait for, and a copy into a file not made yet removes the file if it fails (a start
   // that had opened it meanwhile went on with a file that was gone).
   if (address.kind === 'sqlite') await options.beforeSchema?.();
+  // No database there: someone removed it to start afresh, so the note that its data went elsewhere is of data that is
+  // no longer here (the new, empty database was said to be "as it was then").
+  if (address.kind === 'sqlite' && !fs.existsSync(address.file)) clearCopiedOut(address.file);
+  // A SQLite file whose data was copied to another database to be used there (store/note.ts): started on all the same
+  // (its address may be the one meant), and said, with where the data went, which went unsaid.
+  const left = address.kind === 'sqlite' ? copiedOut(address.file) : null;
+  if (left && address.kind === 'sqlite')
+    options.log?.warn(
+      `this database's data was copied to another one to be used there; jukecord starts on it as it was then (set JUKECORD_DATABASE_URL to that one, or remove ${noteOf(address.file)} once this one is meant)`,
+      { to: left.to, at: new Date(left.at).toISOString() },
+    );
   let sql: SqlExecutor;
   try {
     sql = await openExecutor(address, options);
@@ -116,8 +135,65 @@ export async function openStore(address: DatabaseAddress, options: OpenOptions =
     }
   }
   try {
-    return await Store.open(sql, options.now ? { now: options.now } : {});
+    return await Store.open(sql, {
+      ...(options.now ? { now: options.now } : {}),
+      // A database jukecord ran on, moving to a newer schema: copied aside first, or said (beforeMigrating).
+      beforeMigrating: (from, to) => beforeMigrating(sql, address, from, to, options),
+    });
   } catch (error) {
     throw databaseRefusal(error, address) ?? error;
   }
+}
+
+/**
+ * Before a database jukecord ran on moves to a newer schema, which no older jukecord can use (it says to restore a
+ * backup made before the update, and there was none: the move was made without a copy or a word). A SQLite file is
+ * copied as it is (VACUUM INTO: one consistent file) into the backups folder, named for the schema it is about to move
+ * to, and said; one that cannot be copied (a full disk) keeps the database as it was, and the start says why. A
+ * server's is said, with how to keep a copy: jukecord does not copy a whole server database at a start.
+ */
+async function beforeMigrating(
+  sql: SqlExecutor,
+  address: DatabaseAddress,
+  from: number,
+  to: number,
+  options: OpenOptions,
+): Promise<void> {
+  const log = options.log;
+  if (address.kind !== 'sqlite' || !(sql instanceof SqliteExecutor) || sql.file === ':memory:') {
+    log?.warn(
+      'the database moves to a newer schema now, which an older jukecord cannot use; jukecord copies no server database itself: keep a dump of it before an update (its own pg_dump or mysqldump, or jukecord db copy into a SQLite file)',
+      { from, to, database: describeAddress(address) },
+    );
+    return;
+  }
+  const dir = options.backupDir ?? path.join(path.dirname(sql.file), 'backups');
+  // Named by the schema it moves to and the time, as the daily backups are by their time (each its own file).
+  const stamp = new Date(options.now?.() ?? Date.now()).toISOString().replace(/[:.]/g, '-');
+  const copy = path.join(dir, `jukecord-before-schema-${to}-${stamp}.db`);
+  // Written under another name first, and given its own once whole: a start ended in the middle left half a copy that
+  // looked like a whole one. Named for the database's file, without a time, so the next start on this database (which
+  // alone holds it) finds what such an end left, and no other database's copy under way in the same folder.
+  const partial = path.join(dir, `jukecord-before-schema-${path.basename(realFile(sql.file))}.partial`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    // What a start that was ended in the middle left, cleared first: the room it takes is this copy's.
+    removeCopy(partial);
+    await sql.vacuumInto(partial);
+    fs.renameSync(partial, copy);
+  } catch (error) {
+    // Nothing moved: the start ends on this, the database as it was.
+    const why = error instanceof Error ? error.message : String(error);
+    throw new StoreError(
+      `the database could not be copied before it moves from schema ${from} to ${to}, which an older jukecord cannot use (${why}); make room in ${dir}, then start jukecord again`,
+    );
+  }
+  log?.warn(
+    'the database moves to a newer schema, which an older jukecord cannot use; a copy of it as it was is kept',
+    {
+      from,
+      to,
+      copy,
+    },
+  );
 }

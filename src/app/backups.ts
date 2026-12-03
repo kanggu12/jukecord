@@ -82,8 +82,10 @@ export function pruneBackups(dir: string, keep: number, now = Date.now()): void 
     // No folder: nothing to clear.
   }
   for (const name of names) {
-    // The unfinished copy of one of jukecord's own, "jukecord-<time>.db.partial"; any other file is left alone.
-    if (!name.endsWith('.partial') || madeAt(name.slice(0, -'.partial'.length)) === null) continue;
+    // The unfinished copy of one of jukecord's own, "jukecord-<time>.db.partial", or the journal SQLite kept beside it
+    // while it was written; any other file is left alone.
+    const unfinished = /^(.+)\.partial(?:-journal)?$/.exec(name)?.[1];
+    if (unfinished === undefined || madeAt(unfinished) === null) continue;
     const file = path.join(dir, name);
     // Gone meanwhile (another prune), or still being written: left alone.
     const changed = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;

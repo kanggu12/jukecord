@@ -185,18 +185,40 @@ checkout started with the same address, an old container left beside a new one),
 other's state, both logged in to Discord with one token, without a word. So the jukecord that plays holds the database
 alone, with a lock of the database's own on a connection kept for it: PostgreSQL's advisory lock, MySQL's named lock, a
 SQLite write begun on the file beside the database. The edges, which only read and log people in, hold the shared hold
-alone. A second one process is refused at its start with an exit the launcher does not take for a restart; a second core
-waits, as for the lease, and a core needs both: the lease keeps a core whose database connection dropped from acting
-beside the next, and the database's hold keeps a core that is frozen but connected from being replaced while it could
-still wake up and write. The connection asks the server to end it after a minute without a word, so a jukecord that
-vanished (its machine gone) lets go within a minute rather than the hours a server keeps a dead connection; a process
-frozen that long lets go the same way, and finds, as it wakes, that it may no longer act. The shared hold's connection
-asks the same, so one left behind keeps `jukecord db copy` and a restore out for a minute at most. Something between
+alone. A second one process run by hand is refused at its start with an exit the launcher does not take for a restart;
+one a supervisor runs (Docker, Kubernetes, systemd, the launcher) waits instead, and a second core waits, as for the
+lease. Refused under a supervisor, it was only started again, and again: a loop that kept trying the database, took it
+the moment the first one's hold was lost, and while it waits it says so in its log, on `/readyz` (503, `waiting`) and
+to `jukecord status`. A core needs both: the lease keeps a core whose database connection dropped from acting beside
+the next, and the database's hold keeps a core that is frozen but connected from being replaced while it could still
+wake up and write.
+
+Holding the lock is not enough by itself: a connection lost (the database restarting) takes the lock with it, and the
+jukecord learned whether another took the database only as it took its hold back, up to half a minute later; two
+acted meanwhile, each over the other's state. So one fence decides for every role whether a jukecord may write what
+only the one that plays writes: its hold is sure (its lock found on its connection's own session within the last three
+seconds, by the steady clock, checked every second), and a core's lease is sure too. A hold lost is taken back every
+second, and nothing is written meanwhile; what would have been is told the database does not answer (a person is asked
+to try again in a moment, a player holds at the end of its track), and goes on once the hold is sure again, or the
+jukecord stops, if another took the database. A lock found on another session is a hold lost too: a pooler that hands
+each transaction to a session of its own (PgBouncer in transaction mode, many cloud proxies) keeps the lock on a
+session nobody watches, so only session pooling, or none, can be used.
+
+Which database the holds are of is asked of the server, on their own connection (`src/store/identity.ts`): keyed by
+the address as written, `.../jk` and `.../jk?schema=public` were two databases to the locks and one to the tables, and
+two jukecords acted on one schema. The connection asks the server to end it after a minute without a word (never later
+than the server's own limit, which is kept when it is shorter, and set on the session that took the lock alone), so a
+jukecord that vanished (its machine gone) lets go within a minute rather than the hours a server keeps a dead
+connection; a process frozen that long lets go the same way, and finds, as it wakes, that it may no longer act. The
+shared hold's connection asks the same, so one left behind keeps `jukecord db copy` and a restore out for a minute at
+most. Every copy into a database takes it alone first, the move from the panel too, which copied without it and emptied
+a database a running jukecord used. Something between
 jukecord and the server (a proxy, a load balancer, a NAT that forgot the flow) can cut a connection on jukecord's side
 alone, and the server then keeps the session, its lock with it: each hold remembers which session of the server's took
-its lock, so the acting hold, finding its lock held as it takes it again, ends that session of its own and takes the
-lock back, where it took itself for another jukecord and stopped; and a start soon after (`acting.json` in the data
-folder names that session) waits for the server to end it, saying so, rather than refuse.
+its lock (PostgreSQL's backend and when it started, MySQL's connection id and when the server started, as a server
+started again gives the ids again), so the acting hold, finding its lock held as it takes it again, ends that session
+of its own and takes the lock back, where it took itself for another jukecord and stopped; and a start soon after
+(`acting.json` in the data folder names that session) waits for the server to end it, saying so, rather than refuse.
 
 ## Redis or Valkey, through one small client
 
@@ -357,14 +379,23 @@ holds icons to the centre of their words, and a row's controls to one height and
 
 ## Live messages made once, not compressed per connection
 
-The panel replaces its whole queue with every queue message, which keeps it simple and always right, but a
-thousand-track queue is about 350 KB of JSON. With the WebSocket's per-message compression, every change was
+A thousand-track queue is about 350 KB of JSON. With the WebSocket's per-message compression, every change was
 compressed again for every panel (about 3 ms of a processor each) and every connection kept a compressor (about a
 quarter of a MiB): on two cores, 200 panels at three changes a second used the machine up and the slowest panels were
-cut off. Sending only what changed would be smaller still, but every panel would then have to apply changes in order
-and ask again after a gap. Instead the queue's messages are combined (at most four a second, each with the latest
-queue) and each message is compressed once, as gzip that the browser unpacks itself (`DecompressionStream`), and sent
-as the same bytes to every panel; a client that cannot unpack gzip gets the JSON as text.
+cut off. So the queue's messages are combined (at most four a second) and each message is compressed once, as gzip
+that the browser unpacks itself (`DecompressionStream`), and sent as the same bytes to every panel; a client that
+cannot unpack gzip gets the JSON as text.
+
+The queue went whole with every change all the same, which kept the panel simple and always right, but the bytes grew
+with the queue and the crowd: 42 KB of gzip per panel per change with a thousand tracks (a thousand panels at three
+changes a second: 125 MB a second), 415 KB with ten thousand (two hundred panels: 247 MB a second and half of two
+cores). Now a panel gets the queue whole in its state and then only what changed: a patch from the version it holds
+to the new one, worked out from the two queues (so a burst of changes, and a title found meanwhile, are one patch),
+the items that keep their order being the longest run of them in the same order in both (a move to the front is one
+move). Applying patches in order is the panel's work, and a patch from another version than the one it holds is a gap
+it closes by asking for the whole state again; jukecord itself sends the whole queue to a panel holding another version,
+and for a shuffle or a clear, which touch most of the queue. A client that does not ask for patches (a script, an
+overlay, a panel from before them) gets the whole queue with every change, as it always did.
 
 ## Rates per login and address, and shedding by the event loop's delay
 
@@ -614,13 +645,14 @@ found.
 
 ## A playlist file describes, the site says
 
-A jukecord playlist file, and an M3U's `#EXTINF` lines, say each track's title, uploader, picture and length, so a
-file of five hundred tracks is imported with no lookup. What a file says of an address jukecord does not know yet stays
-with the importing server's playlist: it is not that address's own track, which every server's adds of the address are
-answered from. A file made that track before, so whoever added the address afterwards, in any server, got the file's
-words and picture for good, and a length made up let a longer track past the limit. The address's own track is made by
-a lookup on its site: when someone adds the address, or when the described entry is got ready to play, which then plays
-as the track the site says it is, its real length held to the limit of tracks.
+A jukecord playlist file, and an M3U's `#EXTINF` lines, say each track's title, uploader, picture and length, so a file
+of two thousand tracks (the most a playlist holds, saved or imported) is imported with no lookup. What a file says of an
+address jukecord does not know yet stays with the importing server's playlist: it is not that address's own track, which
+every server's adds of the address are answered from. A file made that track before, so whoever added the address
+afterwards, in any server, got the file's words and picture for good, and a length made up let a longer track past the
+limit. The address's own track is made by a lookup on its site: when someone adds the address, or when the described
+entry is got ready to play, which then plays as the track the site says it is, its real length held to the limit of
+tracks.
 
 ## jukecord's own requests follow yt-dlp's address rule
 

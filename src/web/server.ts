@@ -39,6 +39,7 @@ import { httpMetrics, methodLabel, routeLabel, statusClass } from '../metrics/we
 import { ConnectionError, DATABASE_DOWN, DATABASE_RETRY_MS } from '../store/network.ts';
 import type { Outage } from '../store/outage.ts';
 import { StoreError } from '../store/store.ts';
+import { formatSize } from '../util/units.ts';
 import { API, API_PREFIX, OPERATIONS, type OperationName, type OperationSpec, type Permission } from './api.ts';
 import {
   addressFailures,
@@ -180,14 +181,19 @@ export interface WebServer {
   close(): Promise<void>;
 }
 
-// What the live connection's address may say: the server to show at once, and whether the browser takes gzip.
+// What the live connection's address may say: the server to show at once, whether the browser takes gzip, and
+// whether it takes the queue's changes as patches.
 interface LiveQuery {
   guild?: string;
   gzip?: string;
+  patches?: string;
 }
 
 // The changes that start a fetch somebody waits for (yt-dlp and ffmpeg, at once): the tighter rate applies to them.
 const FETCHING: ReadonlySet<OperationName> = new Set(['skip', 'play-now', 'jump', 'remove-current']);
+
+// The most a request's body may hold, but for an operation that says more (an imported file): requests are small JSON.
+const BODY_LIMIT = 64 * 1024;
 
 // The body of a change that takes no fields: an empty object, and no field beside it (see the routes below).
 const NO_FIELDS = Type.Object({}, { additionalProperties: false });
@@ -242,7 +248,9 @@ function unfit(error: Unfit, request: FastifyRequest): string {
   // made a link for the host.
   if (first.keyword === 'additionalProperties') {
     const inside = first.instancePath.split('/').filter(Boolean);
-    return `${[...inside, String(first.params.additionalProperty)].join('.')} is not a field of this operation`;
+    // A query's are its parameters, a body's its fields.
+    const what = error.validationContext === 'querystring' ? 'a parameter' : 'a field';
+    return `${[...inside, String(first.params.additionalProperty)].join('.')} is not ${what} of this operation`;
   }
   const where = error.validationContext === 'querystring' ? 'querystring' : (error.validationContext ?? 'body');
   // The body as a whole is not an object (an array, a text, a number): there is no field to name. It was told
@@ -261,6 +269,27 @@ function unfit(error: Unfit, request: FastifyRequest): string {
   // A pattern (an ID): what the field's description says it is.
   if (field?.description) return `${name} is ${field.description.charAt(0).toLowerCase()}${field.description.slice(1)}`;
   return `${name} ${first.message ?? 'is not right'}`;
+}
+
+// What a request is told whose body Fastify refused before it reached its operation, in jukecord's words, by Fastify's
+// code: a body that is no JSON, one larger than the operation takes (with the limit, which the answer did not say), one
+// of another type, or one shorter or longer than its Content-Length; null for any other refusal, said as it is.
+function bodyRefusal(code: string | undefined, request: FastifyRequest): string | null {
+  if (code === 'FST_ERR_CTP_INVALID_JSON_BODY') return 'the body is not valid JSON';
+  if (code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+    // The operation's own limit (an imported file's is larger), else every request's.
+    const limit = request.routeOptions.bodyLimit ?? BODY_LIMIT;
+    return `the body is larger than the ${sizeWords(limit)} this request may carry`;
+  }
+  if (code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE')
+    return 'the body must be JSON, sent with Content-Type: application/json';
+  if (code === 'FST_ERR_CTP_INVALID_CONTENT_LENGTH') return 'the body is not as long as its Content-Length says';
+  return null;
+}
+
+// A size in whole binary units where it is one ("64 KiB", "2 MiB"), as the settings say sizes.
+function sizeWords(bytes: number): string {
+  return formatSize(bytes).replace(/\.0 /, ' ');
 }
 
 // What went wrong, in the words of its error, for the log.
@@ -290,6 +319,14 @@ function tooManyPage(waitMs: number): string {
 // The key a caller's changes are counted under: its session, or its API token.
 function loginKey(caller: Caller): string {
   return caller.sessionHash ? `session ${caller.sessionHash}` : `token ${caller.tokenId ?? 'host'}`;
+}
+
+// The keys a logged-in caller's reads are counted under: the person behind it, whatever login or token they use, or
+// the login itself for one that is nobody's (a friend, a guest, a token of the host's). The API's GETs and the live
+// connections' subscribes share them.
+function readKeys(caller: Caller): string[] {
+  const person = personOf(caller.principal);
+  return [person !== null ? `person ${person}` : `login ${loginKey(caller)}`];
 }
 
 // OpenAPI paths use {name}; Fastify uses :name.
@@ -336,6 +373,49 @@ function permission(access: Permission, caller: Caller | null): 'ok' | 'unauthor
   return hostLike(caller.principal) && caller.scope === 'admin' ? 'ok' : 'forbidden';
 }
 
+/** What is wrong with the panel's build in a folder: none there, or one older than the panel's source beside it. */
+export type PanelBuildProblem = 'missing' | 'stale';
+
+// The words of each, for the start's log and the page a browser is sent instead of the panel. Restarted: the panel's
+// files are found at the start.
+const UNBUILT: Readonly<Record<PanelBuildProblem, string>> = {
+  missing: 'the panel is not built here: run npm run build in jukecord’s folder, then start jukecord again',
+  stale:
+    'the panel built here is older than its source (panel/src): run npm run build in jukecord’s folder, then start jukecord again',
+};
+
+// The newest change of a file, or of any file in a folder (and its folders), in milliseconds; 0 for none there.
+function newest(at: string): number {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(at);
+  } catch {
+    return 0;
+  }
+  if (!stat.isDirectory()) return stat.mtimeMs;
+  return fs.readdirSync(at).reduce((latest, name) => Math.max(latest, newest(path.join(at, name))), stat.mtimeMs);
+}
+
+/**
+ * Whether the panel's build in `dir` (panel/dist) can be served: null when it is there and at least as new as the
+ * panel's own source beside it (panel/src, its stylesheet, its page and its theme script); "missing" without one (npm
+ * run build not run, from source); "stale" for one older than its source (a git pull, an edit, since the build). The
+ * image and the release's programs carry the build alone, with no source to be older than.
+ */
+export function panelBuildProblem(dir: string): PanelBuildProblem | null {
+  let built: number;
+  try {
+    built = fs.statSync(path.join(dir, 'index.html')).mtimeMs;
+  } catch {
+    return 'missing';
+  }
+  const panel = path.dirname(dir);
+  const source = Math.max(
+    ...['src', 'style.css', 'index.html', 'theme.js'].map((name) => newest(path.join(panel, name))),
+  );
+  return source > built ? 'stale' : null;
+}
+
 export async function createWebServer(options: WebServerOptions): Promise<WebServer> {
   const { deps, log } = options;
   const { auth } = deps;
@@ -352,7 +432,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     logger: false,
     trustProxy,
     // Requests are small JSON; a megabyte body is a mistake or an attack.
-    bodyLimit: 64 * 1024,
+    bodyLimit: BODY_LIMIT,
     // A request must have arrived whole within 30 s, its headers within 15 s, or it is answered 408 and its connection
     // closed: a client that sends slowly (or never finishes) held its connection and its memory for good before. Only
     // the request is timed: sending the answer is not (audio to a phone on a slow line takes as long as it takes),
@@ -374,6 +454,27 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       // let a typo or a field in the wrong place pass as set. Query strings become numbers.
       customOptions: { removeAdditional: false, coerceTypes: 'array', useDefaults: true, allErrors: false },
     },
+  });
+  // A body that is empty carries no field, whatever type its Content-Type names: many clients send
+  // "Content-Type: application/json" with every request, and an empty one was refused ("Body cannot be empty ..."),
+  // where the API takes a change with no body as {}. Without the type, Fastify reads it as no body at all.
+  app.addHook('onRequest', async (request) => {
+    const length = request.headers['content-length'];
+    // An empty one says so with a length of 0, or with neither a length nor chunks (HTTP/1.1 has no body then).
+    const none = length === '0' || (length === undefined && request.headers['transfer-encoding'] === undefined);
+    if (none) delete request.headers['content-type'];
+  });
+  // The same for a JSON body of spaces only, or an empty one whose length was not said beforehand (chunked): no body.
+  // Anything else is read as Fastify reads JSON, a prototype's poisoning refused.
+  const json = app.getDefaultJsonParser('error', 'error');
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    if (String(body).trim() === '') {
+      done(null, undefined);
+      return;
+    }
+    // Fastify's own parser answers through `done` (its type allows a promise, which it never returns here).
+    void json(request, String(body), done);
   });
   // At most this many connections at once, of every kind (requests, audio, WebSockets): one more is closed as it
   // arrives. Live connections have their own, lower cap (see events.ts), so the rest always has room.
@@ -456,6 +557,9 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     // An edge's: the other edges' listeners, the endings they must hear, and reads that are the core's commands.
     ...(options.edge ? { elsewhere: options.edge.elsewhere, endings: options.edge.endings, remote: true } : {}),
     stillValid: (caller) => auth.stillValid(caller),
+    // A subscribe reads a server's whole state: counted as a GET is, by the same keys, the host itself held to none.
+    // Asked only once a connection subscribes, long after the rates below are made.
+    readRate: (caller) => (hostItself(caller) ? Promise.resolve(0) : reads.spend(readKeys(caller))),
     limits: { ...DEFAULT_LIVE_LIMITS, ...options.live },
     ...(options.outage ? { outage: options.outage } : {}),
     // Only the cap of every live connection is jukecord's trouble; one login's or one address's is that person's.
@@ -631,11 +735,13 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     // not the request's, so 503 with when to ask again rather than a 500. The pool and /readyz already say it, so it
     // is not logged once per request.
     if (error instanceof ConnectionError) return later(reply, 'unavailable', DATABASE_DOWN, DATABASE_RETRY_MS);
-    const fastifyError = error as { validation?: unknown; statusCode?: number; message: string };
+    const fastifyError = error as { validation?: unknown; statusCode?: number; message: string; code?: string };
     if (fastifyError.validation) return failure(reply, 'invalid', unfit(fastifyError as Unfit, request));
-    // Fastify's own refusals (bad JSON, body too large, wrong content type) carry a 4xx status.
+    // Fastify's own refusals (bad JSON, body too large, wrong content type) carry a 4xx status: said in jukecord's
+    // words, which the panel and the bot say in Korean too (Fastify's English reached people as it was).
     if (fastifyError.statusCode && fastifyError.statusCode >= 400 && fastifyError.statusCode < 500) {
-      return reply.code(fastifyError.statusCode).send({ error: { code: 'invalid', message: fastifyError.message } });
+      const said = bodyRefusal(fastifyError.code, request) ?? fastifyError.message;
+      return reply.code(fastifyError.statusCode).send({ error: { code: 'invalid', message: said } });
     }
     log.error('a request failed', { method: request.method, url: request.url.split('?')[0], error });
     return reply
@@ -653,9 +759,12 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       perMessageDeflate: false,
     },
   });
-  // The panel's files when it is built; otherwise only sendFile (for the audio) is set up.
-  const panelDir =
-    options.panelDir && fs.existsSync(path.join(options.panelDir, 'index.html')) ? options.panelDir : null;
+  // The panel's files when it is built, and as new as its source; otherwise only sendFile (for the audio) is set up,
+  // and the page says to build it (the not-found handler below). From source without npm run build, the start said
+  // the panel was up and a browser met a 404 in JSON; a build older than its source ran an old panel on a new API.
+  const unbuilt = options.panelDir ? panelBuildProblem(options.panelDir) : null;
+  const panelDir = options.panelDir && unbuilt === null ? options.panelDir : null;
+  if (unbuilt !== null) log.warn(UNBUILT[unbuilt]);
   await app.register(fastifyStatic, {
     // Without the panel, a folder that exists (sendFile needs a root; an edge has no media cache to name).
     root: panelDir ?? (options.edge ? os.tmpdir() : options.cache.dir),
@@ -716,6 +825,10 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     // What the body may hold: the operation's fields, or, for a change that takes none, nothing at all, so a field sent
     // to it is refused as any unknown field is rather than ignored. A read takes no body to check.
     const body = spec.body ?? (spec.method === 'GET' ? undefined : NO_FIELDS);
+    // What the query may hold: the operation's parameters and no other, as for a body's fields. A parameter misspelt or
+    // put in the wrong place was dropped without a word (wrapped?year=2030 answered this year, a queue add with
+    // ?at=next added at the end).
+    const query = spec.query ? { ...plain(spec.query), additionalProperties: false } : NO_FIELDS;
     app.route({
       method: spec.method,
       url: routePath(spec),
@@ -723,7 +836,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       ...(spec.bodyLimit ? { bodyLimit: spec.bodyLimit } : {}),
       schema: {
         ...(spec.params ? { params: plain(spec.params) } : {}),
-        ...(spec.query ? { querystring: plain(spec.query) } : {}),
+        querystring: plain(query),
         ...(body ? { body: plain(body) } : {}),
         response: { 200: plain(spec.response) },
       },
@@ -788,10 +901,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
         // (a household, an office, Docker's bridge, a proxy not trusted): counted by it, fifteen panels opening at
         // once behind one were refused, and a refused /me shows the panel's start-failed page.
         if (spec.method === 'GET' && !(caller && hostItself(caller))) {
-          const person = caller ? personOf(caller.principal) : null;
-          const keys = caller
-            ? [person !== null ? `person ${person}` : `login ${loginKey(caller)}`]
-            : [`address ${addressKey(request.ip)}`];
+          const keys = caller ? readKeys(caller) : [`address ${addressKey(request.ip)}`];
           // A search, which starts yt-dlp, is held to its own rate as well, by the same keys (both must have a token).
           const searching = name === 'search';
           const forSearch = searching ? await searches.spend(keys) : 0;
@@ -921,6 +1031,9 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
         guild: typeof request.query.guild === 'string' ? request.query.guild : undefined,
         // gzip=1: the panel can decompress (it has DecompressionStream), so big messages may come as gzip frames.
         gzip: request.query.gzip === '1',
+        // patches=1: it applies the queue's patches (queue-patch), so the whole queue comes only in its state and
+        // after a gap; a client that does not say so gets the whole queue at every change, as before.
+        patches: request.query.patches === '1',
         // For the cap per address: the browser's address (behind a trusted proxy, the one it forwarded).
         address: request.ip,
         // Handed over once, as the hub starts listening itself.
@@ -1326,15 +1439,19 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
     return reply.header('content-encoding', 'gzip').send(await gzipped(text));
   });
 
-  // Anything else: the panel's page for a browser asking for a page (the panel draws /stats, /login ... itself), a
-  // JSON 404 for the rest.
+  // Anything else: the panel's page for a browser asking for a page (the panel draws /stats, /login ... itself), and
+  // for / whatever it asks for (the panel's address itself); a JSON 404 for the rest.
   app.setNotFoundHandler(async (request, reply) => {
-    const wantsPage = request.method === 'GET' && String(request.headers.accept ?? '').includes('text/html');
+    const route = request.url.split('?')[0];
+    const wantsPage =
+      request.method === 'GET' && (route === '/' || String(request.headers.accept ?? '').includes('text/html'));
     if (wantsPage && !request.url.startsWith('/api/')) {
       if (panelDir) return reply.header('cache-control', 'no-cache').sendFile('index.html', panelDir);
+      // Not built (or built from an older source): what to do, in a plain page, where it said "no such address".
       return reply
         .type('text/html; charset=utf-8')
-        .send('<!doctype html><title>jukecord</title><p>The panel is not built here (npm run build).</p>');
+        .header('cache-control', 'no-store')
+        .send(`<!doctype html><title>jukecord</title><p>${UNBUILT[unbuilt ?? 'missing']}.</p>`);
     }
     return failure(reply, 'not-found', `no such address: ${request.method} ${request.url.split('?')[0]}`);
   });

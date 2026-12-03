@@ -20,6 +20,7 @@ import { takeDatabase } from '../../src/store/hold.ts';
 import { openStore } from '../../src/store/open.ts';
 import { MIGRATIONS } from '../../src/store/schema.ts';
 import { TEST_BUS_URL } from '../support/bus.ts';
+import { freePort } from '../support/port.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 // The longest one test may take: a start that never ends (a second jukecord that is not refused) fails, not hangs.
@@ -34,20 +35,6 @@ after(() => {
   for (const child of running) child.kill('SIGKILL');
   for (const folder of folders) fs.rmSync(folder, { recursive: true, force: true });
 });
-
-// A port nothing listens on, for a jukecord to take a moment later: below the system's range for outgoing connections,
-// so another test's connection does not take it first (see settings-start.test.ts).
-async function freePort(): Promise<number> {
-  for (;;) {
-    const port = 20_000 + Math.floor(Math.random() * 10_000);
-    const free = await new Promise<boolean>((resolve) => {
-      const server = net.createServer();
-      server.once('error', () => resolve(false));
-      server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
-    });
-    if (free) return port;
-  }
-}
 
 // A throwaway data folder.
 function folder(): string {
@@ -567,7 +554,8 @@ describe('putting a backup back without Docker', () => {
     const other = path.join(dataDir, 'notes.txt');
     fs.writeFileSync(other, 'not a backup');
     const wrong = launch(CLI, ['restore', other], env);
-    assert.equal(await wrong.exited, 2);
+    // Refused (1), as every command's refusal: it was said as a typing mistake (2).
+    assert.equal(await wrong.exited, 1);
     assert.match(wrong.output(), /is not a whole jukecord backup \(not an SQLite database\); nothing was changed/);
     // jukecord starts on what was put back.
     const again = jukecord(dataDir, port);

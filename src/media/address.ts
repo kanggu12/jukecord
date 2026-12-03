@@ -4,10 +4,13 @@
  * network it runs in. JUKECORD_ALLOW_PRIVATE_ADDRESSES turns this off for media servers on the local network.
  *
  * Names are resolved once and remembered for ten minutes. A name that does not resolve is let through: yt-dlp then
- * says it cannot reach it, which is the clearer message.
+ * says it cannot reach it, which is the clearer message. No name server answering at all is said at once
+ * (NoAnswerError): nothing can be fetched then, unless the address goes through a proxy, which looks the name up itself
+ * (an office's network, whose own name servers know nothing outside it).
  */
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import { DIRECT, type ProxyRules } from './proxy.ts';
 
 /** An address refused because of where it points. */
 export class AddressError extends Error {
@@ -84,7 +87,10 @@ export function isPrivateAddress(address: string): boolean {
 // panel's files and the audio wait behind it.
 const resolver = new dns.Resolver({ timeout: 2000, tries: 2 });
 
-/** No name server answered at all (no network, none reachable): nothing is known about the name itself. */
+/**
+ * No name server answered at all (no network, none reachable): nothing is known about the name itself. Its message
+ * says so in the words core/reasons.ts reads as jukecord reaching no internet.
+ */
 export class NoAnswerError extends Error {
   override name = 'NoAnswerError';
 }
@@ -92,47 +98,97 @@ export class NoAnswerError extends Error {
 // The resolver's codes for a question that got no answer, as opposed to "no such name".
 const NO_ANSWER = new Set(['ETIMEOUT', 'ECONNREFUSED', 'EAI_AGAIN', 'ECANCELLED', 'ECONNRESET']);
 
-// Whether the name servers reach the internet's own: the root zone's servers are named by any resolver that does.
-async function reachesRoot(servers: NameServers): Promise<boolean> {
-  try {
-    await servers.resolveNs('.');
-    return true;
-  } catch {
-    return false;
-  }
+// What was last learnt of the name servers' reach, by the name servers asked, and when: each name that fails within a
+// few seconds of another shares the answer, where each would wait for its own (seconds, when none comes).
+const ROOT_KEEP_MS = 15_000;
+const roots = new WeakMap<NameServers, { readonly at: number; readonly answer: Promise<boolean> }>();
+
+// Whether the name servers reach the internet's own: asked who serves the root, and who serves com, which any resolver
+// that does can say. Both at once, and one answer is enough: WSL2's own resolver is silent about the root for ever, with
+// the internet there. An answer that names none (a small resolver that knows no such question) is an answer all the
+// same: only silence, or a failure said (SERVFAIL), is a resolver that reaches nothing.
+function reachesRoot(servers: NameServers): Promise<boolean> {
+  const kept = roots.get(servers);
+  if (kept && performance.now() - kept.at < ROOT_KEEP_MS) return kept.answer;
+  const answer = Promise.any(
+    ['.', 'com'].map(async (zone) => {
+      try {
+        await servers.resolveNs(zone);
+      } catch (error) {
+        const code = String((error as { code?: unknown })?.code);
+        if (NO_ANSWER.has(code) || code === 'ESERVFAIL') throw error;
+      }
+    }),
+  ).then(
+    () => true,
+    () => false,
+  );
+  roots.set(servers, { at: performance.now(), answer });
+  return answer;
 }
 
 /** The questions resolveAll asks (the module's resolver, or a test's). */
 export type NameServers = Pick<dns.Resolver, 'resolve4' | 'resolve6' | 'resolveNs'>;
 
-/** A name's IPv4 and IPv6 addresses; throws when it has none (NoAnswerError when no name server answered). */
-export async function resolveAll(host: string, servers: NameServers = resolver): Promise<string[]> {
+/** Finds a name's addresses; `proxied` says that the address is asked of a proxy, which looks the name up itself. */
+export type Lookup = (host: string, proxied?: boolean) => Promise<string[]>;
+
+// The names asked for a proxy that the name servers here could not answer for, and when: on a network whose name
+// servers stay silent about everything outside it each question takes seconds, and a playlist asked it again for every
+// entry of one site (and every connection yt-dlp made, and every cover). For each name by itself: one silent name says
+// nothing of another, which may be a private one.
+const SILENT_KEEP_MS = 60_000;
+const SILENT_MOST = 1000;
+const silences = new WeakMap<NameServers, Map<string, number>>();
+
+/**
+ * A name's IPv4 and IPv6 addresses; throws when it has none (NoAnswerError when no name server answered). `proxied`: no
+ * answer is all there is to know, since the address goes to the proxy whatever its reason; it is kept for a minute.
+ */
+export async function resolveAll(host: string, proxied = false, servers: NameServers = resolver): Promise<string[]> {
+  const silent = silences.get(servers) ?? new Map<string, number>();
+  silences.set(servers, silent);
+  const since = silent.get(host);
+  if (proxied && since !== undefined && performance.now() - since < SILENT_KEEP_MS)
+    throw new NoAnswerError(`no name server answered for ${host}`);
   const [v4, v6] = await Promise.allSettled([servers.resolve4(host), servers.resolve6(host)]);
   const found = [...(v4.status === 'fulfilled' ? v4.value : []), ...(v6.status === 'fulfilled' ? v6.value : [])];
   if (found.length === 0) {
     const codes = [v4, v6].map((result) =>
       result.status === 'rejected' ? String((result.reason as { code?: unknown })?.code) : 'ENODATA',
     );
-    // Both questions unanswered: this machine reaches no name server, which says nothing about the name.
-    const unanswered = codes.every((code) => NO_ANSWER.has(code));
-    // A name server answered that it failed (SERVFAIL): the site's own DNS is broken, or a resolver in between (Docker's,
-    // systemd's) reaches nothing upstream and says so for every name. The root's servers tell the two apart.
-    const failed = !unanswered && codes.every((code) => NO_ANSWER.has(code) || code === 'ESERVFAIL');
-    if (unanswered || (failed && !(await reachesRoot(servers)))) {
+    // Neither question answered, or answered that a name server failed (SERVFAIL): this machine reaches no name server,
+    // or the site's own is dead or broken (the name servers here wait for it in silence, or say it failed), or a
+    // resolver in between (Docker's, systemd's) reaches nothing upstream and says so for every name. The root's servers
+    // tell the machine's trouble from the site's: one dead site in a file refused the whole file's import.
+    const failed = codes.every((code) => NO_ANSWER.has(code) || code === 'ESERVFAIL');
+    if (failed && proxied) {
+      // The newest last, and the oldest forgotten past the limit.
+      silent.delete(host);
+      silent.set(host, performance.now());
+      if (silent.size > SILENT_MOST) silent.delete(silent.keys().next().value ?? host);
+    }
+    if (failed && (proxied || !(await reachesRoot(servers)))) {
       throw new NoAnswerError(`no name server answered for ${host}`);
     }
     throw new Error(`${host} does not resolve`);
   }
+  // It has an answer now.
+  silent.delete(host);
   return found;
 }
 
 /** Checks an address before it is fetched; throws AddressError to refuse it. */
 export type AddressCheck = (url: URL) => Promise<void>;
 
-/** Refuses addresses that are not http(s) or whose host resolves to a private network. */
+/**
+ * Refuses addresses that are not http(s) or whose host resolves to a private network. `proxies` says which addresses go
+ * through a proxy.
+ */
 export function publicAddressesOnly(
-  lookup: (host: string) => Promise<string[]> = resolveAll,
+  lookup: Lookup = (host, proxied) => resolveAll(host, proxied),
   now: () => number = Date.now,
+  proxies: ProxyRules = DIRECT,
 ): AddressCheck {
   const known = new Map<string, { ok: boolean; at: number }>();
   return async (url) => {
@@ -149,9 +205,16 @@ export function publicAddressesOnly(
       if (net.isIP(host)) {
         addresses = [host];
       } else {
+        const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
+        const proxied = proxies.forTarget(url.protocol, host, port) !== null;
         try {
-          addresses = await lookup(host);
-        } catch {
+          addresses = await lookup(host, proxied);
+        } catch (error) {
+          // No name server answered at all: this machine reaches none, and nothing can be fetched now; said as such
+          // (an import of a file stops there, a moment's trouble, rather than asking again for every entry). An address
+          // that goes through a proxy is let through: the proxy looks the name up, with name servers of its own.
+          if (error instanceof NoAnswerError && !proxied) throw error;
+          // A name that does not resolve is let through: yt-dlp then says it cannot reach it.
           return;
         }
       }

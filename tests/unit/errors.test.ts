@@ -2,9 +2,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { words } from '../../panel/src/i18n.ts';
 import { REASONS } from '../../src/core/reasons.ts';
 import { sayError, sayFailure, sayNotice, translate } from '../../src/core/say.ts';
 import { sayError as sayInDiscord } from '../../src/discord/errors.ts';
+import { GROUPS, SETTINGS } from '../../src/settings/definitions.ts';
+
+// The way to the setting that allows private network addresses, as the panel names each step in a language: its page,
+// the area's tile, the choice in the area's sheet, and the setting itself.
+function privatePath(lang: 'en' | 'ko'): string {
+  const group = GROUPS.find((entry) => entry.id === 'media');
+  const setting = SETTINGS.find((entry) => entry.name === 'JUKECORD_ALLOW_PRIVATE_ADDRESSES');
+  assert.ok(group && setting && setting.group === 'media');
+  return [words(lang).settings, group.label[lang], words(lang).chooseFetching, setting.label[lang]].join(' › ');
+}
 
 // The words keep a no-break space where a wrapped line must not break (core/say.ts together(): a number with its unit,
 // a month with its day, Korean's "할 수 있음"): an expected text writes it as "⍽", so it can be seen.
@@ -94,17 +105,30 @@ describe('sayError', () => {
       sayError('all 12 tracks are longer than the 180 minute limit (Settings › Longest track)', 'ko'),
       '12곡 모두 180분 제한보다 긴 곡(설정 › 가장 긴 곡)',
     );
-    // The setting by its place in Settings, and no variable's name: people adding a track read it (the page names the
-    // variable where the environment sets it).
-    assert.match(sayError(REASONS.privateNetwork, 'ko'), /설정 › 사설망 주소/);
+    // The setting by its whole way in Settings, each step in the panel's own words (page, tile, the sheet's choice,
+    // the setting: "Settings › Private network addresses" left out the two steps between, where the setting is found),
+    // and no variable's name: people adding a track read it (the page names the variable where the environment sets
+    // it).
+    assert.equal(privatePath('en'), 'Settings › Media and limits › Fetching › Private network addresses');
+    assert.equal(privatePath('ko'), '설정 › 미디어와 제한 › 받아 오기 › 사설망 주소');
+    assert.ok(REASONS.privateNetwork.includes(privatePath('en')), REASONS.privateNetwork);
+    assert.ok(
+      sayError(REASONS.privateNetwork, 'ko').includes(privatePath('ko')),
+      sayError(REASONS.privateNetwork, 'ko'),
+    );
     assert.doesNotMatch(sayError(REASONS.privateNetwork, 'ko'), /JUKECORD_/);
     assert.doesNotMatch(REASONS.privateNetwork, /JUKECORD_/);
-    // A player's failure on such a track keeps its title whole (no ": " in the reason to split it at).
+    // A player's failure on such a track keeps its title whole (no ": " in the reason to split it at), and names the
+    // same way.
     assert.equal(
       sayFailure(`Neon Rain: ${REASONS.privateNetwork}`, 'en'),
       kept(
-        'Could not play Neon Rain because its address is on a⍽private network (Settings › Private network addresses allows those)',
+        'Could not play Neon Rain because its address is on a⍽private network (Settings › Media and limits › Fetching › Private network addresses allows those)',
       ),
+    );
+    assert.ok(
+      sayFailure(`Neon Rain: ${REASONS.privateNetwork}`, 'ko').includes(privatePath('ko')),
+      sayFailure(`Neon Rain: ${REASONS.privateNetwork}`, 'ko'),
     );
   });
 

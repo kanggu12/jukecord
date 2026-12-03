@@ -6,8 +6,10 @@
  * to go back to.
  *
  * The copy reads the database in use through a connection of its own (the one jukecord runs on keeps serving: a
- * SQLite file's one connection would be held for the whole copy otherwise), as `jukecord db copy` does, by the same
- * engine (src/store/copy.ts: one moment's view of the source, one transaction of the target).
+ * SQLite file's one connection would be held for the whole copy otherwise), and goes the way `jukecord db copy` goes
+ * (src/store/copy-into.ts: the target taken alone for the whole copy, one moment's view of the source, one transaction
+ * of the target). A target another jukecord runs on is refused by the test of its address, and by each copy: the move
+ * emptied one under it, where `jukecord db copy` refused the same copy.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,14 +21,15 @@ import {
   parseDatabaseAddress,
   sameDatabase,
 } from '../store/address.ts';
-import { copyStore } from '../store/copy.ts';
-import { actedOn } from '../store/hold.ts';
+import { copyInto } from '../store/copy-into.ts';
+import { usedBy } from '../store/hold.ts';
+import { fileIdentity, identityOf } from '../store/identity.ts';
 import { ConnectionError } from '../store/network.ts';
-import { openExecutor, openStore } from '../store/open.ts';
+import { openExecutor } from '../store/open.ts';
 import { TABLES } from '../store/schema.ts';
 import type { SqlExecutor } from '../store/sql.ts';
 import { StoreError } from '../store/sql.ts';
-import { type Backend, fileIdentity, healthOf, identityOf, LATEST_SCHEMA, Store, tablesIn } from '../store/store.ts';
+import { type Backend, healthOf, LATEST_SCHEMA, Store, tablesIn } from '../store/store.ts';
 
 // Names in a line: the first three, and how many more.
 function listed(names: readonly string[]): string {
@@ -211,9 +214,10 @@ export class DatabaseMove {
       const health = await healthOf(sql);
       const schema = health.schema;
       const inUse = named || (health.ok && (await this.isCurrent(address, sql)));
-      // Another jukecord plays on it (it holds the database's acting hold, store/hold.ts): moved there, this one would
-      // copy over the data that one plays from, and then be refused as it starts on it.
-      const acted = !inUse && health.ok && (await actedOn(address));
+      // Another jukecord plays on it (it holds the database's acting hold, store/hold.ts), or runs on it without playing
+      // (an edge of a split, one starting): moved there, this one would copy over the data that one uses, and then be
+      // refused as it starts on it (the copy is refused too, as it takes the database alone).
+      const used = !inUse && health.ok ? await usedBy(address) : null;
       // A database jukecord has not made its tables in, holding tables: another program's, for jukecord to stay out of.
       const theirs = health.ok && schema === 0 ? await tablesIn(sql) : [];
       // Read without changing it: at this jukecord's schema only, as a copy's source would be.
@@ -222,17 +226,19 @@ export class DatabaseMove {
       const rows = store ? await rowsIn(store) : null;
       const problem = inUse
         ? 'it is the database jukecord uses now'
-        : acted
+        : used === 'acting'
           ? 'another jukecord acts on it; stop that one first, or move to another database'
-          : theirs.length > 0
-            ? `it holds tables that are not jukecord’s: ${listed(theirs)}`
-            : schema !== null && schema > LATEST_SCHEMA
-              ? `it is at schema ${schema}, newer than this jukecord's (${LATEST_SCHEMA})`
-              : schema !== null && schema > 0 && schema < LATEST_SCHEMA
-                ? `it is at schema ${schema}, older than this jukecord's (${LATEST_SCHEMA}); start a jukecord on it first`
-                : health.ok
-                  ? null
-                  : (health.error ?? 'it does not answer');
+          : used === 'running'
+            ? 'a running jukecord uses it; stop it first, or move to another database'
+            : theirs.length > 0
+              ? `it holds tables that are not jukecord’s: ${listed(theirs)}`
+              : schema !== null && schema > LATEST_SCHEMA
+                ? `it is at schema ${schema}, newer than this jukecord's (${LATEST_SCHEMA})`
+                : schema !== null && schema > 0 && schema < LATEST_SCHEMA
+                  ? `it is at schema ${schema}, older than this jukecord's (${LATEST_SCHEMA}); start a jukecord on it first`
+                  : health.ok
+                    ? null
+                    : (health.error ?? 'it does not answer');
       return {
         ...base,
         inUse,
@@ -372,30 +378,32 @@ export class DatabaseMove {
     return { where: this.state.where };
   }
 
-  // One copy from the database in use (a connection of its own) into the target, following its progress.
+  // One copy from the database in use (a connection of its own) into the target, following its progress: the way every
+  // copy into a database goes (store/copy-into.ts), the target taken alone while it lasts, refused while a running
+  // jukecord holds it.
   private async copy(address: DatabaseAddress, replace: boolean, signal: AbortSignal): Promise<number> {
     const started = this.now();
-    const source = await Store.open(await openExecutor(this.options.current, { pool: 2, waitMs: WAIT_MS }), {
-      migrate: false,
-    });
-    try {
-      // The target at this jukecord's schema: made on an empty database, kept as it is on one that has it.
-      const target = await openStore(address, { pool: Math.min(this.options.pool, 4), waitMs: WAIT_MS });
-      try {
-        await copyStore(source, target, {
-          replace,
-          signal,
-          progress: (done) => {
-            if (this.state?.phase === 'copying')
-              this.state = { ...this.state, rows: done.rows, total: done.total, table: done.table };
-          },
+    await copyInto(
+      address,
+      // The database in use, read as it is (never brought up to date, nor changed), once the target is had.
+      async () => {
+        const store = await Store.open(await openExecutor(this.options.current, { pool: 2, waitMs: WAIT_MS }), {
+          migrate: false,
         });
-      } finally {
-        await target.close();
-      }
-    } finally {
-      await source.close();
-    }
+        return { store, done: () => store.close() };
+      },
+      {
+        // The target at this jukecord's schema: made on an empty database, kept as it is on one that has it.
+        pool: Math.min(this.options.pool, 4),
+        waitMs: WAIT_MS,
+        replace,
+        signal,
+        progress: (done) => {
+          if (this.state?.phase === 'copying')
+            this.state = { ...this.state, rows: done.rows, total: done.total, table: done.table };
+        },
+      },
+    );
     return this.now() - started;
   }
 

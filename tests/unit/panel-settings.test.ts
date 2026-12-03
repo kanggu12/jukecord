@@ -8,7 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { HostSetting, HostSettingsView, Status } from '../../panel/src/api.ts';
+import type { Status } from '../../panel/src/api.ts';
 import { words } from '../../panel/src/i18n.ts';
 import {
   areasOf,
@@ -18,6 +18,7 @@ import {
   flowOf,
   inviteAddress,
   leaveAnswer,
+  oauthPortal,
   partsLine,
   placeholderOf,
   requiredChecks,
@@ -25,95 +26,17 @@ import {
   runningWords,
   savedUnderWords,
   setDraft,
+  setNameOf,
   staleConflict,
   submitsOnEnter,
   summaryOf,
   turnsOff,
   valueWords,
 } from '../../panel/src/views/settings-model.ts';
-import { GROUPS, SETTINGS } from '../../src/settings/definitions.ts';
+import { freshView, setting } from '../support/settings-view.ts';
 
 // Where a no-break space stands in the panel's words (they keep a number with its unit), a plain one, to compare.
 const plain = (text: string | null) => (text ?? '').replaceAll(' ', ' ');
-
-// Each setting as the API shows it on a new jukecord: its default, nothing saved, nothing set by the environment but
-// what only the environment sets.
-function freshSettings(): HostSetting[] {
-  return SETTINGS.filter((setting) => setting.panel !== false).map((setting) => ({
-    name: setting.name,
-    group: setting.group,
-    part: setting.part ?? null,
-    kind: setting.kind,
-    label: setting.label,
-    help: setting.help,
-    default: setting.default,
-    defaultNote: setting.defaultNote ?? null,
-    min: setting.min ?? null,
-    max: setting.max ?? null,
-    choices: setting.choices ? [...setting.choices] : null,
-    separator: setting.separator ?? null,
-    off: setting.off ?? null,
-    words: setting.words ? [...setting.words] : null,
-    maxLength: setting.maxLength ?? null,
-    applies: setting.applies,
-    bootstrap: setting.layer === 'bootstrap',
-    secret: setting.secret === true,
-    roles: [...setting.roles],
-    value: setting.secret ? null : setting.default,
-    set: !setting.secret && setting.default !== null,
-    // The database's address and the shared cache say where they are, never who.
-    shown:
-      setting.name === 'JUKECORD_DATABASE_URL'
-        ? 'SQLite (/data/jukecord.db)'
-        : setting.name === 'JUKECORD_CACHE_URL'
-          ? 'memory'
-          : null,
-    source: 'default',
-    variable: null,
-    editable: setting.layer !== 'environment',
-    locked: setting.layer === 'environment' ? 'start' : null,
-    revision: 0,
-    pending: false,
-    running: null,
-    refused: null,
-  }));
-}
-
-// The page's answer on a new jukecord: one process, browser only, SQLite in the data folder, login links alone.
-function freshView(): HostSettingsView {
-  return {
-    groups: GROUPS.map((group) => ({
-      id: group.id,
-      label: group.label,
-      ...(group.parts ? { parts: group.parts.map((part) => ({ id: part.id, label: part.label })) } : {}),
-    })),
-    settings: freshSettings(),
-    restart: { pending: [], supervisor: 'docker', refusal: null },
-    role: 'all',
-    strays: [],
-    move: { state: null, lastFailure: null },
-    services: [],
-    authorities: {
-      file: null,
-      source: 'default',
-      variable: null,
-      locked: null,
-      kept: false,
-      certificates: [],
-      problem: null,
-      pending: false,
-      inUse: 0,
-      revision: 0,
-    },
-  };
-}
-
-// A setting of a view by its name (the tests name only settings that are there).
-function setting(view: HostSettingsView, name: string): HostSetting {
-  const found = view.settings.find((each) => each.name === name);
-  assert.ok(found, `${name} is a setting`);
-  return found;
-}
 
 const STATUS: Status = {
   version: '0.4.1',
@@ -452,6 +375,21 @@ describe("a save's conflict", () => {
   });
 });
 
+describe('a set put back together', () => {
+  it('names its check after the part or the area the set is of, not after the save that found it', () => {
+    const view = freshView();
+    const sso = ['JUKECORD_OIDC_ISSUER', 'JUKECORD_OIDC_CLIENT_ID', 'JUKECORD_OIDC_ADMIN_GROUPS'];
+    assert.equal(setNameOf(view, sso, 'en'), 'SSO (OIDC)');
+    assert.equal(setNameOf(view, sso, 'ko'), 'SSO(OIDC)');
+    // One area's settings of no one part: the area's name.
+    assert.equal(setNameOf(view, ['JUKECORD_QUEUE_MAX', 'JUKECORD_TRACK_MAX'], 'en'), 'Media and limits');
+    assert.equal(setNameOf(view, ['JUKECORD_OIDC_ISSUER', 'JUKECORD_LDAP_URL'], 'en'), 'Logins');
+    // Of several areas, or of none: no name (the check keeps the save's).
+    assert.equal(setNameOf(view, ['JUKECORD_QUEUE_MAX', 'JUKECORD_LDAP_URL'], 'en'), null);
+    assert.equal(setNameOf(view, [], 'en'), null);
+  });
+});
+
 describe("the database's tile during a move", () => {
   it('says a failed copy in the colour of a problem, and a copy under way in the waiting one', () => {
     const view = freshView();
@@ -582,6 +520,38 @@ describe('turning a way of logging in off', () => {
   });
 });
 
+describe("the Discord login's application", () => {
+  it("fills in the bot's application where the login has none, and leaves one set up or set elsewhere as it is", () => {
+    const view = freshView();
+    const bot = '100000000000000009';
+    const discordLogin = (connected: string | null) =>
+      flowOf(view, 'logins', words('en'), 'en', connected)?.choices.find((each) => each.id === 'discord-login');
+    // A bot connected and no application yet: its ID put in when the Discord login is chosen, as if typed (the host
+    // copied it from the portal by hand, beside the bot it already had).
+    assert.deepEqual(discordLogin(bot)?.sets, { JUKECORD_DISCORD_CLIENT_ID: bot });
+    // No bot: nothing to fill in.
+    assert.deepEqual(discordLogin(null)?.sets, {});
+    // An application saved here already: it stays.
+    Object.assign(setting(view, 'JUKECORD_DISCORD_CLIENT_ID'), { value: '100000000000000001', source: 'saved' });
+    assert.deepEqual(discordLogin(bot)?.sets, {});
+    // One the environment sets (or none it lets the page set): nothing put over it.
+    Object.assign(setting(view, 'JUKECORD_DISCORD_CLIENT_ID'), {
+      value: null,
+      source: 'default',
+      locked: 'environment',
+    });
+    assert.deepEqual(discordLogin(bot)?.sets, {});
+  });
+
+  it("links to the application's own OAuth2 page once its ID reads as one, else to the list of applications", () => {
+    const own = 'https://discord.com/developers/applications/100000000000000009/oauth2';
+    assert.equal(oauthPortal('100000000000000009'), own);
+    assert.equal(oauthPortal(' 100000000000000009 '), own);
+    for (const id of [null, '', 'jukecord', '12345'])
+      assert.equal(oauthPortal(id), 'https://discord.com/developers/applications', String(id));
+  });
+});
+
 describe('the keyboard in the sheet', () => {
   it('presses the main key on Enter in a field, never while an input method makes a word', () => {
     const field = { tagName: 'INPUT', type: 'text' };
@@ -676,7 +646,7 @@ describe('the tiles of a new jukecord', () => {
       listens: 'This machine alone, port 47310',
     });
     assert.deepEqual(tile('ko'), {
-      sentence: '이 컴퓨터에서만, 포트 47310에서 패널을 엶',
+      sentence: '이 컴퓨터에서만 패널을 열 수 있음(포트 47310)',
       listens: '이 컴퓨터만, 포트 47310',
     });
     // Opened to the network (JUKECORD_BIND=0.0.0.0), and on one address of the host.
@@ -724,7 +694,7 @@ describe('the tiles of a new jukecord', () => {
 });
 
 describe('an empty field', () => {
-  it('shows an example of its form or nothing, or what an empty field gives, and never "None"', () => {
+  it('shows an example of its form or what an empty field gives, each said as such, or nothing, and never "None"', () => {
     const view = freshView();
     const named = (name: string) => view.settings.find((each) => each.name === name);
     for (const lang of ['en', 'ko'] as const) {
@@ -735,30 +705,66 @@ describe('an empty field', () => {
         assert.notEqual(placeholder, said.setNone, `${one.name} in ${lang}`);
         // A field that holds its default shows it: no placeholder over it.
         if (one.default !== null) assert.equal(placeholder, '', one.name);
+        // Grey words in an empty field say what they are, an example or the default: bare, "ldaps://ldap.example.org"
+        // and "an anonymous search" read as values typed, in fields marked as needing one.
+        if (placeholder)
+          assert.match(
+            placeholder,
+            lang === 'en' ? /^(e\.g\. |Default: )/ : /^(예: |기본값: )/,
+            `${one.name} in ${lang}`,
+          );
       }
     }
-    // An example in the field's own form, as the guides write it.
+    // An example in the field's own form, as the guides write it, said as an example.
     assert.equal(
       placeholderOf(setting(view, 'JUKECORD_LDAP_URL'), words('en'), 'en', named),
-      'ldaps://ldap.example.org',
+      'e.g. ldaps://ldap.example.org',
     );
     assert.equal(
       placeholderOf(setting(view, 'JUKECORD_LDAP_BASE_DN'), words('ko'), 'ko', named),
-      'ou=people,dc=example,dc=org',
+      '예: ou=people,dc=example,dc=org',
     );
     assert.equal(
       placeholderOf(setting(view, 'JUKECORD_PUBLIC_URL'), words('en'), 'en', named),
-      'https://music.example.com',
+      'e.g. https://music.example.com',
     );
-    // What an empty field gives where it is made from something else, in words.
-    assert.equal(placeholderOf(setting(view, 'JUKECORD_LDAP_GROUP_FILTER'), words('en'), 'en', named), 'memberOf');
+    // What an empty field gives where it is made from something else, in words, said as its default.
+    assert.equal(
+      placeholderOf(setting(view, 'JUKECORD_LDAP_GROUP_FILTER'), words('en'), 'en', named),
+      'Default: memberOf',
+    );
+    assert.equal(
+      plain(placeholderOf(setting(view, 'JUKECORD_LDAP_BIND_DN'), words('ko'), 'ko', named)),
+      '기본값: 익명 검색',
+    );
     // A secret, and an ID handed out elsewhere: nothing to copy from an example.
     assert.equal(placeholderOf(setting(view, 'JUKECORD_DISCORD_CLIENT_ID'), words('en'), 'en', named), '');
     // Every example names a setting that has no default, in an address's form where the setting is an address.
     for (const one of view.settings) {
-      const example = placeholderOf(one, words('en'), 'en', named);
+      const example = placeholderOf(one, words('en'), 'en', named).replace(/^e\.g\. /, '');
       if (one.kind === 'url' && example && !one.defaultNote)
         assert.ok(URL.canParse(example), `${one.name}: ${example}`);
+    }
+  });
+
+  it('says plainly that a field the way needs is still empty', () => {
+    const view = freshView();
+    const named = (name: string) => view.settings.find((each) => each.name === name);
+    const directory =
+      flowOf(view, 'logins', words('en'), 'en')?.choices.find((each) => each.id === 'directory') ?? null;
+    // The directory chosen, its address and base DN not typed: each said at its field as needed, in a word (it said
+    // "Type it to go on" under an example that read as typed).
+    for (const [lang, word] of [
+      ['en', 'Required'],
+      ['ko', '필수'],
+    ] as const) {
+      assert.deepEqual(
+        requiredChecks(directory, new Map(), words(lang), lang, named).map((check) => [check.setting, check.detail]),
+        [
+          ['JUKECORD_LDAP_URL', word],
+          ['JUKECORD_LDAP_BASE_DN', word],
+        ],
+      );
     }
   });
 

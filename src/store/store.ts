@@ -101,6 +101,19 @@ function* batches<T>(items: readonly T[]): Generator<readonly T[]> {
   }
 }
 
+// The values of a lookup (WHERE ... IN), a hundred to a statement, each statement's places filled to ten or a hundred
+// by its last value said again (a value twice in IN finds the same rows): one statement for up to a hundred values, of
+// two texts in all, each prepared once (see batches, whose sizes would take eight people as eight statements).
+function* lookups<T>(values: readonly T[]): Generator<readonly T[]> {
+  for (let at = 0; at < values.length; at += 100) {
+    const batch = values.slice(at, at + 100);
+    // Never empty: the loop runs only while values remain.
+    const last = batch[batch.length - 1] as T;
+    const size = batch.length <= 10 ? 10 : 100;
+    yield [...batch, ...Array.from({ length: size - batch.length }, () => last)];
+  }
+}
+
 // The `?, ?, ?` of a list of values.
 function marks(count: number): string {
   return Array.from({ length: count }, () => '?').join(', ');
@@ -132,6 +145,12 @@ export interface StoreOptions {
    * jukecord's schema already, or the copy is refused (a copy reads a database, it does not change it).
    */
   readonly migrate?: boolean;
+  /**
+   * Called before a database jukecord ran on (`from` above 0) is brought up to a newer schema (`to`), which no older
+   * jukecord can use: where a start copies a SQLite file aside first, or says to back a server's up (store/open.ts).
+   * A failure keeps the database as it was.
+   */
+  readonly beforeMigrating?: (from: number, to: number) => Promise<void>;
 }
 
 /** The kinds of database jukecord runs on, as the status and the doctor name them. */
@@ -226,7 +245,7 @@ export class Store {
     const store = new Store(sql, options.now ?? Date.now);
     try {
       if (options.migrate === false) await store.atLatest();
-      else await store.migrate();
+      else await store.migrate(options.beforeMigrating);
     } catch (error) {
       // A failed migration leaves the database untouched (it runs in a transaction); close it so the file is not held.
       await sql.close();
@@ -303,14 +322,16 @@ export class Store {
   }
   private made = false;
 
-  // Applies every migration newer than the database, each in its own transaction with its version.
-  private async migrate(): Promise<void> {
-    if (this.sql.dialect !== 'sqlite') return this.migrateServer();
+  // Applies every migration newer than the database, each in its own transaction with its version: after `before`,
+  // for a database jukecord ran on that moves to a newer schema (see StoreOptions.beforeMigrating).
+  private async migrate(before?: (from: number, to: number) => Promise<void>): Promise<void> {
+    if (this.sql.dialect !== 'sqlite') return this.migrateServer(before);
     const current = await this.schemaVersion();
     const latest = MIGRATIONS.at(-1)?.version ?? 0;
     refuseNewer(current, latest);
     // No schema at all: this store makes it.
     this.made = current === 0;
+    if (current > 0 && current < latest) await before?.(current, latest);
     for (const migration of MIGRATIONS) {
       if (migration.version <= current) continue;
       await this.transaction(async () => {
@@ -326,13 +347,15 @@ export class Store {
    * migration after it, each with its version. Under a lock of the server's, so two jukecords starting at once on one
    * database (a core and an edge) do not both make the tables: the second waits and finds them made.
    */
-  private async migrateServer(): Promise<void> {
+  private async migrateServer(beforeMigrating?: (from: number, to: number) => Promise<void>): Promise<void> {
     const dialect = this.sql.dialect === 'postgres' ? 'postgres' : 'mysql';
     const latest = MIGRATIONS.at(-1)?.version ?? 0;
     // Read before the lock as well: a database at the latest version (every start but the first) needs no lock.
     const before = await this.schemaVersion();
     refuseNewer(before, latest);
     if (before === latest) return;
+    // One jukecord ran on that moves to a newer schema: said before it does (see StoreOptions.beforeMigrating).
+    if (before > 0) await beforeMigrating?.(before, latest);
     await this.transaction(
       async () => {
         // PostgreSQL's advisory lock ends with the transaction; MySQL's with the connection or its release below.
@@ -524,45 +547,6 @@ export async function tablesIn(sql: SqlExecutor): Promise<string[]> {
     `SELECT table_name AS name FROM information_schema.tables WHERE table_schema = ${where} ORDER BY table_name`,
   );
   return rows.map((row) => text(row, 'name'));
-}
-
-/**
- * What the database an executor reaches is, as its server says it, for telling two addresses of one database apart
- * from two databases (a host name and its address, a link to a file): a SQLite file's device and inode; PostgreSQL's
- * start (to the microsecond), the database's id and the schema; MySQL's and MariaDB's start (the second, in the high
- * bits of UUID_SHORT), host name, port, data folder and database. Null when it cannot be told (a database in memory,
- * a server that would not say).
- */
-export async function identityOf(sql: SqlExecutor): Promise<string | null> {
-  try {
-    if (sql instanceof SqliteExecutor) return fileIdentity(sql.file);
-    if (sql.dialect === 'postgres') {
-      const row = await sql.get(
-        `SELECT pg_postmaster_start_time()::text AS started, current_schema() AS schema,
-                (SELECT oid::text FROM pg_database WHERE datname = current_database()) AS id`,
-      );
-      return row ? `postgres ${String(row.started)} ${String(row.id)} ${String(row.schema)}` : null;
-    }
-    const row = await sql.get(
-      'SELECT UUID_SHORT() >> 24 AS started, @@hostname AS host, @@port AS port, @@datadir AS dir, DATABASE() AS db',
-    );
-    return row
-      ? `mysql ${String(row.started)} ${String(row.host)} ${String(row.port)} ${String(row.dir)} ${String(row.db)}`
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-/** A SQLite file's identity (see identityOf) without opening it, or null when it is not there or in memory. */
-export function fileIdentity(file: string): string | null {
-  if (file === ':memory:') return null;
-  try {
-    const stat = fs.statSync(file);
-    return `sqlite ${stat.dev} ${stat.ino}`;
-  } catch {
-    return null;
-  }
 }
 
 /** The schema version of the database an executor reaches, whatever it is (0: no jukecord schema yet). */
@@ -879,18 +863,52 @@ export class QueueRepository {
     }, READ_COMMITTED);
   }
 
-  /** Moves one item to `index` (counted in the queue as it is before the move). */
+  /**
+   * Moves one item to `index` (counted in the queue as it is before the move).
+   *
+   * Three statements whatever the queue's length: the item's place with the queue's length, the items between its
+   * place and the new one shifted by one place, and the item itself. It read the whole queue and wrote every row
+   * between the two places in batches of a hundred: 103 statements and most of a tenth of a second for a move from the
+   * end of a 10,000-track queue to its start.
+   */
   async move(guildId: string, itemId: number, index: number): Promise<void> {
     await this.store.transaction(async () => {
-      const { ids, at } = await this.order(guildId);
-      const from = ids.indexOf(itemId);
-      if (from === -1) throw new NotInQueue(itemId);
-      if (index < 0 || index >= ids.length)
-        throw new StoreError(`position ${index} is outside the queue (0-${ids.length - 1})`);
-      // Take it out and put it back at the target place.
-      ids.splice(from, 1);
-      ids.splice(index, 0, itemId);
-      await this.writeOrder(guildId, ids, at);
+      // Where the item is, and how long the queue is, in one statement (the count from the server's index).
+      const row = await this.store.sql.get(
+        `SELECT position, (SELECT COUNT(*) FROM queue_items WHERE guild_id = ?) AS n
+           FROM queue_items WHERE id = ? AND guild_id = ?`,
+        [guildId, itemId, guildId],
+      );
+      if (!row) throw new NotInQueue(itemId);
+      const length = int(row, 'n');
+      // Past the end: said with the queue's length, by the field the API names (it said "position", with a range).
+      if (index < 0 || index >= length)
+        throw new StoreError(
+          `the queue has ${length} ${length === 1 ? 'track' : 'tracks'}: index ${index} is past its end (0 to ${length - 1})`,
+        );
+      // Positions are 0..n-1 (every change keeps them so), so the item's place is its index in the queue.
+      const from = int(row, 'position');
+      // Already there: nothing to write.
+      if (from === index) return;
+      // The items between the two places move one place towards the one it leaves, in one statement through the
+      // server's own index, as closeGap's (no other server's row is read or locked); the index is not unique, so the
+      // positions it passes through on the way are allowed.
+      const through = this.store.dialect.throughIndex('queue_items', QUEUE_INDEX);
+      if (from < index) {
+        // Moving later: the ones after it, up to the new place, come one place forward.
+        await this.store.sql.run(
+          `UPDATE ${through} SET position = position - 1 WHERE guild_id = ? AND position > ? AND position <= ?`,
+          [guildId, from, index],
+        );
+      } else {
+        // Moving earlier: the ones from the new place up to it go one place back.
+        await this.store.sql.run(
+          `UPDATE ${through} SET position = position + 1 WHERE guild_id = ? AND position >= ? AND position < ?`,
+          [guildId, index, from],
+        );
+      }
+      // Then the item itself, by its key, into the place made for it.
+      await this.store.sql.run('UPDATE queue_items SET position = ? WHERE id = ?', [index, itemId]);
     }, READ_COMMITTED);
   }
 
@@ -1439,6 +1457,18 @@ function historyFrom(row: Row): HistoryEntry {
   };
 }
 
+/**
+ * The most tracks a playlist holds, saved from the queue or imported from a file alike: a full queue of the default
+ * length with the track playing (1001) fits, and so does the file its export makes. Two limits (a save took any
+ * length, an import 500) lost a long playlist's tail on its way out and back in, without a word.
+ */
+export const PLAYLIST_MOST = 2000;
+
+/** What a playlist past PLAYLIST_MOST is told, with how many tracks it would hold. */
+export function playlistTooLong(tracks: number): string {
+  return `a playlist holds at most ${PLAYLIST_MOST} tracks; this one would hold ${tracks}`;
+}
+
 /** What a playlist name that is too short or too long is told. */
 export const PLAYLIST_NAME_LENGTH = 'a playlist name is 1 to 100 characters';
 /** What a playlist name with a character it cannot hold is told (see playlistNameProblem). */
@@ -1496,6 +1526,8 @@ export class PlaylistRepository {
     // text, breaks every list it appears in.
     const problem = playlistNameProblem(clean);
     if (problem) throw new StoreError(problem);
+    // One limit for every playlist, however it is made (see PLAYLIST_MOST).
+    if (trackIds.length > PLAYLIST_MOST) throw new StoreError(playlistTooLong(trackIds.length));
     return this.store.transaction(async () => {
       const now = this.now();
       // The id of the list, new or kept.
@@ -1901,13 +1933,25 @@ export class UserRepository {
     return row ? { id: text(row, 'id'), name: text(row, 'name'), avatar: textOrNull(row, 'avatar') } : null;
   }
 
-  /** The people among `ids` that are known; unknown IDs are simply absent from the map. */
+  /**
+   * The people among `ids` that are known; unknown IDs are simply absent from the map. One statement for up to a
+   * hundred people (see lookups): they were read one person at a time, a statement each (8 of the 9 of a queue's read,
+   * and every live queue message went through it), 70 ms on PostgreSQL for 200 people where one statement takes 1.
+   */
   async many(ids: Iterable<string>): Promise<Map<string, Person>> {
     const people = new Map<string, Person>();
-    // One lookup per distinct ID: a queue of a thousand tracks is added by a handful of people.
-    for (const id of new Set(ids)) {
-      const person = await this.get(id);
-      if (person) people.set(id, person);
+    // Each distinct ID once.
+    const wanted = [...new Set(ids)];
+    for (const batch of lookups(wanted)) {
+      const rows = await this.store.sql.all(
+        `SELECT id, name, avatar FROM users WHERE id IN (${marks(batch.length)})`,
+        batch,
+      );
+      // Each found person by their ID (an ID said twice to fill the places finds the same row twice).
+      for (const row of rows) {
+        const id = text(row, 'id');
+        people.set(id, { id, name: text(row, 'name'), avatar: textOrNull(row, 'avatar') });
+      }
     }
     return people;
   }

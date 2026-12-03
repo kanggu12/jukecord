@@ -46,14 +46,64 @@ export function fill(parent: Element, ...children: Child[]): void {
   append(parent, children);
 }
 
+// Whether the panel's keys are off for a moment only, the live connection being away (holdWhile).
+let waiting: () => boolean = () => false;
+
 /**
- * Turns a key off (or on again) by what it can do now. A disabled key cannot hold the keyboard's focus, which then fell
- * to the page (Stop pressed by the keyboard, Skip on the last track, Clear): a key turned off while it has the focus
- * hands it to the first of `instead` that can take it (on the page, not disabled).
+ * Says when keys are off only for a moment (`fn`: the live connection is away). A key turned off then with the
+ * keyboard's focus on it keeps the focus: it looks and says that it is off, and does nothing when pressed, until it is
+ * on again (setOff). Handed on as for a key that is off for good, the focus went from Pause to the add field, or from a
+ * row to the page, each time the connection dropped for a second, and what was typed next went there.
  */
-export function setOff(key: HTMLButtonElement, off: boolean, ...instead: (HTMLElement | null | undefined)[]): void {
+export function holdWhile(fn: () => boolean): void {
+  waiting = fn;
+  const held = (event: Event) =>
+    event.target instanceof Element ? event.target.closest<HTMLElement>('[data-held]') : null;
+  // Before any key's own handler: a press of a held key (by the pointer, Enter or Space) ends here.
+  document.addEventListener(
+    'click',
+    (event) => {
+      if (!held(event)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },
+    true,
+  );
+  // A held slider does not move under the keyboard (style.css keeps the pointer off it); Tab still leaves it.
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Tab' && held(event) instanceof HTMLInputElement) event.preventDefault();
+    },
+    true,
+  );
+}
+
+/**
+ * Turns a key (or a slider) off, or on again, by what it can do now. A disabled key cannot hold the keyboard's focus,
+ * which then fell to the page (Stop pressed by the keyboard, Skip on the last track, Clear): a key turned off while it
+ * has the focus hands it to the first of `instead` that can take it (on the page, not disabled). Off for a moment only,
+ * it keeps the focus instead (holdWhile).
+ */
+export function setOff(
+  key: HTMLButtonElement | HTMLInputElement,
+  off: boolean,
+  ...instead: (HTMLElement | null | undefined)[]
+): void {
   // Whether this change takes the focus away from the key (not one it lost already).
   const losing = off && !key.disabled && document.activeElement === key;
+  // Held already, or the one the focus is on as the connection goes: said to be off, and left where it is.
+  const hold = off && waiting() && (losing || key.dataset.held !== undefined);
+  if (hold) {
+    key.dataset.held = '';
+    key.setAttribute('aria-disabled', 'true');
+    return;
+  }
+  if (key.dataset.held !== undefined) {
+    delete key.dataset.held;
+    // A press still under way, or a track getting ready, says that it is off for itself.
+    if (!key.matches('.busy, .getting')) key.removeAttribute('aria-disabled');
+  }
   key.disabled = off;
   if (!losing) return;
   const next = instead.find(
@@ -104,6 +154,24 @@ export function keepingFocus(list: HTMLElement, rebuild: () => void, empty?: () 
   }
   const same = key ? shown(again.querySelector<HTMLElement>(`[data-key="${key}"]`)) : null;
   (same ?? shown(again.querySelector<HTMLElement>('a')))?.focus({ preventScroll: true });
+}
+
+/**
+ * Sets an element's words, only when they differ: words set again are a change all the same, which the page lays out
+ * again (the queue's head is drawn at every change of the queue, several a second). Words alone in their element are
+ * changed in place: a new text node put in is a node inserted, which the stylesheet's :has() rules look at again for
+ * the element and every one round it (a row's place number, set so, restyled the whole list).
+ */
+export function setWords(element: HTMLElement, text: string): void {
+  const only = element.firstChild;
+  if (only && only.nodeType === Node.TEXT_NODE && !only.nextSibling) {
+    if ((only as Text).data !== text) (only as Text).data = text;
+  } else if (element.textContent !== text) element.textContent = text;
+}
+
+/** Sets an attribute, only when its value differs (see setWords). */
+export function setAttr(element: Element, name: string, value: string): void {
+  if (element.getAttribute(name) !== value) element.setAttribute(name, value);
 }
 
 /**

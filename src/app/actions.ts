@@ -26,8 +26,9 @@ import {
   type QueueItem,
   type Track,
 } from '../core/types.ts';
+import type { LoginTrouble } from '../discord/trouble.ts';
 import type { Logger } from '../log.ts';
-import { type AddressCheck, AddressError } from '../media/address.ts';
+import { type AddressCheck, AddressError, NoAnswerError } from '../media/address.ts';
 import { BATCH_MOST, BatchLookups } from '../media/batch.ts';
 import { BusyError } from '../media/busy.ts';
 import { LinkError, type Links } from '../media/links.ts';
@@ -45,7 +46,7 @@ import type {
   RepeatMode,
   Store,
 } from '../store/store.ts';
-import { LIKES_MAX, NotInQueue, playlistNameProblem, StoreError } from '../store/store.ts';
+import { LIKES_MAX, NotInQueue, PLAYLIST_MOST, playlistNameProblem, StoreError } from '../store/store.ts';
 import { VERSION } from '../version.ts';
 import type { Autoplay } from './autoplay.ts';
 import {
@@ -261,6 +262,8 @@ export interface Directory {
   member(guildId: string, userId: string): Promise<MemberInfo | null>;
   /** The server's text channels the bot may post in, in Discord's order (for the alerts channel). */
   textChannels?(guildId: string): TextChannelInfo[];
+  /** Why the bot is not logged in, after a login that failed (Discord out of reach, the token refused); null if not. */
+  trouble?(): LoginTrouble | null;
 }
 
 /** A text channel, for choosing where jukecord tells a server about trouble. */
@@ -315,11 +318,22 @@ export interface WrappedView extends HistoryWrapped {
 // Why a time was refused: the three ways to name one.
 const PERIOD_FORMS = 'the period is a year (2026), a month (2026-03) or last-12-months';
 
+// What a period no Wrapped can show is told: the years this server has plays of (sorted), or that it has none yet.
+function noWrapped(asked: string, years: readonly string[]): string {
+  const first = years[0];
+  const last = years.at(-1);
+  if (!first || !last) return `there is no Wrapped for ${asked}: this server has no plays yet`;
+  if (first === last) return `there is no Wrapped for ${asked}: this server has plays of ${first}`;
+  return `there is no Wrapped for ${asked}: this server has plays from ${first} to ${last}`;
+}
+
 /** What the status action reports. */
 export interface Status {
   readonly version: string;
   /** Whether the Discord bot is connected (false in browser-only mode or while connecting). */
   readonly discord: boolean;
+  /** Why the bot is not logged in, after a login that failed; null otherwise (discord/trouble.ts). */
+  readonly discordTrouble: LoginTrouble | null;
   readonly uptimeMs: number;
   /** Whether lyrics are looked up here (JUKECORD_LYRICS). */
   readonly lyrics: boolean;
@@ -386,15 +400,17 @@ export interface PlaylistExport {
   readonly content: string;
 }
 
-/** What an import made: the playlist, how many tracks it holds, and how many entries were left out. */
+/**
+ * What an import made: the playlist, how many tracks it holds, how many entries were left out, and of those how many
+ * were past the most a playlist holds (`most`), which the answer says so a file's cut tail is never lost unsaid.
+ */
 export interface ImportResult {
   readonly playlist: Playlist;
   readonly tracks: number;
   readonly leftOut: number;
+  readonly cut: number;
+  readonly most: number;
 }
-
-/** The most entries an import takes (as many as a playlist added from a site). */
-export const IMPORT_MOST = 500;
 
 /** What an add did: the new queue items, and how many tracks were left out and why. */
 export interface AddResult {
@@ -873,10 +889,11 @@ export class Actions {
 
   /** The queue in play order, with its change counter. */
   async queue(context: ActionContext): Promise<{ items: QueueItem[]; version: number }> {
-    return {
-      items: await this.options.queue.list(context.guildId),
-      version: this.options.queue.version(context.guildId),
-    };
+    // The version first: a change that lands while the list is read gives a newer list under the older version, which
+    // the change's own message then brings again. Read after the list, it could be newer than the tracks beside it, and
+    // a panel that held it thought itself up to date until the queue's next change.
+    const version = this.options.queue.version(context.guildId);
+    return { items: await this.options.queue.list(context.guildId), version };
   }
 
   async remove(context: ActionContext, itemId: number): Promise<void> {
@@ -1098,6 +1115,15 @@ export class Actions {
       kind = 'month';
       first = Date.UTC(Number(monthMatch[1]), Number(monthMatch[2]) - 1, 1) / DAY;
       after = Date.UTC(Number(monthMatch[1]), Number(monthMatch[2]), 1) / DAY;
+    } else if (yearMatch || monthMatch) {
+      // A year or a month before any jukecord could have played it (1900 is a year all the same): said with the years
+      // this server has plays of, which Wrapped can show.
+      const years = [
+        ...new Set(
+          (await this.options.store.history.months(context.guildId, offsetMs)).months.map((m) => m.slice(0, 4)),
+        ),
+      ].sort();
+      throw new ActionError('invalid', noWrapped(asked, years));
     } else {
       throw new ActionError('invalid', PERIOD_FORMS);
     }
@@ -1174,6 +1200,8 @@ export class Actions {
     return {
       version: VERSION,
       discord: this.options.discordReady?.() ?? false,
+      // Said in Discord's terms while a login fails, so status and the panel say why the bot is not there.
+      discordTrouble: this.options.directory?.trouble?.() ?? null,
       uptimeMs: Date.now() - (this.options.startedAt ?? Date.now()),
       lyrics: this.lyricsSource !== null,
     };
@@ -1472,10 +1500,27 @@ export class Actions {
       throw error;
     }
     if (file.entries.length === 0) throw new ActionError('invalid', 'there is nothing to import in it');
-    const entries = file.entries.slice(0, IMPORT_MOST);
+    // As many entries as a playlist holds; the rest are cut, and the answer says so.
+    const entries = file.entries.slice(0, PLAYLIST_MOST);
     // Each entry's tracks (a line may be a playlist's address), or null when nothing was found for it.
     const found: (Track[] | null)[] = entries.map(() => null);
     const toLook: number[] = [];
+    // The address check of each site once for this import, its answer kept by the site (a file of five hundred tracks
+    // of one site asked the name servers five hundred times, each answer some seconds when none answered).
+    const checked = new Map<string, Promise<void>>();
+    const check = this.options.checkAddress;
+    const checkOnce = (url: URL): Promise<void> => {
+      if (!check) return Promise.resolve();
+      const key = `${url.protocol}//${url.hostname}`;
+      let answer = checked.get(key);
+      if (!answer) {
+        answer = check(url);
+        // Kept as it is, a refusal too; whoever awaits it hears it (an unawaited one is no failure of its own).
+        answer.catch(() => {});
+        checked.set(key, answer);
+      }
+      return answer;
+    };
     for (const [index, entry] of entries.entries()) {
       if (entry.url) {
         const url = new URL(entry.url);
@@ -1491,8 +1536,12 @@ export class Actions {
           // for this server's playlists alone, never as the address's own track, which every server's adds are
           // answered from (a file's words and a made-up length were everyone's), and looked up for real at its play.
           try {
-            await this.options.checkAddress?.(url);
-          } catch {
+            await checkOnce(url);
+          } catch (error) {
+            // No name server answers: a moment's trouble of this machine, the import refused as a whole (nothing
+            // saved) for the person to try again, where every entry was asked again and then left out.
+            if (error instanceof NoAnswerError)
+              throw new ActionError('unavailable', REASONS.offline, { retryAfterMs: TROUBLE_RETRY_MS, spent: true });
             continue;
           }
           found[index] = [
@@ -1532,14 +1581,25 @@ export class Actions {
       // not be found: the import is refused as a whole, nothing saved, as a change of the queue is.
       const down = results.find((result) => result instanceof ConnectionError);
       if (down) throw down;
+      // A lookup that met a moment's trouble of this machine (no name server, no route out): the import is refused as
+      // a whole too, to be tried again, rather than its lines left out as not found.
+      const offline = results.find(
+        (result) => result instanceof Error && plainReason(result.message) === REASONS.offline,
+      );
+      if (offline)
+        throw new ActionError('unavailable', REASONS.offline, { retryAfterMs: TROUBLE_RETRY_MS, spent: true });
       results.forEach((result, at) => {
         const index = asked[at];
         if (index !== undefined && !(result instanceof Error)) found[index] = result;
       });
     }
-    // In the file's order, at most as many as a playlist takes (a line that was a playlist's address adds several).
-    const tracks = found.flatMap((entry) => entry ?? []).slice(0, IMPORT_MOST);
-    const leftOut = file.entries.length - entries.length + found.filter((entry) => entry === null).length;
+    // In the file's order, at most as many as a playlist holds (a line that was a playlist's address adds several).
+    const every = found.flatMap((entry) => entry ?? []);
+    const tracks = every.slice(0, PLAYLIST_MOST);
+    // Past the most a playlist holds: the file's entries after it, and the tracks a playlist's address brought past it.
+    const cut = file.entries.length - entries.length + (every.length - tracks.length);
+    // Left out in all: those, and the entries nothing was found for.
+    const leftOut = cut + found.filter((entry) => entry === null).length;
     if (tracks.length === 0) throw new ActionError('not-found', 'nothing in it could be found');
     return this.change(context.guildId, async () => {
       // Taken while the lookups ran: refused as before, rather than saved over.
@@ -1552,7 +1612,7 @@ export class Actions {
           tracks.map((track) => track.id),
           context.userId,
         );
-        return { playlist, tracks: tracks.length, leftOut };
+        return { playlist, tracks: tracks.length, leftOut, cut, most: PLAYLIST_MOST };
       } catch (error) {
         throw this.fromStore(error);
       }

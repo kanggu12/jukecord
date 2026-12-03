@@ -18,9 +18,11 @@
  * Nothing here reads a file or the network: the certificates are read when the executor opens, so the settings can be
  * checked (and tested) on their own.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { hostAndPort } from '../reach.ts';
 import { shellPath } from '../settings/paths.ts';
+import type { DatabaseServer } from './sql.ts';
 
 /** How a connection to a database server is encrypted and what of the server is checked (libpq's sslmode). */
 export type TlsMode = 'disable' | 'require' | 'verify-ca' | 'verify-full';
@@ -275,17 +277,70 @@ export function withoutPassword(text: string): string {
   return `${text.slice(0, colon + 1)}…${text.slice(at)}`;
 }
 
-/** Whether two addresses are the same database (a copy onto itself would empty it first). */
+/**
+ * Whether two addresses are the same database as written (a copy onto itself would empty it first): the same server
+ * (host and port, or socket), database and schema, whatever the scheme's product word and the password; a SQLite file
+ * by the file it really is (see realFile). Two written apart may still be one database (a host name and its address, a
+ * schema left to the server and the same one named, which only the server can say is the same), so what copies into a
+ * database asks the servers too (store/identity.ts); this answer never says two are one where they are not.
+ */
 export function sameDatabase(a: DatabaseAddress, b: DatabaseAddress): boolean {
-  if (a.kind === 'sqlite') return b.kind === 'sqlite' && a.file === b.file;
+  if (a.kind === 'sqlite') return b.kind === 'sqlite' && realFile(a.file) === realFile(b.file);
   if (b.kind === 'sqlite') return false;
-  // The same server (host and port, or socket), database and schema; the product word of the scheme does not matter.
   return (
     a.kind === b.kind &&
     a.host.toLowerCase() === b.host.toLowerCase() &&
     a.port === b.port &&
     a.socket === b.socket &&
     a.database === b.database &&
-    (a.schema ?? 'public') === (b.schema ?? 'public')
+    // A schema left out is the server's default, which may be public or another (one named after the user comes first):
+    // the same as a schema named only when the server says so.
+    a.schema === b.schema
   );
+}
+
+/**
+ * An address named as its server says what it is, once it answers: a MariaDB reached by mysql:// was MariaDB in db
+ * status and MySQL in db copy and restore. A SQLite file is named by its address alone.
+ */
+export function namedByServer(address: DatabaseAddress, server: DatabaseServer): DatabaseAddress {
+  if (address.kind === 'sqlite' || server.product === 'SQLite') return address;
+  return { ...address, product: server.product };
+}
+
+/**
+ * A SQLite file's path with every link in it followed, as the system resolves it: two spellings of one file (a link to
+ * it, a path through a linked folder) are one, and the holds' lock file goes beside it (store/hold.ts), where both meet.
+ * A file not made yet is its folder's real path and its name, also when a link already leads to it: SQLite makes the
+ * file the link names, so a lock taken beside the link before that was not the one taken beside the file after it, and
+ * two jukecords given the same link both acted. A folder not made yet is the path as it is.
+ */
+export function realFile(file: string): string {
+  let at = path.resolve(file);
+  // Each link of a chain in turn; as many as Linux itself follows, so links that lead to each other end.
+  for (let links = 0; links < 40; links += 1) {
+    try {
+      // The system's own answer (on Windows, with the true case of every name).
+      return fs.realpathSync.native(at);
+    } catch {
+      // Not there yet: its folder's, which may be a link too.
+    }
+    let folder = path.dirname(at);
+    try {
+      folder = fs.realpathSync.native(folder);
+    } catch {
+      // A folder not made yet either: the path as it is.
+    }
+    at = path.join(folder, path.basename(at));
+    let target: string;
+    try {
+      target = fs.readlinkSync(at);
+    } catch {
+      // No link (or nothing at all): this is the file that will be made.
+      return at;
+    }
+    // A link to a file not made yet: where it leads, from the folder the link is really in.
+    at = path.resolve(folder, target);
+  }
+  return path.resolve(file);
 }

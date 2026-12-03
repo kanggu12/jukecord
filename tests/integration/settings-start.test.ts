@@ -8,13 +8,13 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import { SETTINGS_FILE } from '../../src/settings/file.ts';
 import { RESTART_EXIT_CODE } from '../../src/settings/restart.ts';
+import { freePort } from '../support/port.ts';
 import { haveOpenssl, httpsServer, testAuthority } from '../support/tls.ts';
 
 const folders: string[] = [];
@@ -24,22 +24,6 @@ after(() => {
   for (const child of running) child.kill('SIGKILL');
   for (const folder of folders) fs.rmSync(folder, { recursive: true, force: true });
 });
-
-// A port nobody listens on now.
-// A port nothing listens on, for a jukecord to take a moment later. Not one the system hands out (listen on 0): those
-// come from its range for outgoing connections, and another test's connection can take one before jukecord binds it.
-// One below that range instead, tried first.
-async function freePort(): Promise<number> {
-  for (;;) {
-    const port = 20_000 + Math.floor(Math.random() * 10_000);
-    const free = await new Promise<boolean>((resolve) => {
-      const server = net.createServer();
-      server.once('error', () => resolve(false));
-      server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
-    });
-    if (free) return port;
-  }
-}
 
 // A jukecord started in a data folder: its output, and how it ended.
 interface Run {

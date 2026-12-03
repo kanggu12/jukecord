@@ -207,6 +207,23 @@ describe('one name for one thing', () => {
   });
 });
 
+describe("the log's levels", () => {
+  // What is said, with no-break spaces read as spaces.
+  const plain = (text: string) => text.replaceAll(NBSP, ' ');
+
+  it("names the log's levels as the least each keeps, as its filter keeps the ones above too", () => {
+    // "Info" chosen showed the warnings and errors too: each but the first and the last says so.
+    assert.deepEqual(
+      ['levelAll', 'levelInfo', 'levelWarn', 'levelError'].map((key) => plain(String(words('en')[key as 'levelAll']))),
+      ['All', 'Info and up', 'Warnings and up', 'Errors'],
+    );
+    assert.deepEqual(
+      ['levelAll', 'levelInfo', 'levelWarn', 'levelError'].map((key) => plain(String(words('ko')[key as 'levelAll']))),
+      ['전체', '정보 이상', '경고 이상', '오류'],
+    );
+  });
+});
+
 describe("a sentence's last words, kept together", () => {
   it('keeps the last two words of a sentence together, the last three of a long one, and leaves short lines alone', () => {
     // The panel's paragraphs fill their lines and keep one word off a last line: kept together, the words count as one
@@ -269,5 +286,78 @@ describe('a login held back, and an add that started playing', () => {
     assert.equal(plain(words('en').addedPlaying(4)), 'Playing now · 3 more queued');
     assert.equal(plain(words('ko').addedPlaying(1)), '바로 재생함');
     assert.equal(plain(words('ko').addedPlaying(3)), '바로 재생함 · 2곡은 대기열에 추가함');
+  });
+});
+
+describe('Korean written for the page', () => {
+  // What is said, with no-break spaces read as spaces.
+  const plain = (text: string) => text.replaceAll(NBSP, ' ');
+
+  it('says the server tile, the restart, the invitation and a secret to type again as Korean says them', () => {
+    const ko = words('ko');
+    // Where people open the panel: "열 수 있음", not the rare "엶" of "opens the panel" put word by word.
+    assert.equal(plain(ko.areaServerAt('music.example.net')), 'music.example.net에서 패널을 열 수 있음');
+    assert.equal(plain(ko.areaServerLocal('8795')), '이 컴퓨터 주소로 패널을 열 수 있음(포트 8795)');
+    assert.ok(!lines(ko).some((line) => line.includes('엶')));
+    // The restart's question: the panel connects again once jukecord is back ("패널도 함께 돌아옴" read as translated).
+    assert.equal(
+      plain(ko.setRestartText('Docker')),
+      'jukecord가 멈춘 뒤 Docker가 다시 시작함. 그동안 음악이 몇 초 멈추고, 패널은 jukecord가 돌아오면 다시 연결됨.',
+    );
+    // What the host does in Discord, as a Korean page says it (Discord "asked the server to put" read as translated).
+    assert.equal(plain(ko.inviteText), '디스코드에서 봇을 넣을 서버를 고르고 채널 보기, 연결, 말하기 권한을 허용함.');
+    // One register through the line (it asked "…하세요" and then said "…않음").
+    assert.equal(plain(ko.setRetype), '다시 입력해야 함. 저장한 비밀 값은 새 주소로 보내지 않음');
+    // Where nothing starts jukecord again, said in the page's words for it, never "감독 프로그램" (a supervisor put word
+    // by word), for a restart and for a move alike.
+    for (const refusal of [
+      'nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and start it yourself',
+      'a database move ends in a restart, and nothing would start jukecord again here (it runs without a supervisor, as in a terminal): stop it and copy with jukecord db copy',
+    ]) {
+      const said = plain(sayError(refusal, 'ko'));
+      assert.ok(
+        !said.includes('감독') && said.includes('다시 시작해 줄 프로그램이 없음(터미널 등에서 직접 실행 중)'),
+        said,
+      );
+    }
+  });
+});
+
+describe('the music screens in Korean, and the cards named for what they hold', () => {
+  it('ends its state lines in nouns, as the rest do, never in "~세요"', () => {
+    // Lines that say a state and what follows from it on the player's screens: the empty queue's, a toast's, the bar's,
+    // the invite's, a copy's. Some of them ended "~세요" among lines that end in nouns ("대기열이 비어 있음").
+    const ko = words('ko');
+    const said = {
+      queueEmptyHint: ko.queueEmptyHint,
+      reload: ko.reload,
+      networkFailed: ko.networkFailed,
+      blocked: ko.blocked,
+      notCopied: ko.notCopied,
+      linkNotCopied: ko.linkNotCopied,
+      textNotCopied: ko.textNotCopied,
+      shownOnce: ko.shownOnce,
+      inviteShownOnce: ko.inviteShownOnce,
+      inviteShownOnceHere: ko.inviteShownOnceHere,
+    };
+    for (const [name, line] of Object.entries(said)) assert.doesNotMatch(line, /요\.?$/, `${name}: ${line}`);
+  });
+
+  it('asks whether to clear the queue in one plain sentence, not in notes', () => {
+    // "13곡이 대기열에서 빠짐. 현재 곡은 그대로." read as two notes, the second with no verb.
+    for (const n of [1, 13]) {
+      const said = words('ko').clearText(n);
+      assert.match(said, /^[^.]+\.$/, said);
+      assert.doesNotMatch(said, /그대로\.$/, said);
+    }
+  });
+
+  it('names the voice card for what it holds where there is no bot, in both languages', () => {
+    // "Voice channel" stood over "No Discord bot here: the music plays in browsers".
+    for (const lang of ['en', 'ko'] as const) {
+      const named = words(lang).listeningTogether;
+      assert.ok(named.trim(), lang);
+      assert.notEqual(named, words(lang).voice, lang);
+    }
   });
 });

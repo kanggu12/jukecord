@@ -6,17 +6,18 @@ import { spawn } from 'node:child_process';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
+import type net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { LoginChecks } from '../../src/auth/check.ts';
 import { COMMANDS } from '../../src/cli/commands.ts';
-import { type Here, parseLine, run, STARTING_WAIT_MS, SWITCHES, VALUED } from '../../src/cli/main.ts';
+import { type Here, listensElsewhere, parseLine, run, STARTING_WAIT_MS, SWITCHES, VALUED } from '../../src/cli/main.ts';
 import { holdDataFolder } from '../../src/folder-hold.ts';
 import { commandWord } from '../../src/reach.ts';
 import { testLog } from '../support/bus.ts';
+import { freePort } from '../support/port.ts';
 import { exampleTrack, GUILD, HOST_TOKEN, type TestServer, testServer } from '../support/web.ts';
 
 describe('parseLine', () => {
@@ -636,14 +637,65 @@ describe('a login link that another machine cannot open as it is', () => {
   });
 });
 
-// A port nothing listens on yet, for a server to open a moment later (or for none to).
-async function freePort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const port = (server.address() as net.AddressInfo).port;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
+describe('a jukecord of this data folder that listens elsewhere than asked', () => {
+  it('is said at once, with where to ask it, where the command waited half a minute and quoted its log', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-elsewhere-'));
+    // A jukecord that has run for a while on one port; the command's environment names another.
+    const listening = await freePort();
+    const asked = await freePort();
+    const hold = await holdDataFolder(dataDir, { what: 'jukecord', listen: `127.0.0.1:${listening}` });
+    try {
+      // What it logged since its start: up, then a track that could not be played (no part of any start).
+      fs.mkdirSync(path.join(dataDir, 'logs'));
+      const line = (level: string, msg: string) =>
+        JSON.stringify({ time: new Date().toISOString(), level, component: 'jukecord', msg, fields: {} });
+      fs.writeFileSync(
+        path.join(dataDir, 'logs', 'jukecord.log'),
+        `${line('info', 'the panel and the API are up')}\n${line('warn', 'skipping a track that could not be got ready')}\n`,
+      );
+      const err: string[] = [];
+      const began = Date.now();
+      const code = await run(
+        ['np'],
+        {
+          JUKECORD_URL: `http://127.0.0.1:${asked}`,
+          JUKECORD_DATA_DIR: dataDir,
+          JUKECORD_TOKEN: 'jkc_not-a-real-token',
+        },
+        (text, error) => {
+          if (error) err.push(text);
+        },
+        20_000,
+      );
+      assert.equal(code, 3);
+      // At once: no wait for a start that is not one.
+      assert.ok(Date.now() - began < 10_000);
+      assert.deepEqual(err, [
+        `jukecord runs here, listening on 127.0.0.1:${listening}, not at http://127.0.0.1:${asked}: give the command JUKECORD_URL=http://127.0.0.1:${listening} (or the same JUKECORD_PORT)`,
+      ]);
+    } finally {
+      hold.release();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('tells where it listens from what its hold says', () => {
+    // Another port, on the loopback or on every address (its loopback to ask then).
+    assert.deepEqual(listensElsewhere('127.0.0.1:8795', 'http://127.0.0.1:8796'), {
+      listen: '127.0.0.1:8795',
+      address: 'http://127.0.0.1:8795',
+    });
+    assert.deepEqual(listensElsewhere('0.0.0.0:8795', 'http://localhost:9000')?.address, 'http://127.0.0.1:8795');
+    assert.deepEqual(listensElsewhere('[::1]:8795', 'http://127.0.0.1:8795')?.address, 'http://[::1]:8795');
+    // Where asked: every address, the same one, localhost for the loopback, a scheme's own port.
+    assert.equal(listensElsewhere('[::]:8795', 'http://127.0.0.1:8795'), null);
+    assert.equal(listensElsewhere('127.0.0.1:8795', 'http://localhost:8795'), null);
+    assert.equal(listensElsewhere('192.168.1.5:80', 'http://192.168.1.5'), null);
+    // Nothing known: no listen said, or a port the system picked.
+    assert.equal(listensElsewhere(null, 'http://127.0.0.1:8795'), null);
+    assert.equal(listensElsewhere('127.0.0.1:0', 'http://127.0.0.1:8795'), null);
+  });
+});
 
 describe('a jukecord that is starting here', () => {
   it('is waited for, and the command runs once it answers', async () => {
@@ -825,11 +877,49 @@ describe('a jukecord that is starting here', () => {
     }
   });
 
+  it('quotes no warning its log has after it said it was up: that is no part of its start', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
+    const hold = await holdDataFolder(dataDir, { what: 'jukecord', listen: '127.0.0.1:0' });
+    try {
+      fs.mkdirSync(path.join(dataDir, 'logs'));
+      // This run's lines: up, then a track that could not be played.
+      const line = (level: string, msg: string) =>
+        JSON.stringify({ time: new Date().toISOString(), level, component: 'player', msg, fields: { reason: 'x' } });
+      fs.writeFileSync(
+        path.join(dataDir, 'logs', 'jukecord.log'),
+        `${line('info', 'the panel and the API are up')}\n${line('warn', 'skipping a track that could not be got ready')}\n`,
+      );
+      const port = await freePort();
+      const err: string[] = [];
+      const code = await run(
+        ['servers'],
+        {
+          JUKECORD_URL: `http://127.0.0.1:${port}`,
+          JUKECORD_DATA_DIR: dataDir,
+          JUKECORD_TOKEN: 'jkc_not-a-real-token',
+        },
+        (text, error) => {
+          if (error) err.push(text);
+        },
+        1500,
+      );
+      assert.equal(code, 3);
+      assert.equal(
+        err.at(-1),
+        `jukecord is still starting and does not answer at http://127.0.0.1:${port} yet; try again in a moment (its log: ${path.join(dataDir, 'logs', 'jukecord.log')})`,
+      );
+    } finally {
+      hold.release();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it('is said to be starting, with what its log said last, when it does not answer within the wait', async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-cli-starting-'));
     const hold = await holdDataFolder(dataDir, { what: 'jukecord', listen: '127.0.0.1:0' });
     try {
-      // What a jukecord waiting for its database writes in its log.
+      // What a jukecord waiting for its database writes in its log, after an earlier run's lines: up, then a warning
+      // of its playing, neither of which is this start's (an earlier run's warning was quoted as why it was starting).
       fs.mkdirSync(path.join(dataDir, 'logs'));
       const record = {
         time: new Date().toISOString(),
@@ -838,7 +928,12 @@ describe('a jukecord that is starting here', () => {
         msg: 'the database does not answer yet; trying again',
         fields: { reason: 'db.example.internal:5432 did not answer in time (a firewall, or the wrong address)' },
       };
-      fs.writeFileSync(path.join(dataDir, 'logs', 'jukecord.log'), `${JSON.stringify(record)}\n`);
+      const earlier = (level: string, msg: string) =>
+        JSON.stringify({ time: '2020-01-01T00:00:00.000Z', level, component: 'player', msg, fields: {} });
+      fs.writeFileSync(
+        path.join(dataDir, 'logs', 'jukecord.log'),
+        `${earlier('info', 'the panel and the API are up')}\n${earlier('warn', 'skipping a track that could not be got ready')}\n${JSON.stringify(record)}\n`,
+      );
       const port = await freePort();
       const err: string[] = [];
       const code = await run(

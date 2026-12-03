@@ -77,6 +77,7 @@ import { clusterLinkNote, commandHere, hostAndPort, loginLine, networkUrls, rest
 import { type CoreServices, startCoreServices } from './roles/core.ts';
 import { startEdge } from './roles/edge.ts';
 import { transportPart } from './roles/health.ts';
+import { WaitingAnswers } from './roles/waiting.ts';
 import { applyLive, type LiveParts } from './settings/apply.ts';
 import { announceOnBus, announceRestart, edgeSettings, remoteSettings, takeInFromBus } from './settings/bus.ts';
 import { findDefinition } from './settings/definitions.ts';
@@ -94,13 +95,15 @@ import {
   type StartContext,
   startFailure,
 } from './start-failure.ts';
-import { describeAddress } from './store/address.ts';
+import { describeAddress, namedByServer } from './store/address.ts';
 import { ACTING_RECORD, ActingElsewhere, type DatabaseHold, holdActing, holdDatabase } from './store/hold.ts';
 import { ConnectionError } from './store/network.ts';
+import { settleCopy } from './store/note.ts';
 import { openStore } from './store/open.ts';
 import { DatabaseOutage } from './store/outage.ts';
 import { StoreError } from './store/sql.ts';
 import type { SavedSetting, Store } from './store/store.ts';
+import { timeZoneProblem } from './time-zone.ts';
 import { quietWhenReaderGoes } from './util/pipes.ts';
 import { VERSION } from './version.ts';
 import { startWatchdog, takeWatchdogMark } from './watchdog.ts';
@@ -190,6 +193,8 @@ async function main(): Promise<number> {
     saved,
     // The release's launcher reads .env beside it for every start; anything else, its own environment.
     environment: supervisor === 'launcher' ? '.env or the environment' : 'the environment jukecord starts with',
+    // The name it listens on, the only one a failed lookup is blamed on as JUKECORD_HOST.
+    host: boot.host,
   };
   // Its ports, tried before anything is made, said or opened (start-failure.ts): one taken ends the start in the
   // sentence a taken port always had, with nothing made of a first start (its data folder, jukecord.lock and logs/
@@ -200,7 +205,7 @@ async function main(): Promise<number> {
     try {
       await portsFree(boot.host, ports.keys());
     } catch (error) {
-      const there = await jukecordThere(error, boot.host);
+      const there = await jukecordThere(error, boot.host, boot.dataDir);
       if (there === null) throw error;
       process.stderr.write(`jukecord could not start: ${there}\n`);
       return 1;
@@ -251,6 +256,9 @@ async function main(): Promise<number> {
     return 1;
   }
   for (const warning of unknownVariables(env)) log.warn(warning);
+  // A TZ the clock does not take keeps the time in UTC without a word (time-zone.ts): said, with the zone to write.
+  const zone = timeZoneProblem(env.TZ);
+  if (zone) log.warn(zone);
   // The host's own certificate authorities (JUKECORD_CA_FILE, from the environment or settings.json), trusted from
   // here on by every TLS connection this process makes, in every role: the database's, the bus's, the identity
   // provider's, the directory's, Discord's (src/authorities.ts). Before anything connects.
@@ -330,7 +338,17 @@ async function main(): Promise<number> {
   let heldElsewhere = (_by: 'copy' | 'acting'): void => process.exit(1);
   let transport: BusTransport | null = null;
   let beat: CoreBeat | null = null;
+  // The programs' launcher gone while this start waits for another jukecord (its lease, its hold on the database), which
+  // may take any time: the start ends here, a core giving its lease back first. The holds go with the process.
+  const endWaiting = (): void => {
+    log.info('stopping', { signal: 'the launcher is gone' });
+    const exit = () => process.exit(0);
+    // A bus that does not answer keeps nothing running: the lease runs out by itself.
+    setTimeout(exit, 2000);
+    (beat?.release() ?? Promise.resolve()).then(exit, exit);
+  };
   if (core) {
+    const waited = launcher.whileWaiting(endWaiting);
     const bus = await RedisTransport.open(boot.bus.url ?? '', { log: log.child('bus'), service: instance });
     transport = bus;
     beat = await CoreBeat.start({
@@ -342,6 +360,7 @@ async function main(): Promise<number> {
       log: log.child('core'),
       lost: () => lostLease(),
     });
+    waited();
     // Its two ports, now that it holds the lease, before its database is opened (as one process tries its port above).
     try {
       await portsFree(boot.host, ports.keys());
@@ -351,7 +370,7 @@ async function main(): Promise<number> {
       await bus.close();
       // A first start leaves nothing it made: its log and the hold's file, then the folder itself.
       if (firstStart) unmakeDataFolder(boot.dataDir, folderHold);
-      const there = await jukecordThere(error, boot.host);
+      const there = await jukecordThere(error, boot.host, boot.dataDir);
       if (there === null) throw error;
       process.stderr.write(`jukecord could not start: ${there}\n`);
       return 1;
@@ -366,36 +385,47 @@ async function main(): Promise<number> {
   // schema is brought up to date (a server's once it answers, a SQLite file's before it is opened or made), so a copy
   // into it under way is waited for before anything is made or changed in it (the start migrated first, beside the
   // copy, and waited only after).
-  let hold: DatabaseHold = { release: async () => {} };
-  // And held alone, as the jukecord that plays on this database (store/hold.ts): one process is refused while another
-  // jukecord acts on it, before anything is made or changed in it; a core waits for the one before it, as it waits for
-  // its lease. Two jukecords on one database both played, each writing over the other's state, without a word.
-  let acting: DatabaseHold = { release: async () => {} };
+  let hold: DatabaseHold = { sure: () => true, release: async () => {} };
+  // And held alone, as the jukecord that plays on this database (store/hold.ts): one process run by hand is refused
+  // while another jukecord acts on it, before anything is made or changed in it; a core waits for the one before it, as
+  // it waits for its lease, and so does one process a supervisor runs (refused, it was only started again, and again).
+  // Two jukecords on one database both played, each writing over the other's state, without a word.
+  let acting: DatabaseHold = { sure: () => true, release: async () => {} };
+  // What the port answers while the start waits for the acting hold (roles/waiting.ts): nothing listened there, so a
+  // cluster took the start for one that hangs, and `jukecord status` could not say why it waited.
+  const waiting = new WaitingAnswers(boot.host, boot.port, log.child('database'));
   try {
     store = await openStore(boot.database.address, {
       pool: boot.database.pool,
       log: log.child('database'),
       report: databaseReport(registry),
       beforeSchema: async () => {
+        const waited = launcher.whileWaiting(endWaiting);
         hold = await holdDatabase(boot.database.address, log.child('database'), {
           taken: () => heldElsewhere('copy'),
         });
         acting = await holdActing(boot.database.address, log.child('database'), {
-          wait: core,
-          events: { taken: () => heldElsewhere('acting') },
+          wait: core || supervisor !== 'none',
+          core,
+          events: { taken: () => heldElsewhere('acting'), waiting: (why) => waiting.set(why) },
           // Which session of the server's holds it, kept in the data folder: a start soon after its connection was cut
           // on the way finds its own earlier session holding it, and waits for the server to end that one.
           record: path.join(boot.dataDir, ACTING_RECORD),
         });
+        // Had: from here on a start is soon done, or ends by itself, and nothing that changes the database is cut off.
+        waited();
+        // The port is let go, for the panel and the API to take once the start is done.
+        await waiting.close();
       },
     });
   } catch (error) {
-    // Given back as the start ends here, for a copy or a core waiting for them.
+    // Given back as the start ends here, for a copy or a core waiting for them, with the port it waited on.
+    await waiting.close();
     await acting.release();
     await hold.release();
     if (error instanceof ActingElsewhere) {
-      // Another jukecord plays on this database: refused as a start that cannot be is, in a sentence of its own, with
-      // nothing made of a first start left behind. An exit the launcher does not take for a restart.
+      // Another jukecord plays on this database, and nothing would start this one again (run by hand): refused as a
+      // start that cannot be is, in a sentence of its own, with nothing made of a first start left behind.
       if (firstStart) unmakeDataFolder(boot.dataDir, folderHold);
       process.stderr.write(`jukecord could not start: ${error.message}\n`);
       return 1;
@@ -418,6 +448,8 @@ async function main(): Promise<number> {
   if (boot.database.address.kind !== 'sqlite') {
     log.info('the database is open', { server: `${store.sql.server.product} ${store.sql.server.version}` });
   }
+  // The database a copy from a SQLite file went into, used now: that file keeps a note of where its data went.
+  settleCopy(boot.dataDir, namedByServer(boot.database.address, store.sql.server));
   // A new database (its schema made by this start) on a data folder jukecord ran on before: its data may be gone (a
   // database volume lost beside a kept data volume, a jukecord.db removed), and it started empty without a word. Said
   // once, with the newest backup and how to put it back; jukecord starts all the same.
@@ -464,7 +496,8 @@ async function main(): Promise<number> {
   // again): said once, waited out, and done once it answers (store/outage.ts). One statement every few seconds asks.
   const outage = new DatabaseOutage({
     log: log.child('database'),
-    probe: async () => (await store.health()).ok,
+    // Answering, and its hold on the database sure: work that waited for a hold being taken again goes on once it is.
+    probe: async () => acting.sure() && (await store.health()).ok,
     clock: systemClock,
   });
   // Trouble said in the log and in each server's alerts channel (app/alerts.ts); the bot posts them once it exists.
@@ -486,9 +519,13 @@ async function main(): Promise<number> {
   }
   // A listener that fails is logged with its server; the others still hear the change (see Bus).
   const bus = new Bus((event, guildId, error) => log.error('a listener failed', { event, guild: guildId, error }));
-  // Whether this process may still act (core/fence.ts): a core while it is sure of its lease, one process always; the
-  // players, the queues and the core's commands ask it before they change or write anything.
-  const fence = new Fence(() => beat?.sure() ?? true);
+  // Whether this process may still act (core/fence.ts): while it is sure of its acting hold on the database, and a core
+  // while it is sure of its lease too; the players, the queues and the core's commands ask it before they change or
+  // write anything.
+  const fence = new Fence(
+    () => beat?.sure() ?? true,
+    () => acting.sure(),
+  );
   const queue = new QueueService(store.queue, bus, lanes, fence);
   const cache = new MediaCache({
     dir: path.join(config.dataDir, 'cache'),
@@ -590,7 +627,7 @@ async function main(): Promise<number> {
   // The search is made after the resolver, whose lookup slots it shares; the resolver asks it for picked results.
   let search: Search | null = null;
   // One check of addresses for everything that adds a track (a typed address, a playlist's entries, autoplay's picks).
-  const checkAddress = config.media.allowPrivate ? null : publicAddressesOnly();
+  const checkAddress = config.media.allowPrivate ? null : publicAddressesOnly(undefined, undefined, proxies);
   const resolver = new Resolver({
     ytdlp,
     tracks: store.tracks,
@@ -1153,10 +1190,9 @@ async function main(): Promise<number> {
   startWatchdog(30_000, watchdogMark);
 
   if (bot) {
-    // A stop during the login ends the login too; that is the stop, not a failure to start.
-    await bot.start().catch((error: unknown) => {
-      if (!stopping) throw error;
-    });
+    // The bot logs in once the panel is up; a login that fails (Discord out of reach, the token refused) is said in
+    // Discord's terms and tried again, jukecord running browser-only meanwhile (discord/bot.ts): it never ends here.
+    await bot.start();
   } else {
     log.info('no Discord token (JUKECORD_DISCORD_TOKEN): running browser-only');
   }
@@ -1191,7 +1227,7 @@ async function runEdge(start: {
   // core holds it: `jukecord db copy` refuses to copy into it, and a copy under way is waited for before the schema is
   // brought up to date.
   let store: Store;
-  let hold: DatabaseHold = { release: async () => {} };
+  let hold: DatabaseHold = { sure: () => true, release: async () => {} };
   // A copy that took the database while this edge's hold was lost (store/hold.ts): the edge restarts, which waits for
   // the copy as a start does (filled in once stopping is set up below; still starting, it ends at once).
   let copyTookIt = (): void => process.exit(1);
@@ -1201,7 +1237,13 @@ async function runEdge(start: {
       log: log.child('database'),
       report: databaseReport(registry),
       beforeSchema: async () => {
+        // A copy into the database may take long: a launcher gone meanwhile ends the wait, as in main.
+        const waited = launcher.whileWaiting(() => {
+          log.info('stopping', { signal: 'the launcher is gone' });
+          process.exit(0);
+        });
         hold = await holdDatabase(boot.database.address, log.child('database'), { taken: () => copyTookIt() });
+        waited();
       },
     });
   } catch (error) {

@@ -6,6 +6,124 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
+jukecord that stays up and says what it waits for, and a lighter panel: a bot that cannot log in no longer ends
+jukecord, a second jukecord under a supervisor waits its turn instead of restarting in a loop, nothing is written
+while the hold on the database is in doubt, a SQLite database is copied aside before a newer schema, and panels get a
+queue's changes instead of the whole queue each time. The database stays at schema 11: 0.5.x, 0.6.0 and this release
+open each other's databases.
+
+### Added
+
+- A bot that cannot log in (Discord out of reach, the token refused) leaves jukecord running browser-only. The log,
+  `status`, `doctor`, the panel's Discord tile and bar, and the status API's `discordTrouble` say why in Discord's
+  terms; jukecord tries again after 5 seconds, then after longer waits up to five minutes. A refused token waits for a
+  new one.
+- A SQLite database jukecord ran on is copied into `backups` (`jukecord-before-schema-<n>-<time>.db`) before it moves
+  to a newer schema, and the start says so. For a database server the start says to back it up first, and so do the
+  update steps of the guide, the release's `README.txt` and `./jukecord update`.
+- A SQLite database whose data was moved to another database, from the panel or with `db copy`, keeps a note beside
+  it. A later start on it, `db status` and the Database tile say where the data went; it started silently on the old
+  data.
+- What is typed in a settings sheet and not saved comes back after a reload, a tab closed and opened again, or Back
+  and Forward. Secrets (a token, a password, a client secret) are never kept in the browser: those fields come back
+  empty, marked to be typed again.
+- The Discord login's step shows the return address Discord must list, with **Copy** and a link to the application's
+  OAuth2 page, and fills in the application ID when the bot is set up. The settings API's answer has it as
+  `discordRedirect`.
+- Live updates: a client that connects with `patches=1` gets the whole queue once, then `queue-patch` messages with
+  only what changed (docs/API.md). Clients that do not ask get the whole queue at each change, as before.
+- A `JUKECORD_` variable that is no setting is said with the setting meant (`JUKECORD_LOGLEVEL`:
+  `JUKECORD_LOG_LEVEL`), and a `TZ` the clock does not take with the zone to write (the clock kept UTC without a
+  word). `doctor` says the daily backup's time with its zone.
+- Run from source without `npm run build`, or with a build older than the panel's source, the start says to build it
+  and the browser gets a page saying so (it got a JSON 404).
+
+### Changed
+
+- A second one-process jukecord on a database another one acts on waits when a supervisor runs it (Docker, Kubernetes,
+  systemd, the release's launcher), where it exited into a restart loop: `/healthz` answers, `/readyz` answers 503
+  with what it waits for, `jukecord status` and a page in the browser say it, and it starts once the other stops. Run
+  by hand it is refused at once, as before.
+- The jukecord that plays writes nothing while it is not sure it still acts alone: its hold is confirmed within 3
+  seconds and taken again every second once lost (up to 30 seconds before). What waits is answered as in a database's
+  outage, and goes on once the hold is back; found taken by another jukecord, this one stops.
+- A database reached by two spellings (`.../jk` and `.../jk?schema=public`, a link to a SQLite file) is one database
+  for the holds, which go by what the server says it is. A pooler in front of the database must pool sessions; one
+  that pools transactions is said as such.
+- Every copy into a database (the panel's move, `db copy`, `restore`) takes its target alone, and is refused where a
+  running jukecord uses it. The panel's move emptied such a target. A copy that loses its hold on the target stops with
+  nothing kept.
+- API: a query parameter an operation does not take is refused (400, naming it), as a body field is; an empty body
+  with `Content-Type: application/json` counts as `{}`; 413 names the limit, and 415 says JSON is wanted.
+- Live updates: one connection may send ten messages a second, of them two `subscribe`, and each `subscribe` counts as
+  a read of the login. A connection that sends more is closed with 1008.
+- A playlist holds at most 2000 tracks, saved or imported. A longer queue's save is refused, naming the limit, and an
+  import says how many of the file's tracks it kept (it cut a file at 500 without a word).
+- A site that refuses the connection is said as that site's (404), not as jukecord reaching no internet (503, tried
+  again for ever by a script). A direct link that is no audio says there is nothing to play there, and is not tried
+  again.
+- `restore` of a file that is no whole backup exits with code 1, not a typing mistake's 2.
+- Panel: while the live connection is away, the playing card says it is reconnecting, its clock and disc stand still,
+  and the keys that act on the player are off until it is back. Before the player's first state those keys are off
+  too.
+- Panel: a request jukecord does not answer ends after 10 seconds (3 minutes for an add, a search or an import) with
+  "jukecord did not answer", and its key is free again.
+- Panel: the keyboard stays on the key it is on while the live connection is away, and on Invite, Leave and a channel's
+  Join as people come and go (it fell to the page).
+- Panel: the step shown in a settings sheet has a light face with a blue ring, and a step whose check failed has the
+  red mark. Examples in empty fields are said as examples, a field that must be filled says "Required", and moving the
+  database by hand reads as a normal way, with **Copy** on its command.
+- Panel: off the player's page the cover's light rests, so the settings' tiles and a sheet's shade stay neutral. With
+  nothing playing and an empty queue, **Listen here** is a plain key and what to do is said once.
+- Panel, on touch screens: every track's title is plain text, fields and a sheet's links are a finger's height, and
+  the question before clearing the queue is a sheet at the window's foot.
+- The image and the programs no longer carry the panel's source maps (1.9 MB); `npm run build -- --maps` makes them.
+
+### Fixed
+
+- Speed: with 1,000 panels open on a queue of 1,000 tracks, each change sends 0.4% of what it did (125 MiB/s down to
+  0.46 with three changes a second), and an open panel's main thread is busy a fifth to a third of what it was. A
+  queue is read in 2 statements instead of 9 with eight people in it, and a track moved in 3 whatever the queue's
+  length (103 at 10,000 tracks).
+- The cover's light is drawn small and scaled up (three layers were blurred at the window's full size), and a first
+  visit asks once for the history, the likes and each cover.
+- A queue's rows keep their covers while the connection is away, and only the rows that changed are drawn again.
+- With the queue on PostgreSQL, two changes a few milliseconds apart could leave a panel with an older queue until its
+  next change.
+- `db copy` refused because its target holds data leaves an older jukecord's database as it was (it had moved it to the
+  newer schema, which the older jukecord then refused).
+- The glass is frosted in Safari 18, which drew the panes with no blur behind them.
+- A row dragged while the queue changes lands where it was dropped, and a settings change that meets another made
+  meanwhile says the new value it goes from.
+- The log's tools no longer stand pushed to the right of a second line in a window of 680 to 800 px in English.
+- A quick restart no longer waits a minute for its own earlier database session where the server ends it sooner; a
+  MySQL session number given again after the server's restart is never taken for jukecord's own.
+- Each site of an imported file is checked once, and an import is refused as a moment's trouble when no name server
+  answers (its entries were left out without a word, after about 4 seconds each).
+- Asked at another port than its data folder's jukecord listens on, a command says at once where that one listens (it
+  waited 30 seconds and quoted an unrelated line).
+- `./jukecord up` waits as long as the start says it waits and says what for; run between two of Docker's restarts, it
+  says why the last start stopped (the reason was blank).
+- A release started on a port that a jukecord with another data folder holds is told to stop that one or take a port
+  of its own.
+- A MariaDB reached by `mysql://` is called MariaDB by `db copy` and `restore` too.
+- A move past the queue's end names the queue's length, a Wrapped before 1970 the years there are, and `settings set
+  NAME=VALUE` the form to write.
+- The page behind an open settings sheet no longer scrolls, and while a sheet asks about unsaved changes the rest of
+  it takes no focus. Put back together, a set of settings names its failed check after the set.
+- The refusal of a private network address names the whole way to the setting that allows it.
+- In a contrast theme the status lamps keep a mark, and a narrow window's toasts no longer let the rows under them
+  read through.
+- Korean: the server tile, the restart question, the bot's invitation, the copy and login-link notes and the refusals
+  for want of a supervisor read as Korean, and state lines end alike.
+
+### Security
+
+- A listening link's guest or a read token could ask for the whole state again and again over one live connection:
+  gigabytes sent and several cores busy within seconds. What a connection sends is held to a rate now.
+
 ## [0.6.0] - 2026-12-01
 
 jukecord in frosted glass, one jukecord to a database, and a stricter API: the panel takes a new look (white glass over
@@ -1442,5 +1560,6 @@ Hardened before the release, after a review of the web side, the fetching and th
 - Everything jukecord writes is readable by its own user only, and a database copied in with a looser mode is made so
   again when it is opened.
 
-[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/kanggu12/jukecord/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/kanggu12/jukecord/releases/tag/v0.6.0

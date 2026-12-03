@@ -68,6 +68,9 @@ describe('the API, when a request meets trouble', () => {
       'https://youtu.be/ddddddddddd': 'ERROR: [youtube] ddddddddddd: Video unavailable',
       'http://nowhere.example/a': 'ERROR: getaddrinfo ENOTFOUND nowhere.example',
       'gone words': 'nothing was found',
+      // One site that does not take the connection (a media server at home turned off): that site's, not a moment's.
+      'http://home.example:8096/a.ogg':
+        "yt-dlp failed: ERROR: [generic] Unable to download webpage: [Errno 111] Connection refused (caused by TransportError('[Errno 111] Connection refused'))",
     };
     const server = await testServer({ browserOnly: true, failing });
     servers.push(server);
@@ -90,5 +93,15 @@ describe('the API, when a request meets trouble', () => {
     for (const input of ['https://youtu.be/ddddddddddd', 'http://nowhere.example/a', 'gone words']) {
       assert.deepEqual(await add(input), [404, 'not-found', null], input);
     }
+    // A refused connection is the site's, said so, with no time to ask again (it was "jukecord cannot reach the
+    // internet", 503, which a script asked again for ever).
+    assert.deepEqual(await add('http://home.example:8096/a.ogg'), [404, 'not-found', null]);
+    const refused = await server.web.app.inject({
+      method: 'POST',
+      url: '/api/v1/guilds/local/queue',
+      headers: asHost,
+      payload: { input: 'http://home.example:8096/a.ogg' },
+    });
+    assert.equal(refused.json().error.message, 'the site did not take the connection');
   });
 });

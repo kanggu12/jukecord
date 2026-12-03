@@ -183,19 +183,101 @@ export function whenLoggedOut(fn: (reason: string) => void): void {
   onLoggedOut = fn;
 }
 
-/** Sends a request to /api/v1 and returns the JSON answer; `signal` drops it (a search typed over). */
-export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+/**
+ * How long the panel waits for jukecord's answer to a request before it gives up: then it says so in its own words
+ * and the key that asked is free again. A request to a jukecord that went away (its container stopped, a laptop's
+ * network gone) was never answered: its key stayed busy with no word of why, and the presses after it did nothing.
+ */
+export const ANSWER_MS = 10_000;
+
+/**
+ * The longer wait of a request that looks something up at the sites, uploads or imports, or tests another server: an
+ * address added (a playlist's tracks), a search, a playlist file, a database's address. jukecord's own limits on those
+ * run past ten seconds (a track's lookup has a minute by default), and an answer it is still working on is not lost.
+ */
+export const LONG_MS = 180_000;
+
+/** The actions whose requests wait LONG_MS for their answer; every other one waits ANSWER_MS. */
+export const LONG_ACTIONS: ReadonlySet<PanelAction> = new Set<PanelAction>([
+  // What an address holds is looked up at its site first (a playlist's tracks, a link of another service's).
+  'add',
+  'play-now',
+  // A lookup at YouTube, and one at the lyrics' site.
+  'search',
+  'lyrics',
+  // A playlist file sent and its lines looked up; a file of certificates sent.
+  'playlist-import',
+  'settings-authorities-import',
+  // Discord connects the bot to a voice channel, for which jukecord waits up to twenty seconds.
+  'join',
+  // A year of plays counted, and the log read back.
+  'stats',
+  'wrapped',
+  'logs',
+  // Another server asked: a database, a cache, a bus, Discord, an identity provider, a directory.
+  'settings-test-database',
+  'settings-test-cache',
+  'settings-test-bus',
+  'settings-test-bot',
+  'auth-test-discord',
+  'auth-test-oidc',
+  'auth-test-ldap',
+  'database-move',
+]);
+
+/** How long an action's request waits for its answer. */
+export function limitOf(action: PanelAction): number {
+  return LONG_ACTIONS.has(action) ? LONG_MS : ANSWER_MS;
+}
+
+/** What a request that ran out of time says, in the panel's toast (core/say.ts has it in Korean). */
+export const NO_ANSWER = 'jukecord did not answer';
+
+/**
+ * Sends a request to /api/v1 and returns the JSON answer; `signal` drops it (a search typed over). One that gets no
+ * whole answer within `limit` milliseconds ends as jukecord's silence (ApiError no-answer, status 0): never answered,
+ * as told apart from an answer that is a failure.
+ */
+export async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  limit = ANSWER_MS,
+): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' };
   if (method !== 'GET' && csrf) headers['x-jukecord-csrf'] = csrf;
   if (body !== undefined) headers['content-type'] = 'application/json';
-  const response = await fetch(`/api/v1${path}`, {
-    method,
-    headers,
-    credentials: 'same-origin',
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    ...(signal ? { signal } : {}),
-  });
-  const text = await response.text();
+  // The request's own stop: the caller's (a search typed over), or the time running out, whichever comes first.
+  const stop = new AbortController();
+  // Whether it was the time: the caller's own stop stays the AbortError it expects.
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    stop.abort();
+  }, limit);
+  const dropped = () => stop.abort();
+  if (signal?.aborted) stop.abort();
+  else signal?.addEventListener('abort', dropped, { once: true });
+  let response: Response;
+  let text: string;
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: stop.signal,
+    });
+    // The answer's body within the same time: a proxy that sends the head and then nothing is no answer either.
+    text = await response.text();
+  } catch (error) {
+    if (late) throw new ApiError('no-answer', NO_ANSWER, 0);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', dropped);
+  }
   let json: unknown = null;
   try {
     json = text ? (JSON.parse(text) as unknown) : null;
@@ -365,6 +447,8 @@ export interface Settings {
 export interface Status {
   version: string;
   discord: boolean;
+  /** Why the bot is not logged in, after a login that failed (jukecord runs browser-only meanwhile); null otherwise. */
+  discordTrouble?: { kind: 'unreachable' | 'refused'; why: string | null } | null;
   mode: 'discord' | 'browser-only';
   uptimeMs: number;
   login: { discord: boolean };
@@ -496,6 +580,10 @@ export interface HostSettingsView {
    * there, and the database in use as `db copy` takes it. Null where the page can move it.
    */
   byHand?: { command: string; database: string } | null;
+  /** Where the data of the SQLite database in use was copied to be used, and when; null when it was not. */
+  copiedTo?: { to: string; at: number } | null;
+  /** Where the Discord login sends people back to (`<public address>/auth/callback`): its application must list it. */
+  discordRedirect?: string;
 }
 /** One certificate of the host's authorities. */
 export interface Certificate {
@@ -632,11 +720,13 @@ export interface PlaylistFile {
   filename: string;
   content: string;
 }
-/** What an import made. */
+/** What an import made; `cut` of those left out were past the most a playlist holds (`most`). */
 export interface Imported {
   playlist: Playlist;
   tracks: number;
   leftOut: number;
+  cut: number;
+  most: number;
 }
 
 const g = (guild: string) => `/guilds/${encodeURIComponent(guild)}`;
@@ -644,8 +734,9 @@ const g = (guild: string) => `/guilds/${encodeURIComponent(guild)}`;
 /** The panel's actions, by name; each says which shared action it is (see PANEL_ACTIONS). */
 export const api = {
   add: (guild: string, input: string, at: 'end' | 'next' = 'end') =>
-    request<AddResult>('POST', `${g(guild)}/queue`, { input, at }),
-  'play-now': (guild: string, input: string) => request<AddResult>('POST', `${g(guild)}/player/play`, { input }),
+    request<AddResult>('POST', `${g(guild)}/queue`, { input, at }, undefined, limitOf('add')),
+  'play-now': (guild: string, input: string) =>
+    request<AddResult>('POST', `${g(guild)}/player/play`, { input }, undefined, limitOf('play-now')),
   // The track it is for, when known: a press that arrives after that track has gone skips nothing more.
   skip: (guild: string, track?: number) =>
     request<SkipAnswer>('POST', `${g(guild)}/player/skip${track === undefined ? '' : `?track=${track}`}`),
@@ -673,11 +764,18 @@ export const api = {
     request<Playlist>('PATCH', `${g(guild)}/playlists/${encodeURIComponent(name)}`, { name: next }),
   'playlist-delete': (guild: string, name: string) =>
     request<unknown>('DELETE', `${g(guild)}/playlists/${encodeURIComponent(name)}`),
-  join: (guild: string, channelId: string) => request<Voice>('PUT', `${g(guild)}/voice`, { channelId }),
+  join: (guild: string, channelId: string) =>
+    request<Voice>('PUT', `${g(guild)}/voice`, { channelId }, undefined, limitOf('join')),
   leave: (guild: string) => request<Voice>('DELETE', `${g(guild)}/voice`),
   'voice-channels': (guild: string) => request<Voice>('GET', `${g(guild)}/voice`),
   stats: (guild: string, days: number) =>
-    request<Stats>('GET', `${g(guild)}/stats?days=${days}&tz=${-new Date().getTimezoneOffset()}`),
+    request<Stats>(
+      'GET',
+      `${g(guild)}/stats?days=${days}&tz=${-new Date().getTimezoneOffset()}`,
+      undefined,
+      undefined,
+      limitOf('stats'),
+    ),
   settings: (guild: string) => request<Settings>('GET', `${g(guild)}/settings`),
   'dj-role': (guild: string, roleId: string | null) =>
     request<Settings>('PUT', `${g(guild)}/settings/dj-role`, { roleId }),
@@ -696,17 +794,20 @@ export const api = {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query))
       if (value !== undefined && value !== '') params.set(key, String(value));
-    return request<LogRecord[]>('GET', `/logs?${params}`);
+    return request<LogRecord[]>('GET', `/logs?${params}`, undefined, undefined, limitOf('logs'));
   },
   // This browser's time zone, so the days and hours are the ones here; no time is this year.
   wrapped: (guild: string, period?: string) =>
     request<Wrapped>(
       'GET',
       `${g(guild)}/wrapped?${new URLSearchParams({ ...(period ? { period } : {}), tz: String(-new Date().getTimezoneOffset()) })}`,
+      undefined,
+      undefined,
+      limitOf('wrapped'),
     ),
   'alerts-channel': (guild: string, channelId: string | null) =>
     request<Settings>('PUT', `${g(guild)}/settings/alerts-channel`, { channelId }),
-  lyrics: (guild: string) => request<Lyrics>('GET', `${g(guild)}/lyrics`),
+  lyrics: (guild: string) => request<Lyrics>('GET', `${g(guild)}/lyrics`, undefined, undefined, limitOf('lyrics')),
   'stop-after': (guild: string, on: boolean) => request<Player>('PUT', `${g(guild)}/player/stop-after`, { on }),
   'listen-links': (guild: string) => request<ListenLink[]>('GET', `${g(guild)}/listen-links`),
   'listen-link-create': (guild: string, days: 1 | 7 | 30) =>
@@ -728,6 +829,7 @@ export const api = {
       `${g(guild)}/search?${new URLSearchParams({ q: words, limit: String(limit) })}`,
       undefined,
       signal,
+      limitOf('search'),
     ),
   likes: (guild: string) => request<Liked[]>('GET', `${g(guild)}/likes`),
   like: (guild: string, track: number) => request<Liked>('PUT', `${g(guild)}/likes/${track}`),
@@ -739,36 +841,65 @@ export const api = {
   'playlist-export': (guild: string, name: string, format: PlaylistFile['format']) =>
     request<PlaylistFile>('GET', `${g(guild)}/playlists/${encodeURIComponent(name)}/export?format=${format}`),
   'playlist-import': (guild: string, name: string, content: string) =>
-    request<Imported>('POST', `${g(guild)}/playlists/import`, { name, content }),
+    request<Imported>('POST', `${g(guild)}/playlists/import`, { name, content }, undefined, limitOf('playlist-import')),
   'host-settings': () => request<HostSettingsView>('GET', '/settings'),
   'host-settings-change': (values: Record<string, string | null>, revisions: Record<string, number>) =>
     request<SettingsChanged>('PATCH', '/settings', { values, revisions }),
   // Each test of an address may take the authorities the page has not saved yet (`ca`, a PEM).
   // The database's password apart from its address, when it is given so (it goes into the address on the server).
   'settings-test-database': (url: string, ca?: string, password?: string) =>
-    request<DatabaseTest>('POST', '/settings/test-database', {
-      url,
-      ...(ca ? { ca } : {}),
-      ...(password ? { password } : {}),
-    }),
+    request<DatabaseTest>(
+      'POST',
+      '/settings/test-database',
+      { url, ...(ca ? { ca } : {}), ...(password ? { password } : {}) },
+      undefined,
+      limitOf('settings-test-database'),
+    ),
   'settings-test-cache': (url: string, ca?: string) =>
-    request<ServerTest>('POST', '/settings/test-cache', { url, ...(ca ? { ca } : {}) }),
+    request<ServerTest>(
+      'POST',
+      '/settings/test-cache',
+      { url, ...(ca ? { ca } : {}) },
+      undefined,
+      limitOf('settings-test-cache'),
+    ),
   'settings-test-bus': (url: string, ca?: string) =>
-    request<ServerTest>('POST', '/settings/test-bus', { url, ...(ca ? { ca } : {}) }),
+    request<ServerTest>(
+      'POST',
+      '/settings/test-bus',
+      { url, ...(ca ? { ca } : {}) },
+      undefined,
+      limitOf('settings-test-bus'),
+    ),
   // A token typed and not saved yet, or (none) the one the settings hold.
-  'settings-test-bot': (token?: string) => request<BotTest>('POST', '/settings/test-bot', token ? { token } : {}),
+  'settings-test-bot': (token?: string) =>
+    request<BotTest>('POST', '/settings/test-bot', token ? { token } : {}, undefined, limitOf('settings-test-bot')),
   'auth-test-discord': (settings: Record<string, string>) =>
-    request<LoginTest>('POST', '/auth/test-discord', { settings }),
+    request<LoginTest>('POST', '/auth/test-discord', { settings }, undefined, limitOf('auth-test-discord')),
   'auth-test-oidc': (settings: Record<string, string>, ca?: string) =>
-    request<LoginTest>('POST', '/auth/test-oidc', { settings, ...(ca ? { ca } : {}) }),
+    request<LoginTest>(
+      'POST',
+      '/auth/test-oidc',
+      { settings, ...(ca ? { ca } : {}) },
+      undefined,
+      limitOf('auth-test-oidc'),
+    ),
   'auth-test-ldap': (settings: Record<string, string>, username?: string, ca?: string) =>
-    request<LoginTest>('POST', '/auth/test-ldap', {
-      settings,
-      ...(username ? { username } : {}),
-      ...(ca ? { ca } : {}),
-    }),
+    request<LoginTest>(
+      'POST',
+      '/auth/test-ldap',
+      { settings, ...(username ? { username } : {}), ...(ca ? { ca } : {}) },
+      undefined,
+      limitOf('auth-test-ldap'),
+    ),
   'database-move': (url: string, replace: boolean, password?: string) =>
-    request<MoveState>('POST', '/settings/database-move', { url, replace, ...(password ? { password } : {}) }),
+    request<MoveState>(
+      'POST',
+      '/settings/database-move',
+      { url, replace, ...(password ? { password } : {}) },
+      undefined,
+      limitOf('database-move'),
+    ),
   'database-move-status': () =>
     request<{ state: MoveState | null; lastFailure: MoveFailure | null }>('GET', '/settings/database-move'),
   'database-move-switch': () =>
@@ -776,7 +907,14 @@ export const api = {
   // `stopped`: whether a move was under way to stop (false: it had ended meanwhile). Absent before 0.5.0.
   'database-move-cancel': () => request<{ ok: boolean; stopped?: boolean }>('DELETE', '/settings/database-move'),
   restart: () => request<{ supervisor: string; restarts: boolean }>('POST', '/restart'),
-  'settings-authorities-import': (pem: string) => request<SettingsChanged>('PUT', '/settings/authorities', { pem }),
+  'settings-authorities-import': (pem: string) =>
+    request<SettingsChanged>(
+      'PUT',
+      '/settings/authorities',
+      { pem },
+      undefined,
+      limitOf('settings-authorities-import'),
+    ),
   'settings-authorities-remove': () => request<SettingsChanged>('DELETE', '/settings/authorities'),
 } satisfies Record<PanelAction, (...args: never[]) => Promise<unknown>>;
 
