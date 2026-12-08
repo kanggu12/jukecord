@@ -13,7 +13,7 @@
 # too. The bases are pinned by their multi-platform index digest; Dependabot proposes newer ones.
 
 # ---- Linux ----------------------------------------------------------------------------------------------------------
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS jukecord-ffmpeg-linux
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS jukecord-ffmpeg-linux
 # The compilers, and perl for OpenSSL's configure. nasm is for FFmpeg's x86 assembly, so only on x86-64. Before the
 # versions below, so a newer FFmpeg reuses them from the cache.
 RUN echo "jukecord: the tools FFmpeg is built with for Linux" \
