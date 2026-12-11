@@ -37,7 +37,7 @@ browser-only, with its data in `./data`.
 | `src/roles/`             | The core's and an edge's own parts                                                             |
 | `src/metrics/`           | The metrics registry, each part's figures, and who may read `/metrics`                         |
 | `src/cli/`               | The `jukecord` command, and `jukecord db`                                                      |
-| `panel/`                 | The web panel: TypeScript and one stylesheet                                                   |
+| `panel/`                 | The web panel: its pages in `panel/src/views/` (the player screen a module per card), and CSS  |
 | `deploy/`, `tests/`      | The image, the Helm chart, the split's and monitoring's Compose files; the tests and the walk  |
 
 [ARCHITECTURE.md](ARCHITECTURE.md) has the parts and how they talk; [DECISIONS.md](DECISIONS.md) says why.

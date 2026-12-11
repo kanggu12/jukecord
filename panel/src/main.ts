@@ -41,27 +41,21 @@ import {
   watch,
 } from './state.ts';
 import { closeSheets, goTo, layerBack, layerOpen, messageOf, problem, toast } from './ui/layers.ts';
+import { addCard } from './views/add.ts';
 import { guestCard } from './views/guest.ts';
+import { historyCard } from './views/history.ts';
 import { lightField } from './views/light.ts';
 import { listenBar } from './views/listen.ts';
 import { lyricsView } from './views/lyrics.ts';
 import { applyLook, menuSheet, serversSheet, shortcutsDialog } from './views/menu.ts';
+import { nowCard } from './views/now.ts';
 import { loginPage, logsPage, noServerPage, statsPage, waitingPage } from './views/pages.ts';
-import {
-  act,
-  addCard,
-  historyCard,
-  nowCard,
-  placeNow,
-  queueCard,
-  refreshLikes,
-  seekTo,
-  skipOrVote,
-  voiceCard,
-} from './views/player.ts';
+import { act, placeNow, refreshLikes, seekTo, skipOrVote } from './views/player.ts';
+import { queueCard } from './views/queue.ts';
 import { settingsPage } from './views/settings.ts';
 import { troubleSentence } from './views/settings-model.ts';
 import { addPage } from './views/shared.ts';
+import { voiceCard } from './views/voice.ts';
 import { wrappedPage } from './views/wrapped.ts';
 
 const root = document.getElementById('app') as HTMLElement;
