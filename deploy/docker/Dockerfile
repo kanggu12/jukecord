@@ -19,7 +19,7 @@
 # an ARG: Dependabot reads only FROM lines when it proposes a newer digest (.github/dependabot.yml). The release
 # workflow reads this line (AS base) for the image's base labels.
 # Debian (glibc), not Alpine: musl's resolver has failed lookups in Kubernetes clusters, which the Helm chart targets.
-FROM node:26-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc AS base
+FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS base
 
 # ---- yt-dlp ---------------------------------------------------------------------------------------------------------
 FROM base AS jukecord-ytdlp
@@ -114,7 +114,7 @@ RUN echo "jukecord: the npm packages it runs" \
 # Built once on the machine doing the build (it is plain JavaScript and CSS, the same for every architecture), with
 # the development packages (esbuild) that the image itself does not carry. The same base as above, for the machine's
 # own processor.
-FROM --platform=$BUILDPLATFORM node:26-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc AS jukecord-panel
+FROM --platform=$BUILDPLATFORM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS jukecord-panel
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN echo "jukecord: the tools the panel is built with" \
@@ -139,7 +139,7 @@ RUN echo "jukecord: the panel" \
 # out once (scripts/strip-types.ts: by Node's own function, with every line and column left where it is), and the
 # image carries the result. Text in, text out: made on the machine doing the build, like the panel, and the same for
 # every architecture.
-FROM --platform=$BUILDPLATFORM node:26-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc AS jukecord-source
+FROM --platform=$BUILDPLATFORM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS jukecord-source
 WORKDIR /app
 COPY scripts/strip-types.ts ./scripts/
 COPY src ./src
