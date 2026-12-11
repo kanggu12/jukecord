@@ -22,15 +22,15 @@ A release's program for the machine ([without Docker](INSTALL.md#without-docker)
 yt-dlp. Download it on a machine with access and check it against the release's checksums:
 
 ```bash
-curl -fLO https://github.com/kanggu12/jukecord/releases/download/v0.7.2/jukecord-0.7.2-linux-arm64.tar.gz
-curl -fLO https://github.com/kanggu12/jukecord/releases/download/v0.7.2/jukecord-0.7.2-checksums.txt
-sha256sum -c --ignore-missing jukecord-0.7.2-checksums.txt
+curl -fLO https://github.com/kanggu12/jukecord/releases/download/v0.7.3/jukecord-0.7.3-linux-arm64.tar.gz
+curl -fLO https://github.com/kanggu12/jukecord/releases/download/v0.7.3/jukecord-0.7.3-checksums.txt
+sha256sum -c --ignore-missing jukecord-0.7.3-checksums.txt
 ```
 
 Carry it over, and unpack and start it on the other machine:
 
 ```bash
-tar -xzf jukecord-0.7.2-linux-arm64.tar.gz && cd jukecord-0.7.2-linux-arm64 && ./jukecord start
+tar -xzf jukecord-0.7.3-linux-arm64.tar.gz && cd jukecord-0.7.3-linux-arm64 && ./jukecord start
 ```
 
 ## Building the image without the internet
@@ -53,8 +53,8 @@ gunzip -c jukecord.tar.gz | docker load
 `compose.yaml` names the image `jukecord-jukecord:local` (a second copy's has its `COMPOSE_PROJECT_NAME` in front),
 so `./jukecord up` runs the loaded image without building it, as long as it is the version of the copy here.
 
-A released image works the same way: `docker pull ghcr.io/kanggu12/jukecord:0.7.2` where there is access, save and
-load it as above, and set `JUKECORD_IMAGE=ghcr.io/kanggu12/jukecord:0.7.2` in `.env`. The image is built for amd64 and
+A released image works the same way: `docker pull ghcr.io/kanggu12/jukecord:0.7.3` where there is access, save and
+load it as above, and set `JUKECORD_IMAGE=ghcr.io/kanggu12/jukecord:0.7.3` in `.env`. The image is built for amd64 and
 arm64; for a machine of the other kind, pull it with `--platform linux/arm64` (or `linux/amd64`).
 
 ## On Kubernetes without the internet
@@ -62,18 +62,18 @@ arm64; for a machine of the other kind, pull it with `--platform linux/arm64` (o
 Fetch the chart and the image where there is access:
 
 ```bash
-helm pull oci://ghcr.io/kanggu12/charts/jukecord --version 0.7.2
-docker pull ghcr.io/kanggu12/jukecord:0.7.2
-docker save ghcr.io/kanggu12/jukecord:0.7.2 | gzip > jukecord-image.tar.gz
+helm pull oci://ghcr.io/kanggu12/charts/jukecord --version 0.7.3
+docker pull ghcr.io/kanggu12/jukecord:0.7.3
+docker save ghcr.io/kanggu12/jukecord:0.7.3 | gzip > jukecord-image.tar.gz
 ```
 
 Then, inside, where the cluster's registry is, put the image in that registry and install the chart:
 
 ```bash
 gunzip -c jukecord-image.tar.gz | docker load
-docker tag ghcr.io/kanggu12/jukecord:0.7.2 registry.example.internal/jukecord:0.7.2
-docker push registry.example.internal/jukecord:0.7.2
-helm install jukecord ./jukecord-0.7.2.tgz -n jukecord --create-namespace \
+docker tag ghcr.io/kanggu12/jukecord:0.7.3 registry.example.internal/jukecord:0.7.3
+docker push registry.example.internal/jukecord:0.7.3
+helm install jukecord ./jukecord-0.7.3.tgz -n jukecord --create-namespace \
   --set image.repository=registry.example.internal/jukecord
 ```
 

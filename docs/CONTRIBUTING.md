@@ -118,7 +118,7 @@ yt-dlp and FFmpeg, stopped). To make one here:
 ```bash
 deploy/bundle/build-ffmpeg.sh linux-x64 out/ffmpeg/linux-x64
 node scripts/bundle.ts --ffmpeg out/ffmpeg --out out linux-x64
-node scripts/bundle-smoke.ts out/jukecord-0.7.2-linux-x64.tar.gz
+node scripts/bundle-smoke.ts out/jukecord-0.7.3-linux-x64.tar.gz
 ```
 
 - Node.js is pinned in `deploy/bundle/pins.json`, at the image's line (26); `node scripts/pins.ts node <version>`

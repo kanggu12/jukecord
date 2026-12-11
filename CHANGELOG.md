@@ -6,6 +6,27 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-11
+
+Updates of what jukecord runs on, with security fixes: Node.js 26.15.0, FFmpeg 7.1.6 built with OpenSSL 3.5.10, the
+latest yt-dlp, and newer database and cache images for the split, with MySQL 8 still reached without TLS on its newer
+driver. The database stays at schema 11: 0.5.x to 0.7.2 and this release open each other's databases.
+
+### Added
+
+- A MySQL address takes `server-public-key-path`, as MySQL's own client does: without TLS, a password goes encrypted
+  with that file's key, and the server is never asked for its key.
+
+### Changed
+
+- The image and the release's programs run Node.js 26.15.0 (a security release), yt-dlp 2026.12.06 and FFmpeg 7.1.6.
+  The programs' FFmpeg is built on Alpine 3.25, with OpenSSL 3.5.10 (security fixes).
+- The split's Compose files run Valkey 8.1.13 (security fixes), PostgreSQL 18.7 and MySQL 8.4.13.1.
+- MySQL and MariaDB are reached through mysql2 3.26.6, which no longer asks a MySQL server for its RSA public key over a
+  connection without TLS by itself. jukecord asks for it in that case alone, as before: a MySQL 8 reached over plain TCP
+  (a Compose network, 127.0.0.1) logs in after the server restarts, which failed with the new driver as it came.
+- `CONTRIBUTING.md` is in `docs/` with the other guides.
+
 ## [0.7.2] - 2026-12-03
 
 A calmer player page: one key stands out at a time, and a search's results have room on a laptop. The database stays at
