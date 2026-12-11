@@ -62,7 +62,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Logger } from '../log.ts';
 import { type DatabaseAddress, describeAddress, realFile, type ServerAddress } from './address.ts';
 import { identityFrom, MYSQL_IDENTITY, POSTGRES_IDENTITY, type ServerIdentity } from './identity.ts';
-import { mysqlSsl } from './mysql.ts';
+import { mysqlConnection } from './mysql.ts';
 import { ConnectionError, connectionFailure, pause, tlsOptions } from './network.ts';
 import { StoreError } from './sql.ts';
 
@@ -1046,12 +1046,8 @@ function mysqlKind(address: ServerAddress, holders = HOLDERS): ServerKind {
     const tls = tlsOptions(address);
     try {
       return await mysql.createConnection({
-        ...(address.socket === null ? { host: address.host, port: address.port } : { socketPath: address.socket }),
-        user: address.user,
-        ...(address.password === null ? {} : { password: address.password }),
-        database: address.database,
-        ...(tls === null ? {} : { ssl: mysqlSsl(tls) }),
-        connectTimeout: address.connectTimeoutMs,
+        // As the store's own connections are made (see mysqlConnection()).
+        ...mysqlConnection(address, tls),
         enableKeepAlive: true,
         keepAliveInitialDelay: 10_000,
       });

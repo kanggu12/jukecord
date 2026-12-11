@@ -13,7 +13,8 @@
  * authority is trusted with sslrootcert), sslcert and sslkey a certificate of jukecord's own. MySQL's names are taken
  * too (ssl-mode=REQUIRED, VERIFY_CA, VERIFY_IDENTITY; ssl-ca, ssl-cert, ssl-key). connect_timeout is in seconds (10 by
  * default), schema picks a PostgreSQL schema (public by default), host a PostgreSQL socket's folder and socket a MySQL
- * socket.
+ * socket. server-public-key-path names a MySQL server's RSA public key, as MySQL's own client takes it: without TLS,
+ * the password goes encrypted with that key instead of one the server is asked for.
  *
  * Nothing here reads a file or the network: the certificates are read when the executor opens, so the settings can be
  * checked (and tested) on their own.
@@ -53,6 +54,11 @@ export interface ServerAddress {
   readonly tls: TlsMode;
   /** Certificate files for TLS, as paths (read when the executor opens). */
   readonly tlsFiles: { readonly ca: string | null; readonly cert: string | null; readonly key: string | null };
+  /**
+   * MySQL only: the server's RSA public key, as a path (read when the executor opens), or null. Without TLS, a password
+   * hashed with SHA-256 (MySQL 8's default) goes encrypted with it, rather than with one the server is asked for.
+   */
+  readonly serverPublicKeyFile: string | null;
   /** How long connecting may take before it counts as no answer. */
   readonly connectTimeoutMs: number;
 }
@@ -103,6 +109,7 @@ const PARAMETERS: Readonly<Record<string, { name: string; kinds: readonly ('post
   schema: { name: 'schema', kinds: ['postgres'] },
   host: { name: 'host', kinds: ['postgres'] },
   socket: { name: 'socket', kinds: ['mysql'] },
+  'server-public-key-path': { name: 'server-public-key-path', kinds: ['mysql'] },
 };
 
 // The host put into an address that names none before its path (see parseDatabaseAddress): .invalid is reserved for
@@ -201,6 +208,7 @@ export function parseDatabaseAddress(text: string, dataDir: string): DatabaseAdd
       cert: parameters.get('sslcert') ?? null,
       key: parameters.get('sslkey') ?? null,
     },
+    serverPublicKeyFile: parameters.get('server-public-key-path') ?? null,
     connectTimeoutMs: seconds(parameters.get('connect_timeout') ?? '10') * 1000,
   };
 }

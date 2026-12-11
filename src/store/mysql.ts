@@ -15,9 +15,9 @@
  * - the connection in utf8mb4 with the utf8mb4_bin collation, as jukecord's tables are.
  */
 import { createHash } from 'node:crypto';
-import type { Pool, PoolConnection, ResultSetHeader } from 'mysql2/promise';
+import type { ConnectionOptions, Pool, PoolConnection, ResultSetHeader } from 'mysql2/promise';
 import type { ServerAddress } from './address.ts';
-import { connectionFailure, tlsOptions } from './network.ts';
+import { addressFile, connectionFailure, tlsOptions } from './network.ts';
 import {
   type Answer,
   DEFAULT_POOL,
@@ -165,19 +165,14 @@ export class MysqlExecutor extends PooledExecutor<PoolConnection> {
     const { default: mysql } = await import('mysql2/promise');
     const size = options.pool ?? DEFAULT_POOL;
     const pool = mysql.createPool({
-      ...(address.socket === null ? { host: address.host, port: address.port } : { socketPath: address.socket }),
-      user: address.user,
-      ...(address.password === null ? {} : { password: address.password }),
-      database: address.database,
-      // TLS as the address asks (see mysqlSsl()).
-      ...(tls === null ? {} : { ssl: mysqlSsl(tls) }),
+      // Where the server is, who logs in, and how (see mysqlConnection()).
+      ...mysqlConnection(address, tls),
       connectionLimit: size,
       maxIdle: size,
       // An unused connection is closed after half a minute, so a quiet jukecord holds none open for long.
       idleTimeout: options.idleMs ?? IDLE_MS,
       waitForConnections: true,
       queueLimit: 0,
-      connectTimeout: address.connectTimeoutMs,
       enableKeepAlive: true,
       keepAliveInitialDelay: 10_000,
       // utf8mb4 with the binary collation, as the tables are (the connection's own collation decides how a value
@@ -349,6 +344,34 @@ function setupStatements(mariadb: boolean, statementTimeoutMs: number): readonly
     `SET SESSION sql_mode = '${SQL_MODE}', SESSION innodb_lock_wait_timeout = ${Math.ceil(LOCK_TIMEOUT_MS / 1000)}, ${limit}`,
     'SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED',
   ];
+}
+
+/**
+ * What every connection jukecord makes to a MySQL or MariaDB server is made with (the store's pool, the holds' own
+ * connections): where the server is, who logs in, TLS as the address asks (see mysqlSsl()), and how long connecting may
+ * take.
+ *
+ * And how a password reaches a server that hashes it with SHA-256 (caching_sha2_password, MySQL 8's default) when the
+ * server has not seen it lately: over TLS or a socket it goes as it is; over plain TCP it goes encrypted with the
+ * server's RSA public key. That key is the one the address names (server-public-key-path), or else the server is asked
+ * for it, as mysql2 did by itself before 3.26. Not asked for, every jukecord that reaches MySQL 8 over plain TCP (a
+ * Compose network, the same machine by 127.0.0.1) failed to log in once the server forgot its password (a restart).
+ * Someone on that connection's path who could swap the key can read and change its every statement already: the
+ * address's sslmode is what keeps them out.
+ */
+export function mysqlConnection(address: ServerAddress, tls: ReturnType<typeof tlsOptions>): ConnectionOptions {
+  const key = addressFile(address.serverPublicKeyFile, 'server public key (server-public-key-path)');
+  return {
+    ...(address.socket === null ? { host: address.host, port: address.port } : { socketPath: address.socket }),
+    user: address.user,
+    ...(address.password === null ? {} : { password: address.password }),
+    database: address.database,
+    ...(tls === null ? {} : { ssl: mysqlSsl(tls) }),
+    // The key named, never asked for; or, with neither TLS nor a key, asked for (mysql2 takes TLS and a socket as
+    // safe ways of their own, and asks nothing there).
+    ...(key !== undefined ? { serverPublicKey: key } : tls === null ? { allowPublicKeyRetrieval: true } : {}),
+    connectTimeout: address.connectTimeoutMs,
+  };
 }
 
 /**

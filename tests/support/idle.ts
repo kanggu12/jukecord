@@ -10,6 +10,7 @@
  * that needs one says so and is skipped.
  */
 import type { ServerAddress } from '../../src/store/address.ts';
+import { mysqlConnection } from '../../src/store/mysql.ts';
 
 /** A database whose server ends a silent session soon, and how to reach it. */
 export interface QuickIdle {
@@ -82,14 +83,7 @@ export async function quickIdleDatabase(
     };
   }
   const { default: mysql } = await import('mysql2/promise');
-  const admin = () =>
-    mysql.createConnection({
-      host: address.host,
-      port: address.port,
-      user: address.user,
-      ...(address.password === null ? {} : { password: address.password }),
-      database: address.database,
-    });
+  const admin = () => mysql.createConnection(mysqlConnection(address, null));
   const connection = await admin();
   // What the server ran for each login before: run as it was, before the limit, and put back after.
   let before = '';

@@ -110,6 +110,12 @@ describe('a server address', () => {
     assert.equal(server('postgres://u@db/j?sslmode=verify-full').tls, 'verify-full');
     assert.equal(server('mysql://u@db/j?ssl-mode=REQUIRED').tls, 'require');
     assert.equal(server('mysql://u@db/j?ssl-mode=VERIFY_IDENTITY').tls, 'verify-full');
+    // MySQL's own client's name for the server's public key, a file read when the executor opens.
+    assert.equal(
+      server('mysql://u@db/j?server-public-key-path=/etc/mysql/public_key.pem').serverPublicKeyFile,
+      '/etc/mysql/public_key.pem',
+    );
+    assert.equal(server('mysql://u@db/j').serverPublicKeyFile, null);
     assert.equal(server('mysql://u@db/j?ssl=true').tls, 'verify-full');
     assert.equal(server('mysql://u@db/j?ssl=false').tls, 'disable');
     // A root certificate alone means its chain is to be checked, as libpq reads it.
@@ -144,6 +150,10 @@ describe('a server address', () => {
     );
     refused('postgres://user:secret@db.example.com/j?sslmod=require', /does not take the parameter "sslmod"/);
     refused('mysql://user:secret@db.example.com/j?schema=music', /does not take the parameter "schema"/);
+    refused(
+      'postgres://user:secret@db.example.com/j?server-public-key-path=/k.pem',
+      /does not take the parameter "server-public-key-path"/,
+    );
     refused('postgres://user:secret@db.example.com/j?schema=music;drop', /not a plain name/);
     refused('postgres://user:secret@db.example.com/j?connect_timeout=0', /1 to 300/);
     refused('postgres://user:secret@db.example.com/a/b', /names no database/);

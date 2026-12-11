@@ -479,6 +479,10 @@ MySQL and MariaDB: at `STATEMENT` the server refuses jukecord's writes
   [your own](#your-own-certificate-authorities) (`JUKECORD_CA_FILE`). `sslcert=` and `sslkey=` give jukecord a
   certificate of its own, for a server that asks for one. A mode that may fall back to no encryption (`prefer`,
   `allow`) is refused: the address says whether it wants TLS.
+- **MySQL 8 without TLS** sends a password the server has not seen lately (after its restart) encrypted with the
+  server's RSA public key, which jukecord asks the server for. `server-public-key-path=/data/mysql-public-key.pem`
+  names that key instead, and it is never asked for: MySQL writes it as `public_key.pem` in its data folder, and
+  `SHOW STATUS LIKE 'Caching_sha2_password_rsa_public_key'` prints it. With TLS, or over a socket, neither is needed.
 - `connect_timeout=` (seconds, 10 by default), `schema=` (PostgreSQL), `host=` for PostgreSQL's socket folder
   (`postgres://jukecord@/jukecord?host=/run/postgresql`) and `socket=` for MySQL's socket are the other parameters.
   Any other is refused, so a misspelt one does not pass unseen.

@@ -176,6 +176,7 @@ describe('the drivers’ errors', () => {
       schema: null,
       tls: 'disable',
       tlsFiles: { ca: null, cert: null, key: null },
+      serverPublicKeyFile: null,
       connectTimeoutMs: 10_000,
     };
     const said = (fields: Record<string, unknown>, message = 'failed') =>
@@ -299,6 +300,7 @@ describe('TLS from the address', () => {
     schema: null,
     tls,
     tlsFiles: { ca: null, cert: null, key: null },
+    serverPublicKeyFile: null,
     connectTimeoutMs: 10_000,
   });
 

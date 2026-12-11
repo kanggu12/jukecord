@@ -6,6 +6,7 @@
 
 import type { ServerAddress } from '../../src/store/address.ts';
 import { holdLocks } from '../../src/store/hold.ts';
+import { mysqlConnection } from '../../src/store/mysql.ts';
 
 // How long a lock asked for here may wait for the session that has it to end, and how long the cut waits for that ask
 // to stand in the server's queue before it ends that session.
@@ -101,14 +102,7 @@ export async function cut(
     return null;
   }
   const { default: mysql } = await import('mysql2/promise');
-  const connect = () =>
-    mysql.createConnection({
-      host: address.host,
-      port: address.port,
-      user: address.user,
-      ...(address.password === null ? {} : { password: address.password }),
-      database: address.database,
-    });
+  const connect = () => mysql.createConnection(mysqlConnection(address, null));
   const admin = await connect();
   const takers: Awaited<ReturnType<typeof connect>>[] = [];
   const taken: Promise<unknown>[] = [];
@@ -185,13 +179,7 @@ export async function letGo(address: ServerAddress): Promise<void> {
     return;
   }
   const { default: mysql } = await import('mysql2/promise');
-  const connection = await mysql.createConnection({
-    host: address.host,
-    port: address.port,
-    user: address.user,
-    ...(address.password === null ? {} : { password: address.password }),
-    database: address.database,
-  });
+  const connection = await mysql.createConnection(mysqlConnection(address, null));
   try {
     await until(async () => {
       const [rows] = await connection.query('SELECT IS_USED_LOCK(?) AS id', [acting]);

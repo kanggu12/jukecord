@@ -170,6 +170,7 @@ describe('a database that cannot be used', () => {
       schema: null,
       tls: 'disable',
       tlsFiles: { ca: null, cert: null, key: null },
+      serverPublicKeyFile: null,
       connectTimeoutMs: 10_000,
     };
     // PostgreSQL's words and SQLSTATE for it, as pg gives them.

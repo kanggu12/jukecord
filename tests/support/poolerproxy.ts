@@ -10,6 +10,7 @@
  */
 import net from 'node:net';
 import type { ServerAddress } from '../../src/store/address.ts';
+import { mysqlConnection } from '../../src/store/mysql.ts';
 
 /** A proxy on 127.0.0.1 to one server. */
 export interface PoolerProxy {
@@ -54,13 +55,7 @@ async function newSession(address: ServerAddress): Promise<net.Socket> {
     socket = (client as unknown as { connection: { stream: net.Socket } }).connection.stream;
   } else {
     const { default: mysql } = await import('mysql2/promise');
-    const connection = await mysql.createConnection({
-      host: address.host,
-      port: address.port,
-      user: address.user,
-      ...(address.password === null ? {} : { password: address.password }),
-      database: address.database,
-    });
+    const connection = await mysql.createConnection(mysqlConnection(address, null));
     socket = (connection as unknown as { connection: { stream: net.Socket } }).connection.stream;
   }
   // The driver's own listeners go: what the session says from now on is the client's.

@@ -33,8 +33,11 @@ export const DATABASE_DOWN = 'the database does not answer; try again in a momen
 /** How long such a request is told to wait (Retry-After): about one of the pool's tries to reconnect. */
 export const DATABASE_RETRY_MS = 5_000;
 
-// A certificate file named in the address, read now (a missing one is said with its name, not as a TLS failure).
-function certificate(file: string | null, what: string): string | undefined {
+/**
+ * A file named in the address (a certificate, a key), read now: a missing one is said with its name and what it is,
+ * not as a TLS or a login failure.
+ */
+export function addressFile(file: string | null, what: string): string | undefined {
   if (file === null) return undefined;
   try {
     return fs.readFileSync(file, 'utf8');
@@ -58,10 +61,10 @@ export function tlsOptions(
   if (address.tls === 'disable') return null;
   // The address's own root certificate decides alone; without one, a list given for a test (the default list and the
   // authorities the settings page has not saved yet) stands in for the default.
-  const own = certificate(address.tlsFiles.ca, 'root certificate (sslrootcert)');
+  const own = addressFile(address.tlsFiles.ca, 'root certificate (sslrootcert)');
   const ca = own ?? (trust ? [...trust] : undefined);
-  const cert = certificate(address.tlsFiles.cert, 'certificate (sslcert)');
-  const key = certificate(address.tlsFiles.key, 'key (sslkey)');
+  const cert = addressFile(address.tlsFiles.cert, 'certificate (sslcert)');
+  const key = addressFile(address.tlsFiles.key, 'key (sslkey)');
   // Only the files that were given, and no `ca` at all without a root certificate: Node's default authorities check
   // the server then, with what JUKECORD_CA_FILE adds to them (tls.setDefaultCACertificates at the start). A `ca` of
   // an empty list would replace them, so none is ever passed in its place.
