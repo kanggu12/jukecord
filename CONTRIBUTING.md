@@ -135,6 +135,9 @@ of the npm packages, each kind in one pull request.
   moved, and the others can change what they read.
 - The six database servers of CI's `databases` job are pinned by version and digest in `ci.yml`, where Dependabot does
   not look: move them by hand, the oldest and the newest supported of each.
+- The split's images are written again in `ci.yml`, `deploy/kind/split-services.yaml` and
+  `tests/split/compose.e2e.yaml`, where Dependabot does not look either. When its pull request moves one in
+  `deploy/split`, the packaging tests fail until the same build is written in each of those.
 - The outside actions (Docker's, `softprops/action-gh-release` and `azure/setup-helm`) run where a job's token may
   write, so they are pinned by commit, with the release beside it in a comment; Dependabot moves both together.
 - The tools the workflows run (helm, kind and kubeconform) are pinned by version, kubeconform and kind with their

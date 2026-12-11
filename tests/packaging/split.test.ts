@@ -99,6 +99,44 @@ describe('the Compose split', () => {
     }
   });
 
+  it('runs the images Dependabot moves wherever else they are written: CI, the kind cluster and the end-to-end run', () => {
+    // The images of deploy/split by name and tag: what Dependabot reads and moves (a newer digest of the same tag).
+    const watched = new Map<string, { tag: string; digest: string }>();
+    for (const file of ['compose.yaml', 'compose.mysql.yaml']) {
+      for (const match of read(`deploy/split/${file}`).matchAll(
+        /^ {4}image: ([a-z/]+):([\w.-]+)@(sha256:[0-9a-f]{64})$/gm,
+      ))
+        watched.set(match[1] ?? '', { tag: match[2] ?? '', digest: match[3] ?? '' });
+    }
+    // The same images elsewhere, where Dependabot does not look: CI's services, the kind cluster's split, the end-to-end
+    // run's Compose file. Each copy of the same line (a tag that begins with the watched one's version and ends with its
+    // variant: 18.7-alpine for 18-alpine, 8.4.13.1 for 8.4) must be the same build. Left behind, CI tested a build that
+    // nobody runs (a pull request that moved compose.yaml's Valkey left both of CI's at the old one).
+    const others = ['.github/workflows/ci.yml', 'deploy/kind/split-services.yaml', 'tests/split/compose.e2e.yaml'];
+    let compared = 0;
+    for (const file of others) {
+      for (const match of read(file).matchAll(/^ +image: ([a-z/]+):([\w.-]+)@(sha256:[0-9a-f]{64})$/gm)) {
+        const ours = watched.get(match[1] ?? '');
+        if (!ours) continue;
+        // The version part and the variant part of each tag (8-alpine: 8 and -alpine; 8.4.13.1: 8.4.13.1 and none).
+        const [version = '', variant = ''] = (ours.tag.match(/^([\d.]+)(.*)$/) ?? []).slice(1);
+        const [theirVersion = '', theirVariant = ''] = (match[2]?.match(/^([\d.]+)(.*)$/) ?? []).slice(1);
+        const sameLine =
+          theirVariant === variant && (theirVersion === version || theirVersion.startsWith(`${version}.`));
+        // Another line of the same program (CI's PostgreSQL 14 beside the split's 18) is pinned by hand.
+        if (!sameLine) continue;
+        compared += 1;
+        assert.equal(
+          match[3],
+          ours.digest,
+          `${file}: ${match[1]}:${match[2]} is not the build of deploy/split's ${match[1]}:${ours.tag}; move it there too`,
+        );
+      }
+    }
+    // PostgreSQL, MySQL and Valkey in CI, PostgreSQL and Valkey on kind, Caddy in the end-to-end run, at least.
+    assert.ok(compared >= 6, `only ${compared} copies found: the files' shapes changed`);
+  });
+
   it('publishes only the front, on this machine by default, and runs every jukecord read-only without privileges', () => {
     const compose = read('deploy/split/compose.yaml');
     assert.match(compose, /"\$\{JUKECORD_BIND:-127\.0\.0\.1\}:\$\{JUKECORD_PORT:-8795\}:80"/);

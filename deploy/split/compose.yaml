@@ -111,7 +111,7 @@ x-edge: &edge
 services:
   # The database every service shares.
   database:
-    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
     environment:
       POSTGRES_USER: jukecord
       POSTGRES_DB: jukecord
@@ -134,7 +134,7 @@ services:
   # used once leaves first, while a count that keeps being added to (the failed logins of a name under attack, an
   # address's rate) and the core's lease, renewed every few seconds, stay.
   valkey:
-    image: valkey/valkey:8-alpine@sha256:9971099af41c36e887aabdfe22b80c0fe45df949163dfc9cb434febc57cfc3fc
+    image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
     command: [valkey-server, --save, "", --appendonly, "no", --maxmemory, 256mb, --maxmemory-policy, allkeys-lfu]
     healthcheck:
       test: [CMD, valkey-cli, ping]
