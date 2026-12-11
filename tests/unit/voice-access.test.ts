@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
-import { ActionError } from '../../src/app/actions.ts';
+import { ActionError } from '../../src/app/errors.ts';
 import { VoiceManager } from '../../src/discord/voice.ts';
 import { createLogger } from '../../src/log.ts';
 

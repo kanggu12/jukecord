@@ -49,6 +49,7 @@ import type {
 import { LIKES_MAX, NotInQueue, PLAYLIST_MOST, playlistNameProblem, StoreError } from '../store/store.ts';
 import { VERSION } from '../version.ts';
 import type { Autoplay } from './autoplay.ts';
+import { ActionError } from './errors.ts';
 import {
   fileName,
   PLAYLIST_FORMATS,
@@ -155,51 +156,10 @@ function lookupRefusal(message: string): ActionError {
   return new ActionError('not-found', reason, { spent: true });
 }
 
-/** Why an action could not be done; the ways in turn the code into an HTTP status, an ephemeral reply or an exit code. */
-export type ActionErrorCode = 'invalid' | 'not-found' | 'forbidden' | 'conflict' | 'unavailable';
-
 // What a request about a queue item that is no longer there is told (a remove, a move, a jump alike).
 const NOT_IN_QUEUE = 'that track is no longer in the queue';
 // Two links pasted one after another, which the site was asked for as one.
 const ONE_ADDRESS = 'add one address at a time';
-
-export class ActionError extends Error {
-  override name = 'ActionError';
-  readonly code: ActionErrorCode;
-  /**
-   * Whether the refusal came after work an ordinary refusal does not cost: a lookup on the site (yt-dlp, the
-   * network) that found nothing. The web server gives a refused change its address's share back unless it did.
-   */
-  readonly spent: boolean;
-  /**
-   * How long until asking again may work, for a refusal of a busy moment (every lookup slot taken, LRCLIB down): the
-   * web server sends it as Retry-After, which the command line turns into its own exit code. Null for any other.
-   */
-  readonly retryAfterMs: number | null;
-  /**
-   * For a change of the host's settings their rules refuse (src/settings): each problem with the settings it names, so
-   * the page shows each under its own; null for any other refusal.
-   */
-  readonly problems: readonly SettingProblemOf[] | null;
-
-  constructor(
-    code: ActionErrorCode,
-    message: string,
-    options: { spent?: boolean; retryAfterMs?: number; problems?: readonly SettingProblemOf[] } = {},
-  ) {
-    super(message);
-    this.code = code;
-    this.spent = options.spent ?? false;
-    this.retryAfterMs = options.retryAfterMs ?? null;
-    this.problems = options.problems ?? null;
-  }
-}
-
-/** A problem of a refused change of settings, and the settings it names (see ActionError.problems). */
-export interface SettingProblemOf {
-  readonly names: readonly string[];
-  readonly message: string;
-}
 
 /** Joining and leaving voice, which only the Discord side can do; absent when jukecord runs without a bot token. */
 export interface VoiceControl {

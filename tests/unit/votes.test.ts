@@ -3,7 +3,8 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { type ActionContext, ActionError, Actions, type Directory } from '../../src/app/actions.ts';
+import { type ActionContext, Actions, type Directory } from '../../src/app/actions.ts';
+import { ActionError } from '../../src/app/errors.ts';
 import { NOT_LISTENING, SkipVotes } from '../../src/app/votes.ts';
 import { Bus } from '../../src/core/bus.ts';
 import { GuildLanes } from '../../src/core/lanes.ts';

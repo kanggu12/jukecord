@@ -8,7 +8,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
-import { type ActionContext, ActionError, Actions } from '../../src/app/actions.ts';
+import { type ActionContext, Actions } from '../../src/app/actions.ts';
+import { ActionError } from '../../src/app/errors.ts';
 import { Bus } from '../../src/core/bus.ts';
 import { GuildLanes } from '../../src/core/lanes.ts';
 import { Players } from '../../src/core/players.ts';

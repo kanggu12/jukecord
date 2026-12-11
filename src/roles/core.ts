@@ -14,8 +14,9 @@
  *   else started). Stopping says goodbye first; the lease is given back by whoever stops the core, last (main.ts).
  */
 import type { Access } from '../app/access.ts';
-import { ActionError, type Actions } from '../app/actions.ts';
+import type { Actions } from '../app/actions.ts';
 import type { DoctorReport } from '../app/doctor.ts';
+import { ActionError } from '../app/errors.ts';
 import type { Health } from '../app/health.ts';
 import type { CoreBeat } from '../bus/beat.ts';
 import { type CommandHandler, CommandServer } from '../bus/commands.ts';

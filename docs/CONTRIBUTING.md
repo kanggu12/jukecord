@@ -43,7 +43,9 @@ browser-only, with its data in `./data`.
 [ARCHITECTURE.md](ARCHITECTURE.md) has the parts and how they talk; [DECISIONS.md](DECISIONS.md) says why.
 The rule that shapes most changes: a feature is an action in `src/app/actions.ts`, offered by all four ways in (the
 panel, a slash command, the API table in `src/web/api.ts`, a CLI command). The compiler and the parity tests point at
-the place you forgot.
+the place you forgot. The parts under the ways in (the store, the player, the media, the bus, the settings) never load
+a way in nor the actions; they refuse a request with `src/app/errors.ts`, and `tests/unit/layers.test.ts` holds them to
+it.
 
 The store's SQL is written once for the three databases, with what differs in `src/store/dialect.ts`. A new
 migration goes at the end of `src/store/schema.ts` with SQLite's statements and PostgreSQL's and MySQL's beside them

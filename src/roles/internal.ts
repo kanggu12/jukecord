@@ -12,7 +12,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { ActionContext } from '../app/actions.ts';
-import { ActionError } from '../app/actions.ts';
+import { ActionError } from '../app/errors.ts';
 import type { Logger } from '../log.ts';
 import { ConnectionError, DATABASE_DOWN, DATABASE_RETRY_MS } from '../store/network.ts';
 import { StoreError } from '../store/store.ts';

@@ -13,7 +13,7 @@
  * That is the same as a browser whose connection drops while it waits for one process to answer.
  */
 import { randomBytes } from 'node:crypto';
-import { ActionError } from '../app/actions.ts';
+import { ActionError } from '../app/errors.ts';
 import { type Fence, Halted } from '../core/fence.ts';
 import type { Logger } from '../log.ts';
 import { type Counter, type Metrics, NO_METRICS } from '../metrics/registry.ts';

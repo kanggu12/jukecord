@@ -7,9 +7,10 @@
  */
 
 import type { Static, TSchema } from 'typebox';
-import { type ActionContext, ActionError, type SettingsView } from '../app/actions.ts';
+import type { ActionContext, SettingsView } from '../app/actions.ts';
 import { KEEP_BACKUPS, makeBackup } from '../app/backups.ts';
 import type { DoctorReport } from '../app/doctor.ts';
+import { ActionError } from '../app/errors.ts';
 import type { LoginChecks } from '../auth/check.ts';
 import type { AuthSettings } from '../auth/settings.ts';
 import { LYRICS_SOURCE } from '../media/lyrics.ts';

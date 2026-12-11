@@ -13,7 +13,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { ActionError } from '../app/actions.ts';
+import { ActionError } from '../app/errors.ts';
 import { readAuthorities, trustedInstead } from '../authorities.ts';
 import type { Config, ConfigFiles, Supervisor } from '../config.ts';
 import type { Logger } from '../log.ts';

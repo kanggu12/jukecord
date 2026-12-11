@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import zlib from 'node:zlib';
-import { ActionError } from '../../src/app/actions.ts';
+import { ActionError } from '../../src/app/errors.ts';
 import { EventHub } from '../../src/web/events.ts';
 
 // The hub with everything around it replaced: the bus handlers are kept so a test can announce a change, access

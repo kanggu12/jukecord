@@ -7,7 +7,7 @@
  * when its bus is back, and once a minute in any case, so every service ends up with what the database holds.
  */
 
-import { ActionError } from '../app/actions.ts';
+import { ActionError } from '../app/errors.ts';
 import { decode, encode } from '../bus/codec.ts';
 import type { CommandClient } from '../bus/commands.ts';
 import type { BusNames, BusTransport } from '../bus/transport.ts';

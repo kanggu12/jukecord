@@ -19,7 +19,7 @@
  * an edge that hears no core has nothing to serve, so a front that asks /readyz sends it no browsers.
  */
 import { contextWithoutDiscord, type Principal } from '../app/access.ts';
-import { type ActionContext, ActionError } from '../app/actions.ts';
+import type { ActionContext } from '../app/actions.ts';
 import {
   type Check,
   type DoctorReport,
@@ -28,6 +28,7 @@ import {
   discordLinkCheck,
   edgeSettings,
 } from '../app/doctor.ts';
+import { ActionError } from '../app/errors.ts';
 import { cachePart, databasePart, Health } from '../app/health.ts';
 import type { LoginChecks } from '../auth/check.ts';
 import { type AuthSettings, describeAuth } from '../auth/settings.ts';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ActionError } from '../../src/app/actions.ts';
+import { ActionError } from '../../src/app/errors.ts';
 import { Presenter } from '../../src/web/present.ts';
 import { addTracks } from '../support/store.ts';
 import { ALICE, GUILD, testServer } from '../support/web.ts';

@@ -29,7 +29,8 @@ import {
   type PermissionsBitField,
   type Role,
 } from 'discord.js';
-import { ActionError, type VoiceChannelInfo, type VoiceControl } from '../app/actions.ts';
+import type { VoiceChannelInfo, VoiceControl } from '../app/actions.ts';
+import { ActionError } from '../app/errors.ts';
 import type { Bus } from '../core/bus.ts';
 import { type Clock, systemClock, type TimerHandle } from '../core/clock.ts';
 import { Countdowns } from '../core/countdowns.ts';

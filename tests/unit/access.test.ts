@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Access, LOCAL_GUILD } from '../../src/app/access.ts';
-import { ActionError, djRoleNow } from '../../src/app/actions.ts';
+import { djRoleNow } from '../../src/app/actions.ts';
+import { ActionError } from '../../src/app/errors.ts';
 import { memoryStore } from '../support/store.ts';
 import { ALICE, BOB, DJ_ROLE, FakeDirectory, GUILD, OTHER_GUILD } from '../support/web.ts';
 

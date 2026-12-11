@@ -17,7 +17,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { Type } from 'typebox';
 import { hostLike, personOf } from '../app/access.ts';
-import { ActionError } from '../app/actions.ts';
+import { ActionError } from '../app/errors.ts';
 import type { Health } from '../app/health.ts';
 import { LdapError } from '../auth/ldap.ts';
 import { levelOf, sameLdapGroup, sameOidcGroup } from '../auth/levels.ts';

@@ -26,7 +26,6 @@ import {
 } from 'discord.js';
 import {
   type ActionContext,
-  ActionError,
   type Actions,
   type Directory,
   djRoleNow,
@@ -36,6 +35,7 @@ import {
   type TextChannelInfo,
 } from '../app/actions.ts';
 import type { Alert, AlertSink } from '../app/alerts.ts';
+import { ActionError } from '../app/errors.ts';
 import type { Bus } from '../core/bus.ts';
 import { type Clock, steadyNow, systemClock } from '../core/clock.ts';
 import type { PlayerSnapshot } from '../core/player.ts';

@@ -10,7 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, describe, it } from 'node:test';
-import { ActionError } from '../../src/app/actions.ts';
+import { ActionError } from '../../src/app/errors.ts';
 import { loadConfig } from '../../src/config.ts';
 import { createLogger } from '../../src/log.ts';
 import { SETTINGS_FILE, SettingsFile } from '../../src/settings/file.ts';

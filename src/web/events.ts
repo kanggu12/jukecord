@@ -30,7 +30,8 @@
  */
 import type { WebSocket } from 'ws';
 import { hostLike, type Principal, personOf } from '../app/access.ts';
-import { type ActionContext, ActionError } from '../app/actions.ts';
+import type { ActionContext } from '../app/actions.ts';
+import { ActionError } from '../app/errors.ts';
 import type { EdgeListeners } from '../bus/presence.ts';
 import type { Ending } from '../bus/relay.ts';
 import type { Bus } from '../core/bus.ts';

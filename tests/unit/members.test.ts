@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { InjectOptions } from 'fastify';
 import { Access, hostLike, LOCAL_GUILD, personOf } from '../../src/app/access.ts';
-import { ActionError } from '../../src/app/actions.ts';
+import { ActionError } from '../../src/app/errors.ts';
 import { discordUserId } from '../../src/core/types.ts';
 import { queueCard } from '../../src/discord/cards.ts';
 import { API_PREFIX } from '../../src/web/api.ts';

@@ -4,7 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { type ActionContext, ActionError, Actions, likesOwner } from '../../src/app/actions.ts';
+import { type ActionContext, Actions, likesOwner } from '../../src/app/actions.ts';
+import { ActionError } from '../../src/app/errors.ts';
 import { COMMANDS } from '../../src/cli/commands.ts';
 import { Bus } from '../../src/core/bus.ts';
 import { GuildLanes } from '../../src/core/lanes.ts';

@@ -17,14 +17,8 @@
  */
 import type { MemberLevel } from '../auth/settings.ts';
 import type { SettingsRepository } from '../store/store.ts';
-import {
-  type ActionContext,
-  ActionError,
-  type Directory,
-  djRoleNow,
-  type GuildInfo,
-  type MemberInfo,
-} from './actions.ts';
+import { type ActionContext, type Directory, djRoleNow, type GuildInfo, type MemberInfo } from './actions.ts';
+import { ActionError } from './errors.ts';
 
 /** Where a member logged in: the host's identity provider (OIDC) or directory (LDAP, Active Directory). */
 export type Provider = 'oidc' | 'ldap';

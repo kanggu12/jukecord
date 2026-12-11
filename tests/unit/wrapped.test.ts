@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { type ActionContext, ActionError } from '../../src/app/actions.ts';
+import type { ActionContext } from '../../src/app/actions.ts';
+import { ActionError } from '../../src/app/errors.ts';
 import { COMMANDS } from '../../src/cli/commands.ts';
 import { parseLine, run } from '../../src/cli/main.ts';
 import { sayError } from '../../src/core/say.ts';

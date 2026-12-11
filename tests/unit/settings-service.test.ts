@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
-import { ActionError } from '../../src/app/actions.ts';
+import { ActionError } from '../../src/app/errors.ts';
 import { type Config, loadConfig } from '../../src/config.ts';
 import { sayError } from '../../src/core/say.ts';
 import { createLogger, MemorySink } from '../../src/log.ts';

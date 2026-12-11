@@ -18,7 +18,7 @@ import { type GuildLanes, timerFailure } from '../core/lanes.ts';
 import type { Players } from '../core/players.ts';
 import type { Logger } from '../log.ts';
 import type { Outage } from '../store/outage.ts';
-import { ActionError } from './actions.ts';
+import { ActionError } from './errors.ts';
 
 /** How the votes to skip a server's track stand, as the panels and the commands show them. */
 export interface VotesView {

@@ -7,7 +7,7 @@
  * (an ActionError's code is what an edge answers with: 404, 409, 503 as in one process). Both are written so they come
  * back as they were. A service that speaks another version of the protocol is not understood, and says so.
  */
-import { ActionError, type ActionErrorCode } from '../app/actions.ts';
+import { ActionError, type ActionErrorCode } from '../app/errors.ts';
 import { ConnectionError, DATABASE_DOWN, DATABASE_RETRY_MS } from '../store/network.ts';
 import { StoreError } from '../store/sql.ts';
 

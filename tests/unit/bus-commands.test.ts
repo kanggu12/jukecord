@@ -8,7 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { ActionError } from '../../src/app/actions.ts';
+import { ActionError } from '../../src/app/errors.ts';
 import { CoreFailure, decodeArgs, encodeArgs } from '../../src/bus/codec.ts';
 import {
   CORE_AWAY,

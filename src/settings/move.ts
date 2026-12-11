@@ -13,7 +13,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { ActionError } from '../app/actions.ts';
+import { ActionError } from '../app/errors.ts';
 import {
   AddressError,
   type DatabaseAddress,
