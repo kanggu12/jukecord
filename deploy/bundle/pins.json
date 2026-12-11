@@ -30,31 +30,31 @@
     }
   },
   "yt-dlp": {
-    "version": "2026.11.23",
+    "version": "2026.12.06",
     "files": {
       "linux-x64": {
         "name": "yt-dlp_linux.zip",
-        "sha256": "cc4a3aa98fb438a1dac04a6fb006fe57acbeed00fc12db9ec84e3036dbbe6ccb"
+        "sha256": "a8ecb0d968723bfadfe7df1f68153ac9e95f61beec5382b0f5059081b66969f3"
       },
       "linux-arm64": {
         "name": "yt-dlp_linux_aarch64.zip",
-        "sha256": "e80b05e7e7ae5e2b7ff480937b51699c733563bfa5c185a19dfceadc4e6191bf"
+        "sha256": "8e6009b3e511786531c1a34d33f8d6e0b77ac2821a2d345a5052010e6de1d71b"
       },
       "macos-arm64": {
         "name": "yt-dlp_macos.zip",
-        "sha256": "43fc87fc581f64b48c366ce20b9cacb9c2949cc1ac4b9eca56fe25ac52dbb63b"
+        "sha256": "c3cbf6c48e3bfcee55a645b4d801b3840641ba49e1223afc2c2db42e7d91f58a"
       },
       "macos-x64": {
         "name": "yt-dlp_macos.zip",
-        "sha256": "43fc87fc581f64b48c366ce20b9cacb9c2949cc1ac4b9eca56fe25ac52dbb63b"
+        "sha256": "c3cbf6c48e3bfcee55a645b4d801b3840641ba49e1223afc2c2db42e7d91f58a"
       },
       "windows-x64": {
         "name": "yt-dlp_win.zip",
-        "sha256": "824860984b96ca01de09f98f7bfd74ed7bbdce72a3340b51af8b9dc5ee037a5f"
+        "sha256": "f5b1b60670e58b85079603c2c86e4a55ca71f50247061322ed7eec193dd65ea5"
       },
       "windows-arm64": {
         "name": "yt-dlp_win_arm64.zip",
-        "sha256": "289733d1c9be7b7be49f6eda99b1568a4a3bea3e56b047d2b9c57b8dc5eb66a4"
+        "sha256": "ff524d2f4765d60ad5c34b09516bbfcd33a9870b698649c12b22af56e2fbc117"
       }
     }
   },
