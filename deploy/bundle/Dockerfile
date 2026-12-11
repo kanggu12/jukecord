@@ -6,7 +6,7 @@
 # files; the macOS ones are built on a Mac, outside Docker.
 #
 #   docker buildx build --target linux --platform linux/arm64 --build-arg TARGET=linux-arm64 \
-#     --build-arg FFMPEG_VERSION=7.1.5 --build-arg FFMPEG_SHA256=... --output type=local,dest=out deploy/bundle
+#     --build-arg FFMPEG_VERSION=7.1.6 --build-arg FFMPEG_SHA256=... --output type=local,dest=out deploy/bundle
 #
 # As in the image's Dockerfile, every stage with steps is named jukecord-something and each step starts by echoing a
 # line that begins with "jukecord:", so `docker buildx prune --filter description~=jukecord` finds this build's cache

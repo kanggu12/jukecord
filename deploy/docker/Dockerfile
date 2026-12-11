@@ -70,8 +70,8 @@ RUN echo "jukecord: the tools FFmpeg is built with" \
  && rm -rf /var/lib/apt/lists/*
 # Bump both together. The sum is of the release's .tar.xz, whose signature was checked against FFmpeg's release
 # signing key (FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8, https://ffmpeg.org/ffmpeg-devel.asc) when pinned.
-ARG FFMPEG_VERSION=7.1.5
-ARG FFMPEG_SHA256=de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f
+ARG FFMPEG_VERSION=7.1.6
+ARG FFMPEG_SHA256=d1406dea139dba8b99409d78222272fe25fe30cc5dad7e11c70874f45e4ed17f
 RUN set -eu; \
     echo "jukecord: FFmpeg ${FFMPEG_VERSION}, for audio"; \
     curl -fsSL --retry 3 -o /tmp/ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"; \

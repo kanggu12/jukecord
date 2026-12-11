@@ -5,7 +5,7 @@
 # sources and linked in; TLS for https is the system's own where it has one (Schannel on Windows, Secure Transport on
 # macOS) and OpenSSL on Linux, where the program is static against musl and so runs on any distribution.
 #
-#   FFMPEG_VERSION=7.1.5 FFMPEG_SHA256=... deploy/bundle/ffmpeg.sh <target> <folder>
+#   FFMPEG_VERSION=7.1.6 FFMPEG_SHA256=... deploy/bundle/ffmpeg.sh <target> <folder>
 #
 # <target> is linux-x64 or linux-arm64 (on Alpine, as deploy/bundle/Dockerfile runs it), windows-x64 or windows-arm64
 # (with llvm-mingw, the same), or macos-arm64 or macos-x64 (on a Mac of that processor, with Xcode's compiler,
@@ -25,8 +25,8 @@ out=$(cd "$out" && pwd)
 # The libraries, at the releases of the image's (Debian 13's packages of them, OpenSSL at the newest of the same 3.5
 # line), each checked against the SHA-256 its own project publishes: zlib's and OpenSSL's beside their release files,
 # Opus's in SHA256SUMS.txt beside it, LAME's in Debian's source package, whose copy of the release is the one fetched.
-OPENSSL_VERSION=3.5.9
-OPENSSL_SHA256=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+OPENSSL_VERSION=3.5.10
+OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 OPENSSL_URL=https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz
 ZLIB_VERSION=1.3.1
 ZLIB_SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
