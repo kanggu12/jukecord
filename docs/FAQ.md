@@ -143,4 +143,4 @@ cases. If that does not help, [open an issue](https://github.com/kanggu12/jukeco
 `doctor` printed (it shows secrets only as set or not set).
 
 **Can I help?**
-Yes. [CONTRIBUTING.md](../CONTRIBUTING.md) has the setup and a map of the code, and the tests need no Discord bot.
+Yes. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and a map of the code, and the tests need no Discord bot.

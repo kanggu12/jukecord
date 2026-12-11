@@ -2,7 +2,7 @@
 # (deploy/bundle/pins.json). Each program brings its own Node.js, which serves the panel to the network, so its fixes
 # matter, and nothing else would say so: Dependabot moves the image's base, not a release file. The check fails (red on
 # the Actions page, and a notice to the repository's owner) until the pin is moved with `node scripts/pins.ts node
-# <version>` (CONTRIBUTING.md, "The release's programs").
+# <version>` (docs/CONTRIBUTING.md, "The release's programs").
 name: node-release
 
 on:

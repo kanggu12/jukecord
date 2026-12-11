@@ -10,10 +10,14 @@ chart test).
 
 ```bash
 npm ci
-npm run build      # the panel, into panel/dist (npm run build -- --maps: with source maps, for the browser's tools)
-npm run check      # lint, types, unit and integration tests
-npm start          # browser-only, with its data in ./data
+npm run build
+npm run check
+npm start
 ```
+
+`npm run build` builds the panel into `panel/dist` (`npm run build -- --maps` with source maps, for the browser's
+tools), `npm run check` runs the lint, the types and the unit and integration tests, and `npm start` runs jukecord
+browser-only, with its data in `./data`.
 
 `node src/cli/main.ts link` makes a login link for the panel; every `jukecord` command runs the same way.
 
@@ -36,7 +40,7 @@ npm start          # browser-only, with its data in ./data
 | `panel/`                 | The web panel: TypeScript and one stylesheet                                                   |
 | `deploy/`, `tests/`      | The image, the Helm chart, the split's and monitoring's Compose files; the tests and the walk  |
 
-[ARCHITECTURE.md](docs/ARCHITECTURE.md) has the parts and how they talk; [DECISIONS.md](docs/DECISIONS.md) says why.
+[ARCHITECTURE.md](ARCHITECTURE.md) has the parts and how they talk; [DECISIONS.md](DECISIONS.md) says why.
 The rule that shapes most changes: a feature is an action in `src/app/actions.ts`, offered by all four ways in (the
 panel, a slash command, the API table in `src/web/api.ts`, a CLI command). The compiler and the parity tests point at
 the place you forgot.
@@ -49,7 +53,7 @@ belongs in the database or the shared cache, and a call an edge makes of the cor
 A new setting is a row of `src/settings/definitions.ts`: its name, group, kind, limits, default and when it applies.
 The start, the Settings page, the command and the API read it from there; `node scripts/settings-doc.ts` writes the
 guide's table from it, and a packaging test fails while the table is out of date. A new API operation's row in
-[API.md](docs/API.md) comes the same way from `node scripts/api-doc.ts`.
+[API.md](API.md) comes the same way from `node scripts/api-doc.ts`.
 
 ## Style
 
@@ -61,7 +65,7 @@ guide's table from it, and a packaging test fails while the table is out of date
 
 ## Tests
 
-[TESTING.md](docs/TESTING.md) lists the suites. A change to the panel runs `tests/ui/run.sh` before it is merged (it
+[TESTING.md](TESTING.md) lists the suites. A change to the panel runs `tests/ui/run.sh` before it is merged (it
 needs `docker build -f deploy/docker/Dockerfile -t jukecord:dev .` once); a change to the chart runs
 `deploy/kind/check.sh`, and `deploy/kind/check-split.sh` when split mode is touched. A change to the store runs on the
 six database servers (`JUKECORD_TEST_DATABASES`), one to the bus, the cache or the roles on Valkey
@@ -112,7 +116,7 @@ yt-dlp and FFmpeg, stopped). To make one here:
 ```bash
 deploy/bundle/build-ffmpeg.sh linux-x64 out/ffmpeg/linux-x64
 node scripts/bundle.ts --ffmpeg out/ffmpeg --out out linux-x64
-node scripts/bundle-smoke.ts out/jukecord-<version>-linux-x64.tar.gz
+node scripts/bundle-smoke.ts out/jukecord-0.7.2-linux-x64.tar.gz
 ```
 
 - Node.js is pinned in `deploy/bundle/pins.json`, at the image's line (26); `node scripts/pins.ts node <version>`
@@ -149,7 +153,7 @@ The version is set in `src/version.ts`; `package.json`, the chart's `version` an
 its Artifact Hub annotation follow it (`node scripts/check-version.ts` checks). Versions follow SemVer: a feature
 raises the minor number, a fix the patch.
 
-1. Move the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) under the new version with today's date. That section
+1. Move the `Unreleased` section of [CHANGELOG.md](../CHANGELOG.md) under the new version with today's date. That section
    is the release's notes.
 2. Set the version in `src/version.ts`, `package.json` and `deploy/helm/jukecord/Chart.yaml` (its `version`,
    `appVersion` and the image's tag in `artifacthub.io/images`), run `sh .github/badges.sh` (it also brings the

@@ -13,7 +13,6 @@ import { VERSION } from '../src/version.ts';
 // The files people read that name a release; CHANGELOG.md keeps each version's own, so it is not among them.
 const GUIDES = [
   'README.md',
-  'CONTRIBUTING.md',
   'deploy/helm/jukecord/README.md',
   '.github/ISSUE_TEMPLATE/bug.yml',
   // Every guide in docs/, so one added later is checked without being listed here.

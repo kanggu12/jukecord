@@ -156,7 +156,7 @@ fetched. A host may keep the database on a PostgreSQL or MySQL/MariaDB server of
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the map of the code and the checks a change goes through. Bugs and
+[CONTRIBUTING.md](docs/CONTRIBUTING.md) has the setup, the map of the code and the checks a change goes through. Bugs and
 ideas go to [Issues](https://github.com/kanggu12/jukecord/issues).
 
 ## License

@@ -80,7 +80,6 @@ describe('documents', () => {
   it('links only to files that exist', () => {
     for (const file of [
       'README.md',
-      'CONTRIBUTING.md',
       ...fs
         .readdirSync('docs')
         .filter((name) => name.endsWith('.md'))
@@ -2840,7 +2839,7 @@ describe('workflows and scripts', () => {
   });
 
   // The pins of what ships (the image and the packages) and of the actions; the tools CI runs with (helm, kind,
-  // kubeconform) are pinned by version and checksum in the workflows and moved by hand (CONTRIBUTING.md).
+  // kubeconform) are pinned by version and checksum in the workflows and moved by hand (docs/CONTRIBUTING.md).
   it('watches the pins of what ships for a newer release: yt-dlp, FFmpeg, OpenSSL and Node.js weekly, the rest through Dependabot', () => {
     assert.match(read('.github/workflows/ytdlp-release.yml'), /ARG YTDLP_VERSION=/);
     assert.match(read('.github/workflows/ffmpeg-release.yml'), /ARG FFMPEG_VERSION=/);
