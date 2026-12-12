@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import type { Bus } from '../core/bus.ts';
 import type { PlayerSnapshot } from '../core/player.ts';
 import type { Logger } from '../log.ts';
+import { childEnv } from '../media/process.ts';
 
 // Where macOS keeps it: named whole, so nothing else of that name on the PATH is run.
 const CAFFEINATE = '/usr/bin/caffeinate';
@@ -77,7 +78,8 @@ export class Awake {
 // macOS's own program for it. -i: no sleep for being left alone; -w: until this process ends, so a jukecord that was
 // killed leaves nothing behind that keeps the Mac awake.
 function caffeinate(log: Logger): LetSleep {
-  const child = spawn(CAFFEINATE, ['-i', '-w', String(process.pid)], { stdio: 'ignore' });
+  // Without jukecord's settings in its environment, as every program it starts.
+  const child = spawn(CAFFEINATE, ['-i', '-w', String(process.pid)], { stdio: 'ignore', env: childEnv() });
   // Not there, or not allowed to run: the music plays all the same, until the Mac sleeps.
   child.on('error', (error) => log.debug('the Mac may sleep while music plays', { error: error.message }));
   // It never keeps a stopping jukecord waiting.

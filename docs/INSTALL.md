@@ -268,8 +268,9 @@ sudo loginctl enable-linger "$USER"
 
 ### Starting with the machine, on macOS
 
-A launch agent keeps it running and starts it when you log in. It names one path, so a link points at the release in
-use (after an update, point the link at the new folder and start it again):
+A launch agent keeps it running and starts it when you log in. Unpack the release outside **Downloads**, **Documents**
+and **Desktop** (in your home folder, say): macOS keeps what a launch agent starts out of those three. The agent names
+one path, so a link points at the release in use (after an update, point the link at the new folder and start it again):
 
 ```bash
 ln -sfn "$PWD/jukecord-0.7.3-macos-arm64" ~/jukecord

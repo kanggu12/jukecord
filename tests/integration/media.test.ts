@@ -285,9 +285,10 @@ describe('media, end to end', { skip: !haveFfmpeg() && 'ffmpeg with libopus and 
     const samples = (file: string) =>
       execFileSync(FFMPEG, ['-v', 'error', '-i', file, '-f', 's16le', '-'], { maxBuffer: 64 * 1024 ** 2 });
     const [from, to] = [samples(cache.opusPath(key)), samples(caf ?? '')];
-    // How many samples of the encoder's own to leave out at the start (312: 6.5 ms) and at the end is in the table; FFmpeg
-    // reads no such thing from CAF and decodes them too. 312 samples of two channels, two bytes each.
-    const lead = 312 * 4;
+    // How many samples of the encoder's own to leave out at the start (312: 6.5 ms) and at the end is in the table. The
+    // FFmpeg jukecord carries does not read that from CAF and decodes them too; newer ones (Homebrew's) leave them out.
+    // 312 samples of two channels, two bytes each.
+    const lead = to.length === from.length ? 0 : 312 * 4;
     assert.ok(to.length >= from.length + lead && to.length <= from.length + 2 * 960 * 4, `${to.length} bytes`);
     assert.ok(from.equals(to.subarray(lead, lead + from.length)));
   });

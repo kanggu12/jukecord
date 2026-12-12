@@ -141,8 +141,9 @@ const CLI = fileURLToPath(new URL(`./cli/main${path.extname(fileURLToPath(import
  */
 export function typedWord(word: string, platform: NodeJS.Platform = process.platform): string {
   const windows = platform === 'win32';
-  // Letters of any language, figures, and the signs no shell has a meaning for (a backslash on Windows alone).
-  if ((windows ? /^[\p{L}\p{M}\p{N}_@%+=:,./\\-]+$/u : /^[\p{L}\p{M}\p{N}_@%+=:,./-]+$/u).test(word)) return word;
+  // Letters of any language, figures, and the signs no shell has a meaning for (on Windows a backslash too, and the
+  // tilde of a short name, RUNNER~1).
+  if ((windows ? /^[\p{L}\p{M}\p{N}_@%+=:,./\\~-]+$/u : /^[\p{L}\p{M}\p{N}_@%+=:,./-]+$/u).test(word)) return word;
   return windows ? `"${word}"` : `'${word.replaceAll("'", "'\\''")}'`;
 }
 

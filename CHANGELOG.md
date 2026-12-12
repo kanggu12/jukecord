@@ -6,6 +6,43 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-12
+
+jukecord on a Mac, gone through from its first start to its sound. Listening in Safari keeps time with the server, where
+it was seconds away and broke off every two seconds, and a Mac that plays music stays awake. The database stays at
+schema 11: 0.5.x to 0.7.3 and this release open each other's databases.
+
+### Added
+
+- A Mac stays awake while a server plays: it went to sleep after a few minutes alone, and the bot fell silent in the
+  middle of a track. With nothing playing it sleeps as before. This is for jukecord run on macOS itself (the release's
+  program, or Node.js); for Docker the guide says which of the Mac's settings does it.
+- [Starting with the machine, on macOS](docs/INSTALL.md#starting-with-the-machine-on-macos): a launch agent that keeps
+  jukecord running.
+- API: a track's audio also comes in Apple's container, with `?format=caf`: the same Opus, not encoded again.
+- macOS: where a download by a browser leaves macOS's mark on the program's folder, `start`, `up` and `doctor` say so,
+  with the command that takes it off. Every track failed, with no word of why.
+
+### Fixed
+
+- Listening in Safari, on a Mac, an iPhone or an iPad: the sound is in time with the server. It was 3 to 6 seconds away
+  after joining or a seek while the bar said "In sync", broke off every two seconds to catch up, and with a sound on
+  (more bass, say) jumped by seconds. Each track is sent in Apple's own container, in which Safari finds its place, and
+  what a start takes there is allowed for.
+- Panel: with a Korean, Japanese or Chinese input method in Safari, the Enter that ends a word no longer sends it, and
+  an arrow that ends one no longer skips a search's result.
+- Panel: in Safari, a song's title and the panel's own words no longer end a line on an opening bracket ("Slow Trains ("
+  over "Extended Mix)").
+- Panel: the list of shortcuts names a Mac's own key for moving a track, Option.
+- macOS: `./jukecord down` finds the jukecord of its folder however the folder's name was typed: in other capitals, or
+  with Korean or accented letters, which macOS writes in two ways. It said that none was running.
+- macOS: with Docker started by another user of the Mac, `./jukecord` says so. It named a Linux command.
+- macOS: the commands jukecord prints to be copied (putting a backup back, say) quote a folder's name with a space in
+  it, as `Application Support` has.
+- macOS: the addresses named for other devices leave out the networks of virtual machines, which no other device is on.
+- macOS: a power cut could leave the database file damaged, as macOS's own way of saving leaves data in the drive's
+  cache. jukecord waits for the drive itself now.
+
 ## [0.7.3] - 2026-12-11
 
 Updates of what jukecord runs on, with security fixes: Node.js 26.15.0, FFmpeg 7.1.6 built with OpenSSL 3.5.10, the

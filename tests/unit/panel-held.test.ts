@@ -30,6 +30,16 @@ describe('a title with words in brackets', () => {
     // An accent written on its own after its letter, and an emoji of several parts.
     assert.deepEqual(openings('(étoile)'), ['', '(é', 'toile)']);
     assert.deepEqual(openings('Pride (🏳️‍🌈 mix)'), ['Pride ', '(🏳️‍🌈', ' mix)']);
+    assert.deepEqual(openings('Seoul (🇰🇷🇯🇵)'), ['Seoul ', '(🇰🇷', '🇯🇵)']);
+    // A Korean syllable written as its letters (names of files from a Mac): drawn as loose letters when split.
+    const loose = '(음악회)'.normalize('NFD');
+    assert.deepEqual(openings(loose), ['', '(음'.normalize('NFD'), '악회)'.normalize('NFD')]);
+    // Letters that join the ones beside them do not join across a box: the words are left whole.
+    assert.deepEqual(openings('أغنية (حفلة)'), ['أغنية (حفلة)']);
+  });
+
+  it('holds one sign, not a row of them: a title of stars still wraps', () => {
+    assert.deepEqual(openings('【★☆★☆★☆】 밤'), ['', '【★', '☆★☆★☆】 밤']);
   });
 
   it('gives back every letter, in order', () => {

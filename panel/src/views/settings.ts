@@ -2478,7 +2478,9 @@ export function settingsPage(): HTMLElement {
       const waitingNote = h(
         'p',
         { class: 'set-note' },
-        shown.restart.refusal ? held(wholeEnd(sayError(shown.restart.refusal, state.lang))) : words.setRestartText(who),
+        shown.restart.refusal
+          ? h('span', null, held(wholeEnd(sayError(shown.restart.refusal, state.lang))))
+          : words.setRestartText(who),
       );
       content.push(waitingLine, waitingNote, progress);
       if (shown.restart.refusal === null) {
@@ -2862,7 +2864,9 @@ export function settingsPage(): HTMLElement {
     done.onclick = () => box.close();
     if (shown.restart.pending.length === 0 || shown.restart.refusal !== null) {
       if (shown.restart.refusal)
-        box.page.append(h('p', { class: 'set-note' }, held(wholeEnd(sayError(shown.restart.refusal, state.lang)))));
+        box.page.append(
+          h('p', { class: 'set-note' }, h('span', null, held(wholeEnd(sayError(shown.restart.refusal, state.lang))))),
+        );
       box.keys(null, done);
       return;
     }

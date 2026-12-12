@@ -10,13 +10,15 @@ import { DRIFT_MS, Playhead } from '../../panel/src/playhead.ts';
 // An element, the server's player and the time, moved on by hand. `reads` is how far the element's clock stands from
 // what is heard (Safari's: -340; the WebKit of Linux: 1000), `slow` how long a start takes, `gap` how long the sound
 // stands still after a seek while it plays (Safari's on a Mac: 400).
-function stage({ reload = true, reads = -340, slow = 80, gap = 0 } = {}) {
+function stage({ safari = true, preset = true, reads = -340, slow = 80, gap = 0 } = {}) {
   let now = 0;
   // The server's player: the place it was at, and since when it plays (null: paused).
   const server = { at: 40_000, since: 0 as number | null };
   const place = () => server.at + (server.since === null ? 0 : now - server.since);
   const listeners = new Map<string, (() => void)[]>();
+  let muted = '';
   const tell = (event: string) => {
+    if (event === muted) return;
     for (const listener of listeners.get(event) ?? []) listener();
   };
   // What was asked of the element, in order.
@@ -25,11 +27,13 @@ function stage({ reload = true, reads = -340, slow = 80, gap = 0 } = {}) {
   const own = { at: 0, since: null as number | null, stalled: 0 };
   // Whether the file's bytes come: without them a seek never ends.
   let online = true;
+  // Whether the browser lets it sound without a press.
+  let allowed = true;
   const audio = {
     paused: true,
     get currentTime() {
       if (own.since === null) return own.at / 1000;
-      return (own.at + Math.max(0, now - own.since) - own.stalled + (reload ? reads : 0)) / 1000;
+      return (own.at + Math.max(0, now - own.since) - own.stalled + (preset ? reads : 0)) / 1000;
     },
     set currentTime(value: number) {
       asked.push(`seek ${Math.round(value * 1000)}`);
@@ -58,7 +62,9 @@ function stage({ reload = true, reads = -340, slow = 80, gap = 0 } = {}) {
   };
   const play = () => {
     asked.push('play');
+    if (!allowed) return;
     audio.paused = false;
+    tell('play');
     now += slow;
     own.since = now;
     tell('playing');
@@ -72,7 +78,8 @@ function stage({ reload = true, reads = -340, slow = 80, gap = 0 } = {}) {
   };
   const head = new Playhead(audio as unknown as ConstructorParameters<typeof Playhead>[0], {
     place: () => ({ at: place(), playing: server.since !== null }),
-    reload: () => reload,
+    safari,
+    routed: () => preset,
     changed: look,
     now: () => now,
   });
@@ -99,6 +106,17 @@ function stage({ reload = true, reads = -340, slow = 80, gap = 0 } = {}) {
     unplug: () => {
       online = false;
     },
+    // An event the browser leaves out.
+    mute: (event: string) => {
+      muted = event;
+    },
+    hush: () => {
+      allowed = false;
+    },
+    press: () => {
+      allowed = true;
+      play();
+    },
     stall: (ms: number) => {
       tell('waiting');
       now += ms;
@@ -119,7 +137,7 @@ function stage({ reload = true, reads = -340, slow = 80, gap = 0 } = {}) {
 
 describe('the audio’s place beside the server’s', () => {
   it('is a seek wherever the element’s own clock can be believed', () => {
-    const at = stage({ reload: false });
+    const at = stage({ safari: false, preset: false });
     at.look();
     // Joined in the middle: put there and played, with no file loaded again.
     assert.deepEqual(at.asked, ['seek 40000', 'play']);
@@ -128,12 +146,40 @@ describe('the audio’s place beside the server’s', () => {
     // Someone skips ahead: a seek while it plays.
     at.playServer(90_000);
     at.look();
-    // As far ahead as the first start was late (80 ms).
-    assert.deepEqual(at.asksSince(2), ['seek 90080']);
+    assert.deepEqual(at.asksSince(2), ['seek 90000']);
+  });
+
+  it('takes nothing of a start over a slow network for the next one, whose bytes are there', () => {
+    const at = stage({ safari: false, preset: false, gap: 900 });
+    at.look();
+    at.minutes(1);
+    at.playServer(90_000);
+    at.look();
+    at.wait(2000);
+    const before = at.asked.length;
+    // Late by what the network took: sought again at the server's place, not as far ahead of it as that was late.
+    at.look();
+    assert.deepEqual(at.asksSince(before), ['seek 92000']);
+  });
+
+  it('follows the server where it is sought again before the last seek was heard', () => {
+    const at = stage({ safari: false, preset: false });
+    at.look();
+    at.minutes(1);
+    at.unplug();
+    at.playServer(90_000);
+    at.look();
+    at.wait(500);
+    const before = at.asked.length;
+    at.playServer(20_000);
+    at.look();
+    assert.deepEqual(at.asksSince(before), ['seek 20000']);
+    // Said to be heard only once it is.
+    assert.equal(at.head.sounding(), false);
   });
 
   it('is not sought for a pause and a resume it followed', () => {
-    const at = stage({ reload: false });
+    const at = stage({ safari: false, preset: false });
     at.look();
     at.minutes(1);
     const before = at.asked.length;
@@ -150,14 +196,10 @@ describe('the audio’s place beside the server’s', () => {
 
   it('is sought once more where a seek takes long, and then ahead by that long: not at every look', () => {
     // Safari on a Mac: 0.4 s behind after every seek, and sought again every two seconds for as long as it played.
-    const at = stage({ reload: false, gap: 400 });
+    const at = stage({ preset: false, slow: 400, gap: 400 });
     at.look();
-    at.minutes(2);
-    at.playServer(90_000);
-    at.look();
-    const before = at.asked.length;
     at.minutes(5);
-    assert.equal(at.asksSince(before).length, 1);
+    assert.equal(at.asked.length, 3);
     assert.ok(Math.abs(at.heard() ?? 9999) <= 100, `${at.heard()} ms`);
     // The next one is in time at once.
     const then = at.asked.length;
@@ -178,7 +220,7 @@ describe('the audio’s place beside the server’s', () => {
   });
 
   it('waits for a start on a slow network, and asks again once that has taken too long', () => {
-    const at = stage({ reload: false });
+    const at = stage({ safari: false, preset: false });
     at.look();
     at.minutes(1);
     const before = at.asked.length;
@@ -270,7 +312,7 @@ describe('the audio’s place beside the server’s', () => {
     at.look();
     assert.deepEqual(at.asksSince(before).slice(0, 2), ['pause', 'load']);
     // Elsewhere nothing is lost by that.
-    const plain = stage({ reload: false });
+    const plain = stage({ safari: false, preset: false });
     plain.look();
     plain.head.lose();
     plain.look();
@@ -301,6 +343,59 @@ describe('the audio’s place beside the server’s', () => {
     assert.deepEqual(at.asked, ['pause', 'load', 'seek 40000', 'play']);
     at.minutes(1);
     assert.equal(at.asked.length, 4);
+  });
+
+  it('learns nothing of how long a start takes from one that waited for a press of Listen', () => {
+    const at = stage({ slow: 0 });
+    // Put at its place, and held back by the browser until someone presses, two seconds later.
+    at.hush();
+    at.look();
+    at.wait(2000);
+    const before = at.asked.length;
+    at.press();
+    // Put at the server's place, not two seconds ahead of it.
+    assert.deepEqual(at.asksSince(before), ['play', 'pause', 'load', `seek ${at.place()}`, 'play']);
+    assert.equal(at.heard(), 0);
+  });
+
+  it('is heard once its clock runs, where the browser does not say that it plays', () => {
+    const at = stage({ safari: false, preset: false });
+    at.look();
+    at.minutes(1);
+    at.pauseServer();
+    at.look();
+    at.playServer();
+    // WebKit on a resume: "waiting", and no "playing" after it.
+    at.mute('playing');
+    at.look();
+    assert.equal(at.head.sounding(), false);
+    at.wait(2000);
+    at.look();
+    assert.equal(at.head.sounding(), true);
+    const before = at.asked.length;
+    at.minutes(1);
+    assert.equal(at.asksSince(before).length, 0);
+  });
+
+  it('is in line in the end however often the server is sought while it starts', () => {
+    // An arrow held on the progress bar: each start found the server ten seconds on, and after three of them the
+    // element was left where it was.
+    const at = stage({ slow: 300 });
+    at.look();
+    at.minutes(1);
+    let left = 8;
+    at.audio.addEventListener('play', () => {
+      // Sought again in the middle of the start.
+      if (left > 0) {
+        left -= 1;
+        at.server.at += 10_000;
+      }
+    });
+    at.playServer(60_000);
+    at.look();
+    at.minutes(1);
+    assert.equal(left, 0);
+    assert.ok(Math.abs(at.heard() ?? 9999) <= DRIFT_MS, `${at.heard()} ms`);
   });
 
   it('is moved once for two reasons to move it that come together', () => {

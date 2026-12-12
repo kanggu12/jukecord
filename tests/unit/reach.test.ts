@@ -119,6 +119,8 @@ describe('how the host logs in, for the way jukecord runs', () => {
     );
     assert.equal(typedWord("/srv/mina's music/$data", 'linux'), "'/srv/mina'\\''s music/$data'");
     assert.equal(typedWord('C:\\Users\\Mina\\jukecord', 'win32'), 'C:\\Users\\Mina\\jukecord');
+    // A short name, as Windows makes them for its own folders.
+    assert.equal(typedWord('C:\\Users\\MINA~1\\jukecord', 'win32'), 'C:\\Users\\MINA~1\\jukecord');
     assert.equal(typedWord('D:\\my music\\jukecord', 'win32'), '"D:\\my music\\jukecord"');
     // The command's own path too: a checkout in such a folder, its command typed from elsewhere.
     const cli = path.resolve('my music', 'src', 'cli', 'main.ts');
@@ -127,7 +129,9 @@ describe('how the host logs in, for the way jukecord runs', () => {
     assert.notEqual(typedWord(cli), cli);
   });
 
-  it('names a release’s launcher when it runs another way (a unit of the host’s own)', () => {
+  // Linux's paths, which a Windows machine does not make.
+  const unit = { skip: process.platform === 'win32' && 'a unit of Linux' };
+  it('names a release’s launcher when it runs another way (a unit of the host’s own)', unit, () => {
     const release = path.resolve('jukecord-0.5.0-linux-x64');
     const cli = path.join(release, 'lib', 'app', 'src', 'cli', 'main.js');
     const launcher = path.join(release, 'jukecord');
@@ -138,7 +142,7 @@ describe('how the host logs in, for the way jukecord runs', () => {
       cwd: release,
       exists: (file) => file === launcher,
     });
-    assert.deepEqual(typed, { command: `.${path.sep}jukecord`, open: true });
+    assert.deepEqual(typed, { command: './jukecord', open: true });
   });
 
   it('names the command in a container, and kubectl into the pod', () => {
@@ -216,7 +220,7 @@ describe('the help a message points at', () => {
     assert.equal(helpCommand({ JUKECORD_SUPERVISOR: 'docker' }, 'linux'), './jukecord help');
     assert.equal(helpCommand({ KUBERNETES_SERVICE_HOST: '10.96.0.1' }, 'linux'), 'jukecord help');
     // A checkout: Node with the command's file.
-    assert.match(helpCommand({}, 'linux'), /^node .*main\.ts help$/);
+    assert.match(helpCommand({}), /^node .*main\.ts help$/);
   });
 
   it('names a command in a hint as it is typed there, never a bare jukecord the host does not type', () => {

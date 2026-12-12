@@ -45,7 +45,8 @@ export function listenBar(live: Live): HTMLElement {
       const player = state.player;
       return player?.track ? { at: positionNow(player, live.now()), playing: player.status === 'playing' } : null;
     },
-    reload: () => sound.routed() && safariEngine(navigator.vendor),
+    safari: safariEngine(navigator.vendor),
+    routed: () => sound.routed(),
     changed: () => align(),
   });
   // WebAudio has the element from here on, which played on its own until now.
@@ -154,8 +155,11 @@ export function listenBar(live: Live): HTMLElement {
     if (playhead.away(target)) {
       playhead.move();
       setSync('catching');
-    } else if (player.status === 'playing') {
+    } else if (playhead.sounding()) {
       setSync('in-sync');
+    } else if (sync !== 'blocked' && sync !== 'failed') {
+      // At its place, and not heard yet (its bytes are on their way): said until it is, over the silence.
+      setSync('catching');
     }
     // Paused on the server: paused here too, and the bar says so (it said "In sync" over no sound); the file stays
     // loaded at the paused place, so a resume plays at once.
@@ -169,7 +173,7 @@ export function listenBar(live: Live): HTMLElement {
     if (playhead.moving()) return;
     if (audio.paused) {
       audio.play().then(
-        () => setSync('in-sync'),
+        () => align(),
         (error: unknown) => {
           const name = (error as DOMException)?.name;
           // A play cut short by the next track's file (AbortError) is not a failure: the next check plays that one. A
@@ -220,7 +224,7 @@ export function listenBar(live: Live): HTMLElement {
   };
   // Playing counts as in time only while the server plays too (the press plays a paused element for a moment).
   audio.onplaying = () => {
-    if (state.player?.status === 'playing') setSync('in-sync');
+    if (state.player?.status === 'playing') align();
   };
 
   // The media keys and the lock screen: the same actions as the panel's keys.
