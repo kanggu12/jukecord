@@ -9,6 +9,7 @@ import { parseDuration, parseSize } from '../../../src/util/units.ts';
 import type { HostSetting, HostSettingsView, Status } from '../api.ts';
 import type { Lang, Words } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
+import { composing } from '../ready.ts';
 
 /** The page's areas, in its order (Services only in a split, and first there: whether the services are up). */
 export type AreaId =
@@ -521,8 +522,8 @@ export function submitsOnEnter(
   target: { readonly tagName: string; readonly type?: string; readonly line?: boolean },
 ): boolean {
   if (press.key !== 'Enter') return false;
-  // An input method finishing a word: the word is the press's (229 is what browsers report while one composes).
-  if (press.isComposing || press.keyCode === 229) return false;
+  // An input method finishing a word: the press is the word's.
+  if (composing(press)) return false;
   if (press.shiftKey || press.altKey || press.ctrlKey || press.metaKey) return false;
   // A text area of one line (an address) is a field like the others; any other text area takes the line break.
   if (target.tagName.toLowerCase() === 'textarea') return target.line === true;

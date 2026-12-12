@@ -7,7 +7,7 @@ import { ApiError, api, type SearchResult, searchCoverUrl } from '../api.ts';
 import { ONE_COLUMN } from '../columns.ts';
 import { fill, h, icon, refill, setOff } from '../dom.ts';
 import type { IconName } from '../icons.ts';
-import { browserPlatform, commandKey, playerReady } from '../ready.ts';
+import { browserPlatform, commandKey, composing, playerReady } from '../ready.ts';
 import { lookOnlyWhy, mayControl, state, t, update, watch } from '../state.ts';
 import { clock } from '../time.ts';
 import { fadeEdges } from '../ui/fade.ts';
@@ -411,6 +411,8 @@ export function addCard(): HTMLElement {
   };
 
   input.onkeydown = (event) => {
+    // A key that ends a word being made (Enter, an arrow, Escape) is the input method's.
+    if (composing(event)) return;
     const options = results.length;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       // Closed with results for these words (after Escape): the arrows open it again.

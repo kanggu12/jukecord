@@ -26,6 +26,7 @@ import {
 import { breakable, fill, h, icon } from '../dom.ts';
 import { wholeEnd } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
+import { composing } from '../ready.ts';
 import { state, t, update, watch } from '../state.ts';
 import { lengthText, rounded } from '../time.ts';
 import { confirmDialog, foundText, messageOf, problem, toast } from '../ui/layers.ts';
@@ -2021,7 +2022,7 @@ export function settingsPage(): HTMLElement {
         again.onclick = () => void runTest();
         // Enter here looks the name up again (it is no save: the sheet's own Enter is kept from it).
         name.onkeydown = (press) => {
-          if (press.key !== 'Enter' || press.isComposing) return;
+          if (press.key !== 'Enter' || composing(press)) return;
           press.preventDefault();
           press.stopPropagation();
           again.click();
@@ -2231,7 +2232,7 @@ export function settingsPage(): HTMLElement {
       };
       // Enter tries the address (the sheet's own Enter, which would start a change, is kept from it).
       input.onkeydown = (press) => {
-        if (press.key !== 'Enter' || press.isComposing) return;
+        if (press.key !== 'Enter' || composing(press)) return;
         press.preventDefault();
         press.stopPropagation();
         go.click();
