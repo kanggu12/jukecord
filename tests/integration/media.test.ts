@@ -290,6 +290,11 @@ describe('media, end to end', { skip: !haveFfmpeg() && 'ffmpeg with libopus and 
     // 312 samples of two channels, two bytes each.
     const lead = to.length === from.length ? 0 : 312 * 4;
     assert.ok(to.length >= from.length + lead && to.length <= from.length + 2 * 960 * 4, `${to.length} bytes`);
-    assert.ok(from.equals(to.subarray(lead, lead + from.length)));
+    // One step of 32,767 is the processor's: on arm64 FFmpeg rounds eight samples at a time and the rest one by one, not
+    // quite alike, and the lead moves which is which.
+    let most = 0;
+    for (let at = 0; at < from.length; at += 2)
+      most = Math.max(most, Math.abs(from.readInt16LE(at) - to.readInt16LE(lead + at)));
+    assert.ok(most <= 1, `${most} steps apart`);
   });
 });
