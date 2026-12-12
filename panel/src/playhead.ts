@@ -25,10 +25,12 @@ export const DRIFT_MS = 300;
 // How long after the sound starts the element's clock has taken its place beside it (Safari's takes half a second).
 const SETTLE_MS = 1200;
 
-// How long a move may take before it is made again (a load or a seek the browser never finished).
+// How long a move may take before it is made again (a seek the browser never finished), and a file's beginning before it
+// is loaded again: a connection slower than that could not carry the sound either.
 const MOVE_MS = 10_000;
+const FILE_MS = 60_000;
 
-// The longest a start is taken to need, and allowed for.
+// The longest a seek is taken to need, and allowed for (a file loaded again may take as long as a move).
 const SLOWEST_MS = 3000;
 
 // How many times in a row a start that came late is made again.
@@ -39,6 +41,7 @@ export interface AudioLike {
   /** Seconds into the track. */
   currentTime: number;
   readonly paused: boolean;
+  readonly seeking: boolean;
   pause(): void;
   load(): void;
   addEventListener(event: string, listener: () => void): void;
@@ -128,7 +131,7 @@ export class Playhead {
   /** Whether it is being loaded again for its place: nothing is to be asked of it until it is there. */
   moving(): boolean {
     // Never arrived: it is moved again at the next look.
-    if (this.step !== null && this.now() - (this.put?.when ?? 0) > MOVE_MS) {
+    if (this.step !== null && this.now() - (this.put?.when ?? 0) > (this.step === 'file' ? FILE_MS : MOVE_MS)) {
       this.step = null;
       this.lost = true;
     }
@@ -142,6 +145,10 @@ export class Playhead {
     const own = this.audio.currentTime * 1000;
     const reload = this.reload();
     if (this.audio.paused) {
+      // There just now, the server gone on by what the way took: played as it is, and heard late it is put that much
+      // further ahead. Put there again instead, over a slow network it never arrived, and nothing was heard.
+      const arrived = !this.sounded && this.stood !== null && now - this.stood <= DRIFT_MS;
+      if (arrived && Math.abs(target - now - this.serverLine) <= DRIFT_MS) return false;
       // Not playing: where it stands is where it starts, unless WebAudio still has what came before a pause.
       if ((reload && this.sounded) || Math.abs(own - target - this.ahead()) > DRIFT_MS) return true;
       this.stand(own, this.sounded ? 0 : (this.put?.ahead ?? 0));
@@ -162,7 +169,9 @@ export class Playhead {
     }
     if (reload && this.fellBehind(now)) return true;
     if (this.ownLine === null) {
-      if (now - this.began < SETTLE_MS) return false;
+      // The others' clock is right from the start: looked at the next time (a start late by the network is sought again
+      // then, its bytes there).
+      if (now - this.began < (this.options.safari ? SETTLE_MS : DRIFT_MS)) return false;
       this.ownLine = own - now;
       this.tries = 0;
       // Where the element's clock can be believed, it says now how late the start really was.
@@ -244,7 +253,8 @@ export class Playhead {
   // cannot, the moment itself does: a start that came late (a slow network, a busy machine) is heard late for as long as
   // it plays, and is made again with that delay allowed for, a few times at most.
   private begin(): void {
-    if (this.step !== null || this.sounded) return;
+    // Firefox says that it plays while the seek before it is still on its way.
+    if (this.step !== null || this.sounded || this.audio.seeking) return;
     this.sounded = true;
     const server = this.options.place();
     // Played for a moment by the press of Listen, over a paused server.
@@ -272,10 +282,11 @@ export class Playhead {
     this.options.changed();
   }
 
-  // How late the last start was, for the next ones. Seconds are no start's.
+  // How late the last start was, for the next ones (longer than any start is something else's doing).
   private learn(late: number): void {
-    if (!this.telling || Math.abs(late) > SLOWEST_MS) return;
-    const took = Math.min(Math.max((this.put?.ahead ?? 0) + late, 0), SLOWEST_MS);
+    const slowest = this.reload() ? MOVE_MS : SLOWEST_MS;
+    if (!this.telling || Math.abs(late) > slowest) return;
+    const took = Math.min(Math.max((this.put?.ahead ?? 0) + late, 0), slowest);
     const starts = this.starts[this.reload() ? 'load' : 'seek'];
     starts.push(took);
     if (starts.length > 3) starts.shift();

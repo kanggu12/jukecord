@@ -158,7 +158,7 @@ export function listenBar(live: Live): HTMLElement {
       setSync('catching');
     } else if (playhead.sounding()) {
       setSync('in-sync');
-    } else if (sync !== 'blocked' && sync !== 'failed') {
+    } else if (resting !== 'paused' && sync !== 'blocked' && sync !== 'failed') {
       // At its place, and not heard yet (its bytes are on their way): said until it is, over the silence.
       setSync('catching');
     }

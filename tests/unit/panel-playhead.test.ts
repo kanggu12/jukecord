@@ -27,12 +27,18 @@ function stage({ safari = true, preset = true, reads = -340, slow = 80, gap = 0 
   const own = { at: 0, since: null as number | null, stalled: 0 };
   // Whether the file's bytes come: without them a seek never ends.
   let online = true;
+  // How long the file's beginning and a place in it take to arrive while it stands paused (0: at once).
+  const net = { file: 0, seek: 0 };
+  // What is still to happen, as the time goes on.
+  const later: { at: number; run: () => void }[] = [];
+  const after = (ms: number, run: () => void) => (ms > 0 ? later.push({ at: now + ms, run }) : run());
   // WebAudio's clock: what its sound broke off in all, or standing still.
   const clock = { lost: 0, still: false };
   // Whether the browser lets it sound without a press.
   let allowed = true;
   const audio = {
     paused: true,
+    seeking: false,
     get currentTime() {
       if (own.since === null) return own.at / 1000;
       return (own.at + Math.max(0, now - own.since) - own.stalled + (preset ? reads : 0)) / 1000;
@@ -42,7 +48,12 @@ function stage({ safari = true, preset = true, reads = -340, slow = 80, gap = 0 
       own.at = value * 1000;
       own.stalled = 0;
       if (own.since !== null) own.since = online ? now + gap : Number.POSITIVE_INFINITY;
-      if (online) tell('seeked');
+      this.seeking = true;
+      if (online)
+        after(this.paused ? net.seek : 0, () => {
+          this.seeking = false;
+          tell('seeked');
+        });
     },
     pause() {
       if (!this.paused) asked.push('pause');
@@ -56,7 +67,7 @@ function stage({ safari = true, preset = true, reads = -340, slow = 80, gap = 0 
       own.since = null;
       own.stalled = 0;
       this.paused = true;
-      tell('loadedmetadata');
+      after(net.file, () => tell('loadedmetadata'));
     },
     addEventListener(event: string, listener: () => void) {
       listeners.set(event, [...(listeners.get(event) ?? []), listener]);
@@ -97,8 +108,18 @@ function stage({ safari = true, preset = true, reads = -340, slow = 80, gap = 0 
     // How far what is heard is from the server's place.
     heard: () => (own.since === null ? null : own.at + Math.max(0, now - own.since) - own.stalled - place()),
     wait: (ms: number) => {
-      now += ms;
+      const end = now + ms;
+      for (;;) {
+        later.sort((a, b) => a.at - b.at);
+        const next = later[0];
+        if (!next || next.at > end) break;
+        later.shift();
+        now = Math.max(now, next.at);
+        next.run();
+      }
+      now = Math.max(now, end);
     },
+    net,
     // Some minutes of the bar looking every two seconds.
     minutes: (count: number) => {
       for (let i = 0; i < count * 30; i += 1) {
@@ -416,6 +437,45 @@ describe('the audio’s place beside the server’s', () => {
     at.head.lose();
     at.look();
     assert.equal(at.asksSince(before).filter((what) => what === 'load').length, 1);
+  });
+
+  it('is heard in the end where a place in the file takes long to arrive, in Safari with a preset on', () => {
+    // Found more than 300 ms behind when it got there, it was put there again, for ever, and nothing was heard.
+    const at = stage();
+    at.look();
+    at.minutes(1);
+    at.net.seek = 900;
+    const before = at.asked.length;
+    at.playServer(90_000);
+    for (let i = 0; i < 10; i += 1) {
+      at.look();
+      at.wait(2000);
+    }
+    assert.ok(Math.abs(at.heard() ?? 9999) <= DRIFT_MS, `${at.heard()} ms`);
+    assert.ok(at.asksSince(before).filter((what) => what === 'load').length <= 3);
+    // A file whose beginning takes half a minute is waited for, not asked for again and again.
+    at.net.file = 30_000;
+    const then = at.asked.length;
+    at.playServer(120_000);
+    for (let i = 0; i < 60; i += 1) {
+      at.look();
+      at.wait(2000);
+    }
+    assert.ok(at.asksSince(then).filter((what) => what === 'load').length <= 4);
+    assert.ok(Math.abs(at.heard() ?? 9999) <= DRIFT_MS, `${at.heard()} ms`);
+  });
+
+  it('is not taken for heard while its seek is on its way, though the browser says that it plays', () => {
+    // Firefox, joining over a slow network: "In sync" over more than a second of silence.
+    const at = stage({ safari: false, preset: false });
+    at.net.seek = 1400;
+    at.audio.currentTime = 40;
+    at.head.move();
+    at.audio.paused = false;
+    at.tell('playing');
+    assert.equal(at.head.sounding(), false);
+    at.wait(1500);
+    assert.equal(at.head.sounding(), true);
   });
 
   it('is moved once WebAudio’s sound broke off for too long in all, and not for a clock that stands still', () => {

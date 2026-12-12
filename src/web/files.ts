@@ -190,7 +190,8 @@ export class MediaFiles implements Files {
     let file = cache.opusPath(key);
     if (format !== 'opus') {
       // Shared by everyone asking at once and not tied to this request: a second browser may be waiting for it. It
-      // ends at its own time limit, which grows with the track (see Media.copy), or when jukecord stops.
+      // ends when it is made (an MP3 at its time limit at the latest, which grows with the track: see Media.copy), or
+      // when jukecord stops.
       const making = this.options.copy(track, format, this.options.stopping);
       // A copy that fails after every request stopped waiting for it is Media's to log, not an unhandled rejection.
       making.catch(() => {});
