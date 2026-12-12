@@ -227,6 +227,13 @@ of one database, and again from 0.4's one process and from a core with an edge.
 `jukecord db copy` took the same data, 12,571 rows, from SQLite to PostgreSQL 18 in 0.6 s, from there to MySQL 8.4 in
 0.5 s, and back to SQLite in 0.1 s, every column of every table the same at the end.
 
+## In Safari's engine
+
+`BROWSER=webkit tests/ui/run.sh <folder>` runs the walk in WebKit, the engine of Safari, as it is built for Linux. It
+wraps lines and lays out fields as Safari does, and has found what Chromium does not show (a line that ends on an opening
+bracket). It does not play sound as a Mac does: where a sound lands in time is heard only on a Mac. CI's macOS runners
+are Macs without a speaker, and a loopback device (BlackHole) lets one be recorded there.
+
 ## On arm64 without an arm64 machine
 
 CI builds and runs the image on an arm64 runner. On an amd64 machine the arm64 image runs under QEMU
