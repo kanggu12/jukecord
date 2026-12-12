@@ -3,15 +3,15 @@ import fs from 'node:fs'; import http from 'node:http'; import path from 'node:p
 import * as pw from 'playwright';
 const here = path.dirname(new URL(import.meta.url).pathname);
 const server = http.createServer((q, s) => {
-  if (!/^\/chirp\.(ogg|mp3)/.test(q.url)) return s.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>clock</title><button id=go style="width:200px;height:100px">go</button>');
-  const file = fs.readFileSync(path.join(here, q.url.slice(1).split('?')[0])); const type = q.url.includes('.ogg') ? 'audio/ogg' : 'audio/mpeg';
+  if (!/^\/chirp\.(ogg|mp3|mp4|webm|caf)/.test(q.url)) return s.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>clock</title><button id=go style="width:200px;height:100px">go</button>');
+  const file = fs.readFileSync(path.join(here, q.url.slice(1).split('?')[0])); const type = { ogg: 'audio/ogg', mp3: 'audio/mpeg', mp4: 'audio/mp4', webm: 'audio/webm', caf: 'audio/x-caf' }[/\.(\w+)/.exec(q.url)[1]];
   const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range ?? '');
   if (!m) return s.writeHead(200, { 'content-type': type, 'content-length': file.length, 'accept-ranges': 'bytes' }).end(file);
   const a = Number(m[1]); const z = m[2] ? Math.min(Number(m[2]), file.length - 1) : file.length - 1;
   s.writeHead(206, { 'content-type': type, 'content-length': z - a + 1, 'content-range': `bytes ${a}-${z}/${file.length}`, 'accept-ranges': 'bytes' }).end(file.subarray(a, z + 1));
 }).listen(0, '127.0.0.1'); await new Promise((r) => server.once('listening', r)); const BASE = `http://127.0.0.1:${server.address().port}`;
 
-for (const engine of (process.env.ENGINES ?? 'webkit').split(',')) for (const format of ['ogg', 'mp3']) {
+for (const engine of (process.env.ENGINES ?? 'webkit').split(',')) for (const format of (process.env.FORMATS ?? 'ogg,mp3').split(',')) {
   console.log(`== ${engine} ${format} (element/heard, ms from the wall clock, every 250 ms)`);
   for (const way of (process.env.WAYS ?? 'plain-seek,seek,pause-seek-play,pause-rest-seek-play,load-seek-play,src-seek-play,fragment,load-seek-play-again,off-seek-on,fresh-element,fresh-element-again,rate,resume,resume-load,src-after-handed-playing').split(',')) {
     const b = await pw[engine].launch({ headless: true }); const p = await b.newPage(); p.setDefaultTimeout(25000); await p.goto(BASE);

@@ -19,4 +19,9 @@ jobs:
         with: { node-version: "26" }
       - run: |
           mkdir "$RUNNER_TEMP/ui" && cp check/*.mjs check/chirp.* "$RUNNER_TEMP/ui/" && cd "$RUNNER_TEMP/ui" && npm init -y >/dev/null && npm i --no-audit --no-fund --silent playwright@1.60.0 && npx playwright install webkit >/dev/null
-          echo "##### start"; node ways.mjs 2>&1
+      - run: |
+          brew install --quiet ffmpeg switchaudio-osx >/dev/null 2>&1; brew install --quiet --cask blackhole-2ch 2>&1 | tail -2; sudo killall coreaudiod; sleep 4
+          echo "##### devices"; SwitchAudioSource -a; SwitchAudioSource -t output -s "BlackHole 2ch"; SwitchAudioSource -c
+          cd "$RUNNER_TEMP/ui"; DEVICE="BlackHole 2ch" perl -e 'alarm 400; exec @ARGV' node loop.mjs 2>&1 || true
+          echo "== ways"; FORMATS=mp4,webm,caf WAYS=seek,src-seek-play,load-seek-play-again,resume,resume-load,src-after-handed-playing perl -e 'alarm 400; exec @ARGV' node ways.mjs 2>&1 || true
+          echo "##### end"
