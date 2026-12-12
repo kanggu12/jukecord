@@ -98,7 +98,8 @@ before yt-dlp starts, which gives the clearer message.
 
 A few watches run beside the music, each in a file of its own. `src/app/rest.ts` pauses a playing server nobody hears
 anywhere (the bot out of its voice channel, no browser playing along) after two minutes, from the bus's player, voice
-and listener events. `src/discord/rejoin.ts` keeps the voice channel each server's bot is in, from the bus's voice
+and listener events. `src/app/awake.ts` keeps a Mac from going to sleep while a server plays, from the same player
+events. `src/discord/rejoin.ts` keeps the voice channel each server's bot is in, from the bus's voice
 events, and goes back to it after a restart when people are there. `src/discord/keeper.ts` edits the newest
 now-playing card of each server as its player changes, at most every five seconds. `src/app/alerts.ts` tells the
 alerts channel a server chose (and the log) about trouble, each kind at most once an hour: YouTube's check for bots
