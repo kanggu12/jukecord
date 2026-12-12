@@ -7,11 +7,30 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Player } from '../../panel/src/api.ts';
 import { words } from '../../panel/src/i18n.ts';
-import { listenInCard, mainKey, restingSync, resumesForGuest, syncText } from '../../panel/src/listening.ts';
+import { formatFor, listenInCard, mainKey, restingSync, resumesForGuest, syncText } from '../../panel/src/listening.ts';
 
 // A player's state as the snapshots carry it, with only what these rules read.
 const track = { id: 7, title: 'Paper Boats on the River' } as Player['track'];
 const player = (status: Player['status'], withTrack = true) => ({ status, track: withTrack ? track : null });
+
+describe('the file a browser is given', () => {
+  // What each says it plays (canPlayType), asked as the panel asks.
+  const plays =
+    (...types: string[]) =>
+    (type: string) =>
+      types.some((known) => type.startsWith(known)) ? 'probably' : '';
+
+  it('is Apple’s container in Safari, which plays Ogg too but loses its place in it', () => {
+    assert.equal(formatFor(plays('audio/x-caf', 'audio/ogg', 'audio/mpeg')), 'caf');
+    // The older versions, which play Opus in nothing else.
+    assert.equal(formatFor(plays('audio/x-caf', 'audio/mpeg')), 'caf');
+  });
+
+  it('is the Ogg Opus file itself in the others, and an MP3 where no Opus is played', () => {
+    assert.equal(formatFor(plays('audio/ogg', 'audio/mpeg')), 'opus');
+    assert.equal(formatFor(plays('audio/mpeg')), 'mp3');
+  });
+});
 
 describe('the listening bar', () => {
   it('says paused while the server’s player is paused, never in sync over no sound', () => {

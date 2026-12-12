@@ -59,7 +59,7 @@ jukecord runs browser-only while its bot cannot log in, and says why in Discord'
 ## "Listen here" stays silent
 
 Browsers play sound only after a click on the page: press **Listen here** again if the bar says the browser held the
-sound back. Safari versions without Ogg Opus get an MP3 copy by themselves.
+sound back. A browser that plays no Opus gets an MP3 copy by itself.
 
 ## Logging in with Discord fails
 

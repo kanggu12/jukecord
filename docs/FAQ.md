@@ -91,8 +91,8 @@ A browser plays the same file as the voice channel and follows the player's cloc
 in line.
 
 **How much data does listening use?**
-About 1 MB a minute: browsers get Opus at 128 kbit/s, or MP3 at 192 kbit/s (about 1.4 MB a minute) on Safari versions
-without Opus. A browser may keep a track for a day, so a track played again comes from its cache.
+About 1 MB a minute: browsers get Opus at 128 kbit/s, or MP3 at 192 kbit/s (about 1.4 MB a minute) where they play no
+Opus. A browser may keep a track for a day, so a track played again comes from its cache.
 
 **Does it work on a phone?**
 Yes, in the phone's browser, and the lock screen controls it. Installed from the browser, the panel opens as an app
