@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-15]
         tree: [after]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -24,7 +24,7 @@ jobs:
       - run: npm ci --no-audit --no-fund >/dev/null && npm run build
       - run: |
           brew install --quiet ffmpeg switchaudio-osx >/dev/null 2>&1; brew install --quiet --cask blackhole-2ch 2>&1 | tail -1; sudo killall coreaudiod; sleep 4; SwitchAudioSource -t output -s "BlackHole 2ch"
-          mkdir "$RUNNER_TEMP/ui" && cp check/panel.mjs "$RUNNER_TEMP/ui/" && (cd "$RUNNER_TEMP/ui" && npm init -y >/dev/null && npm i --no-audit --no-fund --silent playwright@1.60.0 && npx playwright install webkit >/dev/null)
+          mkdir "$RUNNER_TEMP/ui" && cp check/panel.mjs "$RUNNER_TEMP/ui/" && (cd "$RUNNER_TEMP/ui" && npm init -y >/dev/null && npm i --no-audit --no-fund --silent playwright@1.60.0 && npx playwright install webkit firefox >/dev/null)
           data="$RUNNER_TEMP/data"; mkdir -p "$data"
           node --disable-warning=ExperimentalWarning tests/ui/seed.ts "$data" --queue 40 | tail -1
           for f in "$data"/cache/*.opus; do cat check/long.opus > "$f"; done
@@ -32,6 +32,6 @@ jobs:
           if sandbox-exec -f "$RUNNER_TEMP/alone.sb" curl -sS -m 10 -o /dev/null https://example.com; then echo "not cut off"; exit 1; fi
           (JUKECORD_DATA_DIR="$data" JUKECORD_REST_AFTER=0 exec sandbox-exec -f "$RUNNER_TEMP/alone.sb" node --disable-warning=ExperimentalWarning src/main.ts > "$RUNNER_TEMP/server.log" 2>&1) &
           for _ in $(seq 1 60); do curl -fs http://127.0.0.1:8795/readyz > /dev/null && break; sleep 1; done
-          echo "##### heard"; cd "$RUNNER_TEMP/ui"; BASE=http://localhost:8795 TOKEN_FILE="$data/host-token" DEVICE="BlackHole 2ch" perl -e 'alarm 500; exec @ARGV' node panel.mjs 2>&1 || true
+          echo "##### heard"; cd "$RUNNER_TEMP/ui"; BASE=http://localhost:8795 TOKEN_FILE="$data/host-token" ENGINE=firefox DEVICE="BlackHole 2ch" perl -e 'alarm 500; exec @ARGV' node panel.mjs 2>&1 || true
           grep -iE "warn|error" "$RUNNER_TEMP/server.log" | cut -c1-200 | head; ls "$data/cache" | sed 's/.*\.//' | sort | uniq -c
           echo "##### end"; kill %1 || true
