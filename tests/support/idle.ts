@@ -85,18 +85,26 @@ export async function quickIdleDatabase(
   const { default: mysql } = await import('mysql2/promise');
   const admin = () => mysql.createConnection(mysqlConnection(address, null));
   const connection = await admin();
-  // What the server ran for each login before: run as it was, before the limit, and put back after.
-  let before = '';
+  // The limit for this user alone: every other login keeps its own.
+  // (A whole number: MySQL 8.4 refuses the type IF() gives otherwise, and the login with it.)
+  const limit = `SET SESSION wait_timeout = CAST(IF(SUBSTRING_INDEX(USER(), '@', 1) = '${name}', ${seconds}, @@session.wait_timeout) AS UNSIGNED)`;
+  // Changes what the server runs for each login, which is one setting for all the test files that run at once: read and
+  // written under a lock of the server's, so that none writes over what another put there in between.
+  const changeLogins = async (on: typeof connection, change: (was: string) => string) => {
+    await on.query("SELECT GET_LOCK('jkt_init_connect', 30)");
+    try {
+      const [rows] = await on.query('SELECT @@global.init_connect AS was');
+      await on.query('SET GLOBAL init_connect = ?', [change(String((rows as { was?: unknown }[])[0]?.was ?? ''))]);
+    } finally {
+      await on.query("SELECT RELEASE_LOCK('jkt_init_connect')");
+    }
+  };
   try {
-    const [rows] = await connection.query('SELECT @@global.init_connect AS was');
-    before = String((rows as { was?: unknown }[])[0]?.was ?? '');
     await connection.query(`CREATE DATABASE ${name}`);
     await connection.query(`CREATE USER '${name}'@'%' IDENTIFIED BY '${PASSWORD}'`);
     await connection.query(`GRANT ALL ON ${name}.* TO '${name}'@'%'`);
-    // The limit for this user alone: every other login keeps its own.
-    // (A whole number: MySQL 8.4 refuses the type IF() gives otherwise, and the login with it.)
-    const limit = `SET SESSION wait_timeout = CAST(IF(SUBSTRING_INDEX(USER(), '@', 1) = '${name}', ${seconds}, @@session.wait_timeout) AS UNSIGNED)`;
-    await connection.query('SET GLOBAL init_connect = ?', [before ? `${before};${limit}` : limit]);
+    // Run after whatever the server ran for each login before (its own, or another test's limit).
+    await changeLogins(connection, (was) => (was ? `${was};${limit}` : limit));
   } catch {
     // Not allowed to: what was made goes again.
     await connection.query(`DROP USER IF EXISTS '${name}'@'%'`).catch(() => {});
@@ -113,7 +121,8 @@ export async function quickIdleDatabase(
     drop: async () => {
       const again = await admin();
       try {
-        await again.query('SET GLOBAL init_connect = ?', [before]);
+        // Its own limit alone is taken out again: another test's, put there since, stays until that test is over.
+        await changeLogins(again, (was) => was.replace(`;${limit}`, '').replace(limit, '').replace(/^;/, ''));
         // Its sessions ended first: a user's are not ended by its removal.
         const [sessions] = await again.query('SELECT ID AS id FROM information_schema.PROCESSLIST WHERE USER = ?', [
           name,
