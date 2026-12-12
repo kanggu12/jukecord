@@ -18,6 +18,5 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: "26" }
       - run: |
-          sw_vers; system_profiler SPAudioDataType | head -30; defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString
-          mkdir "$RUNNER_TEMP/ui" && cp check/clock.mjs check/chirp.* "$RUNNER_TEMP/ui/" && cd "$RUNNER_TEMP/ui" && npm init -y >/dev/null && npm i --no-audit --no-fund --silent playwright@1.60.0 && npx playwright install webkit >/dev/null
-          echo "##### headless"; node clock.mjs 2>&1; echo "##### in a window"; HEADED=1 node clock.mjs 2>&1
+          mkdir "$RUNNER_TEMP/ui" && cp check/*.mjs check/chirp.* "$RUNNER_TEMP/ui/" && cd "$RUNNER_TEMP/ui" && npm init -y >/dev/null && npm i --no-audit --no-fund --silent playwright@1.60.0 && npx playwright install webkit >/dev/null
+          echo "##### start"; node ways.mjs 2>&1
