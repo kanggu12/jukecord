@@ -1,6 +1,8 @@
-# jukecord on macOS and Windows, which the release's programs run on: the unit tests on each, on the Node.js line the
-# programs carry. Linux runs them in ci.yml (Node 24 and 26, on x64 and arm64), and every program runs end to end on
-# its own system and processor in bundles.yml. release.yml runs this before it publishes anything.
+# jukecord on macOS and Windows, which the release's programs run on, on the Node.js line the programs carry: every test
+# on macOS (the front door and the programs' launcher under its bash 3.2, its awk and its ps, and tracks fetched,
+# converted and played with a real FFmpeg), and the unit tests on Windows. Linux runs them all in ci.yml (Node 24 and
+# 26, on x64 and arm64), and every program runs end to end on its own system and processor in bundles.yml. release.yml
+# runs this before it publishes anything.
 name: platforms
 
 on:
@@ -19,11 +21,17 @@ concurrency:
 
 jobs:
   unit:
-    name: unit tests on ${{ matrix.runner }}
+    name: ${{ matrix.tests }} on ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, windows-2025]
+        include:
+          - runner: macos-15
+            tests: every test
+            run: npm test
+          - runner: windows-2025
+            tests: unit tests
+            run: npm run test:unit
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
@@ -35,5 +43,11 @@ jobs:
         with:
           node-version: "26"
           cache: npm
+      # FFmpeg as a person who runs jukecord from source on a Mac has it.
+      - if: runner.os == 'macOS'
+        run: brew install --quiet ffmpeg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
       - run: npm ci --no-audit --no-fund
-      - run: npm run test:unit
+      - run: ${{ matrix.run }}
