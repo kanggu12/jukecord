@@ -216,13 +216,18 @@ envfile() {
 }
 
 # Whether Docker's error is its socket refusing this user: Docker runs, and this user is not in the docker group (as
-# right after installing Docker on Linux). Starting Docker would not help.
+# right after installing Docker on Linux), or another user of this Mac started it. Starting Docker would not help.
 refused() {
   [[ $1 == *[Pp]'ermission denied'* ]]
 }
 
 # What lets this user use Docker, to say after its refusal.
 let_in() {
+  # Docker Desktop's socket on a Mac is the user's who started it, and there is no docker group (nor usermod).
+  if [ "$(uname -s)" = Darwin ]; then
+    printf 'another user of this Mac started Docker: quit it there, then start it as %s' "$(id -un)"
+    return
+  fi
   printf 'add it to the docker group (sudo usermod -aG docker %s), then log in again' "$(id -un)"
 }
 
@@ -271,8 +276,9 @@ elsewhere() {
   [ -n "$id" ] || return 0
   dir=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id" 2>/dev/null) || return 0
   [ -n "$dir" ] && [ -d "$dir" ] || return 0
-  # The same folder by whichever path (a link to it, say).
-  [ "$(cd "$dir" 2>/dev/null && pwd -P)" != "$(pwd -P)" ] || return 0
+  # The same folder by whichever path: a link to it, or its name in other capitals, which a Mac's disk takes for the same
+  # (compared as folders, not as text: cd ~/Jukecord had jukecord refuse its own checkout, ~/jukecord).
+  ! [ "$dir" -ef . ] || return 0
   project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$id" 2>/dev/null) || project=jukecord
   say "the Compose project \"$project\" belongs to the checkout in $dir: what is done here would be done to that copy and its data"
   say "for a second copy, set COMPOSE_PROJECT_NAME and JUKECORD_PORT of its own in this .env; to move jukecord here instead, run ./jukecord down there first"
@@ -578,7 +584,7 @@ source_revision() {
   # The checkout's own history only: a copy without one, unpacked inside another repository (a home folder kept in git,
   # say), took that repository's revision, and each commit there built the image again.
   top=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null) || return 0
-  [ "$(cd "$top" 2>/dev/null && pwd -P)" = "$(cd "$here" && pwd -P)" ] || return 0
+  [ "$top" -ef "$here" ] || return 0
   revision=$(git -C "$here" rev-parse HEAD 2>/dev/null) || return 0
   # Edits to what goes into the image (the Dockerfile's sources) mark the revision, so that an image built from them is
   # never taken for the clean revision's: up builds again once they are gone.

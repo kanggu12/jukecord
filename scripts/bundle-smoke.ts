@@ -37,7 +37,9 @@ const ok = (what: string) => process.stdout.write(`ok: ${what}\n`);
 const here = `${{ linux: 'linux', darwin: 'macos', win32: 'windows' }[process.platform as string] ?? process.platform}-${process.arch}`;
 if (here !== target) fail(`this is the ${target} program; this machine is ${here}`);
 
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'jukecord-smoke-'));
+// On Linux and macOS in a folder named as a person may name one, with a space and letters outside ASCII: the launcher,
+// Node.js, FFmpeg and yt-dlp all run from it, and down finds its jukecord by it.
+const work = fs.mkdtempSync(path.join(os.tmpdir(), windows ? 'jukecord-smoke-' : 'jukecord 음악-'));
 // Windows' own tar reads a .zip (the one Git brings along may come first on the PATH and does not).
 const tar = windows ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 execFileSync(tar, ['-xf', archive, '-C', work]);
@@ -176,7 +178,7 @@ server.on('exit', (code) => {
 });
 const tail = () => log.join('').split('\n').slice(-30).join('\n');
 
-/** Stops jukecord: SIGTERM, as a service manager does; on Windows the whole tree (cmd, then Node). */
+/** Ends jukecord after a failed check: SIGTERM, as a service manager does; on Windows the whole tree (cmd, then Node). */
 async function stop(): Promise<number | null | undefined> {
   if (exited !== undefined) return exited;
   if (windows) spawnSync('taskkill', ['/pid', String(server.pid), '/t', '/f'], { stdio: 'ignore' });
@@ -219,6 +221,11 @@ for (let waited = 0; !playing && waited < 90_000; waited += 1000) {
   if (!playing) await new Promise((r) => setTimeout(r, 1000));
 }
 await check(`the tone plays (as "${playing}")`, playing !== '', (await jukecord(['np'])).text);
+// Playing keeps a Mac from going to sleep (src/app/awake.ts), as macOS itself lists it.
+if (process.platform === 'darwin') {
+  const held = spawnSync('pmset', ['-g', 'assertions'], { encoding: 'utf8' }).stdout;
+  await check('the Mac is kept awake while it plays', /\(caffeinate\).*PreventUserIdleSystemSleep/.test(held), held);
+}
 
 // The host's settings: one that settings.json keeps (the database's pool, which the start reads before the database),
 // changed through the command, waits for a restart; `jukecord restart` ends jukecord with its restart's code, the
@@ -249,10 +256,15 @@ await check(
   `started ${starts} times`,
 );
 
+// On Linux and macOS its own down, from another terminal as it were, stops it cleanly, and nothing it started stays;
+// on Windows, which has none, taskkill ends it outright.
+if (!windows) {
+  const down = await jukecord(['down']);
+  await check('jukecord down', down.status === 0 && down.text === 'jukecord stopped\n', down.text);
+}
 const code = await stop();
 media.close();
-// On Linux and macOS jukecord stops cleanly on SIGTERM; on Windows taskkill ends it outright.
-if (!windows && code !== 0) fail(`jukecord stops on SIGTERM with 0, not ${code}`, tail());
+if (!windows && code !== 0) fail(`jukecord ends with 0 after down, not ${code}`, tail());
 for (const file of ['jukecord.db', 'host-token']) {
   if (!fs.existsSync(path.join(work, 'data', file))) fail(`jukecord kept its ${file} in JUKECORD_DATA_DIR`, tail());
 }
