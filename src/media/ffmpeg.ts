@@ -7,7 +7,6 @@
 import { spawn } from 'node:child_process';
 import { PRESET_STAGES, type Sound } from '../core/sound.ts';
 import type { ToolMeter, ToolTask, ToolWatch } from '../metrics/media.ts';
-import type { CopyKind } from './cache.ts';
 import { childEnv, lastLines, ProcessError, type RunOptions, run, watch } from './process.ts';
 import { parseProgress, type YtDlp, ytdlpFailure } from './ytdlp.ts';
 
@@ -357,12 +356,8 @@ export class Ffmpeg {
     ];
   }
 
-  /**
-   * Makes a copy of a cached track for Safari. `caf` is the same Opus, packet for packet, in Apple's own container,
-   * made in an instant: Safari finds a place in an Ogg file by guessing from its size, and played 2 to 5 seconds away
-   * from where it said it was; a CAF file lists its packets. `mp3` is for the versions without Opus.
-   */
-  async toCopy(kind: CopyKind, inFile: string, outFile: string, signal: AbortSignal, timeoutMs: number): Promise<void> {
+  /** Makes an MP3 copy, for the Safari versions without Opus (the others get the same Opus in CAF, see caf.ts). */
+  async toMp3(inFile: string, outFile: string, signal: AbortSignal, timeoutMs: number): Promise<void> {
     const convert = spawn(
       this.binary,
       [
@@ -372,15 +367,18 @@ export class Ffmpeg {
         '-nostdin',
         '-i',
         inFile,
-        ...(kind === 'caf' ? ['-c:a', 'copy'] : ['-c:a', 'libmp3lame', '-b:a', '192k']),
+        '-c:a',
+        'libmp3lame',
+        '-b:a',
+        '192k',
         '-f',
-        kind,
+        'mp3',
         '-y',
         outFile,
       ],
       { stdio: ['ignore', 'ignore', 'pipe'], env: childEnv() },
     );
-    const result = await watch(convert, 'ffmpeg', this.runOptions(kind, timeoutMs, signal));
+    const result = await watch(convert, 'ffmpeg', this.runOptions('mp3', timeoutMs, signal));
     if (result.code !== 0)
       throw new ProcessError(`ffmpeg failed: ${lastLines(result.stderr) || `exit ${result.code}`}`, result);
   }

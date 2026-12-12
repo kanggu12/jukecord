@@ -23,6 +23,7 @@ import { ConnectionError } from '../store/network.ts';
 import type { TrackRepository } from '../store/store.ts';
 import { BusyError } from './busy.ts';
 import { type CopyKind, MediaCache } from './cache.ts';
+import { oggOpusToCaf } from './caf.ts';
 import type { Ffmpeg } from './ffmpeg.ts';
 import { oggOpusDurationMs } from './ogg.ts';
 import { defaultLimit, type Priority, Slots, type Ticket } from './slots.ts';
@@ -76,8 +77,8 @@ interface Job {
 // How long a copy that failed is not tried again: a browser asks every couple of seconds while it listens, and a
 // copy that cannot be made (a broken file, an encoder missing) would otherwise start ffmpeg for every ask.
 const COPY_RETRY_MS = 60_000;
-// How many copies of a kind are made at once: an MP3 takes a processor for seconds, and a CAF only moves the packets to
-// another file.
+// How many copies of a kind are made at once: an MP3 takes ffmpeg and a processor for seconds, and a CAF only moves the
+// packets to another file.
 const COPIES_AT_ONCE: Record<CopyKind, number> = { caf: 8, mp3: 2 };
 
 // Failures worth one more try: the network or the site stumbled, not "this video does not exist".
@@ -390,8 +391,8 @@ export class Media implements MediaPreparer {
   }
 
   /**
-   * The path of a cached track's copy for Safari (see Ffmpeg.toCopy), made on first request. Returns null when the track
-   * itself is not cached (a browser asking for a track nobody prepared).
+   * The path of a cached track's copy for Safari (caf.ts, and Ffmpeg.toMp3), made on first request. Returns null when
+   * the track itself is not cached (a browser asking for a track nobody prepared).
    */
   async copy(track: Track, kind: CopyKind, signal: AbortSignal): Promise<string | null> {
     const key = MediaCache.keyOf(track.source);
@@ -399,12 +400,12 @@ export class Media implements MediaPreparer {
     if (!cache.has(key)) return null;
     const file = cache.copyPath(key, kind);
     if (cache.hasCopy(key, kind)) return file;
-    // A copy that failed a moment ago fails the same way now, without a new ffmpeg.
+    // A copy that failed a moment ago fails the same way now, without trying again.
     const failed = this.copyFailed.get(file);
     if (failed && steadyNow() - failed.at < COPY_RETRY_MS) throw failed.error;
     const job = this.copyJobs.get(file);
     if (job) return job.made;
-    // A few conversions at a time: each is an ffmpeg process, and requests for many tracks at once would start many.
+    // A few at a time: requests for many tracks at once would start as many.
     if ([...this.copyJobs.values()].filter((one) => one.kind === kind).length >= COPIES_AT_ONCE[kind])
       throw new BusyError('jukecord is making other copies of tracks right now; try again in a moment');
     const tmp = cache.tmpPath(key, kind);
@@ -412,8 +413,11 @@ export class Media implements MediaPreparer {
     // takes over a minute to convert on a small machine, and a fixed limit refused its copy every time. The length is
     // the cached file's own, measured when it was made.
     const durationMs = cache.get(key)?.durationMs ?? track.durationMs;
-    const made = this.options.ffmpeg
-      .toCopy(kind, cache.opusPath(key), tmp, signal, fetchLimitMs(this.options.timeoutMs, durationMs))
+    const convert =
+      kind === 'caf'
+        ? oggOpusToCaf(cache.opusPath(key), tmp, signal)
+        : this.options.ffmpeg.toMp3(cache.opusPath(key), tmp, signal, fetchLimitMs(this.options.timeoutMs, durationMs));
+    const made = convert
       .then(() => {
         cache.addCopy(key, kind, tmp);
         return file;

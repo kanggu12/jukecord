@@ -152,7 +152,7 @@ export function listenBar(live: Live): HTMLElement {
       return;
     }
     if (playhead.away(target)) {
-      playhead.move(target);
+      playhead.move();
       setSync('catching');
     } else if (player.status === 'playing') {
       setSync('in-sync');

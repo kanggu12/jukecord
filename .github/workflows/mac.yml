@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, macos-26]
-        tree: [before, after]
+        tree: [after]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -26,7 +26,7 @@ jobs:
           brew install --quiet ffmpeg switchaudio-osx >/dev/null 2>&1; brew install --quiet --cask blackhole-2ch 2>&1 | tail -1; sudo killall coreaudiod; sleep 4; SwitchAudioSource -t output -s "BlackHole 2ch"
           mkdir "$RUNNER_TEMP/ui" && cp check/panel.mjs "$RUNNER_TEMP/ui/" && (cd "$RUNNER_TEMP/ui" && npm init -y >/dev/null && npm i --no-audit --no-fund --silent playwright@1.60.0 && npx playwright install webkit >/dev/null)
           data="$RUNNER_TEMP/data"; mkdir -p "$data"
-          node --disable-warning=ExperimentalWarning tests/ui/seed.ts "$data" | tail -1
+          node --disable-warning=ExperimentalWarning tests/ui/seed.ts "$data" --queue 40 | tail -1
           for f in "$data"/cache/*.opus; do cat check/long.opus > "$f"; done
           printf '(version 1)\n(allow default)\n(deny network-outbound)\n(allow network-outbound (remote ip "localhost:*"))\n(allow network-outbound (remote unix-socket))\n' > "$RUNNER_TEMP/alone.sb"
           if sandbox-exec -f "$RUNNER_TEMP/alone.sb" curl -sS -m 10 -o /dev/null https://example.com; then echo "not cut off"; exit 1; fi

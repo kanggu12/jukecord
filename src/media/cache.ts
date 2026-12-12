@@ -37,7 +37,7 @@ interface Sidecar {
 
 /**
  * The copies of a track made for browsers that cannot play its Ogg Opus, or not to the second, by the file name's ending
- * (which also gives the type it is served as): the same Opus in Apple's own container (CAF), and MP3 for the Safari
+ * (which also gives the type it is served as): the same Opus in Apple's own container (caf.ts), and MP3 for the Safari
  * versions without Opus.
  */
 export type CopyKind = 'caf' | 'mp3';
