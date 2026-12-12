@@ -4,6 +4,7 @@
 #
 #   tests/ui/run.sh <output folder>
 #   ONLY=toast,menu tests/ui/run.sh <output folder>     only those states, for a quick look (readme: its pictures)
+#   BROWSER=webkit tests/ui/run.sh <folder>             in Safari's engine rather than Chromium's
 #   JUKECORD_UI_NAME=mine tests/ui/run.sh <folder>      the containers and the network named mine, mine-seed ...
 #
 # Needs the jukecord image (docker build -f deploy/docker/Dockerfile -t jukecord:dev .) and a built panel
@@ -44,5 +45,5 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 docker run --rm --name "$name-walk" --network "$network" --ipc=host -v "$PWD/tests/ui:/ui:ro" -v "$work/data:/data:ro" -v "$out:/out" \
-  -e BASE="http://$server:8795" -e TOKEN_FILE=/data/host-token -e OUT=/out -e ONLY="${ONLY:-}" -w /tmp "$playwright" \
+  -e BASE="http://$server:8795" -e TOKEN_FILE=/data/host-token -e OUT=/out -e ONLY="${ONLY:-}" -e BROWSER="${BROWSER:-}" -w /tmp "$playwright" \
   sh -c 'npm init -y >/dev/null 2>&1 && npm i --no-audit --no-fund --silent playwright@1.60.0 axe-core@4.10.3 >/dev/null 2>&1 && cp /ui/walk.mjs /ui/audit.js . && node walk.mjs'

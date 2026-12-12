@@ -158,7 +158,8 @@ can offer your own identity provider or directory as well ([your own accounts](#
 
 Docker's restart policy (`unless-stopped`) brings jukecord back after a crash or a restart, as long as Docker starts
 at boot (`sudo systemctl enable docker` on most Linux systems; Docker Desktop has its own setting). When Docker stops,
-jukecord has 15 seconds to save where every server was and leave voice.
+jukecord has 15 seconds to save where every server was and leave voice. A Mac that goes to sleep takes Docker and the
+music with it: [on macOS](#starting-with-the-machine-on-macos) says what keeps it awake.
 
 The systemd unit also starts jukecord after Docker at every boot, even after a `./jukecord down`, and stops it before
 Docker at shutdown, which matters when Docker's `live-restore` keeps containers running past Docker. It starts it with
@@ -230,15 +231,15 @@ way: `./jukecord np`, `./jukecord add <address or words>`.
   ([the database](#the-database)). One jukecord runs on one data folder: a second copy on the same machine needs a
   `JUKECORD_DATA_DIR` and a `JUKECORD_PORT` of its own, or it is refused, naming the one that runs there.
 - **Updating**: back up first (`./jukecord backup`), then stop the jukecord that runs: Ctrl+C where it runs,
-  `systemctl --user stop jukecord` for [the service](#starting-with-the-machine-on-linux), or on Linux and macOS
-  `./jukecord down` in its folder (0.4.0 has none). Then unpack the newer release beside the folder, copy `.env` into
+  `systemctl --user stop jukecord` for [the service on Linux](#starting-with-the-machine-on-linux), or on Linux and
+  macOS `./jukecord down` in its folder (0.4.0 has none). Then unpack the newer release beside the folder, copy `.env` into
   it and start it there. It finds the same data, and the database moves to the newer schema on the first start, as
   with Compose; the older release cannot use it again, so the backup is the way back.
 - **Downloaded with a browser**, macOS keeps the programs in the folder from starting until they are let through:
   `xattr -dr com.apple.quarantine jukecord-0.7.3-macos-arm64`. curl, as above, leaves no such mark.
 
-On macOS and Windows it runs while its terminal is open; for a machine that plays around the clock, Docker Compose
-(Docker Desktop starts with the machine) or Linux suits better.
+On Windows it runs while its terminal is open; for a machine that plays around the clock, Docker Compose (Docker
+Desktop starts with the machine), Linux or macOS suits better.
 
 ### Starting with the machine, on Linux
 
@@ -264,6 +265,38 @@ sudo loginctl enable-linger "$USER"
 
 `loginctl enable-linger` starts it from boot, before anyone logs in. `journalctl --user -u jukecord` shows its console;
 `systemctl --user stop jukecord` stops it, saving where every server was.
+
+### Starting with the machine, on macOS
+
+A launch agent keeps it running and starts it when you log in. It names one path, so a link points at the release in
+use (after an update, point the link at the new folder and start it again):
+
+```bash
+ln -sfn "$PWD/jukecord-0.7.3-macos-arm64" ~/jukecord
+mkdir -p ~/Library/LaunchAgents && cat > ~/Library/LaunchAgents/jukecord.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>jukecord</string>
+  <key>ProgramArguments</key><array><string>$HOME/jukecord/jukecord</string><string>start</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>
+EOF
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/jukecord.plist
+```
+
+`~/jukecord/jukecord down` stops it until the next login, saving where every server was, and
+`launchctl kickstart "gui/$(id -u)/jukecord"` starts it again. `launchctl bootout "gui/$(id -u)/jukecord"` and removing
+the file take the agent away. `~/jukecord/jukecord status` says whether it runs, and its log is in the data folder.
+
+A Mac left alone goes to sleep, and jukecord with it. While music plays, jukecord started this way or in a terminal
+keeps the Mac awake, as a player on it does. For the bot and the panel to answer at any hour, and for Docker, turn on
+**Prevent automatic sleeping when the display is off** in **System Settings**, **Energy** (on a laptop **Battery**,
+**Options**, for the power adapter). A laptop with its lid closed sleeps all the same.
 
 ### What each file of a release is
 
@@ -293,7 +326,8 @@ release's addresses after.
 
 ## From source
 
-With Node 24.11 or newer, ffmpeg built with libopus and libmp3lame, and yt-dlp:
+With Node 24.11 or newer, ffmpeg built with libopus and libmp3lame, and yt-dlp (on macOS,
+`brew install node ffmpeg yt-dlp` brings all three):
 
 ```bash
 export JUKECORD_DISCORD_TOKEN=YOUR_BOT_TOKEN

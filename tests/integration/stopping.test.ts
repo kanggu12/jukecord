@@ -142,9 +142,8 @@ function media(dir: string, seconds: number): Record<string, string> {
     '-hide_banner',
     '-loglevel',
     'error',
-    '-f',
-    'lavfi',
-    '-i',
+    // A source filter, not -f lavfi, so an FFmpeg built without devices (the image's, the programs') runs it too.
+    '-filter_complex',
     `sine=frequency=440:duration=${seconds}`,
     '-c:a',
     'libopus',

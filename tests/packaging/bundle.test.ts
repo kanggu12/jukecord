@@ -191,21 +191,27 @@ describe('the launcher for Linux and macOS', () => {
   }
   const json = (text: string) => JSON.parse(text.trim().split('\n').at(-1) ?? '') as Record<string, unknown>;
   const settings = path.join(dir, '.env');
+  // Where the launcher keeps the data when nothing says where, as this system keeps a program's.
+  const usual =
+    process.platform === 'darwin'
+      ? path.join(home, 'Library', 'Application Support', 'jukecord')
+      : path.join(home, '.local', 'share', 'jukecord');
 
   it("runs the command with its words, the tools beside it and the system's data folder", {
-    skip: process.platform !== 'linux',
+    skip: process.platform === 'win32',
   }, () => {
     assert.deepEqual(json(run(['np', '--json'])), {
       kind: 'command',
       args: ['np', '--json'],
-      data: path.join(home, '.local', 'share', 'jukecord'),
+      data: usual,
       ffmpeg: path.join(dir, 'lib', 'ffmpeg', 'ffmpeg'),
       ytdlp: path.join(dir, 'lib', 'yt-dlp', 'yt-dlp_linux'),
       mode: 'production',
     });
+    // Linux's word for another place, which macOS has none of.
     assert.equal(
       json(run(['status'], { XDG_DATA_HOME: path.join(root, 'xdg') })).data,
-      path.join(root, 'xdg', 'jukecord'),
+      process.platform === 'darwin' ? usual : path.join(root, 'xdg', 'jukecord'),
     );
   });
 
@@ -315,7 +321,7 @@ describe('the launcher for Linux and macOS', () => {
   });
 
   it('takes the settings in .env, with the environment over them, and an empty one as unset', {
-    skip: process.platform !== 'linux',
+    skip: process.platform === 'win32',
   }, () => {
     try {
       fs.writeFileSync(settings, 'JUKECORD_DATA_DIR=/srv/from-the-file\nJUKECORD_PORT=9999\n');
@@ -325,12 +331,12 @@ describe('the launcher for Linux and macOS', () => {
         '/srv/from-the-environment',
       );
       fs.writeFileSync(settings, '# a comment\nJUKECORD_DATA_DIR=\n');
-      assert.equal(json(run(['status'])).data, path.join(home, '.local', 'share', 'jukecord'));
+      assert.equal(json(run(['status'])).data, usual);
       // Empty quotes, and quotes around spaces alone, which jukecord takes for unset too: the launcher's folder, where
       // jukecord would have kept its data under the folder it was started from (./data).
       for (const text of ['JUKECORD_DATA_DIR=""\n', "JUKECORD_DATA_DIR='  '\n"]) {
         fs.writeFileSync(settings, text);
-        assert.equal(json(run(['status'])).data, path.join(home, '.local', 'share', 'jukecord'), text);
+        assert.equal(json(run(['status'])).data, usual, text);
       }
       // Nothing, or spaces alone, in the environment is none as well, though Node.js would keep it over .env's: .env's
       // folder is the one, and the launcher's when .env gives none.
@@ -411,6 +417,98 @@ describe('the launcher for Linux and macOS', () => {
     }
   });
 
+  it('finds its jukecord with down however the folder was typed, and whatever letters its name has', {
+    skip: process.platform === 'win32',
+  }, async () => {
+    // The program's folder in one with a Korean name and a space, as a person makes one.
+    const named = path.join(root, '음악 봇');
+    const inside = path.join(named, 'jukecord');
+    fs.cpSync(dir, inside, { recursive: true, verbatimSymlinks: true });
+    const server = path.join(inside, 'lib', 'app', 'src', 'main.js');
+    fs.writeFileSync(
+      server,
+      `console.log('pid ' + process.pid);
+       process.on('SIGTERM', () => setTimeout(() => process.exit(0), 50));
+       setInterval(() => {}, 1000);`,
+    );
+    // The same folder as another terminal may have it: as it is written, and on a Mac, whose disk takes them for the
+    // same, in other capitals and with the letters put together otherwise (as Finder's names were).
+    const ways =
+      process.platform === 'darwin'
+        ? [inside, path.join(named, 'JUKECORD'), path.join(root, '음악 봇'.normalize('NFD'), 'jukecord')]
+        : [inside];
+    const run = (folder: string, word: string, env: Record<string, string>) =>
+      spawn(path.join(folder, 'jukecord'), [word], {
+        env: { PATH: process.env.PATH ?? '', HOME: home, ...env },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    try {
+      for (const way of ways) {
+        // Started as typed there, stopped as it is written, and the other way round.
+        for (const [from, by] of [
+          [inside, way],
+          [way, inside],
+        ] as const) {
+          const started = run(from, 'start', { LC_ALL: 'en_US.UTF-8' });
+          let out = '';
+          started.stdout.on('data', (chunk) => {
+            out += String(chunk);
+          });
+          const ended = new Promise<number | null>((resolve) => started.once('exit', (code) => resolve(code)));
+          for (let tries = 0; tries < 200 && !/pid \d+/.test(out); tries += 1)
+            await new Promise((r) => setTimeout(r, 25));
+          // In a locale without those letters, as a login over ssh may have: macOS's ps writes them as escapes there.
+          const down = run(by, 'down', { LC_ALL: 'C' });
+          let said = '';
+          for (const stream of [down.stdout, down.stderr])
+            stream.on('data', (chunk) => {
+              said += String(chunk);
+            });
+          await new Promise((resolve) => down.once('close', resolve));
+          if (!said.startsWith('jukecord stopped')) started.kill('SIGKILL');
+          assert.equal(said, 'jukecord stopped\n', `${from}, stopped in ${by}`);
+          assert.equal(await ended, 0);
+        }
+      }
+    } finally {
+      fs.rmSync(named, { recursive: true, force: true });
+    }
+  });
+
+  it('says on a Mac, before it starts and in doctor, how to let a folder a browser downloaded run', {
+    skip: process.platform === 'win32',
+  }, () => {
+    // A Mac by its name, with and without the mark of a download on FFmpeg.
+    const bin = fs.mkdtempSync(path.join(root, 'mac-'));
+    const tool = (name: string, text: string) =>
+      fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+    tool('uname', 'echo Darwin');
+    const said = (word: string) =>
+      spawnSync(launcher, [word], {
+        env: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, HOME: home },
+        encoding: 'utf8',
+      });
+    tool(
+      'xattr',
+      `[ "$*" = "-p com.apple.quarantine ${path.join(dir, 'lib', 'ffmpeg', 'ffmpeg')}" ] && echo '0083;0;Safari;'`,
+    );
+    for (const word of ['start', 'doctor']) {
+      const ran = said(word);
+      // It goes on: macOS may let them run all the same (it asks about each only once).
+      assert.equal(ran.status, 0, ran.stderr);
+      assert.equal(
+        ran.stderr,
+        'jukecord: this folder came through a browser, and macOS may keep its FFmpeg and yt-dlp from starting; to let them:\n' +
+          `  xattr -dr com.apple.quarantine '${dir}'\n`,
+        word,
+      );
+    }
+    // Every other command is left alone, and so is a folder without the mark.
+    assert.equal(said('np').stderr, '');
+    tool('xattr', 'exit 1');
+    assert.equal(said('start').stderr, '');
+  });
+
   it('stops jukecord when its launcher is killed, and down finds a jukecord left alone', {
     skip: process.platform === 'win32',
   }, async () => {
@@ -482,7 +580,7 @@ describe('the launcher for Linux and macOS', () => {
   });
 
   it('reads .env as Node.js does, and stops on a line Node.js would read otherwise than written', {
-    skip: process.platform !== 'linux',
+    skip: process.platform === 'win32',
   }, () => {
     const outcome = (text: string, args: readonly string[] = ['status']) => {
       fs.writeFileSync(settings, text);
@@ -493,7 +591,7 @@ describe('the launcher for Linux and macOS', () => {
       assert.equal(json(outcome('JUKECORD_DATA_DIR = /srv/spaced\n').stdout).data, '/srv/spaced');
       assert.equal(json(outcome("export JUKECORD_DATA_DIR='/srv/quoted' # here\n").stdout).data, '/srv/quoted');
       // Quotes with nothing in them are no value, and the system's folder is the one.
-      assert.equal(json(outcome('JUKECORD_DATA_DIR=""\n').stdout).data, path.join(home, '.local', 'share', 'jukecord'));
+      assert.equal(json(outcome('JUKECORD_DATA_DIR=""\n').stdout).data, usual);
       // A folder named ~ under the release's folder: said, and nothing runs (start no more than a command).
       for (const args of [['start'], ['status']]) {
         const stopped = outcome('\ufeffJUKECORD_PORT=8801\n# data\nJUKECORD_DATA_DIR=~/jukecord\n', args);
@@ -537,13 +635,14 @@ describe('the launcher for Linux and macOS', () => {
   });
 
   it('needs no HOME when the data folder is given, and says what to set when nothing gives one', {
-    skip: process.platform !== 'linux',
+    skip: process.platform === 'win32',
   }, () => {
     // Started with no HOME, as a service manager may start it, and with only what is given here.
     const homeless = (args: readonly string[], env: Record<string, string> = {}) =>
       spawnSync(launcher, args, { env: { PATH: process.env.PATH ?? '', ...env }, encoding: 'utf8' });
     assert.equal(json(homeless(['status'], { JUKECORD_DATA_DIR: '/srv/jukecord' }).stdout).data, '/srv/jukecord');
-    assert.equal(json(homeless(['status'], { XDG_DATA_HOME: '/srv/xdg' }).stdout).data, '/srv/xdg/jukecord');
+    if (process.platform === 'linux')
+      assert.equal(json(homeless(['status'], { XDG_DATA_HOME: '/srv/xdg' }).stdout).data, '/srv/xdg/jukecord');
     try {
       fs.writeFileSync(settings, 'JUKECORD_DATA_DIR=/srv/from-the-file\n');
       assert.equal(json(homeless(['status']).stdout).data, '/srv/from-the-file');

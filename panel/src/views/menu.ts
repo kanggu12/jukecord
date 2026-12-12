@@ -5,7 +5,7 @@
 import { api, logOut, type Session, type Settings, type Token } from '../api.ts';
 import { avatarUrl, face, fill, guildIconUrl, h, icon, keepingFocus } from '../dom.ts';
 import { pickLang } from '../i18n.ts';
-import { browserPlatform, commandKey } from '../ready.ts';
+import { browserPlatform, commandKey, composing, moveKey } from '../ready.ts';
 import { voteSwitch } from '../sharing.ts';
 import { hostLike, isPerson, keep, state, t, update } from '../state.ts';
 import { confirmDialog, menuDialog, missing, problem, sheet, showDialog, toast } from '../ui/layers.ts';
@@ -545,7 +545,7 @@ async function drawTokens(box: HTMLElement): Promise<void> {
   };
   // Enter in the name makes the token, as in every field that has one key.
   name.onkeydown = (event) => {
-    if (event.key !== 'Enter' || event.isComposing) return;
+    if (event.key !== 'Enter' || composing(event)) return;
     event.preventDefault();
     make.click();
   };
@@ -817,7 +817,7 @@ export function shortcutsDialog(): void {
     [['Space'], words.keyPlayPause],
     [['←', '→'], words.keySeek],
     [['N'], words.keyNext],
-    [['Alt', '↑', '↓'], words.keyMove],
+    [[moveKey(browserPlatform()), '↑', '↓'], words.keyMove],
     [['/'], words.keySearch],
     [['?'], words.keyHelp],
   ];

@@ -170,6 +170,10 @@ export class SqliteExecutor implements SqlExecutor {
       if (file !== ':memory:') {
         db.exec('PRAGMA journal_mode = WAL');
         db.exec('PRAGMA synchronous = NORMAL');
+        // On macOS fsync leaves the data in the drive's own cache, which it may write in another order: a power cut
+        // while the log was copied into the file could damage it, which NORMAL relies on never happening. This has a
+        // checkpoint wait for the drive itself (a few milliseconds each); other systems' fsync does already.
+        db.exec('PRAGMA checkpoint_fullfsync = ON');
       }
     } catch (error) {
       // Not a database SQLite can use (a damaged file): the file is not held open behind the error.

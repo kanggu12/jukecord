@@ -78,6 +78,8 @@ describe('SqliteExecutor', () => {
       assert.equal((await sql.get('PRAGMA journal_mode'))?.journal_mode, 'wal');
       // NORMAL is 1.
       assert.equal((await sql.get('PRAGMA synchronous'))?.synchronous, 1);
+      // A checkpoint waits for the drive itself on macOS, whose fsync does not.
+      assert.equal((await sql.get('PRAGMA checkpoint_fullfsync'))?.checkpoint_fullfsync, 1);
       assert.equal((await sql.get('PRAGMA foreign_keys'))?.foreign_keys, 1);
       await sql.exec('CREATE TABLE t (a INTEGER)');
       await sql.close();

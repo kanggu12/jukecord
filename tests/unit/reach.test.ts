@@ -17,6 +17,8 @@ import {
   loginLine,
   networkAddresses,
   networkUrls,
+  restoreWords,
+  typedWord,
 } from '../../src/reach.ts';
 
 // A machine's interfaces as Node lists them: the loopback, a network card with IPv4 and IPv6 (a global and a
@@ -46,6 +48,19 @@ describe('the addresses other machines reach jukecord at', () => {
     assert.deepEqual(networkAddresses('::', MACHINE), ['192.168.1.20', '2001:db8::20']);
     // 0.0.0.0 listens on IPv4 alone.
     assert.deepEqual(networkAddresses('0.0.0.0', MACHINE), ['192.168.1.20']);
+  });
+
+  it("leaves out a Mac's networks of virtual machines, and keeps its bridge of Thunderbolt ports and a VPN's", () => {
+    const mac: NodeJS.Dict<os.NetworkInterfaceInfo[]> = {
+      lo0: [entry('127.0.0.1', 'IPv4', true)],
+      en0: [entry('192.168.1.30', 'IPv4')],
+      bridge0: [entry('10.0.5.1', 'IPv4')],
+      bridge100: [entry('192.168.64.1', 'IPv4')],
+      vmenet0: [entry('192.168.65.1', 'IPv4')],
+      vnic0: [entry('10.211.55.2', 'IPv4')],
+      utun4: [entry('100.101.102.103', 'IPv4')],
+    };
+    assert.deepEqual(networkAddresses('0.0.0.0', mac), ['192.168.1.30', '10.0.5.1', '100.101.102.103']);
   });
 
   it('gives the panel at each when it listens on every address with no public address, outside a container', () => {
@@ -89,6 +104,27 @@ describe('how the host logs in, for the way jukecord runs', () => {
     );
     // Started elsewhere: the whole path.
     assert.equal(commandHere({ ...none, cwd: path.resolve('elsewhere') }).command, `node ${cli}`);
+  });
+
+  it('quotes a path a shell would cut in two, as macOS’s folder for a program’s data is', () => {
+    const mac = { supervisor: 'launcher' as const, platform: 'darwin' as const };
+    assert.equal(
+      restoreWords(mac, '/Users/mina/Library/Application Support/jukecord/backups/jukecord-1.db'),
+      "stop jukecord, then ./jukecord restore '/Users/mina/Library/Application Support/jukecord/backups/jukecord-1.db'",
+    );
+    // As it is where nothing needs quoting, letters of another language among it.
+    assert.equal(
+      restoreWords({ ...mac, platform: 'linux' }, '/home/미나/jukecord/backups/jukecord-1.db'),
+      'stop jukecord, then ./jukecord restore /home/미나/jukecord/backups/jukecord-1.db',
+    );
+    assert.equal(typedWord("/srv/mina's music/$data", 'linux'), "'/srv/mina'\\''s music/$data'");
+    assert.equal(typedWord('C:\\Users\\Mina\\jukecord', 'win32'), 'C:\\Users\\Mina\\jukecord');
+    assert.equal(typedWord('D:\\my music\\jukecord', 'win32'), '"D:\\my music\\jukecord"');
+    // The command's own path too: a checkout in such a folder, its command typed from elsewhere.
+    const cli = path.resolve('my music', 'src', 'cli', 'main.ts');
+    const typed = commandHere({ supervisor: 'none', cli, cwd: path.resolve('elsewhere'), exists: () => false });
+    assert.equal(typed.command, `node ${typedWord(cli)}`);
+    assert.notEqual(typedWord(cli), cli);
   });
 
   it('names a release’s launcher when it runs another way (a unit of the host’s own)', () => {

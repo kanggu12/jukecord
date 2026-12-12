@@ -8,6 +8,7 @@ import { api, type DatabaseTest, type HostSettingsView, type MoveState } from '.
 import { fill, h, icon } from '../dom.ts';
 import { wholeEnd } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
+import { composing } from '../ready.ts';
 import { t } from '../state.ts';
 import { foundText, messageOf, toast } from '../ui/layers.ts';
 import { copyLine } from './settings-copy.ts';
@@ -300,7 +301,7 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
     for (const field of [input, secret]) {
       field.onkeydown = (event) => {
         // Enter tries the address (the step's own Next stays a key to press once the test says so).
-        if (event.key !== 'Enter' || event.isComposing) return;
+        if (event.key !== 'Enter' || composing(event)) return;
         event.preventDefault();
         event.stopPropagation();
         if (next.disabled) test.click();

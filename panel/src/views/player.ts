@@ -9,7 +9,7 @@
 
 import { translate } from '../../../src/core/say.ts';
 import { ApiError, api, coverUrl, type Listener, type Player, type Track } from '../api.ts';
-import { avatarUrl, cssUrl, face, h, icon } from '../dom.ts';
+import { avatarUrl, cssUrl, face, h, held, icon } from '../dom.ts';
 import { listenInCard, type MainKey, mainKey } from '../listening.ts';
 import { isLiked, mayControl, maySkip, positionNow, state, t, update } from '../state.ts';
 import { messageOf, problem, toast } from '../ui/layers.ts';
@@ -293,8 +293,8 @@ export function touchScreen(): boolean {
  * one, has "Open the source" instead. A guest's rows and a View link's have none, and their titles were those links.
  */
 export function titleOf(track: Track): HTMLElement {
-  if (touchScreen()) return h('span', null, track.title);
-  return h('a', { href: track.url, target: '_blank', rel: 'noopener noreferrer' }, track.title);
+  if (touchScreen()) return h('span', null, held(track.title));
+  return h('a', { href: track.url, target: '_blank', rel: 'noopener noreferrer' }, held(track.title));
 }
 
 /**

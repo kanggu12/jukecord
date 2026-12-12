@@ -530,8 +530,13 @@ function door(
     return spawnSync(command[0] ?? 'bash', command.slice(1), { encoding: 'utf8', env, cwd: options.cwd });
   const quoted = command.map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(' ');
   const linux = spawnSync('script', ['--version']).status === 0;
-  const args = linux ? ['-qec', quoted, '/dev/null'] : ['-q', '/dev/null', ...command];
-  return spawnSync('script', args, { encoding: 'utf8', env, cwd: options.cwd });
+  if (linux) return spawnSync('script', ['-qec', quoted, '/dev/null'], { encoding: 'utf8', env, cwd: options.cwd });
+  // macOS's asks its input for a terminal's settings, and takes a pipe's "not a terminal" but not a socket's refusal,
+  // which is what Node gives a program for its input: a pipe of the shell's, then.
+  const piped = ['-c', 'true | script -q /dev/null "$@"', 'sh', ...command];
+  const ran = spawnSync('/bin/sh', piped, { encoding: 'utf8', env, cwd: options.cwd });
+  // The end of that empty input, which the terminal writes out as it takes it: ^D, and two steps back over it.
+  return { ...ran, stdout: ran.stdout.replaceAll('^D\b\b', '') };
 }
 
 // The lines of a block of commands as the shell itself acts on them: quoted text (which may run over several lines, a
@@ -770,6 +775,11 @@ describe('the front door and Docker', () => {
     skip: process.platform === 'win32',
   }, () => {
     const user = os.userInfo().username;
+    // A Mac has no docker group: Docker Desktop's socket is the user's who started it.
+    const way =
+      process.platform === 'darwin'
+        ? `another user of this Mac started Docker: quit it there, then start it as ${user}`
+        : `add it to the docker group (sudo usermod -aG docker ${user}), then log in again`;
     const denied = stubDocker(
       '      ps) ;;',
       '  info) echo "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock" >&2; exit 1 ;;',
@@ -785,15 +795,14 @@ describe('the front door and Docker', () => {
       assert.equal(
         up.stderr,
         'permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n' +
-          `jukecord: this user may not use Docker: add it to the docker group (sudo usermod -aG docker ${user}), then log in again\n`,
+          `jukecord: this user may not use Docker: ${way}\n`,
       );
-      assert.match(
-        door('bash', denied, ['doctor']).stdout,
-        new RegExp(
-          `^docker: this user may not use it: permission denied .*; add it to the docker group \\(sudo usermod -aG docker ${user}\\), then log in again$`,
-          'm',
-        ),
-      );
+      const checked =
+        door('bash', denied, ['doctor'])
+          .stdout.split('\n')
+          .find((line) => line.startsWith('docker: ')) ?? '';
+      assert.match(checked, /^docker: this user may not use it: permission denied /);
+      assert.ok(checked.endsWith(`; ${way}`), checked);
       // Not running at all: start it, as before.
       assert.match(door('bash', stopped, ['up']).stderr, /^jukecord: Docker is not answering; start it/m);
       assert.match(

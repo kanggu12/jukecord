@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 
 const BASE = process.env.BASE ?? 'http://jk-ui:8795';
 const OUT = process.env.OUT ?? '/out';
@@ -44,6 +44,8 @@ const SHOOT = new Set([412, 390, 1440, 1366, 2560]);
 // alone, ONLY=pictures the panel's pictures and ONLY=listening the playing-along check. A whole walk leaves it unset,
 // or walks in groups at once whose names together are every state and those three.
 const ONLY = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null;
+// Whether the README's pictures are taken: Chromium's, as they always were.
+const README = (process.env.BROWSER || 'chromium') === 'chromium' && (!ONLY || ONLY.has('readme'));
 // Every page looked at from the example people's time zone: the seed's evenings are theirs (UTC+9), and looked at from
 // the walk's own (UTC) the statistics' hours peaked at 10 to 16 and "Night Owls" were busiest at 11:00.
 const ZONE = 'Asia/Seoul';
@@ -73,7 +75,20 @@ async function until(status) {
   throw new Error(`the player did not become ${status}`);
 }
 
-const browser = await chromium.launch();
+// The browser's engine: Chromium's, or with BROWSER=webkit Safari's, which lays out and draws some of the panel its own
+// way. A few states ask Chromium itself for what they need (a notch, the requests as they leave, a contrast theme, which
+// Safari has none of), and are Chromium's alone.
+const ENGINES = { chromium, webkit };
+const ENGINE = process.env.BROWSER || 'chromium';
+if (!Object.hasOwn(ENGINES, ENGINE)) throw new Error(`BROWSER is ${Object.keys(ENGINES).join(' or ')}, not ${ENGINE}`);
+const browser = await ENGINES[ENGINE].launch();
+// The answers the walk makes up (a bot's token at Discord, the lyrics, the logins) stand between the page and its server.
+// In Safari's engine a page with the panel's service worker asks past them, and the server would go and ask Discord: no
+// service worker there, in any page of the walk.
+if (ENGINE === 'webkit') {
+  const plain = browser.newContext.bind(browser);
+  browser.newContext = (options) => plain({ serviceWorkers: 'block', ...options });
+}
 
 // A page logged in as the host, in a theme, a language and a size; a touch screen up to the narrowest tablet, unless
 // said otherwise (a tablet held sideways is wide and touched).
@@ -202,9 +217,10 @@ async function sweep(
   name,
   sizes,
   act,
-  { discord = false, touch, forced = false, login, methods = null, shoot = [] } = {},
+  { discord = false, touch, forced = false, login, methods = null, shoot = [], chromiumOnly = forced } = {},
 ) {
   if (ONLY && !ONLY.has(name)) return;
+  if (chromiumOnly && ENGINE !== 'chromium') return void process.stdout.write(`${name}: in Chromium only\n`);
   const photographed = new Set([...SHOOT, ...shoot]);
   process.stdout.write(`${name}\n`);
   for (const theme of ['dark', 'light']) {
@@ -1088,7 +1104,7 @@ await sweep(
     await page.reload();
     await page.waitForSelector('.app .card');
   },
-  { touch: true },
+  { touch: true, chromiumOnly: true },
 );
 // The voice card's words in one column, after each row's icon: the bot's place, the channels, the sound and who listens
 // (they started at 1084, 1080 and, for "Sound" with no icon, 1056 px).
@@ -1177,7 +1193,7 @@ await sweep(
 // The README's pictures: the player with a Discord bot while a track plays, in each theme, 1600 wide (the queue's
 // tools keep their words) at 1.6 times the pixels (full colour, no quantising: a reduced palette turns the shadows
 // into steps).
-for (const theme of ONLY && !ONLY.has('readme') ? [] : ['light', 'dark']) {
+for (const theme of README ? ['light', 'dark'] : []) {
   const context = await browser.newContext({
     viewport: { width: 1600, height: 1000 },
     deviceScaleFactor: 1.6,
@@ -1205,7 +1221,7 @@ for (const theme of ONLY && !ONLY.has('readme') ? [] : ['light', 'dark']) {
 
 // And on a phone: the player listening along, the queue, and the statistics, each a picture of its own (the README's
 // figure puts them side by side).
-for (const theme of ONLY && !ONLY.has('readme') ? [] : ['light', 'dark']) {
+for (const theme of README ? ['light', 'dark'] : []) {
   const context = await browser.newContext({
     viewport: { width: 412, height: 915 },
     deviceScaleFactor: 2,
@@ -2551,7 +2567,9 @@ await sweep('settings-pending-list', SET_SIZES, async (page) => {
     if (now !== before) moved.push(`${what} moved it from ${before} to ${now}`);
   };
   await page.mouse.move(scrim.x, scrim.y);
-  for (const delta of [400, -400]) {
+  // (Playwright turns no wheel on a phone in Safari's engine.)
+  const wheels = ENGINE === 'webkit' && page.viewportSize().width <= 744 ? [] : [400, -400];
+  for (const delta of wheels) {
     await page.mouse.wheel(0, delta);
     await still(`a wheel of ${delta}`);
   }
@@ -4093,6 +4111,7 @@ await sweep(
       await context.close();
     }
   },
+  { chromiumOnly: true },
 );
 // The playing track's heart right after the title's last word, on the line the title ends on, however it wraps (beside
 // a title of two balanced lines it stood at the column's end, 320 px from the words).
@@ -6151,13 +6170,13 @@ await api('PUT', '/guilds/local/player/autoplay', { mode: 'off' });
 // next as well). Nothing playing and nothing queued, then a saved playlist loaded, which starts its first track and
 // queues the rest; the search is for a track in neither.
 const README_SEARCH = 'golden hour';
-if (!ONLY || ONLY.has('readme')) {
+if (README) {
   await api('POST', '/guilds/local/player/stop').catch(() => {});
   await api('DELETE', '/guilds/local/queue');
   await api('POST', '/guilds/local/playlists/Friday%20night/load', { at: 'end' });
   await until('playing');
 }
-for (const theme of ONLY && !ONLY.has('readme') ? [] : ['light', 'dark']) {
+for (const theme of README ? ['light', 'dark'] : []) {
   await api('POST', '/guilds/local/player/resume').catch(() => {});
   await until('playing');
   const context = await browser.newContext({
@@ -6495,6 +6514,8 @@ async function bareFaces(page) {
 // filter: the same picture to the eye, a few steps of 255 apart at most. It was the bare cover there, sharp and at its
 // full brightness.
 async function lightByHand(page) {
+  // Safari's engine has no filter to draw it beside: its light is the one by hand already.
+  if (ENGINE === 'webkit') return [];
   const layer = () =>
     page.evaluate(() => {
       const canvas = document.querySelector('.ambient > canvas.on');

@@ -52,7 +52,28 @@ export function headOf(player: Pick<Player, 'status'> | null, live: Live): { say
  * Cmd on a Mac (and an iPad or iPhone with a keyboard), where Ctrl+Enter is not the key; Ctrl elsewhere.
  */
 export function commandKey(platform: string): 'Cmd' | 'Ctrl' {
-  return /^(mac|iphone|ipad|ipod)/i.test(platform.trim()) ? 'Cmd' : 'Ctrl';
+  return apple(platform) ? 'Cmd' : 'Ctrl';
+}
+
+/** The key that moves a queue row with an arrow, as its keyboard names it: Option on a Mac, Alt elsewhere. */
+export function moveKey(platform: string): 'Option' | 'Alt' {
+  return apple(platform) ? 'Option' : 'Alt';
+}
+
+// Whether a platform's keyboard is Apple's (a Mac's, or one beside an iPad or iPhone).
+function apple(platform: string): boolean {
+  return /^(mac|iphone|ipad|ipod)/i.test(platform.trim());
+}
+
+/**
+ * Whether a key pressed is an input method's, still making a word (Korean, Japanese, Chinese): it is the word's, not the
+ * panel's. On a Mac such a key comes with its own name (Enter, ArrowDown, Escape), and once more after the word is made
+ * when the input method passes it on: an arrow went past the first search result, and an Enter was taken twice. Safari
+ * ends the word before it says the key, so isComposing is false by then, and only the key's code (229, which every
+ * browser gives a key the input method took) tells.
+ */
+export function composing(press: { readonly isComposing?: boolean; readonly keyCode?: number }): boolean {
+  return press.isComposing === true || press.keyCode === 229;
 }
 
 /** The platform this browser says it runs on ("macOS", "MacIntel", "Win32"), or '' where it says none. */

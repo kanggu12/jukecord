@@ -87,14 +87,16 @@ search words. A link pasted anywhere on the page, or dropped on it, is added too
 - **Log** (the host only) is jukecord's log, filtered by level and part.
 - **Settings** (the host itself only) is every setting of jukecord ([the settings page](#the-settings-page)): a page
   of the bar on a wide window, of the menu's pages on a narrow one.
-- **As an app**: where the browser offers it (Chrome's or Edge's install button, Safari's **Add to Home Screen**), the
-  panel installs and opens in its own window, also when jukecord cannot be reached, saying so. On Android it is then
-  among the apps a video can be shared to, and the shared address opens a page that queues it.
+- **As an app**: where the browser offers it (Chrome's or Edge's install button, Safari's **Add to Home Screen** on an
+  iPhone or iPad and **File > Add to Dock** on a Mac), the panel installs and opens in its own window, also when
+  jukecord cannot be reached, saying so. On Android it is then among the apps a video can be shared to, and the shared
+  address opens a page that queues it.
 
 Keyboard: <kbd>Space</kbd> play or pause, <kbd>←</kbd> <kbd>→</kbd> 10 seconds back or forward, <kbd>N</kbd> next
 track, <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> move the queue row in focus, <kbd>/</kbd> add a track (then
 <kbd>Enter</kbd> adds it, <kbd>Shift</kbd> <kbd>Enter</kbd> plays it next, <kbd>Ctrl</kbd> <kbd>Enter</kbd> now),
-<kbd>?</kbd> the list of shortcuts.
+<kbd>?</kbd> the list of shortcuts. On a Mac, <kbd>Option</kbd> and <kbd>Cmd</kbd> stand for <kbd>Alt</kbd> and
+<kbd>Ctrl</kbd>.
 
 ## Who may do what
 

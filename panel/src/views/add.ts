@@ -5,9 +5,9 @@
 import { sayError } from '../../../src/core/say.ts';
 import { ApiError, api, type SearchResult, searchCoverUrl } from '../api.ts';
 import { ONE_COLUMN } from '../columns.ts';
-import { fill, h, icon, refill, setOff } from '../dom.ts';
+import { fill, h, held, icon, refill, setOff } from '../dom.ts';
 import type { IconName } from '../icons.ts';
-import { browserPlatform, commandKey, playerReady } from '../ready.ts';
+import { browserPlatform, commandKey, composing, playerReady } from '../ready.ts';
 import { lookOnlyWhy, mayControl, state, t, update, watch } from '../state.ts';
 import { clock } from '../time.ts';
 import { fadeEdges } from '../ui/fade.ts';
@@ -304,7 +304,7 @@ export function addCard(): HTMLElement {
         'span',
         { class: 'text' },
         // Two lines at most; the whole title is its title.
-        h('span', { class: 'name', title: result.title, 'data-clip': 'ok' }, result.title),
+        h('span', { class: 'name', title: result.title, 'data-clip': 'ok' }, held(result.title)),
         sub.length > 0 ? h('span', { class: 'sub', title: sub.join(' · '), 'data-clip': 'ok' }, sub.join(' · ')) : null,
       ),
       // For the pointer only: a screen reader hears the option, and its keys from the field's description. In the order
@@ -411,6 +411,8 @@ export function addCard(): HTMLElement {
   };
 
   input.onkeydown = (event) => {
+    // A key that ends a word being made (Enter, an arrow, Escape) is the input method's.
+    if (composing(event)) return;
     const options = results.length;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       // Closed with results for these words (after Escape): the arrows open it again.

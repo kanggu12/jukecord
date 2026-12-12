@@ -8,7 +8,7 @@
 import { ranks } from '../../../src/core/facts.ts';
 import { ApiError, type AuthMethods, api, directoryLogin, type LogRecord, type Stats, type Status } from '../api.ts';
 import { niceTop } from '../axis.ts';
-import { avatarUrl, face, fill, h, icon, refill } from '../dom.ts';
+import { avatarUrl, face, fill, h, held, icon, refill } from '../dom.ts';
 import { loginRefusal, retrySeconds, wholeEnd } from '../i18n.ts';
 import { logoMark } from '../logo.ts';
 import { state, t, watch } from '../state.ts';
@@ -333,7 +333,7 @@ export function statsPage(): HTMLElement {
               rel: 'noopener noreferrer',
               style: 'text-decoration:none;min-width:0',
             },
-            entry.track.title,
+            held(entry.track.title),
           ),
           h('span', { class: 'n' }, words.playsCount(entry.plays)),
           h(

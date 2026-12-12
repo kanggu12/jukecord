@@ -24,6 +24,7 @@ import { Access } from './app/access.ts';
 import { Actions, type Directory } from './app/actions.ts';
 import { type AlertSink, Alerts, leftLoopAlert, restartedAlert, turnedAwayAlert } from './app/alerts.ts';
 import { Autoplay } from './app/autoplay.ts';
+import { Awake } from './app/awake.ts';
 import { BackupSchedule, listBackups, makeBackup } from './app/backups.ts';
 import { latestYtDlpRelease, runDoctor } from './app/doctor.ts';
 import { busPart, cachePart, databasePart, discordPart, Health, toolPart } from './app/health.ts';
@@ -1059,6 +1060,9 @@ async function main(): Promise<number> {
     outage,
   });
   rest.start();
+  // A Mac does not go to sleep over playing music (nothing to do on other systems).
+  const awake = new Awake({ bus, log: log.child('awake') });
+  awake.start();
 
   // A backup every day at the host's time of day (JUKECORD_BACKUP_AT), when one is set. Kept (stopped) when the
   // settings turn it off, so its last failure is still said and a backup under way is still waited for at the stop.
@@ -1102,6 +1106,7 @@ async function main(): Promise<number> {
     // server (leaving voice below is jukecord stopping, not nobody listening), the tracks fetched ahead.
     autoplay.stop();
     rest.stop();
+    awake.stop();
     prefetcher.stop();
     // Every program still running ends now with its whole process group (a track's download, a lookup, a search), and
     // any started from here on at once: each runs in a group of its own, which this process's end does not reach. The

@@ -1,0 +1,46 @@
+# The panel in Safari's engine on macOS, its server cut off from every network but this machine's own.
+name: macos-check
+on:
+  push:
+    branches: [macos-check]
+permissions:
+  contents: read
+jobs:
+  safari:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: "26", cache: npm }
+      - run: npm ci --no-audit --no-fund && npm run build
+      - run: |
+          curl -fsSL https://github.com/kanggu12/jukecord/releases/download/v0.7.3/jukecord-0.7.3-macos-arm64.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/bin"
+          ln -s "$RUNNER_TEMP"/jukecord-*/lib/ffmpeg/ffmpeg "$RUNNER_TEMP/bin/ffmpeg"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/ui" && cd "$RUNNER_TEMP/ui" && npm init -y >/dev/null && npm i --no-audit --no-fund --silent playwright@1.60.0 axe-core@4.10.3 && npx playwright install webkit
+      - name: Look
+        run: |
+          data="$RUNNER_TEMP/data"; out="$RUNNER_TEMP/out"; mkdir -p "$data" "$out"
+          cat > "$RUNNER_TEMP/alone.sb" <<'SB'
+          (version 1)
+          (allow default)
+          (deny network-outbound)
+          (allow network-outbound (remote ip "localhost:*"))
+          (allow network-outbound (remote unix-socket))
+          SB
+          alone() { sandbox-exec -f "$RUNNER_TEMP/alone.sb" "$@"; }
+          # Cut off for sure, or nothing runs.
+          if alone curl -sS -m 10 -o /dev/null https://example.com || alone curl -sS -m 10 -o /dev/null https://1.1.1.1; then echo "not cut off"; exit 1; fi
+          node --disable-warning=ExperimentalWarning tests/ui/seed.ts "$data"
+          export TOKEN_FILE="$data/host-token" OUT="$out"
+          JUKECORD_DATA_DIR="$data" JUKECORD_REST_AFTER=0 alone node --disable-warning=ExperimentalWarning src/main.ts > "$out/server.log" 2>&1 &
+          for _ in $(seq 1 60); do curl -fs http://127.0.0.1:8795/readyz > /dev/null && break; sleep 1; done
+          cp check/safari.mjs tests/ui/walk.mjs tests/ui/audit.js "$RUNNER_TEMP/ui/"; cd "$RUNNER_TEMP/ui"
+          node safari.mjs 2>&1 | tee "$out/window.log"
+          BROWSER=webkit BASE=http://localhost:8795 ONLY=long-title,friend,menu,playing,stats,listening,listening-sound node walk.mjs > "$out/walk.log" 2>&1
+          tail -40 "$out/walk.log"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: safari, path: "${{ runner.temp }}/out", retention-days: 3 }

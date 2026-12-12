@@ -4,9 +4,11 @@
  * presses that went nowhere; before the first state half the keys were off and half looked ready.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { Player } from '../../panel/src/api.ts';
-import { commandKey, headOf, liveAway, playerReady } from '../../panel/src/ready.ts';
+import { commandKey, composing, headOf, liveAway, moveKey, playerReady } from '../../panel/src/ready.ts';
 
 // A player's state as the snapshots carry it, with only what these rules read.
 const player = (status: Player['status']) => ({ status });
@@ -59,5 +61,35 @@ describe("Play now's key in the add field", () => {
       assert.equal(commandKey(platform), 'Cmd', platform);
     for (const platform of ['Windows', 'Win32', 'Linux x86_64', 'Android', 'Chrome OS', ''])
       assert.equal(commandKey(platform), 'Ctrl', platform);
+  });
+});
+
+describe('the key that moves a queue row', () => {
+  it('is named as the keyboard names it: Option on a Mac, Alt elsewhere', () => {
+    for (const platform of ['macOS', 'MacIntel', 'iPad']) assert.equal(moveKey(platform), 'Option', platform);
+    for (const platform of ['Windows', 'Linux x86_64', '']) assert.equal(moveKey(platform), 'Alt', platform);
+  });
+});
+
+describe('a key that an input method took', () => {
+  it('is the word it makes, by what either kind of browser says of it', () => {
+    // Chrome and Firefox, while the word is being made.
+    assert.equal(composing({ isComposing: true, keyCode: 229 }), true);
+    // Safari, which has ended the word before it says the key.
+    assert.equal(composing({ isComposing: false, keyCode: 229 }), true);
+    // The same key once the word is made, and any other press.
+    assert.equal(composing({ isComposing: false, keyCode: 13 }), false);
+    assert.equal(composing({}), false);
+  });
+
+  it('is asked of the one function, by every file that reads Enter in a field', () => {
+    const root = new URL('../../panel/src/', import.meta.url);
+    for (const name of fs.readdirSync(root, { recursive: true }) as string[]) {
+      if (!name.endsWith('.ts')) continue;
+      const text = fs.readFileSync(new URL(name.split(path.sep).join('/'), root), 'utf8');
+      // A test of its own misses what Safari says.
+      if (name !== 'ready.ts') assert.doesNotMatch(text, /\.isComposing\b/, name);
+      if (/\.key (===|!==) 'Enter'/.test(text)) assert.match(text, /\bcomposing\(/, name);
+    }
   });
 });

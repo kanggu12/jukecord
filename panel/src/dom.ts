@@ -205,6 +205,26 @@ export function breakable(text: string): (string | HTMLElement)[] {
   return text.split(/(?<=_)(?=[A-Z])/).flatMap((part, at) => (at === 0 ? [part] : [h('wbr'), part]));
 }
 
+// A bracket or quotation mark that opens, with what stands right after it: a letter or figure (with its accents), or a
+// run of anything else up to the next space (an emoji of several parts stays one).
+const OPENED = /([([{“‘「『《〈【（［]+(?:[\p{L}\p{N}]\p{M}*|[^\s\p{L}\p{N}]+))/u;
+
+/**
+ * Words that may wrap, as h() and fill() take them, with no line ending on the bracket that opens the next one's words.
+ * Safari, told to break Korean between words (style.css, keep-all), also breaks right after a bracket: the playing card
+ * read "Slow Trains (" over "Extended Mix)", and most songs' titles end in such words. The bracket and the letter after
+ * it go in a box that does not wrap; what is copied or read aloud is the text as it was.
+ */
+export function held(text: string): DocumentFragment {
+  const words = document.createDocumentFragment();
+  // Split by a pattern with one group, every second part is the group's.
+  text.split(OPENED).forEach((part, at) => {
+    if (at % 2 === 1) words.append(h('span', { class: 'held' }, part));
+    else if (part) words.append(part);
+  });
+  return words;
+}
+
 const SVG = 'http://www.w3.org/2000/svg';
 
 /** A line icon. Decorative unless given a label (then screen readers read the label). */

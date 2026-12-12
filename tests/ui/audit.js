@@ -1340,6 +1340,26 @@ window.__audit = () => {
     }
   }
 
+  // No line ends with the bracket or quotation mark that opens the next one's words ("Slow Trains (" over "Extended
+  // Mix)", as Safari breaks a title where Korean is kept whole).
+  for (const element of texts) {
+    if (element.closest('.secret, .sr, svg') || !seen(element)) continue;
+    for (const node of element.childNodes) {
+      if (node.nodeType !== 3) continue;
+      for (const mark of node.textContent.matchAll(/[([{“‘「『《〈【](?=\S)/g)) {
+        const range = document.createRange();
+        const top = (at) => {
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          return range.getClientRects()[0]?.top;
+        };
+        const [here, next] = [top(mark.index), top(mark.index + 1)];
+        if (here !== undefined && next !== undefined && next - here > 4)
+          add('broken', element, `a line ends with the "${mark[0]}" that opens the next`);
+      }
+    }
+  }
+
   // The space between things comes from one scale. Read as the stylesheet resolved it (the typed object model gives
   // "auto" as a word, where the plain computed style gives the room it took).
   // A 4 px grid up to 24 (with 2 and 6 for the tightest), an 8 px one beyond.

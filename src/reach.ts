@@ -24,8 +24,11 @@ export function everyAddress(host: string): boolean {
 }
 
 // Interfaces of containers and virtual machines on this machine (Docker's bridges and their ends, libvirt's, a
-// hypervisor's host-only networks, a cluster's): no other machine reaches jukecord through them.
-const INSIDE = /^(docker|br-|veth|virbr|vboxnet|vmnet|cni|flannel|cali|kube|podman|lxcbr|lxdbr)/;
+// hypervisor's host-only networks, a cluster's): no other machine reaches jukecord through them. On a Mac they are
+// bridge100 and up (macOS's own network for virtual machines, which most of its apps use), its ends vmenet0 and up, and
+// Parallels' vnic0 and up; bridge0, the Mac's Thunderbolt ports or a Linux machine's own bridge, stays.
+const INSIDE =
+  /^(docker|br-|veth|virbr|vboxnet|vmnet|cni|flannel|cali|kube|podman|lxcbr|lxdbr|bridge1\d\d|vmenet|vnic\d)/;
 
 /** Whether this process runs in a container, whose own addresses are not the ones other machines reach. */
 export function inContainer(exists: (file: string) => boolean = fs.existsSync): boolean {
@@ -131,13 +134,25 @@ export interface Typed {
 // The command's file, beside this one: a checkout's is TypeScript, the image's and the programs' JavaScript.
 const CLI = fileURLToPath(new URL(`./cli/main${path.extname(fileURLToPath(import.meta.url))}`, import.meta.url));
 
+/**
+ * A word of a command as it is typed, for the commands jukecord names to be copied: in quotes when a shell would read
+ * it otherwise. A folder's name may hold a space, and macOS's own for a program's data does (Application Support): the
+ * command that puts a backup back was cut in two there.
+ */
+export function typedWord(word: string, platform: NodeJS.Platform = process.platform): string {
+  const windows = platform === 'win32';
+  // Letters of any language, figures, and the signs no shell has a meaning for (a backslash on Windows alone).
+  if ((windows ? /^[\p{L}\p{M}\p{N}_@%+=:,./\\-]+$/u : /^[\p{L}\p{M}\p{N}_@%+=:,./-]+$/u).test(word)) return word;
+  return windows ? `"${word}"` : `'${word.replaceAll("'", "'\\''")}'`;
+}
+
 // A path as typed from the folder jukecord started in: relative when it is under that folder ("./jukecord",
 // "src/cli/main.ts"), whole otherwise.
-function typedPath(file: string, cwd: string, dot: boolean): string {
+function typedPath(file: string, cwd: string, dot: boolean, platform: NodeJS.Platform): string {
   const relative = path.relative(cwd, file);
-  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return file;
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return typedWord(file, platform);
   // A program in the folder itself is typed with ./ (the shell does not look there by itself).
-  return dot && !relative.includes(path.sep) ? `.${path.sep}${relative}` : relative;
+  return typedWord(dot && !relative.includes(path.sep) ? `.${path.sep}${relative}` : relative, platform);
 }
 
 /**
@@ -169,14 +184,14 @@ export function commandHere(here: Here): Typed {
     exists(launcher)
   ) {
     return {
-      command: typedPath(platform === 'win32' ? launcher.replace(/\.cmd$/, '') : launcher, cwd, true),
+      command: typedPath(platform === 'win32' ? launcher.replace(/\.cmd$/, '') : launcher, cwd, true, platform),
       open: true,
     };
   }
   // The image run without Compose's setting: its command is on the PATH there too.
   if (cli.endsWith('.js') && inContainer(exists)) return { command: 'jukecord', open: false };
   // A checkout: Node with the command's file.
-  return { command: `node ${typedPath(cli, cwd, false)}`, open: false };
+  return { command: `node ${typedPath(cli, cwd, false, platform)}`, open: false };
 }
 
 /** The one line that says how to log in to the panel from this computer, for the way jukecord runs. */
@@ -284,7 +299,7 @@ export function restoreWords(here: Here & { readonly role?: string }, file: stri
       ? 'copy it out of the volume and put it back as docs/INSTALL.md says for a split'
       : `docker compose cp jukecord:${file} ., then ./jukecord restore ${path.basename(file)}`;
   if (here.supervisor === 'kubernetes') return 'as docs/KUBERNETES.md says (Backup and restore)';
-  return `stop jukecord, then ${commandHere(here).command} restore ${file}`;
+  return `stop jukecord, then ${commandHere(here).command} restore ${typedWord(file, here.platform)}`;
 }
 
 // What starts jukecord here, as JUKECORD_SUPERVISOR says (the front door, the launcher and a unit set it for the
