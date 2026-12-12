@@ -17,7 +17,7 @@ import { ActionError } from '../app/errors.ts';
 import { readAuthorities, trustedInstead } from '../authorities.ts';
 import type { Config, ConfigFiles, Supervisor } from '../config.ts';
 import type { Logger } from '../log.ts';
-import { commandWord } from '../reach.ts';
+import { commandWord, typedWord } from '../reach.ts';
 import { ConnectionError, DATABASE_DOWN, DATABASE_RETRY_MS } from '../store/network.ts';
 import { type CopiedOut, copiedOut, noteCopiedOut } from '../store/note.ts';
 import { RevisionConflict, type SavedSetting, type SettingWrite, type Store } from '../store/store.ts';
@@ -611,8 +611,8 @@ export class HostSettings {
     return {
       command: commandWord(this.options.env),
       // A file by its path; a server by the word for the one configured, as its address may hold a password the page
-      // must not show.
-      database: address.kind === 'sqlite' ? `sqlite:${address.file}` : 'configured',
+      // must not show. As it is typed: a folder's name may hold a space.
+      database: address.kind === 'sqlite' ? typedWord(`sqlite:${address.file}`) : 'configured',
     };
   }
 
