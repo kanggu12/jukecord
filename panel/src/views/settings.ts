@@ -23,7 +23,7 @@ import {
   type SettingsChanged,
   type Status,
 } from '../api.ts';
-import { breakable, fill, h, icon } from '../dom.ts';
+import { breakable, fill, h, held, icon } from '../dom.ts';
 import { wholeEnd } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
 import { composing } from '../ready.ts';
@@ -462,7 +462,7 @@ export function settingsPage(): HTMLElement {
       key,
       // Why nothing would start jukecord again, in words; else the keys to what waits.
       shown.restart.refusal
-        ? h('p', { class: 'set-restart-why faint' }, wholeEnd(sayError(shown.restart.refusal, state.lang)))
+        ? h('p', { class: 'set-restart-why faint' }, held(wholeEnd(sayError(shown.restart.refusal, state.lang))))
         : h('div', { class: 'set-restart-keys' }, ...names),
     );
   };
@@ -945,7 +945,7 @@ export function settingsPage(): HTMLElement {
           'p',
           { class: 'set-problem' },
           icon('circle-alert'),
-          h('span', null, wholeEnd(problemText('JUKECORD_CA_FILE', authorities.problem, true))),
+          h('span', null, held(wholeEnd(problemText('JUKECORD_CA_FILE', authorities.problem, true)))),
         ),
       );
     if (authorities.certificates.length > 0) nodes.push(certificateList(authorities.certificates));
@@ -1333,7 +1333,7 @@ export function settingsPage(): HTMLElement {
           'span',
           { class: 'set-origin' },
           icon('lock'),
-          h('span', null, lockWords(setting, words, view?.edge ?? null)),
+          h('span', null, held(lockWords(setting, words, view?.edge ?? null))),
         ),
       );
       box.classList.add('locked');
@@ -1370,7 +1370,7 @@ export function settingsPage(): HTMLElement {
       const said = change.problems.get(setting.name);
       problemLine.hidden = !said;
       box.toggleAttribute('data-problem', Boolean(said));
-      fill(problemLine, said ? icon('circle-alert') : null, said ? h('span', null, wholeEnd(said)) : null);
+      fill(problemLine, said ? icon('circle-alert') : null, said ? h('span', null, held(wholeEnd(said))) : null);
       for (const input of box.querySelectorAll('input, textarea')) {
         if (said) input.setAttribute('aria-invalid', 'true');
         else input.removeAttribute('aria-invalid');
@@ -1417,7 +1417,7 @@ export function settingsPage(): HTMLElement {
       control.inline ? null : control.element,
       // Its help as the settings' table says it (the API's words: their last ones kept together here, as the panel's own
       // are in i18n.ts).
-      h('p', { class: 'set-field-help' }, wholeEnd(setting.help[lang])),
+      h('p', { class: 'set-field-help' }, held(wholeEnd(setting.help[lang]))),
       foot,
       problemLine,
     );
@@ -2085,7 +2085,7 @@ export function settingsPage(): HTMLElement {
         null,
         h('b', { class: 'set-check-name' }, words.checkNames[check.name] ?? check.name),
         ' ',
-        wholeEnd(labelled(foundText(check.detail))),
+        held(wholeEnd(labelled(foundText(check.detail)))),
         // The key back to its field, under the words (style.css .set-fix).
         fix,
       ),
@@ -2221,11 +2221,11 @@ export function settingsPage(): HTMLElement {
           fill(
             found,
             icon(check.status === 'ok' ? 'circle-check' : 'circle-alert'),
-            h('span', null, wholeEnd(labelled(foundText(check.detail)))),
+            h('span', null, held(wholeEnd(labelled(foundText(check.detail))))),
           );
         } catch (error) {
           found.className = 'set-origin tone-bad';
-          fill(found, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error))));
+          fill(found, icon('circle-alert'), h('span', null, held(wholeEnd(messageOf(error)))));
         } finally {
           go.disabled = false;
         }
@@ -2359,7 +2359,7 @@ export function settingsPage(): HTMLElement {
       h(
         'div',
         { class: 'set-sheet-error', role: 'alert' },
-        h('p', { class: 'set-problem' }, icon('circle-alert'), h('span', null, wholeEnd(text))),
+        h('p', { class: 'set-problem' }, icon('circle-alert'), h('span', null, held(wholeEnd(text)))),
         mend,
       ),
     );
@@ -2478,7 +2478,7 @@ export function settingsPage(): HTMLElement {
       const waitingNote = h(
         'p',
         { class: 'set-note' },
-        shown.restart.refusal ? wholeEnd(sayError(shown.restart.refusal, state.lang)) : words.setRestartText(who),
+        shown.restart.refusal ? held(wholeEnd(sayError(shown.restart.refusal, state.lang))) : words.setRestartText(who),
       );
       content.push(waitingLine, waitingNote, progress);
       if (shown.restart.refusal === null) {
@@ -2516,7 +2516,7 @@ export function settingsPage(): HTMLElement {
       'p',
       { class: `set-verdict ${status?.discord ? 'tone-play' : 'tone-bad'}` },
       icon(status?.discord ? 'circle-check' : 'circle-alert'),
-      h('b', null, status?.discord ? words.botConnected : wholeEnd(why)),
+      h('b', null, status?.discord ? words.botConnected : held(wholeEnd(why))),
     );
   };
 
@@ -2541,7 +2541,12 @@ export function settingsPage(): HTMLElement {
     const line = (name: IconName, text: string, tone = '', spin = false) =>
       fill(
         progress,
-        h('p', { class: `set-verdict ${tone}`.trim() }, icon(name, spin ? 'spin' : ''), h('b', null, wholeEnd(text))),
+        h(
+          'p',
+          { class: `set-verdict ${tone}`.trim() },
+          icon(name, spin ? 'spin' : ''),
+          h('b', null, held(wholeEnd(text))),
+        ),
       );
     now.disabled = true;
     notNow.hidden = true;
@@ -2715,7 +2720,7 @@ export function settingsPage(): HTMLElement {
           'p',
           { class: 'set-problem', hidden: refused === null },
           icon('circle-alert'),
-          h('span', null, wholeEnd(refused ?? '')),
+          h('span', null, held(wholeEnd(refused ?? ''))),
         );
         paste.oninput = () => {
           pem = paste.value;
@@ -2857,7 +2862,7 @@ export function settingsPage(): HTMLElement {
     done.onclick = () => box.close();
     if (shown.restart.pending.length === 0 || shown.restart.refusal !== null) {
       if (shown.restart.refusal)
-        box.page.append(h('p', { class: 'set-note' }, wholeEnd(sayError(shown.restart.refusal, state.lang))));
+        box.page.append(h('p', { class: 'set-note' }, held(wholeEnd(sayError(shown.restart.refusal, state.lang)))));
       box.keys(null, done);
       return;
     }

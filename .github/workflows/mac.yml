@@ -2,8 +2,7 @@
 # before and after the change; the server is cut off from every network but this machine's own.
 name: macos-check
 on:
-  push:
-    branches: [macos-check]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

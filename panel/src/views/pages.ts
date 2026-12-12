@@ -622,7 +622,7 @@ export function noServerPage(): HTMLElement {
       body,
       `${state.lang}|${why}|${owner}|${bot}`,
       icon(connecting ? 'loader-circle' : 'bot', connecting ? 'spin' : ''),
-      h('p', { role: 'status' }, wholeEnd(why)),
+      h('p', { role: 'status' }, held(wholeEnd(why))),
       !owner
         ? null
         : status?.discord && bot

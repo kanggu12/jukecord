@@ -202,8 +202,8 @@ export function subLine(...parts: (HTMLElement | null | undefined | false)[]): H
  * them: a <wbr> is no character, so it is not copied. Broken where the line happened to end, a name in brackets left its
  * closing bracket alone on the next line.
  */
-export function breakable(text: string): (string | HTMLElement)[] {
-  return text.split(/(?<=_)(?=[A-Z])/).flatMap((part, at) => (at === 0 ? [part] : [h('wbr'), part]));
+export function breakable(text: string): Node[] {
+  return text.split(/(?<=_)(?=[A-Z])/).flatMap((part, at) => (at === 0 ? [held(part)] : [h('wbr'), held(part)]));
 }
 
 /**

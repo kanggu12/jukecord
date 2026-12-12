@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { Player } from '../../panel/src/api.ts';
-import { commandKey, composing, headOf, liveAway, moveKey, playerReady } from '../../panel/src/ready.ts';
+import { commandKey, composing, headOf, liveAway, moveKey, playerReady, safariEngine } from '../../panel/src/ready.ts';
 
 // A player's state as the snapshots carry it, with only what these rules read.
 const player = (status: Player['status']) => ({ status });
@@ -91,5 +91,14 @@ describe('a key that an input method took', () => {
       if (name !== 'ready.ts') assert.doesNotMatch(text, /\.isComposing\b/, name);
       if (/\.key (===|!==) 'Enter'/.test(text)) assert.match(text, /\bcomposing\(/, name);
     }
+  });
+});
+
+describe('Safari’s engine', () => {
+  it('is told by the vendor the browser names', () => {
+    assert.equal(safariEngine('Apple Computer, Inc.'), true);
+    // Chrome and Edge, on a Mac too; Firefox names none.
+    assert.equal(safariEngine('Google Inc.'), false);
+    assert.equal(safariEngine(''), false);
   });
 });

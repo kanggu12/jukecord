@@ -558,6 +558,26 @@ the music while the light rests. One context for both, not one each: every runni
 sound hardware, and a phone's battery pays for each. A browser without captureStream gets the light this way too, once a
 sound is on.
 
+## Safari gets its own container, and is moved with care
+
+A browser that listens follows the server's clock, and Safari did not: measured on macOS 15 and 26 by recording what the
+computer played (a track whose pitch tells the place), 0.7.3 was heard 3 to 5.7 s away from the server, and the sound
+broke off every two seconds. There were three reasons, and an answer to each.
+
+- **Ogg has no table of places.** Safari guesses one from the bitrate: it read 74 s for a file of 60, and after a seek
+  played seconds away from the place its own clock gave. CAF, Apple's container, carries such a table, Safari plays Opus
+  from it, and the sound lands within a tenth of a second. An MP3 would too, at half again the size and after a second
+  encoding. FFmpeg's newer versions refuse to write Opus into CAF, so `src/media/caf.ts` does it: the packets are copied
+  as they are, in 20 ms for a track of four minutes.
+- **A seek takes 0.4 s to sound.** That is more than the 0.3 s a browser may be off, so the panel sought again at every
+  look. It now measures how late a start was and puts the next one that far ahead.
+- **WebAudio keeps what it was given.** Once a sound is on, what Safari is heard playing after a seek or a pause is up to
+  3 s old, while the element's clock reads as if it were in place. Loaded again, put at its place before it plays, and
+  played from there, it is in time; so there the element is moved only like that, and its clock is compared with itself.
+
+In the same recording it is now within 0.15 s of the server through seeks, pauses, sounds put on and taken off, and track
+changes. Chrome and Firefox play the Ogg file as before, with no seek more than they had.
+
 ## The panel as an app
 
 A web app manifest with icons drawn from the mark, and a service worker that keeps only the panel's own files: never

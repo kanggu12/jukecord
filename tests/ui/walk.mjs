@@ -1537,6 +1537,9 @@ async function stripIsGlass(page) {
 // purple covers among them.
 const READ_THROUGH = 1.05;
 async function nothingReadsThrough(page) {
+  // WebKit without a window draws no blur behind glass (a page of bare stripes shows them as sharp under it), which
+  // Safari does: nothing of the glass can be measured there.
+  if (ENGINE === 'webkit') return;
   const area = await page.evaluate(() => {
     const toast = document.querySelector('.toasts > .toast');
     if (!toast) return null;
