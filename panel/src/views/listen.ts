@@ -3,25 +3,23 @@
  *
  * The server's player is the clock. This browser loads the playing track's file and keeps its own playback within
  * 300 ms of where the server says the track is (the voice channel follows the same clock), checking every two
- * seconds and after every change. It plays Ogg Opus where the browser can, and the MP3 copy where it cannot (or when
- * Opus fails to play). The system's media keys and lock screen controls drive the same actions as the panel.
+ * seconds and after every change (playhead.ts). It plays Ogg Opus, in Apple's container in Safari, and the MP3 copy
+ * where there is no Opus (or when it fails to play). The system's media keys and lock screen controls drive the same actions as the panel.
  *
  * Safari plays an element later only if play() ran during a press, so the Listen key calls it right there (muted for
  * a moment when the music is paused); the position is set once the file is known.
  */
 import { ANSWER_MS, api, coverUrl, type Player } from '../api.ts';
 import { fill, h, icon, refill, setOff } from '../dom.ts';
-import { onListenPress, restingSync, type Sync, syncText } from '../listening.ts';
+import { type AudioFormat, formatFor, onListenPress, restingSync, type Sync, syncText } from '../listening.ts';
 import type { Live } from '../live.ts';
-import { liveAway, playerReady } from '../ready.ts';
+import { DRIFT_MS, Playhead } from '../playhead.ts';
+import { liveAway, playerReady, safariEngine } from '../ready.ts';
 import { SoundGraph } from '../sound.ts';
 import { keep, mayControl, maySkip, positionNow, skipTitle, state, t, update, watch } from '../state.ts';
 import { followMusic } from './light.ts';
 import { act, cardOffersListen, disc, listenerFace, pageMain, setShown, skipOrVote } from './player.ts';
 import { sleepKey } from './sleep.ts';
-
-// How far this browser may drift from the server before it jumps back in line.
-const DRIFT_MS = 300;
 
 /** The listening bar; also starts the audio engine. */
 export function listenBar(live: Live): HTMLElement {
@@ -33,12 +31,29 @@ export function listenBar(live: Live): HTMLElement {
   document.body.append(audio);
   // The voice channel's preset, applied to this element with WebAudio (see sound.ts), and this browser's volume. When
   // the browser holds WebAudio back or lets it go again, the bar looks again (see align).
-  const sound = new SoundGraph(audio, () => align());
+  const sound = new SoundGraph(audio, () => {
+    // Let go again after being held: what WebAudio still has of the track is from before.
+    if (!sound.held()) playhead.lose();
+    align();
+  });
   sound.setVolume(state.volume);
   // The light follows this audio's low end while it plays here (light.ts), from the sound graph once that has it.
   followMusic(audio, sound);
-  // Opus in Ogg where the browser plays it; older Safari does not, and gets MP3.
-  let format: 'opus' | 'mp3' = audio.canPlayType('audio/ogg; codecs="opus"') ? 'opus' : 'mp3';
+  // The element's place beside the server's, and how it is moved (see playhead.ts for Safari's way).
+  const playhead = new Playhead(audio, {
+    place: () => {
+      const player = state.player;
+      return player?.track ? { at: positionNow(player, live.now()), playing: player.status === 'playing' } : null;
+    },
+    reload: () => sound.routed() && safariEngine(navigator.vendor),
+    changed: () => align(),
+  });
+  // WebAudio has the element from here on, which played on its own until now.
+  sound.whenRouted(() => {
+    playhead.lose();
+    align();
+  });
+  let format: AudioFormat = formatFor((type) => audio.canPlayType(type));
   let loaded: string | null = null;
   let sync: Sync = 'off';
   // How loud the sound is as a share of the volume chosen: below 1 only while the sleep timer fades it out.
@@ -116,22 +131,28 @@ export function listenBar(live: Live): HTMLElement {
     if (loaded !== url) {
       loaded = url;
       audio.src = url;
+      playhead.fresh();
       setSync('catching');
       // The position can be set once the browser knows the file; this runs again then.
       audio.onloadedmetadata = () => align();
       return;
     }
+    // On its way to its place: it says when it is there.
+    if (playhead.moving()) {
+      setSync(resting ?? 'catching');
+      return;
+    }
     if (audio.readyState < HTMLMediaElement.HAVE_METADATA) return;
-    const target = positionNow(player, live.now()) / 1000;
+    const target = positionNow(player, live.now());
     // At the very end, a moment before the server moves on, or loaded just then: wait for the next track (play() on
     // it would start this one again from the top). A seek back on the server still brings it in line below.
-    const atEnd = Number.isFinite(audio.duration) && target >= audio.duration - DRIFT_MS / 1000;
+    const atEnd = Number.isFinite(audio.duration) && target >= audio.duration * 1000 - DRIFT_MS;
     if (atEnd && (audio.ended || audio.paused) && player.status === 'playing') {
       setSync('waiting');
       return;
     }
-    if (Math.abs(audio.currentTime - target) * 1000 > DRIFT_MS) {
-      audio.currentTime = target;
+    if (playhead.away(target)) {
+      playhead.move(target);
       setSync('catching');
     } else if (player.status === 'playing') {
       setSync('in-sync');
@@ -144,6 +165,8 @@ export function listenBar(live: Live): HTMLElement {
       return;
     }
     sound.setVolume(state.volume * fade);
+    // Played once it is at its place.
+    if (playhead.moving()) return;
     if (audio.paused) {
       audio.play().then(
         () => setSync('in-sync'),
@@ -160,7 +183,7 @@ export function listenBar(live: Live): HTMLElement {
   };
 
   // Failures of the playing track: the file is asked for again on the next check (the server may be busy making an
-  // MP3 copy, or restarting), a second Opus failure switches this page to MP3 (some Safari versions claim Opus and
+  // MP3 copy, or restarting), a second failure of Opus switches this page to MP3 (some Safari versions claim Opus and
   // cannot play it), and the fourth says so in the bar. A new track starts the count again. An answer that only says
   // "not now" (503: jukecord is busy; 409: the track is not ready yet) is not counted: the audio element cannot tell
   // it from a format it cannot play, so the server is asked (one byte) before the failure counts.
@@ -182,7 +205,7 @@ export function listenBar(live: Live): HTMLElement {
         failures = 0;
       }
       failures += 1;
-      if (format === 'opus' && failures >= 2) format = 'mp3';
+      if (format !== 'mp3' && failures >= 2) format = 'mp3';
       if (failures >= 4) {
         setSync('failed');
         return;

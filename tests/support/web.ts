@@ -206,8 +206,8 @@ export interface TestServerOptions {
   readonly elsewhere?: readonly string[];
   /** Shorter request and idle timeouts and lower connection caps (to test them): the server's own option, as it is. */
   readonly timeouts?: WebServerOptions['timeouts'];
-  /** How the MP3 copy for browsers without Opus is made (by default there is never one). */
-  readonly mp3?: WebServerOptions['mp3'];
+  /** How a track's copy for Safari is made (by default there is never one). */
+  readonly copy?: WebServerOptions['copy'];
   /** Where lyrics come from (a stand-in for LRCLIB); without it, lyrics are off as with JUKECORD_LYRICS=off. */
   readonly lyrics?: LyricsSource;
   /** What a search finds for some words (anything else finds nothing). */
@@ -491,7 +491,7 @@ export async function testServer(options: TestServerOptions = {}): Promise<TestS
     players,
     queue,
     cache,
-    mp3: options.mp3 ?? (async () => null),
+    copy: options.copy ?? (async () => null),
     covers,
     log,
     ...(options.live ? { live: options.live } : {}),

@@ -262,16 +262,33 @@ describe('media, end to end', { skip: !haveFfmpeg() && 'ffmpeg with libopus and 
     );
   });
 
-  it('makes an MP3 copy for Safari once, on request', async () => {
+  it('makes the copies for Safari on request: the same Opus in CAF, and MP3', async () => {
     const { media, resolver, cache } = await build();
     const [track] = await resolver.resolve('https://example.com/tone');
     assert.ok(track);
     // Not prepared yet: there is nothing to convert.
-    assert.equal(await media.mp3(track, new AbortController().signal), null);
+    const { signal } = new AbortController();
+    assert.equal(await media.copy(track, 'caf', signal), null);
     await media.prepare(track, new AbortController().signal);
-    const mp3 = await media.mp3(track, new AbortController().signal);
-    assert.equal(mp3, cache.mp3Path(MediaCache.keyOf(track.source)));
+    const key = MediaCache.keyOf(track.source);
+    const mp3 = await media.copy(track, 'mp3', signal);
+    assert.equal(mp3, cache.copyPath(key, 'mp3'));
     // Five seconds at 192 kbit/s is about 120 KB.
     assert.ok(mp3 && fs.statSync(mp3).size > 100_000);
+    const caf = await media.copy(track, 'caf', signal);
+    assert.equal(caf, cache.copyPath(key, 'caf'));
+    const bytes = fs.readFileSync(caf ?? '');
+    // Apple's container ("caff"), its sound Opus, with the table of its packets ("pakt") that a place is found by.
+    assert.equal(bytes.toString('latin1', 0, 4), 'caff');
+    assert.ok(bytes.includes('opus') && bytes.includes('pakt'));
+    // The sound itself is the cached file's, not encoded again: decoded, the two are the same samples.
+    const samples = (file: string) =>
+      execFileSync(FFMPEG, ['-v', 'error', '-i', file, '-f', 's16le', '-'], { maxBuffer: 64 * 1024 ** 2 });
+    const [from, to] = [samples(cache.opusPath(key)), samples(caf ?? '')];
+    // Ogg says how many samples of the encoder's own to leave out at the start (312: 6.5 ms) and at the end; CAF keeps
+    // them, which no ear or clock here notices. 312 samples of two channels, two bytes each.
+    const lead = 312 * 4;
+    assert.ok(to.length >= from.length + lead && to.length <= from.length + 2 * 960 * 4, `${to.length} bytes`);
+    assert.ok(from.equals(to.subarray(lead, lead + from.length)));
   });
 });

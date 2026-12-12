@@ -1,4 +1,5 @@
-# How an audio element's clock runs once WebAudio has it, in Safari's engine on macOS: what it says against what is heard.
+# What the speakers get from the panel in Safari's engine on macOS, through everything that moves the place in a track,
+# before and after the change; the server is cut off from every network but this machine's own.
 name: macos-check
 on:
   push:
@@ -6,22 +7,31 @@ on:
 permissions:
   contents: read
 jobs:
-  clock:
+  heard:
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, macos-26]
+        tree: [before, after]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      - if: matrix.tree == 'before'
+        run: cp -R check "$RUNNER_TEMP/check"; git fetch -q --depth 1 origin main && git checkout -q FETCH_HEAD && git log -1 --format=%s; mkdir -p check; cp -R "$RUNNER_TEMP/check/" check/
       - uses: actions/setup-node@v7
         with: { node-version: "26" }
+      - run: npm ci --no-audit --no-fund >/dev/null && npm run build
       - run: |
-          mkdir "$RUNNER_TEMP/ui" && cp check/*.mjs check/chirp.* "$RUNNER_TEMP/ui/" && cd "$RUNNER_TEMP/ui" && npm init -y >/dev/null && npm i --no-audit --no-fund --silent playwright@1.60.0 && npx playwright install webkit >/dev/null
-      - run: |
-          brew install --quiet ffmpeg switchaudio-osx >/dev/null 2>&1; brew install --quiet --cask blackhole-2ch 2>&1 | tail -2; sudo killall coreaudiod; sleep 4
-          echo "##### devices"; SwitchAudioSource -a; SwitchAudioSource -t output -s "BlackHole 2ch"; SwitchAudioSource -c
-          cd "$RUNNER_TEMP/ui"; DEVICE="BlackHole 2ch" perl -e 'alarm 400; exec @ARGV' node loop.mjs 2>&1 || true
-          echo "== ways"; FORMATS=mp4,webm,caf WAYS=seek,src-seek-play,load-seek-play-again,resume,resume-load,src-after-handed-playing perl -e 'alarm 400; exec @ARGV' node ways.mjs 2>&1 || true
-          echo "##### end"
+          brew install --quiet ffmpeg switchaudio-osx >/dev/null 2>&1; brew install --quiet --cask blackhole-2ch 2>&1 | tail -1; sudo killall coreaudiod; sleep 4; SwitchAudioSource -t output -s "BlackHole 2ch"
+          mkdir "$RUNNER_TEMP/ui" && cp check/panel.mjs "$RUNNER_TEMP/ui/" && (cd "$RUNNER_TEMP/ui" && npm init -y >/dev/null && npm i --no-audit --no-fund --silent playwright@1.60.0 && npx playwright install webkit >/dev/null)
+          data="$RUNNER_TEMP/data"; mkdir -p "$data"
+          node --disable-warning=ExperimentalWarning tests/ui/seed.ts "$data" | tail -1
+          for f in "$data"/cache/*.opus; do cat check/long.opus > "$f"; done
+          printf '(version 1)\n(allow default)\n(deny network-outbound)\n(allow network-outbound (remote ip "localhost:*"))\n(allow network-outbound (remote unix-socket))\n' > "$RUNNER_TEMP/alone.sb"
+          if sandbox-exec -f "$RUNNER_TEMP/alone.sb" curl -sS -m 10 -o /dev/null https://example.com; then echo "not cut off"; exit 1; fi
+          (JUKECORD_DATA_DIR="$data" JUKECORD_REST_AFTER=0 exec sandbox-exec -f "$RUNNER_TEMP/alone.sb" node --disable-warning=ExperimentalWarning src/main.ts > "$RUNNER_TEMP/server.log" 2>&1) &
+          for _ in $(seq 1 60); do curl -fs http://127.0.0.1:8795/readyz > /dev/null && break; sleep 1; done
+          echo "##### heard"; cd "$RUNNER_TEMP/ui"; BASE=http://localhost:8795 TOKEN_FILE="$data/host-token" DEVICE="BlackHole 2ch" perl -e 'alarm 500; exec @ARGV' node panel.mjs 2>&1 || true
+          grep -iE "warn|error" "$RUNNER_TEMP/server.log" | cut -c1-200 | head; ls "$data/cache" | sed 's/.*\.//' | sort | uniq -c
+          echo "##### end"; kill %1 || true

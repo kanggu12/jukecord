@@ -1,5 +1,6 @@
 /**
- * The media cache: one Ogg Opus file per track (plus an MP3 copy for Safari when one is asked for), with a size limit.
+ * The media cache: one Ogg Opus file per track (plus a copy for Safari, CAF or MP3, when one is asked for), with a size
+ * limit.
  *
  * Files are named by a hash of the track's canonical source, so the same track is fetched once however it was
  * added. A small JSON file beside each one keeps its measured length and loudness. When the cache grows past its
@@ -21,7 +22,7 @@ export interface CacheEntry {
   readonly source: string;
   readonly durationMs: number;
   readonly loudness: number | null;
-  /** Bytes on disk, the MP3 copy included. */
+  /** Bytes on disk, the copies for Safari included. */
   bytes: number;
   /** When it was last used (milliseconds since the epoch). */
   lastUsed: number;
@@ -33,6 +34,16 @@ interface Sidecar {
   readonly durationMs: number;
   readonly loudness: number | null;
 }
+
+/**
+ * The copies of a track made for browsers that cannot play its Ogg Opus, or not to the second, by the file name's ending
+ * (which also gives the type it is served as): the same Opus in Apple's own container (CAF), and MP3 for the Safari
+ * versions without Opus.
+ */
+export type CopyKind = 'caf' | 'mp3';
+
+/** The kinds of copy, for counting, removing and checking them. */
+export const COPY_KINDS: readonly CopyKind[] = ['caf', 'mp3'];
 
 /** The kinds of picture a cover may be, by the file name's ending (which also gives the type it is served as). */
 export type CoverType = 'jpg' | 'png' | 'gif' | 'webp' | 'avif';
@@ -125,8 +136,9 @@ export class MediaCache {
     return path.join(this.dir, `${key}.opus`);
   }
 
-  mp3Path(key: string): string {
-    return path.join(this.dir, `${key}.mp3`);
+  /** Where a track's copy of a kind is kept. */
+  copyPath(key: string, kind: CopyKind): string {
+    return path.join(this.dir, `${key}.${kind}`);
   }
 
   // The sidecar's path.
@@ -180,13 +192,15 @@ export class MediaCache {
       try {
         const sidecar = JSON.parse(fs.readFileSync(full, 'utf8')) as Sidecar;
         const opus = fs.statSync(this.opusPath(key));
-        const mp3 = files.has(`${key}.mp3`) ? fs.statSync(this.mp3Path(key)).size : 0;
+        // Its copies count with it.
+        const copies = COPY_KINDS.filter((kind) => files.has(`${key}.${kind}`));
+        const copied = copies.reduce((sum, kind) => sum + fs.statSync(this.copyPath(key, kind)).size, 0);
         this.entries.set(key, {
           key,
           source: sidecar.source,
           durationMs: sidecar.durationMs,
           loudness: sidecar.loudness,
-          bytes: opus.size + mp3,
+          bytes: opus.size + copied,
           lastUsed: opus.mtimeMs,
         });
       } catch (error) {
@@ -198,7 +212,7 @@ export class MediaCache {
     }
     // Audio files with no sidecar at all.
     for (const name of names) {
-      const match = /^([0-9a-f]{32})\.(opus|mp3)$/.exec(name);
+      const match = /^([0-9a-f]{32})\.(opus|caf|mp3)$/.exec(name);
       if (match && !this.entries.has(match[1] ?? '')) {
         fs.rmSync(path.join(this.dir, name), { force: true });
         removed += 1;
@@ -337,21 +351,21 @@ export class MediaCache {
     return entry;
   }
 
-  /** Records that an MP3 copy now exists beside a cached file (it counts towards the limit). */
-  addMp3(key: string, tmpFile: string): void {
+  /** Puts a finished copy of a kind beside a cached file (it counts towards the limit). */
+  addCopy(key: string, kind: CopyKind, tmpFile: string): void {
     const entry = this.entries.get(key);
     if (!entry) {
       fs.rmSync(tmpFile, { force: true });
       return;
     }
-    fs.renameSync(tmpFile, this.mp3Path(key));
-    entry.bytes += fs.statSync(this.mp3Path(key)).size;
+    fs.renameSync(tmpFile, this.copyPath(key, kind));
+    entry.bytes += fs.statSync(this.copyPath(key, kind)).size;
     this.evict();
   }
 
-  /** Whether the MP3 copy of a cached track exists. */
-  hasMp3(key: string): boolean {
-    return this.entries.has(key) && fs.existsSync(this.mp3Path(key));
+  /** Whether a cached track's copy of a kind exists. */
+  hasCopy(key: string, kind: CopyKind): boolean {
+    return this.entries.has(key) && fs.existsSync(this.copyPath(key, kind));
   }
 
   /** Keeps a key from being evicted until unpinned the same number of times. */
@@ -417,6 +431,7 @@ export class MediaCache {
 
   // Deletes every file of a key; missing ones are fine.
   private removeFiles(key: string): void {
-    for (const file of [this.opusPath(key), this.mp3Path(key), this.metaPath(key)]) fs.rmSync(file, { force: true });
+    const copies = COPY_KINDS.map((kind) => this.copyPath(key, kind));
+    for (const file of [this.opusPath(key), ...copies, this.metaPath(key)]) fs.rmSync(file, { force: true });
   }
 }

@@ -14,7 +14,7 @@ export type ToolName = 'yt-dlp' | 'ffmpeg';
 
 /**
  * What a run was for: yt-dlp's version, a lookup, a search, a mix, a download into FFmpeg or into a file; FFmpeg's
- * check of itself, an encode from yt-dlp or from a file, an MP3 copy, or a voice channel's stream. Its label is `task`:
+ * check of itself, an encode from yt-dlp or from a file, a copy for Safari, or a voice channel's stream. Its label is `task`:
  * `job` is the name Prometheus gives every scrape target's series, and would be renamed exported_job on the way in.
  */
 export type ToolTask =
@@ -27,6 +27,8 @@ export type ToolTask =
   | 'about'
   | 'encode'
   | 'encode-file'
+  // The copies for Safari.
+  | 'caf'
   | 'mp3'
   // A direct link's tags and length, read when it is looked up.
   | 'probe'

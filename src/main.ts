@@ -902,7 +902,7 @@ async function main(): Promise<number> {
     // The services of a split, for the page's Services section: the core's own facts and the edges' reports.
     ...(beat ? { services: async () => (await services?.list()) ?? [] } : {}),
   });
-  // Aborted when a core stops: an MP3 copy for an edge's browsers stops with it.
+  // Aborted when a core stops: a copy for an edge's browsers stops with it.
   const stopped = new AbortController();
   if (beat && transport) {
     const files = new MediaFiles({
@@ -910,7 +910,7 @@ async function main(): Promise<number> {
       queue,
       store,
       cache,
-      mp3: (track, signal) => media.mp3(track, signal),
+      copy: (track, kind, signal) => media.copy(track, kind, signal),
       covers,
       searched: (context, address) => actions.searched(context, address),
       // Covers fetched for the edges' browsers, counted where the edges count every other rate (the shared cache).
@@ -993,7 +993,7 @@ async function main(): Promise<number> {
       players,
       queue,
       cache,
-      mp3: (track, signal) => media.mp3(track, signal),
+      copy: (track, kind, signal) => media.copy(track, kind, signal),
       covers,
       log: log.child('web'),
       // Open panels at once (JUKECORD_LIVE_MAX); the caps per login and per address stay at their defaults.

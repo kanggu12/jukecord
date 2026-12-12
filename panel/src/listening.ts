@@ -26,6 +26,20 @@ export function restingSync(listening: boolean, player: Pick<Player, 'status' | 
   return null;
 }
 
+/** What the track's audio is asked for as (the server's src/web/files.ts, AudioFormat). */
+export type AudioFormat = 'opus' | 'caf' | 'mp3';
+
+/**
+ * The format this browser plays best, by what it says it plays (`can`, the audio element's canPlayType). Safari gets its
+ * own container first: the newer versions play Ogg Opus too, and say they do, but find a place in it by guessing from
+ * the file's size, so what was heard was seconds away from where the element said it was. The rest play the file as it
+ * is (Ogg Opus), and the Safari versions without Opus get MP3.
+ */
+export function formatFor(can: (type: string) => string): AudioFormat {
+  if (can('audio/x-caf; codecs="opus"')) return 'caf';
+  return can('audio/ogg; codecs="opus"') ? 'opus' : 'mp3';
+}
+
 /** The line under the title in the bar: how this browser plays along, in words (nothing while it does not listen). */
 export function syncText(
   sync: Sync,

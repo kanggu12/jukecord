@@ -3,7 +3,7 @@
  * internal port for its edges), or streamed from the core by an edge, which has no media of its own.
  *
  * Both answer the same: the same checks (a track the server plays or shows, a picture fetched within the cover rate),
- * the same files with the same headers, Range requests and the MP3 copy included, and the same refusals. Who the
+ * the same files with the same headers, Range requests and the copies for Safari included, and the same refusals. Who the
  * caller is and what they may open is decided before (web/server.ts): these take the server and, for a cover, what the
  * caller's context says and the keys its cover rate counts under (none for the host).
  */
@@ -19,24 +19,32 @@ import type { QueueService } from '../core/queue.ts';
 import type { NewTrack, Track } from '../core/types.ts';
 import type { Logger } from '../log.ts';
 import { BusyError } from '../media/busy.ts';
-import { MediaCache } from '../media/cache.ts';
+import { COPY_KINDS, type CopyKind, MediaCache } from '../media/cache.ts';
 import type { CoverFile, Covers, Pictured } from '../media/covers.ts';
 import type { Store } from '../store/store.ts';
 import type { Limit } from './limits.ts';
 import { BUSY, failure, later, TOO_MANY_READS, within } from './replies.ts';
 
-/** What an audio request is told while the MP3 copy it asked for is still being made. */
-export const MAKING_MP3 = 'jukecord is making the MP3 copy of this track; try again in a moment';
+/** What an audio request is told while the copy it asked for is still being made. */
+export const MAKING_COPY = 'jukecord is making the copy of this track for this browser; try again in a moment';
+
+/** What a browser may ask a track's audio as: the cached file itself (Ogg Opus), or a copy of it (cache.ts). */
+export type AudioFormat = 'opus' | CopyKind;
+
+/** The format a request asks for; anything else is the cached file, as with none asked for. */
+export function audioFormat(asked: unknown): AudioFormat {
+  return COPY_KINDS.find((kind) => kind === asked) ?? 'opus';
+}
 
 /** Where the audio and the covers come from. */
 export interface Files {
-  /** The audio of a track a server plays or has queued, as Opus, or the MP3 copy (`mp3`), Range requests honoured. */
+  /** The audio of a track a server plays or has queued, as Opus or a copy of it, Range requests honoured. */
   audio(
     request: FastifyRequest,
     reply: FastifyReply,
     guildId: string,
     trackId: number,
-    mp3: boolean,
+    format: AudioFormat,
   ): Promise<FastifyReply>;
   /**
    * A track's cover, for a track the server shows somewhere (playing, queued, played, in a playlist, or liked by the
@@ -65,8 +73,8 @@ export interface MediaFilesOptions {
   readonly queue: QueueService;
   readonly store: Store;
   readonly cache: MediaCache;
-  /** Makes the MP3 copy of a cached track for browsers without Opus. */
-  readonly mp3: (track: Track, signal: AbortSignal) => Promise<string | null>;
+  /** Makes a cached track's copy of a kind, for Safari. */
+  readonly copy: (track: Track, kind: CopyKind, signal: AbortSignal) => Promise<string | null>;
   readonly covers: Covers;
   /** A track a search showed lately, by its address (Actions.searched: it refuses someone who may not search). */
   readonly searched: (context: ActionContext, address: string) => Promise<NewTrack | null>;
@@ -74,10 +82,10 @@ export interface MediaFilesOptions {
   readonly coverRate: Limit;
   /** Whether this process has fallen behind (a cover not cached is not fetched then). */
   readonly behind: () => boolean;
-  /** Aborted when the server stops: an MP3 copy shared by several requests stops with jukecord. */
+  /** Aborted when the server stops: a copy shared by several requests stops with jukecord. */
   readonly stopping: AbortSignal;
-  /** How long an audio request waits for an MP3 copy being made before it is told to ask again (default 5 s). */
-  readonly mp3WaitMs?: number;
+  /** How long an audio request waits for a copy being made before it is told to ask again (default 5 s). */
+  readonly copyWaitMs?: number;
 }
 
 /** What a Range past the end of a track's audio is told (416), beside the size in Content-Range. */
@@ -168,7 +176,7 @@ export class MediaFiles implements Files {
     reply: FastifyReply,
     guildId: string,
     trackId: number,
-    mp3: boolean,
+    format: AudioFormat,
   ): Promise<FastifyReply> {
     const { players, queue, store, cache } = this.options;
     const valid = Number.isSafeInteger(trackId) && trackId > 0;
@@ -180,10 +188,10 @@ export class MediaFiles implements Files {
     const key = MediaCache.keyOf(track.source);
     if (!cache.has(key)) return failure(reply, 'conflict', 'the track is not prepared yet');
     let file = cache.opusPath(key);
-    if (mp3) {
+    if (format !== 'opus') {
       // Shared by everyone asking at once and not tied to this request: a second browser may be waiting for it. It
-      // ends at its own time limit, which grows with the track (see Media.mp3), or when jukecord stops.
-      const making = this.options.mp3(track, this.options.stopping);
+      // ends at its own time limit, which grows with the track (see Media.copy), or when jukecord stops.
+      const making = this.options.copy(track, format, this.options.stopping);
       // A copy that fails after every request stopped waiting for it is Media's to log, not an unhandled rejection.
       making.catch(() => {});
       // The request waits a few seconds, which covers the copy of an ordinary song. A long track takes longer (an
@@ -192,12 +200,12 @@ export class MediaFiles implements Files {
       // Retry-After, which the panel takes as "not now"), and the copy goes on meanwhile.
       let made: string | null | undefined;
       try {
-        made = await within(making, this.options.mp3WaitMs ?? 5000);
+        made = await within(making, this.options.copyWaitMs ?? 5000);
       } catch (error) {
         if (error instanceof BusyError) return later(reply, 'unavailable', error.message, 2000);
         throw error;
       }
-      if (made === undefined) return later(reply, 'unavailable', MAKING_MP3, 2000);
+      if (made === undefined) return later(reply, 'unavailable', MAKING_COPY, 2000);
       if (!made) return failure(reply, 'conflict', 'the track is not prepared yet');
       file = made;
     }
@@ -304,7 +312,7 @@ export interface RemoteFilesOptions {
   /** The secret the core and its edges share (JUKECORD_INTERNAL_SECRET). */
   readonly secret: string;
   readonly log: Logger;
-  /** How long the core may take to start its answer (default 15 s: an MP3 copy waits five at most). */
+  /** How long the core may take to start its answer (default 15 s: a copy waits five at most). */
   readonly answerMs?: number;
   /** What a browser is told when the core cannot be reached (the edge says how long it has been away). */
   readonly away?: () => string;
@@ -328,11 +336,11 @@ export class RemoteFiles implements Files {
     this.agent = this.base.protocol === 'https:' ? new https.Agent(pool) : new http.Agent(pool);
   }
 
-  audio(request: FastifyRequest, reply: FastifyReply, guildId: string, trackId: number, mp3: boolean) {
+  audio(request: FastifyRequest, reply: FastifyReply, guildId: string, trackId: number, format: AudioFormat) {
     return this.forward(request, reply, 'audio', {
       guild: guildId,
       track: String(trackId),
-      ...(mp3 ? { format: 'mp3' } : {}),
+      ...(format === 'opus' ? {} : { format }),
     });
   }
 

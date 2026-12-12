@@ -22,7 +22,7 @@ import { type Metrics, NO_METRICS } from '../metrics/registry.ts';
 import { ConnectionError } from '../store/network.ts';
 import type { TrackRepository } from '../store/store.ts';
 import { BusyError } from './busy.ts';
-import { MediaCache } from './cache.ts';
+import { type CopyKind, MediaCache } from './cache.ts';
 import type { Ffmpeg } from './ffmpeg.ts';
 import { oggOpusDurationMs } from './ogg.ts';
 import { defaultLimit, type Priority, Slots, type Ticket } from './slots.ts';
@@ -73,9 +73,12 @@ interface Job {
   readonly ticket: Ticket;
 }
 
-// How long an MP3 copy that failed is not tried again: a browser asks every couple of seconds while it listens, and a
+// How long a copy that failed is not tried again: a browser asks every couple of seconds while it listens, and a
 // copy that cannot be made (a broken file, an encoder missing) would otherwise start ffmpeg for every ask.
-const MP3_RETRY_MS = 60_000;
+const COPY_RETRY_MS = 60_000;
+// How many copies of a kind are made at once: an MP3 takes a processor for seconds, and a CAF only moves the packets to
+// another file.
+const COPIES_AT_ONCE: Record<CopyKind, number> = { caf: 8, mp3: 2 };
 
 // Failures worth one more try: the network or the site stumbled, not "this video does not exist".
 const TRANSIENT =
@@ -111,10 +114,11 @@ function whenAborted(signal: AbortSignal): Promise<never> {
 export class Media implements MediaPreparer {
   private readonly options: MediaOptions;
   private readonly jobs = new Map<string, Job>();
-  // MP3 copies being made, so two Safari listeners do not start two conversions.
-  private readonly mp3Jobs = new Map<string, Promise<string>>();
-  // MP3 copies that failed lately, by key: when (on the steady clock) and the error, given again until MP3_RETRY_MS.
-  private readonly mp3Failed = new Map<string, { readonly at: number; readonly error: unknown }>();
+  // Copies being made, by their file, so two Safari listeners do not start two conversions.
+  private readonly copyJobs = new Map<string, { readonly kind: CopyKind; readonly made: Promise<string> }>();
+  // Copies that failed lately, by their file: when (on the steady clock) and the error, given again until
+  // COPY_RETRY_MS.
+  private readonly copyFailed = new Map<string, { readonly at: number; readonly error: unknown }>();
   private readonly slots: Slots;
   private readonly counted: FetchMetrics;
 
@@ -386,46 +390,46 @@ export class Media implements MediaPreparer {
   }
 
   /**
-   * The path of the MP3 copy of a cached track, made on first request. Returns null when the track itself is not
-   * cached (a browser asking for a track nobody prepared).
+   * The path of a cached track's copy for Safari (see Ffmpeg.toCopy), made on first request. Returns null when the track
+   * itself is not cached (a browser asking for a track nobody prepared).
    */
-  async mp3(track: Track, signal: AbortSignal): Promise<string | null> {
+  async copy(track: Track, kind: CopyKind, signal: AbortSignal): Promise<string | null> {
     const key = MediaCache.keyOf(track.source);
     const cache = this.options.cache;
     if (!cache.has(key)) return null;
-    if (cache.hasMp3(key)) return cache.mp3Path(key);
+    const file = cache.copyPath(key, kind);
+    if (cache.hasCopy(key, kind)) return file;
     // A copy that failed a moment ago fails the same way now, without a new ffmpeg.
-    const failed = this.mp3Failed.get(key);
-    if (failed && steadyNow() - failed.at < MP3_RETRY_MS) throw failed.error;
-    let job = this.mp3Jobs.get(key);
-    if (!job) {
-      // Two conversions at a time: each is an ffmpeg process, and requests for many tracks at once would start many.
-      if (this.mp3Jobs.size >= 2)
-        throw new BusyError('jukecord is making other MP3 copies right now; try again in a moment');
-      const tmp = cache.tmpPath(key, 'mp3');
-      // The same time limit as getting the track, which grows with its length (see fetchLimitMs): a three-hour track
-      // takes over a minute to convert on a small machine, and a fixed limit refused its copy every time. The length is
-      // the cached file's own, measured when it was made.
-      const durationMs = cache.get(key)?.durationMs ?? track.durationMs;
-      job = this.options.ffmpeg
-        .toMp3(cache.opusPath(key), tmp, signal, fetchLimitMs(this.options.timeoutMs, durationMs))
-        .then(() => {
-          cache.addMp3(key, tmp);
-          return cache.mp3Path(key);
-        })
-        .catch((error: unknown) => {
-          fs.rmSync(tmp, { force: true });
-          // Said once here: the requests that asked may have stopped waiting for it (see the audio route).
-          this.options.log.warn('could not make an MP3 copy', { title: track.title, error });
-          // Kept for a while, the old failures dropped first so the list cannot grow.
-          for (const [other, entry] of this.mp3Failed)
-            if (steadyNow() - entry.at >= MP3_RETRY_MS) this.mp3Failed.delete(other);
-          this.mp3Failed.set(key, { at: steadyNow(), error });
-          throw error;
-        })
-        .finally(() => this.mp3Jobs.delete(key));
-      this.mp3Jobs.set(key, job);
-    }
-    return job;
+    const failed = this.copyFailed.get(file);
+    if (failed && steadyNow() - failed.at < COPY_RETRY_MS) throw failed.error;
+    const job = this.copyJobs.get(file);
+    if (job) return job.made;
+    // A few conversions at a time: each is an ffmpeg process, and requests for many tracks at once would start many.
+    if ([...this.copyJobs.values()].filter((one) => one.kind === kind).length >= COPIES_AT_ONCE[kind])
+      throw new BusyError('jukecord is making other copies of tracks right now; try again in a moment');
+    const tmp = cache.tmpPath(key, kind);
+    // The same time limit as getting the track, which grows with its length (see fetchLimitMs): a three-hour track
+    // takes over a minute to convert on a small machine, and a fixed limit refused its copy every time. The length is
+    // the cached file's own, measured when it was made.
+    const durationMs = cache.get(key)?.durationMs ?? track.durationMs;
+    const made = this.options.ffmpeg
+      .toCopy(kind, cache.opusPath(key), tmp, signal, fetchLimitMs(this.options.timeoutMs, durationMs))
+      .then(() => {
+        cache.addCopy(key, kind, tmp);
+        return file;
+      })
+      .catch((error: unknown) => {
+        fs.rmSync(tmp, { force: true });
+        // Said once here: the requests that asked may have stopped waiting for it (see the audio route).
+        this.options.log.warn('could not make a copy for Safari', { title: track.title, kind, error });
+        // Kept for a while, the old failures dropped first so the list cannot grow.
+        for (const [other, entry] of this.copyFailed)
+          if (steadyNow() - entry.at >= COPY_RETRY_MS) this.copyFailed.delete(other);
+        this.copyFailed.set(file, { at: steadyNow(), error });
+        throw error;
+      })
+      .finally(() => this.copyJobs.delete(file));
+    this.copyJobs.set(file, { kind, made });
+    return made;
   }
 }

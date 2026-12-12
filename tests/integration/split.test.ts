@@ -208,11 +208,13 @@ for (const { name, make } of testBuses()) {
         assert.equal(past.headers.get('content-range'), `bytes */${'OggS-0123456789-the-rest-of-the-file'.length}`);
         assert.equal(((await past.json()) as { error: { code: string } }).error.code, 'invalid');
       }
-      // The MP3 copy: none is made in these tests, which the core says as one process does.
-      const mp3 = await fetch(`${one.url}/api/v1/guilds/${GUILD}/tracks/${track.id}/audio?format=mp3`, {
-        headers: host,
-      });
-      assert.equal(mp3.status, 409);
+      // A copy for Safari: none is made in these tests, which the core says as one process does.
+      for (const format of ['caf', 'mp3']) {
+        const copy = await fetch(`${one.url}/api/v1/guilds/${GUILD}/tracks/${track.id}/audio?format=${format}`, {
+          headers: host,
+        });
+        assert.equal(copy.status, 409, format);
+      }
       // A track not in this server's queue is refused as in one process, by the core.
       const other = await pieces.store.tracks.upsert(exampleTrack('elsewhere'));
       const refused = await fetch(`${one.url}/api/v1/guilds/${GUILD}/tracks/${other.id}/audio`, { headers: host });

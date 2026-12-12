@@ -31,7 +31,7 @@ import type { Players } from '../core/players.ts';
 import type { QueueService } from '../core/queue.ts';
 import type { Track } from '../core/types.ts';
 import type { Logger } from '../log.ts';
-import type { MediaCache } from '../media/cache.ts';
+import type { CopyKind, MediaCache } from '../media/cache.ts';
 import type { Covers } from '../media/covers.ts';
 import { MetricsGate, negotiate } from '../metrics/http.ts';
 import { MetricsRegistry } from '../metrics/registry.ts';
@@ -59,7 +59,7 @@ import {
   wayOffWords,
 } from './auth.ts';
 import { DEFAULT_LIVE_LIMITS, type ElsewhereListeners, EventHub, type LiveLimits } from './events.ts';
-import { type Files, MediaFiles } from './files.ts';
+import { audioFormat, type Files, MediaFiles } from './files.ts';
 import { HANDLERS, type HandlerDeps, type HandlerInput } from './handlers.ts';
 import { CHANGES, COVERS, FETCHES, Limit, Pressure, type Rate, READS, SEARCHES } from './limits.ts';
 import { openApiDocument } from './openapi.ts';
@@ -71,8 +71,8 @@ export interface LocalMedia {
   readonly players: Players;
   readonly queue: QueueService;
   readonly cache: MediaCache;
-  /** Makes the MP3 copy of a cached track for browsers without Opus. */
-  readonly mp3: (track: Track, signal: AbortSignal) => Promise<string | null>;
+  /** Makes a cached track's copy of a kind, for Safari (Media.copy). */
+  readonly copy: (track: Track, kind: CopyKind, signal: AbortSignal) => Promise<string | null>;
   /** The tracks' covers, served from the cache and fetched once (src/media/covers.ts). */
   readonly covers: Covers;
   readonly edge?: undefined;
@@ -95,7 +95,7 @@ export interface EdgeMedia {
   readonly players?: undefined;
   readonly queue?: undefined;
   readonly cache?: undefined;
-  readonly mp3?: undefined;
+  readonly copy?: undefined;
   readonly covers?: undefined;
 }
 
@@ -158,8 +158,8 @@ interface WebServerCommon {
     readonly maxConnectionsPerAddress?: number;
     /** The same from one address when proxies are trusted: a reverse proxy carries many browsers (default 2048). */
     readonly maxConnectionsPerProxy?: number;
-    /** How long an audio request waits for an MP3 copy being made before it is told to ask again (default 5 s). */
-    readonly mp3WaitMs?: number;
+    /** How long an audio request waits for a copy being made before it is told to ask again (default 5 s). */
+    readonly copyWaitMs?: number;
   };
 }
 
@@ -609,7 +609,7 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       : {}),
   });
 
-  // Aborted when the server closes: work shared by several requests (an MP3 copy) stops with jukecord, not with one
+  // Aborted when the server closes: work shared by several requests (a copy for Safari) stops with jukecord, not with one
   // of the requests.
   const stopping = new AbortController();
   // The rates of changes, per login and per address, counted in the shared cache (a cache of its own when none is
@@ -642,13 +642,13 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
         queue: options.queue,
         store: deps.store,
         cache: options.cache,
-        mp3: options.mp3,
+        copy: options.copy,
         covers: options.covers,
         searched: async (context, address) => deps.actions.searched(context, address),
         coverRate: coverFetches,
         behind,
         stopping: stopping.signal,
-        ...(timeouts.mp3WaitMs !== undefined ? { mp3WaitMs: timeouts.mp3WaitMs } : {}),
+        ...(timeouts.copyWaitMs !== undefined ? { copyWaitMs: timeouts.copyWaitMs } : {}),
       });
 
   // Answers under way on each connection, and the requests waiting for a place among them (see PIPELINED_MAX). An
@@ -998,7 +998,8 @@ export async function createWebServer(options: WebServerOptions): Promise<WebSer
       if (!caller) return failure(reply, 'unauthorized', refused);
       const context = await deps.access.context(caller.principal, request.params.guild);
       // From this process's media cache, or the core's (files.ts): the same checks, files and refusals.
-      return files.audio(request, reply, context.guildId, Number(request.params.track), request.query.format === 'mp3');
+      const format = audioFormat(request.query.format);
+      return files.audio(request, reply, context.guildId, Number(request.params.track), format);
     },
   );
 

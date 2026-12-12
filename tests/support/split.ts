@@ -223,7 +223,7 @@ export async function split(bus: TestBus, options: SplitOptions = {}): Promise<S
       queue,
       store,
       cache,
-      mp3: async () => null,
+      copy: async () => null,
       covers,
       searched: (context, address) => actions.searched(context, address),
       coverRate: new Limit(coreCache, 'covers', COVERS),

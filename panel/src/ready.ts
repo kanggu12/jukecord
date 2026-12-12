@@ -55,6 +55,14 @@ export function commandKey(platform: string): 'Cmd' | 'Ctrl' {
   return apple(platform) ? 'Cmd' : 'Ctrl';
 }
 
+/**
+ * Whether the page runs in Safari's engine, by the vendor the browser names (navigator.vendor): on iPhones and iPads
+ * that is every browser. For what no other question tells, as how its WebAudio takes an audio element (playhead.ts).
+ */
+export function safariEngine(vendor: string): boolean {
+  return vendor.startsWith('Apple');
+}
+
 /** The key that moves a queue row with an arrow, as its keyboard names it: Option on a Mac, Alt elsewhere. */
 export function moveKey(platform: string): 'Option' | 'Alt' {
   return apple(platform) ? 'Option' : 'Alt';
