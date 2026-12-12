@@ -30,6 +30,9 @@ const SETTLE_MS = 1200;
 const MOVE_MS = 10_000;
 const FILE_MS = 60_000;
 
+// What a seek takes in Safari, as measured on a Mac: allowed for until one has been timed here.
+const SAFARI_SEEK_MS = 400;
+
 // The longest a seek is taken to need, and allowed for (a file loaded again may take as long as a move).
 const SLOWEST_MS = 3000;
 
@@ -82,7 +85,7 @@ export class Playhead {
   private telling = false;
   // How long the last starts took, after a seek and after loading the file again (Safari is quicker with that), and the
   // late ones made again in a row.
-  private readonly starts = { seek: [] as number[], load: [] as number[] };
+  private readonly starts: { readonly seek: number[]; readonly load: number[] };
   private tries = 0;
   // When the sound began, and the two lines to keep to from then on: each a place less the time it was read at, which
   // stays the same while both run at the same speed. The server's is broken by a seek, a pause or a resume there; the
@@ -97,6 +100,7 @@ export class Playhead {
     this.audio = audio;
     this.options = options;
     this.now = options.now ?? (() => performance.now());
+    this.starts = { seek: options.safari ? [SAFARI_SEEK_MS] : [], load: [] };
     audio.addEventListener('loadedmetadata', () => {
       if (this.step === 'file') this.place();
     });

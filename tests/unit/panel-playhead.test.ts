@@ -219,14 +219,15 @@ describe('the audio’s place beside the server’s', () => {
     assert.ok(Math.abs(at.heard() ?? 9999) <= DRIFT_MS, `${at.heard()} ms`);
   });
 
-  it('is sought once more where a seek takes long, and then ahead by that long: not at every look', () => {
+  it('is put ahead by as long as a seek takes, and not sought again at every look', () => {
     // Safari on a Mac: 0.4 s behind after every seek, and sought again every two seconds for as long as it played.
     const at = stage({ preset: false, slow: 400, gap: 400 });
     at.look();
     at.minutes(5);
-    assert.equal(at.asked.length, 3);
+    // In time from the first, by what was measured on a Mac.
+    assert.deepEqual(at.asked, ['seek 40400', 'play']);
     assert.ok(Math.abs(at.heard() ?? 9999) <= 100, `${at.heard()} ms`);
-    // The next one is in time at once.
+    // The next one too.
     const then = at.asked.length;
     at.playServer(20_000);
     at.look();
@@ -242,6 +243,17 @@ describe('the audio’s place beside the server’s', () => {
     at.look();
     at.minutes(5);
     assert.ok(Math.abs(at.heard() ?? 9999) <= DRIFT_MS, `${at.heard()} ms`);
+    // Another device may take longer: timed, and allowed for from then on.
+    const slower = stage({ preset: false, slow: 900, gap: 900 });
+    slower.look();
+    slower.minutes(5);
+    const few = slower.asked.length;
+    assert.ok(few <= 5, slower.asked.join(', '));
+    assert.ok(Math.abs(slower.heard() ?? 9999) <= DRIFT_MS, `${slower.heard()} ms`);
+    slower.playServer(20_000);
+    slower.look();
+    slower.minutes(5);
+    assert.deepEqual(slower.asksSince(few), ['seek 20900']);
   });
 
   it('waits for a start on a slow network, and asks again once that has taken too long', () => {

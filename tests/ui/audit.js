@@ -1360,6 +1360,12 @@ window.__audit = () => {
     }
   }
 
+  // Words held together in a box (dom.ts, held) are part of a line. Straight inside a row or a grid, the box and the words
+  // beside it were items of their own: one sentence stood in three columns.
+  for (const box of document.querySelectorAll('.held'))
+    if (seen(box) && /flex|grid/.test(getComputedStyle(box.parentElement).display))
+      add('broken', box.parentElement, 'its sentence is cut into the items of a row');
+
   // The space between things comes from one scale. Read as the stylesheet resolved it (the typed object model gives
   // "auto" as a word, where the plain computed style gives the room it took).
   // A 4 px grid up to 24 (with 2 and 6 for the tightest), an 8 px one beyond.
