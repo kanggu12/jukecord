@@ -27,7 +27,7 @@ curl -fLO https://github.com/kanggu12/jukecord/releases/download/v0.7.3/jukecord
 sha256sum -c --ignore-missing jukecord-0.7.3-checksums.txt
 ```
 
-Carry it over, and unpack and start it on the other machine:
+On macOS, `shasum -a 256` takes the place of `sha256sum`. Carry it over, and unpack and start it on the other machine:
 
 ```bash
 tar -xzf jukecord-0.7.3-linux-arm64.tar.gz && cd jukecord-0.7.3-linux-arm64 && ./jukecord start
