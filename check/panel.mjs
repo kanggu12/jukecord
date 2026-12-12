@@ -8,7 +8,7 @@ const G = '/guilds/local'; const parts = []; let first = 0; let rec = null;
 if (process.env.DEVICE) { rec = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'avfoundation', '-i', `:${process.env.DEVICE}`, '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1'], { stdio: ['ignore', 'pipe', 'inherit'] }); rec.stdout.on('data', (d) => { if (!first) first = Date.now() - (d.length / 96000) * 1000; parts.push(d); }); for (let i = 0; i < 40 && !first; i += 1) await wait(250); console.log('recording', first > 0); }
 const spans = []; const serverPlace = async () => { const t0 = Date.now(); const s = await api('GET', `${G}/player`); const p = s.player ?? s; const t = (t0 + Date.now()) / 2; return { t, at: p.positionMs + (p.status === 'playing' && p.at ? Math.max(0, t - p.at) : 0), status: p.status, raw: p }; };
 const b = await pw[process.env.ENGINE ?? 'webkit'].launch(); const c = await b.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US', serviceWorkers: 'block' });
-await c.addInitScript(() => { const t0 = performance.now(); window.say = []; const note = (x) => window.say.push(`${((performance.now() - t0) / 1000).toFixed(1)} ${x}`); const load = HTMLMediaElement.prototype.load; HTMLMediaElement.prototype.load = function () { note('load()'); return load.call(this); }; for (const k of ['seeking', 'waiting', 'playing', 'pause', 'error', 'stalled']) document.addEventListener(k, (e) => note(`${k} ${e.target.currentTime?.toFixed(1)}`), true); });
+await c.addInitScript(() => { const A = window.AudioContext; window.AudioContext = class extends A { constructor(...x) { super(...x); window.ctx = this; } }; const t0 = performance.now(); window.say = []; const note = (x) => window.say.push(`${((performance.now() - t0) / 1000).toFixed(1)} ${x}`); const load = HTMLMediaElement.prototype.load; HTMLMediaElement.prototype.load = function () { note('load()'); return load.call(this); }; for (const k of ['seeking', 'waiting', 'playing', 'pause', 'error', 'stalled']) document.addEventListener(k, (e) => note(`${k} ${e.target.currentTime?.toFixed(1)}`), true); });
 // The loopback's own delay: a tone whose rise is scheduled on the page's clock.
 const tone = await c.newPage(); await tone.goto(`${BASE}/readyz`); await tone.evaluate(() => { const b = document.createElement('button'); b.id = 'go'; b.textContent = 'go'; b.style.cssText = 'position:fixed;top:0;left:0;width:99px;height:99px;z-index:9999'; document.body.append(b); b.onclick = async () => { const x = new AudioContext(); await x.resume(); await new Promise((r) => setTimeout(r, 500)); const o = x.createOscillator(); const t = x.currentTime + 0.5; const g = x.createGain(); g.gain.value = 0.3; o.frequency.setValueAtTime(400, t); o.frequency.linearRampToValueAtTime(470, t + 5); o.connect(g); g.connect(x.destination); window.at = Date.now() + 500; o.start(t); o.stop(t + 5); }; });
 await tone.click('#go', { force: true }); await wait(7000); spans.push({ name: 'the tone itself', from: await tone.evaluate(() => window.at), at: 0, ms: 5000 }); await tone.close();
@@ -20,18 +20,9 @@ const step = async (name, act, ms = 8000) => {
   console.log(`${name}: ${own[2]} (${own[3]}${own[1] ? ', paused' : ''}), element ${Math.round(own[0] - e.at)} ms from the server; ${(await p.evaluate(() => window.say)).join('; ').slice(0, 420)}`);
 };
 await api('PUT', `${G}/voice/sound`, { preset: 'off' }); await api('POST', `${G}/player/resume`); await api('POST', `${G}/player/seek`, { positionMs: 40_000 });
-await step('plain, joined in the middle', listen);
-await step('plain, the server sought', () => api('POST', `${G}/player/seek`, { positionMs: 100_000 }));
-await api('POST', `${G}/player/pause`); await wait(3000); await step('plain, paused 3 s and resumed', () => api('POST', `${G}/player/resume`));
-await step('a preset on while playing', () => api('PUT', `${G}/voice/sound`, { preset: 'night' }), 20_000);
-await step('preset, the server sought back', () => api('POST', `${G}/player/seek`, { positionMs: 30_000 }), 12_000);
-await api('POST', `${G}/player/pause`); await wait(5000); await step('preset, paused 5 s and resumed', () => api('POST', `${G}/player/resume`));
-await step('another preset', () => api('PUT', `${G}/voice/sound`, { preset: 'bass' }));
-await step('the preset off again', () => api('PUT', `${G}/voice/sound`, { preset: 'off' }));
-await step('the next track', () => api('POST', `${G}/player/skip`));
-await listen(); await wait(3000); await step('stopped here 3 s, then listening again', listen);
 await p.close(); await api('PUT', `${G}/voice/sound`, { preset: 'night' }); await api('POST', `${G}/player/seek`, { positionMs: 70_000 }); p = await open();
-await step('a fresh page with a preset on', listen, 12_000);
+const clocks = async () => { await p.evaluate(() => { window.lines = []; window.lt = setInterval(() => { const n = performance.now(); const a = document.querySelector('audio'); const o = window.ctx?.getOutputTimestamp?.(); window.lines.push([Math.round((window.ctx?.currentTime ?? 0) * 1000 - n), Math.round(a.currentTime * 1000 - n), o ? Math.round(o.contextTime * 1000 - o.performanceTime) : null]); }, 500); }); };
+for (const round of [1, 2, 3]) { await step(`a fresh page with a preset on, ${round}`, async () => { await listen(); await clocks(); }, 25_000); const l = await p.evaluate(() => { clearInterval(window.lt); return window.lines; }); const z = l[4] ?? l[0]; for (const k of [0, 1, 2]) console.log(['context', 'element', 'output'][k], l.map((x) => (x[k] === null ? '-' : x[k] - z[k])).join(' ')); await p.close(); await api('POST', `${G}/player/seek`, { positionMs: 70_000 }); p = await open(); }
 await api('PUT', `${G}/voice/sound`, { preset: 'off' }); await b.close();
 if (!rec) process.exit(0);
 rec.kill('SIGINT'); await wait(500); const pcm = Buffer.concat(parts);
