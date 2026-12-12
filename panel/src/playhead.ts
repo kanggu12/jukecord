@@ -61,13 +61,14 @@ export class Playhead {
   // Whether what is heard can no longer be trusted to be what the element says (played on from before a pause, handed
   // to WebAudio while it played, WebAudio held back and let go, a start that came late).
   private lost = false;
-  // Where it was put last (milliseconds into the track), when, and how far ahead of the server that was; null while a
-  // new file stands at its start, put nowhere yet.
+  // Where it was put last, or found standing in its place (milliseconds into the track), when, and how far ahead of the
+  // server that was; null while a new file stands at its start, not looked at yet.
   private put: { readonly at: number; readonly when: number; readonly ahead: number } | null = null;
   // Whether it has sounded since it was put there: with WebAudio in Safari, a pause loses it from then on.
   private sounded = false;
-  // How long a start has been found to take, and the late ones made again in a row.
-  private delay = 0;
+  // How long a start has been found to take, after a seek and after loading the file again (Safari is quicker with
+  // that), and the late ones made again in a row.
+  private readonly delay = { seek: 0, load: 0 };
   private tries = 0;
   // When the sound began, and the two lines to keep to from then on: each a place less the time it was read at, which
   // stays the same while both run at the same speed. The server's is broken by a seek, a pause or a resume there; the
@@ -119,8 +120,13 @@ export class Playhead {
     const now = this.now();
     const own = this.audio.currentTime * 1000;
     const reload = this.options.reload();
-    // Not playing: where it stands is where it starts, unless WebAudio still has what came after a pause.
-    if (this.audio.paused) return (reload && this.sounded) || Math.abs(own - target - this.ahead()) > DRIFT_MS;
+    if (this.audio.paused) {
+      // Not playing: where it stands is where it starts, unless WebAudio still has what came before a pause.
+      if ((reload && this.sounded) || Math.abs(own - target - this.ahead()) > DRIFT_MS) return true;
+      this.put = { at: own, when: now, ahead: this.sounded ? 0 : (this.put?.ahead ?? 0) };
+      this.sounded = false;
+      return false;
+    }
     // Asked to play, and not heard yet: it is looked at when it is (a slow network may take its time). A file played from
     // its start by the press of Listen was put nowhere, and is moved at once.
     if (!this.sounded)
@@ -157,7 +163,7 @@ export class Playhead {
 
   // How far ahead of the server it is put, for the time its start takes: none while the server is paused.
   private ahead(): number {
-    return this.options.place()?.playing ? this.delay : 0;
+    return this.options.place()?.playing ? this.delay[this.options.reload() ? 'load' : 'seek'] : 0;
   }
 
   // Puts the element where the server will be by the time it sounds (where the server is, while it is paused).
@@ -203,7 +209,9 @@ export class Playhead {
 
   // How late the last start was, for the next one. Seconds are no start's: the server moved meanwhile.
   private learn(late: number): void {
-    if (Math.abs(late) <= SLOWEST_MS) this.delay = Math.min(Math.max((this.put?.ahead ?? 0) + late, 0), SLOWEST_MS);
+    if (Math.abs(late) > SLOWEST_MS) return;
+    const way = this.options.reload() ? 'load' : 'seek';
+    this.delay[way] = Math.min(Math.max((this.put?.ahead ?? 0) + late, 0), SLOWEST_MS);
   }
 
   // It ran dry before its clock had settled: where it goes on from is not known to WebAudio's side, so it is moved.

@@ -132,6 +132,22 @@ describe('the audio’s place beside the server’s', () => {
     assert.deepEqual(at.asksSince(2), ['seek 90080']);
   });
 
+  it('is not sought for a pause and a resume it followed', () => {
+    const at = stage({ reload: false });
+    at.look();
+    at.minutes(1);
+    const before = at.asked.length;
+    at.pauseServer();
+    at.look();
+    // Looked at all the while, as the bar does.
+    at.minutes(3);
+    at.playServer();
+    at.look();
+    at.minutes(3);
+    assert.deepEqual(at.asksSince(before), ['pause', 'play']);
+    assert.ok(Math.abs(at.heard() ?? 9999) <= DRIFT_MS, `${at.heard()} ms`);
+  });
+
   it('is sought once more where a seek takes long, and then ahead by that long: not at every look', () => {
     // Safari on a Mac: 0.4 s behind after every seek, and sought again every two seconds for as long as it played.
     const at = stage({ reload: false, gap: 400 });
