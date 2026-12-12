@@ -92,14 +92,33 @@ describe('MediaCache', () => {
     assert.equal(said[0]?.fields.files, 2);
   });
 
-  it('counts an MP3 copy towards the limit', () => {
+  it('counts the copies for Safari towards the limit, after a restart too, and takes them out with their track', () => {
     const cache = new MediaCache({ dir, maxBytes: 10_000, log });
     cache.init();
     const key = put(cache, 'https://example.com/a', 1000);
-    const tmp = cache.tmpPath(key, 'mp3');
-    fs.writeFileSync(tmp, Buffer.alloc(500));
-    cache.addMp3(key, tmp);
-    assert.equal(cache.hasMp3(key), true);
-    assert.equal(cache.size(), 1500);
+    for (const [kind, bytes] of [
+      ['mp3', 500],
+      ['caf', 300],
+    ] as const) {
+      const tmp = cache.tmpPath(key, kind);
+      fs.writeFileSync(tmp, Buffer.alloc(bytes));
+      cache.addCopy(key, kind, tmp);
+      assert.equal(cache.hasCopy(key, kind), true);
+    }
+    assert.equal(cache.size(), 1800);
+    // Read again from the disk: the same size, and a copy whose track is gone goes too.
+    const orphan = path.join(dir, `${'0'.repeat(32)}.caf`);
+    fs.writeFileSync(orphan, Buffer.alloc(50));
+    const again = new MediaCache({ dir, maxBytes: 10_000, log });
+    again.init();
+    assert.equal(again.size(), 1800);
+    assert.equal(fs.existsSync(orphan), false);
+    // Past its limit, the track goes with every copy of it.
+    again.setMaxBytes(100);
+    assert.equal(again.size(), 0);
+    assert.deepEqual(
+      fs.readdirSync(dir).filter((name) => name.startsWith(key)),
+      [],
+    );
   });
 });

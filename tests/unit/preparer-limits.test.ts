@@ -174,8 +174,8 @@ describe('Media under a crowd', () => {
     const tmp = cache.tmpPath(key);
     fs.writeFileSync(tmp, Buffer.alloc(100, 1));
     cache.commit(key, tmp, { source: track.source, durationMs: 3 * 3_600_000, loudness: null });
-    const mp3 = await media.mp3(track, new AbortController().signal);
-    assert.equal(mp3, cache.mp3Path(key));
+    const mp3 = await media.copy(track, 'mp3', new AbortController().signal);
+    assert.equal(mp3, cache.copyPath(key, 'mp3'));
     // The base 60 s and a tenth of three hours on top: eighteen minutes more, where a fixed minute failed every time.
     assert.deepEqual(seen.mp3Limits, [fetchLimitMs(60_000, 3 * 3_600_000)]);
     assert.equal(seen.mp3Limits[0], 60_000 + 1_080_000);
@@ -218,7 +218,7 @@ describe("Media keeping a track's measured length", () => {
   });
 });
 
-describe('Media making MP3 copies', () => {
+describe('Media making copies for Safari', () => {
   it('does not make a copy that just failed again for every request, and says why in the log', async () => {
     const store = await memoryStore();
     const cache = new MediaCache({ dir, maxBytes: 1024 ** 3, log });
@@ -246,10 +246,54 @@ describe('Media making MP3 copies', () => {
     const tmp = cache.tmpPath(key);
     fs.writeFileSync(tmp, Buffer.alloc(100, 1));
     cache.commit(key, tmp, { source: track.source, durationMs: 180_000, loudness: null });
-    await assert.rejects(media.mp3(track, new AbortController().signal), /Unknown encoder/);
+    await assert.rejects(media.copy(track, 'mp3', new AbortController().signal), /Unknown encoder/);
     // A browser asks again every couple of seconds: it hears the same failure, and no new ffmpeg starts for it.
-    await assert.rejects(media.mp3(track, new AbortController().signal), /Unknown encoder/);
+    await assert.rejects(media.copy(track, 'mp3', new AbortController().signal), /Unknown encoder/);
     assert.equal(tries, 1);
-    assert.ok(records.some((record) => record.msg === 'could not make an MP3 copy'));
+    assert.ok(records.some((record) => record.msg === 'could not make a copy for Safari'));
+    // Only that copy is held back: the other kind is tried (this file is no Ogg at all).
+    await assert.rejects(media.copy(track, 'caf', new AbortController().signal), /not an Ogg file/);
+  });
+
+  it('makes one copy for everyone asking at once, and two MP3 copies at a time', async () => {
+    const store = await memoryStore();
+    const cache = new MediaCache({ dir, maxBytes: 1024 ** 3, log });
+    cache.init();
+    let started = 0;
+    // Copies that take until they are let go.
+    let letGo = () => {};
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    const ffmpeg = {
+      toMp3: async (_in: string, out: string) => {
+        started += 1;
+        await held;
+        fs.writeFileSync(out, Buffer.alloc(10, 3));
+      },
+    } as unknown as Ffmpeg;
+    const media = new Media({ cache, ytdlp: {} as YtDlp, ffmpeg, tracks: store.tracks, log, timeoutMs: 60_000 });
+    const tracks = await addTracks(store, 3);
+    for (const track of tracks) {
+      const key = MediaCache.keyOf(track.source);
+      const tmp = cache.tmpPath(key);
+      fs.writeFileSync(tmp, Buffer.alloc(100, 1));
+      cache.commit(key, tmp, { source: track.source, durationMs: 180_000, loudness: null });
+    }
+    const signal = new AbortController().signal;
+    const [first, second, third] = tracks;
+    assert.ok(first && second && third);
+    // The same copy asked for twice is one ffmpeg; a third track's waits its turn.
+    const asked = [
+      media.copy(first, 'mp3', signal),
+      media.copy(first, 'mp3', signal),
+      media.copy(second, 'mp3', signal),
+    ];
+    await assert.rejects(media.copy(third, 'mp3', signal), /making other copies/);
+    letGo();
+    const files = await Promise.all(asked);
+    assert.equal(started, 2);
+    assert.equal(files[0], files[1]);
+    assert.ok(files.every((file) => file && fs.existsSync(file)));
   });
 });

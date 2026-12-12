@@ -509,9 +509,10 @@ clock and the server's: `serverTime - (t + time the pong arrived) / 2`, from the
 ## Audio
 
 `GET /api/v1/guilds/{guild}/tracks/{track}/audio` sends the audio of a track that server is playing or has queued:
-Ogg Opus, or with `?format=mp3` an MP3 copy (made the first time someone asks, for browsers without Opus; two at a
-time, `503` past that). A request waits up to 5 s for its copy; a longer one (a long track) answers `503` with
-`Retry-After` while the copy goes on, and the same address sends it once it is made. Range requests work, so a player
+Ogg Opus, or a copy made the first time someone asks: `?format=caf` sends the same Opus in Apple's container, which
+Safari plays from the place it is asked for (eight at a time), and `?format=mp3` an MP3 for players without Opus (two at
+a time); past that the answer is `503`. A request waits up to 5 s for its copy; a longer one (a long track) answers `503`
+with `Retry-After` while the copy goes on, and the same address sends it once it is made. Range requests work, so a player
 can start in the middle: a Range with no byte of the file in it answers `416` with the file's size
 (`Content-Range: bytes */<size>`), and one that does not parse is ignored (the whole file, `200`). Any other track
 answers `404`, and one not prepared yet `409`.

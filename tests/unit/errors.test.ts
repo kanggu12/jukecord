@@ -87,13 +87,13 @@ describe('sayError', () => {
     assert.equal(sayError('the position must be 0 or more', 'ko'), kept('재생 위치는 0초⍽이상이어야 함'));
   });
 
-  it('has Korean for pausing what is paused, playing on what gets ready, and the MP3 copy being made', () => {
+  it('has Korean for pausing what is paused, playing on what gets ready, and the copy being made for Safari', () => {
     assert.equal(sayError('it is already paused', 'ko'), '이미 일시정지됨');
     assert.equal(sayError('the track is getting ready', 'ko'), kept('곡을 준비하는⍽중'));
     assert.equal(sayError('it is already paused', 'en'), 'It is already paused');
     assert.notEqual(
-      sayError('jukecord is making the MP3 copy of this track; try again in a moment', 'ko'),
-      'jukecord is making the MP3 copy of this track; try again in a moment',
+      sayError('jukecord is making the copy of this track for this browser; try again in a moment', 'ko'),
+      'jukecord is making the copy of this track for this browser; try again in a moment',
     );
     // A track taken out of a loop, after its title.
     assert.equal(sayNotice('Neon Rain: taken out of the looping queue', 'ko'), 'Neon Rain: 대기열 반복에서 뺌');

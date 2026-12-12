@@ -356,7 +356,7 @@ export class Ffmpeg {
     ];
   }
 
-  /** Makes an MP3 copy for browsers that cannot play Ogg Opus (Safari's support is incomplete). */
+  /** Makes an MP3 copy, for the Safari versions without Opus (the others get the same Opus in CAF, see caf.ts). */
   async toMp3(inFile: string, outFile: string, signal: AbortSignal, timeoutMs: number): Promise<void> {
     const convert = spawn(
       this.binary,

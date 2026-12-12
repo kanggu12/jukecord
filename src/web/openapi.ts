@@ -6,6 +6,7 @@
  * readable; OpenAPI 3.1 uses JSON Schema 2020-12, so the TypeBox schemas go in as they are.
  */
 import type { TSchema } from 'typebox';
+import { COPY_KINDS } from '../media/cache.ts';
 import { VERSION } from '../version.ts';
 import { API, API_PREFIX, OPERATIONS, type OperationName, type OperationSpec } from './api.ts';
 import { ErrorSchema } from './schemas.ts';
@@ -111,20 +112,20 @@ export function openApiDocument(serverUrl = API_PREFIX): Json {
     get: {
       operationId: 'audio',
       summary:
-        'The audio of a track the server is playing or has queued (Ogg Opus, or MP3 for browsers without Opus); supports Range',
+        'The audio of a track the server is playing or has queued (Ogg Opus, or a copy for Safari: the same Opus in CAF, or MP3); supports Range',
       tags: ['browser'],
       parameters: [
         { name: 'guild', in: 'path', required: true, schema: { type: 'string' } },
         { name: 'track', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
-        { name: 'format', in: 'query', required: false, schema: { type: 'string', enum: ['opus', 'mp3'] } },
+        { name: 'format', in: 'query', required: false, schema: { type: 'string', enum: ['opus', ...COPY_KINDS] } },
       ],
       responses: {
-        '200': { description: 'The audio', content: { 'audio/ogg': {}, 'audio/mpeg': {} } },
+        '200': { description: 'The audio', content: { 'audio/ogg': {}, 'audio/x-caf': {}, 'audio/mpeg': {} } },
         '206': { description: 'Part of the audio (Range)' },
         '404': { description: 'The track is not playing or queued in this server' },
         '409': { description: 'The track is not prepared yet' },
         '416': { description: 'The Range is past the end of the file; Content-Range says its size' },
-        '503': { description: 'Too many MP3 copies are being made; try again in a moment' },
+        '503': { description: 'Too many copies are being made; try again in a moment' },
       },
     },
   };

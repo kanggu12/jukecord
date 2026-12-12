@@ -144,8 +144,8 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   // A Range past the end of a track's audio (416, src/web/files.ts).
   ['that range is past the end of the audio', '오디오 끝을 넘는 범위'],
   [
-    'jukecord is making other MP3 copies right now; try again in a moment',
-    '다른 MP3를 만드는 중: 잠시 뒤 다시 시도하세요',
+    'jukecord is making other copies of tracks right now; try again in a moment',
+    '다른 곡의 사본을 만드는 중: 잠시 뒤 다시 시도하세요',
   ],
   ['a token name is 1 to 100 characters', '토큰 이름은 1~100자'],
   ['the new order does not hold exactly the items in the queue', '새 순서가 지금 대기열의 곡과 맞지 않음'],
@@ -227,10 +227,10 @@ const KOREAN: readonly (readonly [string | RegExp, string])[] = [
   ],
   [REASONS.overLimit, '설정 › 가장 긴 곡보다 긴 곡'],
   // A site's answer by its status ("the site answered 404") is said in words, in either language: siteAnswer() below.
-  // The audio of a long track for a browser that needs MP3, while its copy is still being made.
+  // The audio of a long track for a browser that needs a copy (Safari), while it is still being made.
   [
-    'jukecord is making the MP3 copy of this track; try again in a moment',
-    '이 곡의 MP3 사본을 만드는 중: 잠시 뒤 다시 시도하세요',
+    'jukecord is making the copy of this track for this browser; try again in a moment',
+    '이 브라우저에 맞는 곡의 사본을 만드는 중: 잠시 뒤 다시 시도하세요',
   ],
   // What the player did by itself (PlayerSnapshot.notice), after the track's title.
   ['taken out of the looping queue', '대기열 반복에서 뺌'],

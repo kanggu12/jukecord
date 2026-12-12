@@ -372,8 +372,8 @@ describe('the web server answers a browser that needs MP3 at once', () => {
     let calls = 0;
     server = await testServer({
       listen: true,
-      timeouts: { idleMs: 600, checkEveryMs: 50, mp3WaitMs: 200 },
-      mp3: () => {
+      timeouts: { idleMs: 600, checkEveryMs: 50, copyWaitMs: 200 },
+      copy: () => {
         calls += 1;
         copy ??= new Promise((resolve) =>
           setTimeout(() => {

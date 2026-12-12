@@ -6,7 +6,7 @@
  * compared in constant time; anything else is refused before it is looked at. The edge has decided who the browser is
  * and what it may open, so a request names the server, the track and, for a cover, what the caller's context says
  * and the keys its cover rate counts under: the answer is what one process would have answered (files.ts), Range
- * requests and the MP3 copy included, and the edge streams it on as it comes.
+ * requests and the copies for Safari included, and the edge streams it on as it comes.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import fastifyStatic from '@fastify/static';
@@ -16,7 +16,7 @@ import { ActionError } from '../app/errors.ts';
 import type { Logger } from '../log.ts';
 import { ConnectionError, DATABASE_DOWN, DATABASE_RETRY_MS } from '../store/network.ts';
 import { StoreError } from '../store/store.ts';
-import { type Files, INTERNAL_PREFIX } from '../web/files.ts';
+import { audioFormat, type Files, INTERNAL_PREFIX } from '../web/files.ts';
 import { BUSY, failure, later } from '../web/replies.ts';
 
 export interface InternalServerOptions {
@@ -110,7 +110,7 @@ export async function createInternalServer(options: InternalServerOptions): Prom
       if (typeof guild !== 'string' || !GUILD.test(guild)) return failure(reply, 'invalid', 'no server named');
       // Sending audio is the heaviest thing jukecord does for a browser; while it is behind, the browser asks again.
       if (options.behind()) return later(reply, 'busy', BUSY, 2000);
-      return options.files.audio(request, reply, guild, Number(track), format === 'mp3');
+      return options.files.audio(request, reply, guild, Number(track), audioFormat(format));
     },
   );
   app.get<{ Querystring: { context?: string; guest?: string; track?: string; keys?: string } }>(
