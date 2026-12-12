@@ -433,6 +433,11 @@ textarea {
 body {
   word-break: keep-all;
 }
+/* An opening bracket and the letter after it, on one line (dom.ts, held): Safari breaks between them where Korean is
+   kept whole. */
+.held {
+  white-space: nowrap;
+}
 button,
 input,
 select,
@@ -949,7 +954,7 @@ img {
 }
 /* A long message takes a second line rather than being cut at once (a reason needs reading); past two lines it is cut,
    and its whole text is the title. */
-.toast span {
+.toast > span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -3418,7 +3423,7 @@ a.choice {
 .dialog .dialog-notes .toast.tone-bad {
   color: var(--bad);
 }
-.dialog .dialog-notes .toast span {
+.dialog .dialog-notes .toast > span {
   display: block;
 }
 .secret {

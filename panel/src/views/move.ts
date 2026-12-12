@@ -5,9 +5,10 @@
  * restarts jukecord on the new database. Closing the sheet leaves a copy as it is: the tile's key goes on with it.
  */
 import { api, type DatabaseTest, type HostSettingsView, type MoveState } from '../api.ts';
-import { fill, h, icon } from '../dom.ts';
+import { fill, h, held, icon } from '../dom.ts';
 import { wholeEnd } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
+import { composing } from '../ready.ts';
 import { t } from '../state.ts';
 import { foundText, messageOf, toast } from '../ui/layers.ts';
 import { copyLine } from './settings-copy.ts';
@@ -239,7 +240,7 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
             'p',
             { class: 'set-verdict tone-bad' },
             icon('circle-alert'),
-            h('span', null, wholeEnd(foundText(result.problem ?? ''))),
+            h('span', null, held(wholeEnd(foundText(result.problem ?? '')))),
           ),
         );
         return;
@@ -269,7 +270,11 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
           'p',
           { class: 'set-verdict tone-play' },
           icon('circle-check'),
-          h('span', null, wholeEnd(`${foundText(result.where)}${facts.length > 0 ? ` · ${facts.join(', ')}` : ''}`)),
+          h(
+            'span',
+            null,
+            held(wholeEnd(`${foundText(result.where)}${facts.length > 0 ? ` · ${facts.join(', ')}` : ''}`)),
+          ),
         ),
         h('p', { class: 'set-note' }, holds),
         (result.rows ?? 0) > 0
@@ -300,7 +305,7 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
     for (const field of [input, secret]) {
       field.onkeydown = (event) => {
         // Enter tries the address (the step's own Next stays a key to press once the test says so).
-        if (event.key !== 'Enter' || event.isComposing) return;
+        if (event.key !== 'Enter' || composing(event)) return;
         event.preventDefault();
         event.stopPropagation();
         if (next.disabled) test.click();
@@ -327,7 +332,12 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
         tested = null;
         fill(
           found,
-          h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error)))),
+          h(
+            'p',
+            { class: 'set-verdict tone-bad' },
+            icon('circle-alert'),
+            h('span', null, held(wholeEnd(messageOf(error)))),
+          ),
         );
         return;
       } finally {
@@ -385,7 +395,7 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
         h(
           'div',
           { class: 'set-sheet-error', role: 'alert' },
-          h('p', { class: 'set-problem' }, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error)))),
+          h('p', { class: 'set-problem' }, icon('circle-alert'), h('span', null, held(wholeEnd(messageOf(error))))),
         ),
       );
       return;
@@ -423,7 +433,7 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
         stopped = (await api['database-move-cancel']()).stopped !== false;
       } catch (error) {
         stop.disabled = false;
-        fill(line, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error))));
+        fill(line, icon('circle-alert'), h('span', null, held(wholeEnd(messageOf(error)))));
         return;
       }
       if (!stopped) {
@@ -467,7 +477,7 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
         await api['database-move-cancel']();
       } catch (error) {
         drop.disabled = false;
-        fill(line, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error))));
+        fill(line, icon('circle-alert'), h('span', null, held(wholeEnd(messageOf(error)))));
         return;
       }
       // Forgotten here too: the first step as a move never begun, nothing chosen or typed (the dropped move's kind
@@ -567,7 +577,12 @@ export function moveFlow(box: AreaSheet, view: HostSettingsView, options: MoveOp
       } catch (error) {
         fill(
           said,
-          h('p', { class: 'set-verdict tone-bad' }, icon('circle-alert'), h('span', null, wholeEnd(messageOf(error)))),
+          h(
+            'p',
+            { class: 'set-verdict tone-bad' },
+            icon('circle-alert'),
+            h('span', null, held(wholeEnd(messageOf(error)))),
+          ),
         );
         fill(go, icon('rotate-ccw'), words.moveSwitch);
         go.disabled = false;

@@ -10,7 +10,7 @@
 
 import { busiestHour, busiestWeekday, hasSong, ranks } from '../../../src/core/facts.ts';
 import { api, coverUrl, type Guild, type Wrapped } from '../api.ts';
-import { avatarUrl, face, fill, guildIconUrl, h, icon, subLine } from '../dom.ts';
+import { avatarUrl, face, fill, guildIconUrl, h, held, icon, subLine } from '../dom.ts';
 import { state, t, watch } from '../state.ts';
 import { dayRangeText, dayText, hourSpanText, lengthParts, lengthText, momentText, withLongest } from '../time.ts';
 import { goTo, menuDialog, problem, showDialog } from '../ui/layers.ts';
@@ -149,7 +149,7 @@ export function wrappedPage(): HTMLElement {
               h(
                 'h3',
                 { class: 'title' },
-                h('a', { href: song.track.url, target: '_blank', rel: 'noopener noreferrer' }, song.track.title),
+                h('a', { href: song.track.url, target: '_blank', rel: 'noopener noreferrer' }, held(song.track.title)),
               ),
               song.track.uploader ? h('div', { class: 'meta' }, song.track.uploader) : null,
               h('div', { class: 'facts' }, words.songFacts(song.days, song.plays)),
@@ -174,7 +174,11 @@ export function wrappedPage(): HTMLElement {
               h(
                 'div',
                 { class: 'name', title: first.track.title, 'data-clip': 'ok' },
-                h('a', { href: first.track.url, target: '_blank', rel: 'noopener noreferrer' }, first.track.title),
+                h(
+                  'a',
+                  { href: first.track.url, target: '_blank', rel: 'noopener noreferrer' },
+                  held(first.track.title),
+                ),
               ),
               // When and who, one line apart by a dot, as the page's other lines of facts and the picture write it
               // ("Dec 6, 04:30 · added by the host": with a gap alone the two ran on as one).
@@ -239,7 +243,7 @@ export function wrappedPage(): HTMLElement {
             h(
               'div',
               { class: 'name', title: entry.track.title, 'data-clip': 'ok' },
-              h('a', { href: entry.track.url, target: '_blank', rel: 'noopener noreferrer' }, entry.track.title),
+              h('a', { href: entry.track.url, target: '_blank', rel: 'noopener noreferrer' }, held(entry.track.title)),
             ),
             entry.track.uploader ? subLine(h('span', null, entry.track.uploader)) : null,
           ),

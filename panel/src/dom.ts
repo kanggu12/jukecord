@@ -5,6 +5,7 @@
  * and the timing of every update in plain sight.
  */
 import { ICONS, type IconName } from './icons.ts';
+import { openings } from './openings.ts';
 
 type Child = Node | string | number | null | undefined | false;
 type Props = Record<string, unknown> & { class?: string; dataset?: Record<string, string> };
@@ -201,8 +202,23 @@ export function subLine(...parts: (HTMLElement | null | undefined | false)[]): H
  * them: a <wbr> is no character, so it is not copied. Broken where the line happened to end, a name in brackets left its
  * closing bracket alone on the next line.
  */
-export function breakable(text: string): (string | HTMLElement)[] {
-  return text.split(/(?<=_)(?=[A-Z])/).flatMap((part, at) => (at === 0 ? [part] : [h('wbr'), part]));
+export function breakable(text: string): Node[] {
+  return text.split(/(?<=_)(?=[A-Z])/).flatMap((part, at) => (at === 0 ? [held(part)] : [h('wbr'), held(part)]));
+}
+
+/**
+ * Words that may wrap, as h() and fill() take them, with no line ending on the bracket that opens the next one's words.
+ * Safari, told to break Korean between words (style.css, keep-all), also breaks right after a bracket: the playing card
+ * read "Slow Trains (" over "Extended Mix)", and many songs' titles end in such words. The bracket and the letter after
+ * it go in a box that does not wrap; what is copied or read aloud is the text as it was.
+ */
+export function held(text: string): DocumentFragment {
+  const words = document.createDocumentFragment();
+  openings(text).forEach((part, at) => {
+    if (at % 2 === 1) words.append(h('span', { class: 'held' }, part));
+    else if (part) words.append(part);
+  });
+  return words;
 }
 
 const SVG = 'http://www.w3.org/2000/svg';

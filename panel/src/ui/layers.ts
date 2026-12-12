@@ -15,9 +15,10 @@
 
 import { sayError, translate } from '../../../src/core/say.ts';
 import { ApiError } from '../api.ts';
-import { h, icon } from '../dom.ts';
+import { h, held, icon } from '../dom.ts';
 import { wholeEnd } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
+import { composing } from '../ready.ts';
 import { state, t } from '../state.ts';
 import { fadeEdges } from './fade.ts';
 
@@ -54,7 +55,7 @@ export function toast(said: string, tone: Tone = 'done', name: IconName = 'check
     { class: tone === 'done' ? 'toast' : `toast tone-${tone}`, role: tone === 'bad' ? 'alert' : 'status' },
     icon(name),
     // Two lines at most in the bar; a longer message is cut, and its whole text is the title.
-    h('span', { title: message, 'data-clip': 'ok' }, message),
+    h('span', { title: message, 'data-clip': 'ok' }, held(message)),
   );
   // The line along its foot runs out in the same time.
   element.style.setProperty('--toast-ms', `${lasts}ms`);
@@ -163,6 +164,8 @@ function reachable(root: HTMLElement): HTMLElement[] {
 document.addEventListener('keydown', (event) => {
   const top = layers.at(-1);
   if (!top) return;
+  // Escape takes back a word being made in one of the layer's fields before it closes the layer.
+  if (composing(event)) return;
   if (event.key === 'Escape') {
     event.preventDefault();
     top.close();
@@ -423,8 +426,8 @@ function dialog<T>(
     const box = h(
       'div',
       { class: menu ? 'dialog menu' : 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': parts.title },
-      h('div', { class: 'dialog-head' }, h('h2', null, parts.title)),
-      parts.text ? h('p', { class: 'dialog-text' }, parts.text) : null,
+      h('div', { class: 'dialog-head' }, h('h2', null, held(parts.title))),
+      parts.text ? h('p', { class: 'dialog-text' }, held(parts.text)) : null,
       content,
       // Toasts raised while this dialog is on top, said as its own words over its keys (its shade covers the bar where
       // they are said otherwise).
@@ -572,7 +575,8 @@ export function askDialog<T>(options: {
       why.hidden = true;
     };
     input.onkeydown = (event) => {
-      if (event.key !== 'Enter') return;
+      // The Enter that ends a word being made is the input method's, not the dialog's.
+      if (event.key !== 'Enter' || composing(event)) return;
       // Taken here: the dialog closes on it and the focus goes back to the key that opened it, which the same press
       // would otherwise press again (a second rename dialog over the first).
       event.preventDefault();
