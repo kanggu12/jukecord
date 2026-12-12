@@ -47,6 +47,7 @@ export function listenBar(live: Live): HTMLElement {
     },
     safari: safariEngine(navigator.vendor),
     routed: () => sound.routed(),
+    clock: () => sound.clock(),
     changed: () => align(),
   });
   // WebAudio has the element from here on, which played on its own until now.

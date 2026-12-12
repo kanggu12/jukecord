@@ -98,6 +98,11 @@ export class SoundGraph {
     return this.source !== null;
   }
 
+  /** WebAudio's clock in milliseconds, which stands still while its sound breaks off; null while the element is not its. */
+  clock(): number | null {
+    return this.source && this.context ? this.context.currentTime * 1000 : null;
+  }
+
   /** Calls `listener` once the element is handed to WebAudio; at once when it is already. */
   whenRouted(listener: () => void): void {
     if (this.source) listener();

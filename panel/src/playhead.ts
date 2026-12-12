@@ -14,7 +14,9 @@
  * heard is in time when the file is loaded again, put at its place before it plays, and played from there. So there:
  *
  * - the element is moved only like that, after a pause too;
- * - its clock is compared with its own a second into playing, never with the server's.
+ * - its clock is compared with its own a second into playing, never with the server's;
+ * - WebAudio's clock is watched too: on a busy machine its sound breaks off for moments, what is heard falls behind by
+ *   each, and that clock with it, while the element's runs on (0.7 s in half a minute, on a Mac with no graphics card).
  */
 
 /** How far this browser may drift from the server before it jumps back in line. */
@@ -49,6 +51,8 @@ export interface PlayheadOptions {
   readonly safari: boolean;
   /** Whether WebAudio has the element. */
   readonly routed: () => boolean;
+  /** WebAudio's own clock, in milliseconds (null without it). */
+  readonly clock?: () => number | null;
   /** Told when the bar should look again: the element is at its place, sounds, or turned out to have lost its place. */
   readonly changed: () => void;
   /** The time, in milliseconds, for the tests. */
@@ -83,6 +87,8 @@ export class Playhead {
   private began = 0;
   private serverLine = 0;
   private ownLine: number | null = null;
+  // WebAudio's clock when the sound began.
+  private clockBegan: number | null = null;
 
   constructor(audio: AudioLike, options: PlayheadOptions) {
     this.audio = audio;
@@ -152,7 +158,9 @@ export class Playhead {
       if (own - (this.put?.at ?? own) <= DRIFT_MS) return now - (this.put?.when ?? now) > MOVE_MS;
       this.sounded = true;
       this.began = now;
+      this.clockBegan = this.options.clock?.() ?? null;
     }
+    if (reload && this.fellBehind(now)) return true;
     if (this.ownLine === null) {
       if (now - this.began < SETTLE_MS) return false;
       this.ownLine = own - now;
@@ -180,6 +188,14 @@ export class Playhead {
       this.audio.pause();
       this.audio.load();
     }
+  }
+
+  // Whether WebAudio's sound broke off for too long in all since it began. A clock that stands still says nothing.
+  private fellBehind(now: number): boolean {
+    const clock = this.options.clock?.() ?? null;
+    if (clock === null || this.clockBegan === null) return false;
+    const ran = clock - this.clockBegan;
+    return ran > 0 && now - this.began - ran > DRIFT_MS;
   }
 
   // Whether the element has to be loaded again to be moved.
@@ -234,6 +250,7 @@ export class Playhead {
     // Played for a moment by the press of Listen, over a paused server.
     if (!server?.playing) return;
     this.began = this.now();
+    this.clockBegan = this.options.clock?.() ?? null;
     const line = server.at - this.began;
     // Sought there again while this start was on its way: no late start, and moved as often as that happens.
     if (this.put && Math.abs(line - this.serverLine) > DRIFT_MS) {

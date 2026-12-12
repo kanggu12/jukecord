@@ -27,6 +27,8 @@ function stage({ safari = true, preset = true, reads = -340, slow = 80, gap = 0 
   const own = { at: 0, since: null as number | null, stalled: 0 };
   // Whether the file's bytes come: without them a seek never ends.
   let online = true;
+  // WebAudio's clock: what its sound broke off in all, or standing still.
+  const clock = { lost: 0, still: false };
   // Whether the browser lets it sound without a press.
   let allowed = true;
   const audio = {
@@ -80,6 +82,7 @@ function stage({ safari = true, preset = true, reads = -340, slow = 80, gap = 0 
     place: () => ({ at: place(), playing: server.since !== null }),
     safari,
     routed: () => preset,
+    clock: () => (clock.still ? 5 : now - clock.lost),
     changed: look,
     now: () => now,
   });
@@ -106,6 +109,7 @@ function stage({ safari = true, preset = true, reads = -340, slow = 80, gap = 0 
     unplug: () => {
       online = false;
     },
+    clock,
     // An event the browser leaves out.
     mute: (event: string) => {
       muted = event;
@@ -412,6 +416,28 @@ describe('the audio’s place beside the server’s', () => {
     at.head.lose();
     at.look();
     assert.equal(at.asksSince(before).filter((what) => what === 'load').length, 1);
+  });
+
+  it('is moved once WebAudio’s sound broke off for too long in all, and not for a clock that stands still', () => {
+    const at = stage();
+    at.look();
+    at.minutes(1);
+    const before = at.asked.length;
+    // A few moments of a busy machine: less than may be heard.
+    at.clock.lost += 200;
+    at.minutes(1);
+    assert.equal(at.asksSince(before).length, 0);
+    at.clock.lost += 150;
+    at.look();
+    assert.equal(at.asksSince(before)[1], 'load');
+    at.minutes(5);
+    assert.equal(at.asksSince(before).length, 4);
+    // A machine with nothing to play through: the clock says nothing there.
+    const still = stage();
+    still.clock.still = true;
+    still.look();
+    still.minutes(5);
+    assert.equal(still.asked.length, 2);
   });
 
   it('is moved after it ran dry, in its first second or later', () => {
