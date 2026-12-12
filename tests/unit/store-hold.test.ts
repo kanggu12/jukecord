@@ -510,6 +510,39 @@ eachDatabase('a running jukecord’s hold on its database', (db) => {
     }
   });
 
+  it('hears at once of another that takes its hold in the moment nobody had it, rather than seconds later', {
+    skip: db.kind === 'sqlite' && 'a file’s lock has no connection to cut',
+  }, async () => {
+    await db.open();
+    const address = (await db.address()) as ServerAddress;
+    let other: DatabaseHold | null = null;
+    // As in the test before, the question whose the lock is finds it nobody's; before the fourth connection, the next
+    // try, reaches the server, another jukecord has it.
+    const gate = await gated(address, async (connection) => {
+      if (connection === 3) {
+        gate.endServer(1);
+        await letGo(address);
+      }
+      if (connection === 4) other = await holdActing(address, testLog().log, { wait: false });
+    });
+    const taken: string[] = [];
+    const acting = await holdActing(gate.address, testLog().log, {
+      wait: false,
+      events: { taken: () => taken.push('acting') },
+    });
+    try {
+      gate.cutClient(1);
+      await soon(() => other !== null, 'the other jukecord acting');
+      // Told as its next try fails, not once the five seconds it tries its own lock for are over.
+      await soon(() => taken.length > 0, 'the jukecord told', 2500);
+      assert.deepEqual(taken, ['acting']);
+    } finally {
+      await acting.release();
+      await (other as DatabaseHold | null)?.release();
+      gate.close();
+    }
+  });
+
   it('gives the running hold the server’s idle limit too: a session cut on the jukecord’s side lets a copy in', {
     skip: db.kind === 'sqlite' && 'a file’s lock has no connection to cut',
   }, async () => {

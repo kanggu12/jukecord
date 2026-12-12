@@ -42,6 +42,8 @@ schema 11: 0.5.x to 0.7.3 and this release open each other's databases.
 - macOS: the addresses named for other devices leave out the networks of virtual machines, which no other device is on.
 - macOS: a power cut could leave the database file damaged, as macOS's own way of saving leaves data in the drive's
   cache. jukecord waits for the drive itself now.
+- PostgreSQL, MySQL and MariaDB: a jukecord whose place another took while its connection to the database was lost
+  stops at once. Now and then it noticed 5 seconds later. It wrote nothing in between, then as now.
 
 ## [0.7.3] - 2026-12-11
 

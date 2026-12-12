@@ -363,6 +363,9 @@ class Kept implements DatabaseHold {
             while (!taken && !this.stopped && Date.now() < until) {
               await pause(200);
               taken = await this.take(this.lost);
+              // Held still: asked whose it is each time, since another may have come in the moment it was nobody's (the
+              // server was handing it to one that waited for it). That one is told of now, not once the tries are over.
+              if (!taken && this.reclaim && this.earlier && (await this.reclaim(this.earlier)) === 'other') break;
             }
           }
           if (this.stopped) {
