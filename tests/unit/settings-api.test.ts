@@ -369,7 +369,8 @@ describe('the host’s settings in the API', () => {
       const away = await test('cache', 'redis://:password-made-up@nowhere.invalid:6379');
       assert.equal(away.ok, false);
       assert.equal(away.where, 'redis://nowhere.invalid:6379');
-      assert.match(String(away.problem), /^redis:\/\/nowhere\.invalid:6379: .*ENOTFOUND/);
+      // A resolver says no such name (ENOTFOUND); a machine with none to ask, that it cannot ask now (EAI_AGAIN).
+      assert.match(String(away.problem), /^redis:\/\/nowhere\.invalid:6379: .*(ENOTFOUND|EAI_AGAIN)/);
       assert.ok(!JSON.stringify(away).includes('password-made-up'));
       assert.ok(Date.now() - started < 4000, 'tried again instead of saying the first failure');
     } finally {
