@@ -13,16 +13,7 @@ import { composing } from '../ready.ts';
 
 /** The page's areas, in its order (Services only in a split, and first there: whether the services are up). */
 export type AreaId =
-  | 'services'
-  | 'server'
-  | 'discord'
-  | 'logins'
-  | 'database'
-  | 'cache'
-  | 'authorities'
-  | 'media'
-  | 'backups'
-  | 'logging';
+  'services' | 'server' | 'discord' | 'logins' | 'database' | 'cache' | 'authorities' | 'media' | 'backups' | 'logging';
 
 // Each area's icon (Lucide's, as the panel draws them): what it is about, never a company's mark.
 const ICON: Readonly<Record<AreaId, IconName>> = {

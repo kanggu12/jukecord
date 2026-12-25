@@ -133,8 +133,7 @@ interface Transaction<C> {
 
 // The outcome of one try of a transaction: its value, or its error and whether trying again may help.
 type Attempt<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: unknown; readonly again: boolean };
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown; readonly again: boolean };
 
 export abstract class PooledExecutor<C> implements SqlExecutor {
   abstract readonly dialect: Dialect;

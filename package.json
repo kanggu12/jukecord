@@ -20,12 +20,12 @@
     "check": "npm run lint && npm run typecheck && npm test"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@types/node": "24.19.4",
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "24.19.5",
     "@types/pg": "8.23.1",
     "@types/ws": "8.18.2",
     "esbuild": "0.28.2",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "dependencies": {
     "@discordjs/voice": "0.19.2",

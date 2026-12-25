@@ -16,29 +16,11 @@
  * no, one of a few words, a time of day ("04:30"), or a list of items.
  */
 export type SettingKind =
-  | 'text'
-  | 'secret'
-  | 'url'
-  | 'integer'
-  | 'duration'
-  | 'size'
-  | 'boolean'
-  | 'choice'
-  | 'time'
-  | 'list';
+  'text' | 'secret' | 'url' | 'integer' | 'duration' | 'size' | 'boolean' | 'choice' | 'time' | 'list';
 
 /** The panel's groups, in the order the page shows them. */
 export type GroupId =
-  | 'server'
-  | 'discord'
-  | 'logins'
-  | 'database'
-  | 'cache'
-  | 'authorities'
-  | 'media'
-  | 'backups'
-  | 'logging'
-  | 'services';
+  'server' | 'discord' | 'logins' | 'database' | 'cache' | 'authorities' | 'media' | 'backups' | 'logging' | 'services';
 
 /** The services of a split jukecord a setting changes something in (one process is both). */
 export type ServiceRole = 'core' | 'edge';
