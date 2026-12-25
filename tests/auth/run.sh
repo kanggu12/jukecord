@@ -49,11 +49,16 @@ docker run -d --name "$openldap" --hostname localhost -p 127.0.0.1:1389:389 -p 1
   -e LDAP_TLS_CA_CRT_FILENAME=ca.crt -v "$work/certs:/container/service/slapd/assets/certs:ro" \
   "$openldap_image" --copy-service >/dev/null
 
-# OpenLDAP is ready once its first start is over (it starts once to set itself up, then again) and it answers.
+# OpenLDAP is ready once its first start is over (it starts once to set itself up, then again) and it answers, over
+# StartTLS and over LDAPS too: it can answer before its certificate is loaded, and then refuses StartTLS
+# ("unsupported extended operation"). Only that TLS is on is asked here; the tests check the certificate themselves.
+ldap_answers() {
+  docker exec -e LDAPTLS_REQCERT=never "$openldap" ldapsearch -x "$@" -b dc=example,dc=org -D cn=admin,dc=example,dc=org \
+    -w admin-e2e-password -s base >/dev/null 2>&1
+}
 for _ in $(seq 1 60); do
   if docker logs "$openldap" 2>&1 | grep -q 'Running /container/run/process/slapd/run' &&
-    docker exec "$openldap" ldapsearch -x -H ldap://127.0.0.1 -b dc=example,dc=org -D cn=admin,dc=example,dc=org \
-      -w admin-e2e-password -s base >/dev/null 2>&1; then
+    ldap_answers -H ldap://127.0.0.1 && ldap_answers -ZZ -H ldap://127.0.0.1 && ldap_answers -H ldaps://127.0.0.1; then
     break
   fi
   sleep 1
