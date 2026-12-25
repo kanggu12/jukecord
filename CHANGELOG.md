@@ -6,6 +6,25 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-25
+
+Updates of what jukecord runs on, with security fixes: ws, which the panel's live connection and the bot's connections
+to Discord use, Node.js 26.15.1, the latest yt-dlp, and Grafana 13.4.1 in the monitoring example. The database stays at
+schema 11: 0.5.x to 0.7.4 and this release open each other's databases.
+
+### Security
+
+- ws 8.23.4: before it, a peer that sent pings and stopped reading made jukecord keep every answer in memory until it
+  ran out. glob and minimatch, which serve the panel's files, move to their fixed releases too.
+- The monitoring example runs Grafana 13.4.1 (security fixes) and Prometheus 3.17.0.
+
+### Changed
+
+- The image and the release's programs run Node.js 26.15.1 and yt-dlp 2026.12.12, whose YouTube fixes keep tracks
+  found. The programs' FFmpeg is built on the newest Alpine 3.25 image.
+- fastify 5.12.10, mysql2 3.27.0, discord.js 14.29.0, ldapts 9.3.11 and TypeBox 1.4.12.
+- The split's Compose files run the newest build of PostgreSQL 18.7.
+
 ## [0.7.4] - 2026-12-12
 
 jukecord on a Mac, gone through from its first start to its sound. Listening in Safari keeps time with the server, where
@@ -1703,7 +1722,10 @@ Hardened before the release, after a review of the web side, the fetching and th
 - Everything jukecord writes is readable by its own user only, and a database copied in with a looser mode is made so
   again when it is opened.
 
-[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/kanggu12/jukecord/compare/v0.7.5...HEAD
+[0.7.5]: https://github.com/kanggu12/jukecord/compare/v0.7.4...v0.7.5
+[0.7.4]: https://github.com/kanggu12/jukecord/compare/v0.7.3...v0.7.4
+[0.7.3]: https://github.com/kanggu12/jukecord/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/kanggu12/jukecord/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/kanggu12/jukecord/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/kanggu12/jukecord/compare/v0.6.0...v0.7.0
