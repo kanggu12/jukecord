@@ -6,6 +6,11 @@ All notable changes to jukecord are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- The split's Compose files run the newest builds of MySQL 8.4.13.1 and Valkey 8.1.13.
+- The Windows programs' FFmpeg is built on the newest Debian trixie image.
+
 ## [0.7.5] - 2026-12-25
 
 Updates of what jukecord runs on, with security fixes: ws, which the panel's live connection and the bot's connections
