@@ -134,7 +134,7 @@ services:
   # used once leaves first, while a count that keeps being added to (the failed logins of a name under attack, an
   # address's rate) and the core's lease, renewed every few seconds, stay.
   valkey:
-    image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
+    image: valkey/valkey:8-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
     command: [valkey-server, --save, "", --appendonly, "no", --maxmemory, 256mb, --maxmemory-policy, allkeys-lfu]
     healthcheck:
       test: [CMD, valkey-cli, ping]

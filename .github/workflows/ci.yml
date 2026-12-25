@@ -91,7 +91,7 @@ jobs:
           --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pjukecord --silent" --health-interval 2s
           --health-timeout 5s --health-retries 90
       mysql84:
-        image: mysql:8.4.13.1@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+        image: mysql:8.4.13.1@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
         env:
           MYSQL_ROOT_PASSWORD: jukecord
           MYSQL_DATABASE: jukecord
@@ -126,7 +126,7 @@ jobs:
       # A split's services need a database every service reaches and a bus: the tests of one jukecord taking over from
       # another (a core frozen past its lease) run here, on each server.
       valkey:
-        image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
+        image: valkey/valkey:8-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
         ports:
           - 127.0.0.1:6379:6379
     steps:
@@ -266,7 +266,7 @@ jobs:
     # The bus's and the shared cache's tests against a real Valkey, beside the end-to-end run (which starts its own).
     services:
       valkey:
-        image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
+        image: valkey/valkey:8-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
         ports:
           - 127.0.0.1:6379:6379
     steps:
