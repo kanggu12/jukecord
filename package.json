@@ -32,12 +32,12 @@
     "@fastify/static": "11.0.0",
     "@fastify/websocket": "11.3.8",
     "@redis/client": "6.4.0",
-    "discord.js": "14.28.1",
-    "fastify": "5.12.8",
-    "ldapts": "9.3.6",
-    "mysql2": "3.26.6",
+    "discord.js": "14.29.0",
+    "fastify": "5.12.10",
+    "ldapts": "9.3.11",
+    "mysql2": "3.27.0",
     "openid-client": "6.9.1",
     "pg": "8.23.1",
-    "typebox": "1.4.9"
+    "typebox": "1.4.12"
   }
 }
